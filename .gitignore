@@ -6,6 +6,7 @@ __pycache__/
 .pi/
 .playwright-mcp/
 .trellis/
+/openspec/
 *.pyc
 *.pyo
 *.egg-info/
