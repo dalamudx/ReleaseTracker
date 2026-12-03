@@ -4,11 +4,12 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 case ${1:-} in
     vectors) entry=backend-go/compat/vectors/oracle.py ;;
+    version-order) entry=backend-go/compat/vectors/version_order.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
