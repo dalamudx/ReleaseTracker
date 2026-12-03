@@ -9,9 +9,11 @@ import (
 	"syscall"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/bootstrap"
+	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	gin.SetMode(gin.ReleaseMode)
 	if len(os.Args) != 2 || os.Args[1] != "serve" {
 		fmt.Fprintln(os.Stderr, "usage: releasetracker serve")
 		os.Exit(2)

@@ -5,3 +5,5 @@ SELECT 'fetch','tracker:private-fixture-marker','private-fixture-marker:'||n,'Pr
        '{"tracker_id":1,"tracker_name":"synthetic","source_ids":[1],"private":"private-fixture-marker"}',
        CASE n%3 WHEN 0 THEN 'succeeded' WHEN 1 THEN 'queued' ELSE 'failed' END,3,0,101+n,100,101+n,NULL,
        CASE WHEN n=6 THEN '100%' END,CASE WHEN n=6 THEN '{"observed":true}' END FROM series;
+-- The stored outcome of a registry 401 is a task failure, never a local HTTP 401.
+UPDATE tasks SET error_code='registry_authentication_failed' WHERE target_label='Preview item 11';

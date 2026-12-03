@@ -51,11 +51,25 @@ func supportedLayout(ctx context.Context, db *sql.DB) bool {
 type Preview struct {
 	db        *sql.DB
 	jwtSecret string
+	logLevel  string
 	dir       string
 	files     [2]os.FileInfo
 }
 
 func (p *Preview) Close() error { return p.db.Close() }
+
+// LogLevel comes from the immutable handoff snapshot; do not poll or mutate its settings.
+func (p *Preview) LogLevel() string { return p.logLevel }
+
+// PreflightCode admits only fixed public diagnostics, never driver messages or file names.
+func PreflightCode(err error) string {
+	for _, code := range []error{errFiles, errMutable, errSchema, errRelations, errKeys, errPair} {
+		if errors.Is(err, code) {
+			return code.Error()
+		}
+	}
+	return "preview_unavailable"
+}
 
 // immutable=1 ignores a WAL. Refuse sidecars rather than serving stale data or creating SHM.
 func (p *Preview) checkFiles() error {
@@ -135,6 +149,9 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 	p.jwtSecret = jwt
 	if err = p.Ready(ctx); err != nil {
 		return nil, err
+	}
+	if err = db.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key='system.log_level'),'INFO')`).Scan(&p.logLevel); err != nil {
+		return nil, errSchema
 	}
 	ok = true
 	return p, nil

@@ -65,6 +65,16 @@ async function main() {
     await oldRow.waitFor({ state: 'hidden' });
     await page.getByTitle('Preview item 9', { exact: true }).first().waitFor();
 
+    const registryFailed = page.waitForResponse(r => new URL(r.url()).searchParams.get('search') === 'Preview item 11');
+    await page.getByRole('textbox').fill('Preview item 11');
+    const registryResponse = await registryFailed;
+    assert.equal(registryResponse.status(), 200);
+    const [failedTask] = await registryResponse.json();
+    assert.equal(failedTask.state, 'failed');
+    assert.equal(failedTask.error_code, 'registry_authentication_failed');
+    await page.getByTitle('Preview item 11', { exact: true }).first().waitFor();
+    assert.equal(new URL(page.url()).pathname, '/tasks');
+    assert.equal((await ctx.request.get(origin + '/api/auth/me')).status(), 200);
     const responses = [];
     for (const query of queries) {
       const response = await ctx.request.get(origin + '/api/tasks' + query);

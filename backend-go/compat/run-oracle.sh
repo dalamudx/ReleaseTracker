@@ -72,7 +72,7 @@ elif [[ $1 == preflight ]]; then
         "${p[@]}" stop -t 6 oracle >/dev/null
         test "$("${p[@]}" inspect --format '{{.State.ExitCode}}' oracle)" = 0
         "${p[@]}" logs oracle > "$work/probe.log" 2>&1
-        if [[ -n $reason ]] && ! grep -Fq "reason=$reason" "$work/probe.log"; then
+        if [[ -n $reason ]] && ! jq -se --arg reason "$reason" 'any(.[]; .msg=="preview.preflight_failed" and .reason==$reason and .level=="WARNING")' "$work/probe.log" >/dev/null; then
             printf '%s: expected diagnostic %s\n' "$name" "$reason" >&2; exit 1
         fi
         if grep -Fq '/app/backend/data' "$work/probe.log"; then exit 1; fi
