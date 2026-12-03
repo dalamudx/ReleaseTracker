@@ -1,0 +1,149 @@
+// Package sqlite opens a frozen 1.1.19 handoff copy, never a live writer's files.
+package sqlite
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	_ "embed"
+	"encoding/hex"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+var (
+	errFiles     = errors.New("preview_files_unavailable")
+	errMutable   = errors.New("preview_copy_not_frozen")
+	errSchema    = errors.New("preview_schema_unsupported")
+	errRelations = errors.New("preview_relations_invalid")
+	errKeys      = errors.New("preview_keys_invalid")
+	errPair      = errors.New("preview_key_pair_unverified")
+)
+
+// Pinned to the released dbmate ledger, not to the latest checkout.
+const baselineVersions = "20000101000001 20260508152003 20260508153215 20260513000001 20260517000001 20260808000001 20260809000001 20260906000001 20260916000001 20260916000002 20260918000001 20260919000001 20260919000002 20260920000001 20260920000002 20260920000003 20260920000004 20260921000001 20260922000001 20260922000002 20260922000003 20261001000001 20261002000001 20261002000002 20261012000001 20261012000002"
+
+//go:embed baseline_layout.sql
+var layoutSQL string
+
+func supportedLayout(ctx context.Context, db *sql.DB) bool {
+	rows, err := db.QueryContext(ctx, layoutSQL)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	h := sha256.New()
+	for rows.Next() {
+		var row string
+		if rows.Scan(&row) != nil {
+			return false
+		}
+		h.Write([]byte(row + "\n"))
+	}
+	return rows.Err() == nil && hex.EncodeToString(h.Sum(nil)) == "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
+}
+
+type Preview struct {
+	db    *sql.DB
+	dir   string
+	files [2]os.FileInfo
+}
+
+func (p *Preview) Close() error { return p.db.Close() }
+
+// immutable=1 ignores a WAL. Refuse sidecars rather than serving stale data or creating SHM.
+func (p *Preview) checkFiles() error {
+	for _, suffix := range []string{"-wal", "-shm", "-journal"} {
+		_, err := os.Lstat(filepath.Join(p.dir, "releases.db"+suffix))
+		if !errors.Is(err, os.ErrNotExist) {
+			return errMutable
+		}
+	}
+	for i, name := range []string{"releases.db", "system-secrets.json"} {
+		info, err := os.Lstat(filepath.Join(p.dir, name))
+		if err != nil || !info.Mode().IsRegular() {
+			return errFiles
+		}
+		if old := p.files[i]; old != nil && (!os.SameFile(old, info) || old.Size() != info.Size() || !old.ModTime().Equal(info.ModTime())) {
+			return errMutable
+		}
+		if p.files[i] == nil {
+			p.files[i] = info
+		}
+	}
+	return nil
+}
+
+func (p *Preview) Ready(ctx context.Context) error {
+	if err := p.checkFiles(); err != nil {
+		return err
+	}
+	var one int
+	if err := p.db.QueryRowContext(ctx, "SELECT 1").Scan(&one); err != nil || one != 1 {
+		return errFiles
+	}
+	return nil
+}
+
+func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
+	p := &Preview{dir: dir}
+	if err := p.checkFiles(); err != nil {
+		return nil, err
+	}
+	key, err := readKey(filepath.Join(dir, "system-secrets.json"))
+	if err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db"), RawQuery: "mode=ro&immutable=1&_pragma=query_only(1)&_pragma=foreign_keys(1)"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, errFiles
+	}
+	p.db = db
+	db.SetMaxOpenConns(1)
+	ok := false
+	defer func() {
+		if !ok {
+			db.Close()
+		}
+	}()
+	var versions, integrity string
+	if err = db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || versions != baselineVersions {
+		return nil, errSchema
+	}
+	if !supportedLayout(ctx, db) {
+		return nil, errSchema
+	}
+	if err = db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		return nil, errRelations
+	}
+	var broken bool
+	if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check) OR EXISTS(
+ SELECT 1 FROM deployment_observations o LEFT JOIN tasks t ON o.task_id=t.id LEFT JOIN executor_run_history h ON o.run_id=h.id
+ WHERE t.id IS NULL OR h.id IS NULL OR h.executor_id!=o.executor_id OR (o.state IN ('waiting','finalizing') AND t.state!='running'))`).Scan(&broken); err != nil || broken {
+		return nil, errRelations
+	}
+	if err = checkPair(ctx, db, key); err != nil {
+		return nil, err
+	}
+	if err = p.Ready(ctx); err != nil {
+		return nil, err
+	}
+	ok = true
+	return p, nil
+}
+
+// The retired path override must not redirect or silently select another instance.
+func LegacyPathConflicts(dir, override string) bool {
+	override = strings.TrimSpace(override)
+	if override == "" {
+		return false
+	}
+	absolute, err := filepath.Abs(override)
+	return err != nil || absolute != filepath.Join(dir, "releases.db")
+}

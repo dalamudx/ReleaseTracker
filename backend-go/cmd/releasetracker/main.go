@@ -20,7 +20,7 @@ func main() {
 	defer stop()
 	listener, err := net.Listen("tcp", "127.0.0.1:18080")
 	if err == nil {
-		err = bootstrap.Serve(ctx, listener)
+		err = bootstrap.Serve(ctx, listener, "/app/backend/data")
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "preview server failed")

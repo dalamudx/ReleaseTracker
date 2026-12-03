@@ -18,7 +18,8 @@ func TestPreview(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	go func() { done <- bootstrap.Serve(ctx, listener) }()
+	dir := t.TempDir()
+	go func() { done <- bootstrap.Serve(ctx, listener, dir) }()
 	t.Cleanup(func() {
 		cancel()
 		select {

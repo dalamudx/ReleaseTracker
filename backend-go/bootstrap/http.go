@@ -4,17 +4,29 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/route"
+	"github.com/dalamudx/ReleaseTracker/backend-go/repository/sqlite"
 )
 
-// No worker, storage initializer, or outbound adapter is constructed here.
-func Serve(ctx context.Context, listener net.Listener) error {
-	s := &http.Server{Handler: route.New(controller.Health{}), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
+// The CLI always supplies the fixed release path; tests supply a private directory.
+func Serve(ctx context.Context, listener net.Listener, dir string) error {
+	h := controller.Health{}
+	if sqlite.LegacyPathConflicts(dir, os.Getenv("RELEASETRACKER_DB_PATH")) {
+		slog.Warn("preview preflight failed", "reason", "legacy_path_conflict")
+	} else if preview, err := sqlite.OpenPreview(ctx, dir); err != nil {
+		slog.Warn("preview preflight failed", "reason", err.Error())
+	} else {
+		defer preview.Close()
+		h.Check = preview.Ready
+	}
+	s := &http.Server{Handler: route.New(h), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(listener) }()
 	select {

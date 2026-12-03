@@ -7,8 +7,8 @@ case ${1:-} in
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
-    fixture) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|templates|inventory|benchmark|fixture}' >&2; exit 2 ;;
+    fixture|preflight) entry=backend-go/compat/fixture/oracle.py ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|templates|inventory|benchmark|fixture|preflight}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -34,6 +34,31 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
+elif [[ $1 == preflight ]]; then
+    mkdir "$work/source" "$work/cases"
+    (cd backend-go && CGO_ENABLED=0 go build -mod=readonly -o "$work/preview" ./cmd/releasetracker)
+    "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" "$image" python /oracle.py | diff - backend-go/compat/fixture/shape.json
+    probe="$PWD/backend-go/compat/preflight/check.py:/check.py:ro"
+    "${run[@]}" --rm -v "$probe" -v "$work/source:/app/backend/data:ro,Z" -v "$work/cases:/cases:Z" "$image" python -B /check.py prepare
+    fingerprint() { (cd "$1" && stat --format '%n %s %y' -- * && sha256sum -- *); }
+    for dir in "$work/cases"/*; do
+        name=${dir##*/}
+        opts=()
+        if [[ $name == legacy_override ]]; then opts=(-e RELEASETRACKER_DB_PATH=/other/releases.db); fi
+        fingerprint "$dir" > "$work/before"
+        "${run[@]}" -d "${opts[@]}" -e GIN_MODE=release -v "$probe" -v "$work/preview:/preview:ro" -v "$dir:/app/backend/data:ro,Z" "$image" /preview serve >/dev/null
+        reason=$("${p[@]}" exec oracle python -B /check.py "$name")
+        "${p[@]}" stop -t 6 oracle >/dev/null
+        test "$("${p[@]}" inspect --format '{{.State.ExitCode}}' oracle)" = 0
+        "${p[@]}" logs oracle > "$work/probe.log" 2>&1
+        if [[ -n $reason ]] && ! grep -Fq "reason=$reason" "$work/probe.log"; then
+            printf '%s: expected diagnostic %s\n' "$name" "$reason" >&2; exit 1
+        fi
+        if grep -Fq '/app/backend/data' "$work/probe.log"; then exit 1; fi
+        "${p[@]}" rm oracle >/dev/null
+        fingerprint "$dir" > "$work/after"; cmp "$work/before" "$work/after"
+        printf '%s: %s; files unchanged\n' "$name" "${reason:-ready}"
+    done
 else
     "${run[@]}" --rm "$image" python /oracle.py
 fi
