@@ -7,11 +7,12 @@ case ${1:-} in
     version-order) entry=backend-go/compat/vectors/version_order.py ;;
     current-view) entry=backend-go/compat/currentview/oracle.py ;;
     queue) entry=backend-go/compat/queue/oracle.py ;;
+    schedule) entry=backend-go/compat/schedule/oracle.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)

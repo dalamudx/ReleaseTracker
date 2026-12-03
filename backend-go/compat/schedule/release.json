@@ -1,0 +1,56 @@
+[
+  {
+    "case": "before_midnight_window",
+    "cleanup": false,
+    "days": [
+      0
+    ],
+    "end": "02:00",
+    "now": "2025-01-06T06:00:00+00:00",
+    "seconds": 0,
+    "start": "23:00",
+    "write_gate": true
+  },
+  {
+    "case": "after_midnight_window",
+    "cleanup": true,
+    "days": [
+      0
+    ],
+    "end": "02:00",
+    "now": "2025-01-07T06:00:00+00:00",
+    "seconds": 597600,
+    "start": "23:00",
+    "write_gate": false
+  },
+  {
+    "case": "spring_gap",
+    "cleanup": false,
+    "days": [],
+    "end": "02:31",
+    "now": "2025-03-09T06:00:00+00:00",
+    "seconds": 5400,
+    "start": "02:30",
+    "write_gate": false
+  },
+  {
+    "case": "fall_first_hour",
+    "cleanup": false,
+    "days": [],
+    "end": "01:31",
+    "now": "2025-11-02T05:10:00+00:00",
+    "seconds": 1200,
+    "start": "01:30",
+    "write_gate": false
+  },
+  {
+    "case": "fall_second_hour",
+    "cleanup": false,
+    "days": [],
+    "end": "01:31",
+    "now": "2025-11-02T06:10:00+00:00",
+    "seconds": -2400,
+    "start": "01:30",
+    "write_gate": false
+  }
+]

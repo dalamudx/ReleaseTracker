@@ -9,15 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
 )
 
-type Claim struct {
-	ID                       int64
-	Kind, Owner, ResourceKey string
-	Payload                  json.RawMessage
-	Result                   json.RawMessage
-	Attempts, MaxRetries     int
-}
+type Claim = task.Claim
 
 // Only two different verified keys from the same family prove independent mutation scopes.
 func sameVerifiedFamily(family string) string {
@@ -117,12 +113,7 @@ func (q *Queue) Heartbeat(ctx context.Context, c Claim, lease time.Duration) (bo
 	return ok && e == nil, e
 }
 
-type Completion struct {
-	State         string
-	Code, Message *string
-	Result        json.RawMessage
-	DueAt         *time.Time
-}
+type Completion = task.Completion
 
 func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, error) {
 	switch end.State {

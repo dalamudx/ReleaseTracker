@@ -335,6 +335,22 @@ func TestQueueReleaseOracle(t *testing.T) {
 		}
 	}
 }
+func TestQueueReadsSavedWorkerPolicy(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := t.Context()
+	for _, kv := range [][2]string{{"system.worker_poll_seconds", "6"}, {"system.mutation_concurrency", "3"}, {"system.timezone", "Asia/Shanghai"}} {
+		execQueue(t, q, `INSERT INTO settings(key,value,updated_at) VALUES(?,?,'now') ON CONFLICT(key) DO UPDATE SET value=excluded.value`, kv[0], kv[1])
+	}
+	p, e := q.WorkerPolicy(ctx)
+	if e != nil || p.Poll != 6*time.Second || p.Mutations != 3 || p.Zone.String() != "Asia/Shanghai" {
+		t.Fatal(p, e)
+	}
+	execQueue(t, q, `UPDATE settings SET value='invalid' WHERE key IN ('system.worker_poll_seconds','system.mutation_concurrency','system.timezone')`)
+	p, e = q.WorkerPolicy(ctx)
+	if e != nil || p.Poll != 2*time.Second || p.Mutations != 1 || p.Zone != time.UTC {
+		t.Fatal(p, e)
+	}
+}
 func TestQueueRulesAndAdmission(t *testing.T) {
 	q, _ := newTestQueue(t)
 	now := time.Now()
