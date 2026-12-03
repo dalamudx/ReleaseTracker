@@ -1,0 +1,42 @@
+{
+  "attempts": [
+    [
+      1,
+      111.0,
+      123.0,
+      "interrupted",
+      "worker_interrupted"
+    ],
+    [
+      2,
+      201.0,
+      202.0,
+      "succeeded",
+      null
+    ]
+  ],
+  "task": [
+    [
+      "succeeded",
+      "{\"a\": [1, 1.0, 1e-05], \"z\": \"\\u955c\\u50cf\"}",
+      2,
+      3,
+      202.0,
+      202.0,
+      null,
+      null
+    ]
+  ],
+  "triggers": [
+    [
+      "automatic",
+      "evt",
+      100.0
+    ],
+    [
+      "automatic",
+      null,
+      102.0
+    ]
+  ]
+}

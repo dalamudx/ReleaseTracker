@@ -105,6 +105,25 @@ func (p *Preview) Ready(ctx context.Context) error {
 	return nil
 }
 
+func checkBaseline(ctx context.Context, db *sql.DB) error {
+	var versions, integrity string
+	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || versions != baselineVersions {
+		return errSchema
+	}
+	if !supportedLayout(ctx, db) {
+		return errSchema
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
+		return errRelations
+	}
+	var broken bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check) OR EXISTS(
+ SELECT 1 FROM deployment_observations o LEFT JOIN tasks t ON o.task_id=t.id LEFT JOIN executor_run_history h ON o.run_id=h.id
+ WHERE t.id IS NULL OR h.id IS NULL OR h.executor_id!=o.executor_id OR (o.state IN ('waiting','finalizing') AND t.state!='running'))`).Scan(&broken); err != nil || broken {
+		return errRelations
+	}
+	return nil
+}
 func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 	p := &Preview{dir: dir}
 	if err := p.checkFiles(); err != nil {
@@ -127,21 +146,8 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 			db.Close()
 		}
 	}()
-	var versions, integrity string
-	if err = db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || versions != baselineVersions {
-		return nil, errSchema
-	}
-	if !supportedLayout(ctx, db) {
-		return nil, errSchema
-	}
-	if err = db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
-		return nil, errRelations
-	}
-	var broken bool
-	if err = db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check) OR EXISTS(
- SELECT 1 FROM deployment_observations o LEFT JOIN tasks t ON o.task_id=t.id LEFT JOIN executor_run_history h ON o.run_id=h.id
- WHERE t.id IS NULL OR h.id IS NULL OR h.executor_id!=o.executor_id OR (o.state IN ('waiting','finalizing') AND t.state!='running'))`).Scan(&broken); err != nil || broken {
-		return nil, errRelations
+	if err = checkBaseline(ctx, db); err != nil {
+		return nil, err
 	}
 	if err = checkPair(ctx, db, key); err != nil {
 		return nil, err

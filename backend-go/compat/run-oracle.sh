@@ -6,11 +6,12 @@ case ${1:-} in
     vectors) entry=backend-go/compat/vectors/oracle.py ;;
     version-order) entry=backend-go/compat/vectors/version_order.py ;;
     current-view) entry=backend-go/compat/currentview/oracle.py ;;
+    queue) entry=backend-go/compat/queue/oracle.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -36,7 +37,7 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
-elif [[ $1 == current-view ]]; then
+elif [[ $1 == current-view || $1 == queue ]]; then
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
 elif [[ $1 == taskpage ]]; then
