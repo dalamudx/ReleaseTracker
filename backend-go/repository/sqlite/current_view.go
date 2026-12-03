@@ -208,6 +208,9 @@ func (g displayGroup) matrixRow(cols []channelColumn) fields {
 	r["selection_state"] = g.first.snap.State
 	r["selection_reason"] = g.first.snap.Reason
 	r["selection_revision"] = g.first.snap.Revision
+	if g.first.snap.Revision == "" {
+		r["selection_revision"] = nil
+	}
 	r["channel_keys"] = g.keys
 	r["matched_channel_count"] = len(g.keys)
 	cells := fields{}
@@ -263,6 +266,7 @@ func (g displayGroup) matrixRow(cols []channelColumn) fields {
 }
 
 type projection struct {
+	legacy           []displayGroup
 	cols             []channelColumn
 	obs              []observation
 	selections       []fields
@@ -306,7 +310,10 @@ func (p *Preview) projection(ctx context.Context, name string) (projection, erro
 			return proj, e
 		}
 		if legacy {
-			return proj, errors.New("uninitialized legacy projection")
+			proj.legacy, e = p.legacyGroups(ctx, id, proj)
+			if e != nil {
+				return proj, e
+			}
 		}
 	}
 	return proj, nil
@@ -322,7 +329,7 @@ func (g projection) col(key string) *channelColumn {
 
 var pinnedPattern = regexp.MustCompile(`^\^((?:[A-Za-z0-9_:/-]|\\[.+])+)\$$`)
 
-func bestObservation(obs []observation, col *channelColumn) (*observation, error) {
+func bestObservation(obs []observation, col *channelColumn, matchedAliases bool) (*observation, error) {
 	var include, exclude *regexp.Regexp
 	var pin string
 	var err error
@@ -348,7 +355,7 @@ func bestObservation(obs []observation, col *channelColumn) (*observation, error
 	for _, o := range obs {
 		v := o.contrib
 		tag := str(v["tag_name"])
-		if include != nil && !include.MatchString(tag) || exclude != nil && exclude.MatchString(tag) {
+		if !matchedAliases && (include != nil && !include.MatchString(tag) || exclude != nil && exclude.MatchString(tag)) {
 			continue
 		}
 		if col != nil && col.Type != nil && ((*col.Type == "release" && v["prerelease"] == true) || (*col.Type == "prerelease" && v["prerelease"] == false)) {
@@ -380,7 +387,7 @@ func (proj projection) winner(gs []displayGroup) (*observation, error) {
 			continue
 		}
 		enabled = true
-		w, e := bestObservation(obs, &col)
+		w, e := bestObservation(obs, &col, false)
 		if e != nil {
 			return nil, e
 		}
@@ -389,12 +396,12 @@ func (proj projection) winner(gs []displayGroup) (*observation, error) {
 		}
 	}
 	if !enabled {
-		return bestObservation(obs, nil)
+		return bestObservation(obs, nil, false)
 	}
 	if len(winners) == 1 {
 		return &winners[0], nil
 	}
-	return bestObservation(winners, nil)
+	return bestObservation(winners, nil, false)
 }
 func (p *Preview) Current(ctx context.Context, name string, channel *string) (fields, error) {
 	proj, e := p.projection(ctx, name)
@@ -408,7 +415,10 @@ func (p *Preview) Current(ctx context.Context, name string, channel *string) (fi
 	for i, c := range proj.cols {
 		columns = append(columns, fields{"channel_key": c.Key, "channel_name": c.Name, "channel_rank": i, "channel_type": c.Type, "enabled": c.Enabled, "tracker_source_id": c.Source})
 	}
-	gs := groups(proj.obs)
+	gs := proj.legacy
+	if gs == nil {
+		gs = groups(proj.obs)
+	}
 	rows := []fields{}
 	for _, g := range gs {
 		rows = append(rows, g.matrixRow(proj.cols))
@@ -483,10 +493,18 @@ func (p *Preview) Latest(ctx context.Context, f currentview.Filter) ([]fields, e
 				}
 			}
 		}
-		gs := groups(obs)
+		gs := proj.legacy
+		if gs == nil {
+			gs = groups(obs)
+		}
 		var w *observation
 		if col != nil {
-			if len(obs) == 1 {
+			if proj.legacy != nil && col.Enabled {
+				w, e = legacyChannel(gs, *col, true)
+				if e != nil {
+					return nil, e
+				}
+			} else if len(obs) == 1 {
 				w = &obs[0]
 			}
 		} else {
@@ -499,6 +517,9 @@ func (p *Preview) Latest(ctx context.Context, f currentview.Filter) ([]fields, e
 			continue
 		}
 		r := pick(w.summary, summaryFields)
+		if f.Channel == nil {
+			r["channel_name"] = w.contrib["channel_name"]
+		}
 		r["tracker_name"] = name
 		r["primary_source_type"] = w.snap.SourceType
 		r["projected_at"] = w.snap.Updated

@@ -90,6 +90,7 @@ async function main() {
     const latest = '/api/releases/latest';
     const pair = '/api/trackers/isolated-pair/current';
     const currentQueries = [pair, pair+'?channel=stable-right', '/api/trackers/current-oracle/current', '/api/trackers/synthetic/current', '/api/trackers/absent/current', pair+'?channel=absent', latest, latest+'?search=ISOLATED', latest+'?prerelease=yes', latest+'?limit=0', latest+'?prerelease=maybe&limit=foo', latest+'?include_history=false', latest+'?channel=stable-right', latest+'?tracker=absent', latest+'?tracker=isolated-pair&channel=absent', latest+'?tracker=isolated-pair&channel=stable-left', latest+'?tracker=isolated-pair&channel=stable-right'];
+    currentQueries.push('/api/trackers/legacy-view/current', latest+'?tracker=legacy-view', latest+'?tracker=legacy-view&channel=archive-channel');
     let matrix;
     for(const p of currentQueries){
       const resp = await ctx.request.get(origin+p);

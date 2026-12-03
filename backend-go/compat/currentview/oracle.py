@@ -224,6 +224,28 @@ async def run():
                 for row in view["matrix"]["rows"]
             ],
         }
+        if sys.argv[1:] == ["--seed-copy"]:
+            legacy = await store.create_aggregate_tracker(AggregateTracker(
+                name="legacy-view", sources=[TrackerSource(
+                    source_key="archive", source_type="container",
+                    source_config={"image": "nginx", "registry": "registry.invalid"},
+                    release_channels=[ReleaseChannel(release_channel_key="archive-channel",name="stable",type="release")],
+                )]))
+            src = legacy.sources[0]
+            release = item.model_copy(update={"tracker_name":legacy.name, "channel_name":"stable"})
+            fetch = await store.create_source_fetch_run(src.id, trigger_mode="manual")
+            await store.append_source_history_for_run(fetch,src,[release],aggregate_tracker_id=legacy.id)
+            await store.finalize_source_fetch_run(fetch,status="success",fetched_count=1,filtered_in_count=1)
+            history_id = await store.get_source_release_history_id(src.id, release.commit_sha)
+            assert history_id is not None
+            await store.upsert_tracker_release_history(legacy.id,release,primary_source_release_history_id=history_id,source_type=src.source_type)
+            await store.refresh_tracker_current_releases(legacy.id,[release],source_type=src.source_type)
+            for table in ("tracker_channel_selections", "source_current_candidates", "source_inventory_scans"):
+                await db.execute(f"DELETE FROM {table} WHERE tracker_source_id=?",(src.id,))
+            await db.commit()
+            legacy_view = await trackers.get_tracker_current_view(legacy.name,store)
+            assert not legacy_view['channel_selections'] and len(legacy_view['matrix']['rows']) == 1
+            assert legacy_view['latest_release']['digest'] == release.commit_sha
         return report
     finally:
         await store.close()
