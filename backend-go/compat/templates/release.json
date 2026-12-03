@@ -1,0 +1,988 @@
+[
+  {
+    "data": {
+      "category": "release",
+      "event": "new_release",
+      "from_version": "",
+      "health": null,
+      "labels": {
+        "absent": "No native Healthcheck configured; only container running state verified.",
+        "attention": "Check the execution record and remote state. No automatic rollback or redeployment.",
+        "channel": "Channel",
+        "digest": "Digest",
+        "elapsed": "Verification duration",
+        "error": "Probe error",
+        "events": {
+          "error": "Task processing error",
+          "executor_approval_required": "Deployment approval required",
+          "executor_deployment_blocked": "Deployment blocked",
+          "executor_health_check_result": "Readiness check result",
+          "executor_run_failed": "Deployment incomplete",
+          "executor_run_skipped": "Deployment skipped",
+          "executor_run_success": "Deployment completed",
+          "new_release": "New release detected",
+          "republish": "Release republished",
+          "test": "Test notification"
+        },
+        "failed": "Failed",
+        "from_version": "From version",
+        "healthy": "Verification passed",
+        "helm_status": "Helm status",
+        "http": "HTTP",
+        "kubernetes_rollout": "Workload rollout",
+        "more": "See the execution record for remaining services",
+        "not_checked": "Health check not performed",
+        "notes": "Release notes",
+        "pending": "Waiting for readiness",
+        "prerelease": "Pre-release",
+        "published": "Published",
+        "reason": "Reason",
+        "recheck": "Read-only readiness recheck",
+        "result": "Result",
+        "runtime": "Runtime",
+        "runtime_native": "Native verification",
+        "runtime_state": "Container state",
+        "scope": "Runtime readiness only; business health has not been verified.",
+        "seconds": "s",
+        "service_changes": "Service changes",
+        "skipped": "Skipped",
+        "source": "Source",
+        "success": "Success",
+        "superseded": "Superseded by a later change",
+        "tcp": "TCP",
+        "test_message": "This is a test notification from ReleaseTracker.",
+        "timeout": "Readiness not confirmed before the deadline",
+        "to_version": "Target version",
+        "unhealthy": "Verification failed",
+        "unknown": "Unknown",
+        "unsupported": "Verification unsupported",
+        "verification": "Readiness check",
+        "version": "Version",
+        "view_details": "View details"
+      },
+      "links": {
+        "detail": "https://example.test/releases/1.3.0"
+      },
+      "locale": "en",
+      "reason": "",
+      "release": {
+        "channel": "",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "notes": "Sample release notes",
+        "prerelease": false,
+        "published_at": "2026-01-01 00:00:00",
+        "source": "github",
+        "version": "1.3.0"
+      },
+      "result": {
+        "label": "",
+        "status": ""
+      },
+      "runtime": "",
+      "safety": [],
+      "schema_version": 1,
+      "service_count": 0,
+      "services": [],
+      "subject": {
+        "name": "Sample tracker"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": ""
+    },
+    "field": "title",
+    "name": "new_release/en/title",
+    "source": "{{ labels.events[event] }} · {{ subject.name }}",
+    "want": "New release detected · Sample tracker"
+  },
+  {
+    "data": {
+      "category": "release",
+      "event": "new_release",
+      "from_version": "",
+      "health": null,
+      "labels": {
+        "absent": "No native Healthcheck configured; only container running state verified.",
+        "attention": "Check the execution record and remote state. No automatic rollback or redeployment.",
+        "channel": "Channel",
+        "digest": "Digest",
+        "elapsed": "Verification duration",
+        "error": "Probe error",
+        "events": {
+          "error": "Task processing error",
+          "executor_approval_required": "Deployment approval required",
+          "executor_deployment_blocked": "Deployment blocked",
+          "executor_health_check_result": "Readiness check result",
+          "executor_run_failed": "Deployment incomplete",
+          "executor_run_skipped": "Deployment skipped",
+          "executor_run_success": "Deployment completed",
+          "new_release": "New release detected",
+          "republish": "Release republished",
+          "test": "Test notification"
+        },
+        "failed": "Failed",
+        "from_version": "From version",
+        "healthy": "Verification passed",
+        "helm_status": "Helm status",
+        "http": "HTTP",
+        "kubernetes_rollout": "Workload rollout",
+        "more": "See the execution record for remaining services",
+        "not_checked": "Health check not performed",
+        "notes": "Release notes",
+        "pending": "Waiting for readiness",
+        "prerelease": "Pre-release",
+        "published": "Published",
+        "reason": "Reason",
+        "recheck": "Read-only readiness recheck",
+        "result": "Result",
+        "runtime": "Runtime",
+        "runtime_native": "Native verification",
+        "runtime_state": "Container state",
+        "scope": "Runtime readiness only; business health has not been verified.",
+        "seconds": "s",
+        "service_changes": "Service changes",
+        "skipped": "Skipped",
+        "source": "Source",
+        "success": "Success",
+        "superseded": "Superseded by a later change",
+        "tcp": "TCP",
+        "test_message": "This is a test notification from ReleaseTracker.",
+        "timeout": "Readiness not confirmed before the deadline",
+        "to_version": "Target version",
+        "unhealthy": "Verification failed",
+        "unknown": "Unknown",
+        "unsupported": "Verification unsupported",
+        "verification": "Readiness check",
+        "version": "Version",
+        "view_details": "View details"
+      },
+      "links": {
+        "detail": "https://example.test/releases/1.3.0"
+      },
+      "locale": "en",
+      "reason": "",
+      "release": {
+        "channel": "",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "notes": "Sample release notes",
+        "prerelease": false,
+        "published_at": "2026-01-01 00:00:00",
+        "source": "github",
+        "version": "1.3.0"
+      },
+      "result": {
+        "label": "",
+        "status": ""
+      },
+      "runtime": "",
+      "safety": [],
+      "schema_version": 1,
+      "service_count": 0,
+      "services": [],
+      "subject": {
+        "name": "Sample tracker"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": ""
+    },
+    "field": "body",
+    "name": "new_release/en/body",
+    "source": "{% if release %}\n{{ labels.version }}: {{ release.version }}{% if release.prerelease %} ({{ labels.prerelease }}){% endif %}\n{{ '' }}\n{{ labels.source }}: {{ release.source }}\n{% if release.channel %}{{ labels.channel }}: {{ release.channel }}\n{% endif %}{{ labels.published }}: {{ release.published_at }}\n{% if release.digest %}{{ labels.digest }}: {{ release.digest }}\n{% endif %}{% if release.notes %}\n\n{{ labels.notes }}:\n{{ release.notes }}\n{% endif %}{% endif %}\n{% if runtime %}{{ labels.runtime }}: {{ runtime }}\n\n{% endif %}\n{% if services %}{{ labels.service_changes }}:\n{% for service in services %}\n• {{ service.name }}{% if service.from_display or service.to_display %}: {{ service.from_display }} → {{ service.to_display }}{% endif %}{% if service.check_label %} · {{ service.check_label }} ({{ service.method_label }}){% endif %}\n\n{% endfor %}\n{{ '' }}\n{% if service_count > services|length %}{{ labels.more }} ({{ service_count }})\n\n{% endif %}\n{% elif from_version or to_version %}{{ labels.from_version }}: {{ from_version }}\n{{ labels.to_version }}: {{ to_version }}\n\n{% endif %}\n{% if health %}{{ labels.verification }}: {{ health.outcome_label }}\n{% if health.elapsed_seconds is not none %}{{ labels.elapsed }}: {{ health.elapsed_seconds }} {{ labels.seconds }}\n{% endif %}{% endif %}\n{% if reason %}{{ labels.reason }}: {{ reason }}\n{% endif %}{% if timestamp and not release %}{{ timestamp }}\n{% endif %}{% if category == 'test' %}{{ labels.test_message }}{% endif %}\n",
+    "want": "Version: 1.3.0\nSource: github\nPublished: 2026-01-01 00:00:00\nDigest: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\nRelease notes:\nSample release notes"
+  },
+  {
+    "data": {
+      "category": "health",
+      "event": "executor_health_check_result",
+      "from_version": "1.2.0",
+      "health": {
+        "elapsed_seconds": 38,
+        "failure_policy": "unknown",
+        "native_health_absent": false,
+        "outcome": "healthy",
+        "outcome_label": "Verification passed",
+        "performed": true,
+        "scope": "runtime readiness only; business health not verified",
+        "scope_label": "Runtime readiness only; business health has not been verified.",
+        "service_count": 2,
+        "services": [
+          {
+            "method": "runtime_native",
+            "service": "service-1",
+            "status": "healthy"
+          },
+          {
+            "method": "runtime_native",
+            "service": "service-2",
+            "status": "healthy"
+          }
+        ],
+        "strategy": "runtime_native"
+      },
+      "labels": {
+        "absent": "No native Healthcheck configured; only container running state verified.",
+        "attention": "Check the execution record and remote state. No automatic rollback or redeployment.",
+        "channel": "Channel",
+        "digest": "Digest",
+        "elapsed": "Verification duration",
+        "error": "Probe error",
+        "events": {
+          "error": "Task processing error",
+          "executor_approval_required": "Deployment approval required",
+          "executor_deployment_blocked": "Deployment blocked",
+          "executor_health_check_result": "Readiness check result",
+          "executor_run_failed": "Deployment incomplete",
+          "executor_run_skipped": "Deployment skipped",
+          "executor_run_success": "Deployment completed",
+          "new_release": "New release detected",
+          "republish": "Release republished",
+          "test": "Test notification"
+        },
+        "failed": "Failed",
+        "from_version": "From version",
+        "healthy": "Verification passed",
+        "helm_status": "Helm status",
+        "http": "HTTP",
+        "kubernetes_rollout": "Workload rollout",
+        "more": "See the execution record for remaining services",
+        "not_checked": "Health check not performed",
+        "notes": "Release notes",
+        "pending": "Waiting for readiness",
+        "prerelease": "Pre-release",
+        "published": "Published",
+        "reason": "Reason",
+        "recheck": "Read-only readiness recheck",
+        "result": "Result",
+        "runtime": "Runtime",
+        "runtime_native": "Native verification",
+        "runtime_state": "Container state",
+        "scope": "Runtime readiness only; business health has not been verified.",
+        "seconds": "s",
+        "service_changes": "Service changes",
+        "skipped": "Skipped",
+        "source": "Source",
+        "success": "Success",
+        "superseded": "Superseded by a later change",
+        "tcp": "TCP",
+        "test_message": "This is a test notification from ReleaseTracker.",
+        "timeout": "Readiness not confirmed before the deadline",
+        "to_version": "Target version",
+        "unhealthy": "Verification failed",
+        "unknown": "Unknown",
+        "unsupported": "Verification unsupported",
+        "verification": "Readiness check",
+        "version": "Version",
+        "view_details": "View details"
+      },
+      "links": {
+        "detail": null
+      },
+      "locale": "en",
+      "reason": "",
+      "release": null,
+      "result": {
+        "label": "Success",
+        "status": "success"
+      },
+      "runtime": "ssh",
+      "safety": [
+        "Result: Success",
+        "Readiness check: Verification passed",
+        "Runtime readiness only; business health has not been verified."
+      ],
+      "schema_version": 1,
+      "service_count": 2,
+      "services": [
+        {
+          "check_label": "Verification passed",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "Native verification",
+          "name": "service-1",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        },
+        {
+          "check_label": "Verification passed",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "Native verification",
+          "name": "service-2",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        }
+      ],
+      "subject": {
+        "name": "Sample executor"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": "1.3.0"
+    },
+    "field": "title",
+    "name": "executor_health_check_result/en/title",
+    "source": "{{ labels.events[event] }} · {{ subject.name }}",
+    "want": "Readiness check result · Sample executor"
+  },
+  {
+    "data": {
+      "category": "health",
+      "event": "executor_health_check_result",
+      "from_version": "1.2.0",
+      "health": {
+        "elapsed_seconds": 38,
+        "failure_policy": "unknown",
+        "native_health_absent": false,
+        "outcome": "healthy",
+        "outcome_label": "Verification passed",
+        "performed": true,
+        "scope": "runtime readiness only; business health not verified",
+        "scope_label": "Runtime readiness only; business health has not been verified.",
+        "service_count": 2,
+        "services": [
+          {
+            "method": "runtime_native",
+            "service": "service-1",
+            "status": "healthy"
+          },
+          {
+            "method": "runtime_native",
+            "service": "service-2",
+            "status": "healthy"
+          }
+        ],
+        "strategy": "runtime_native"
+      },
+      "labels": {
+        "absent": "No native Healthcheck configured; only container running state verified.",
+        "attention": "Check the execution record and remote state. No automatic rollback or redeployment.",
+        "channel": "Channel",
+        "digest": "Digest",
+        "elapsed": "Verification duration",
+        "error": "Probe error",
+        "events": {
+          "error": "Task processing error",
+          "executor_approval_required": "Deployment approval required",
+          "executor_deployment_blocked": "Deployment blocked",
+          "executor_health_check_result": "Readiness check result",
+          "executor_run_failed": "Deployment incomplete",
+          "executor_run_skipped": "Deployment skipped",
+          "executor_run_success": "Deployment completed",
+          "new_release": "New release detected",
+          "republish": "Release republished",
+          "test": "Test notification"
+        },
+        "failed": "Failed",
+        "from_version": "From version",
+        "healthy": "Verification passed",
+        "helm_status": "Helm status",
+        "http": "HTTP",
+        "kubernetes_rollout": "Workload rollout",
+        "more": "See the execution record for remaining services",
+        "not_checked": "Health check not performed",
+        "notes": "Release notes",
+        "pending": "Waiting for readiness",
+        "prerelease": "Pre-release",
+        "published": "Published",
+        "reason": "Reason",
+        "recheck": "Read-only readiness recheck",
+        "result": "Result",
+        "runtime": "Runtime",
+        "runtime_native": "Native verification",
+        "runtime_state": "Container state",
+        "scope": "Runtime readiness only; business health has not been verified.",
+        "seconds": "s",
+        "service_changes": "Service changes",
+        "skipped": "Skipped",
+        "source": "Source",
+        "success": "Success",
+        "superseded": "Superseded by a later change",
+        "tcp": "TCP",
+        "test_message": "This is a test notification from ReleaseTracker.",
+        "timeout": "Readiness not confirmed before the deadline",
+        "to_version": "Target version",
+        "unhealthy": "Verification failed",
+        "unknown": "Unknown",
+        "unsupported": "Verification unsupported",
+        "verification": "Readiness check",
+        "version": "Version",
+        "view_details": "View details"
+      },
+      "links": {
+        "detail": null
+      },
+      "locale": "en",
+      "reason": "",
+      "release": null,
+      "result": {
+        "label": "Success",
+        "status": "success"
+      },
+      "runtime": "ssh",
+      "safety": [
+        "Result: Success",
+        "Readiness check: Verification passed",
+        "Runtime readiness only; business health has not been verified."
+      ],
+      "schema_version": 1,
+      "service_count": 2,
+      "services": [
+        {
+          "check_label": "Verification passed",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "Native verification",
+          "name": "service-1",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        },
+        {
+          "check_label": "Verification passed",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "Native verification",
+          "name": "service-2",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        }
+      ],
+      "subject": {
+        "name": "Sample executor"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": "1.3.0"
+    },
+    "field": "body",
+    "name": "executor_health_check_result/en/body",
+    "source": "{% if release %}\n{{ labels.version }}: {{ release.version }}{% if release.prerelease %} ({{ labels.prerelease }}){% endif %}\n{{ '' }}\n{{ labels.source }}: {{ release.source }}\n{% if release.channel %}{{ labels.channel }}: {{ release.channel }}\n{% endif %}{{ labels.published }}: {{ release.published_at }}\n{% if release.digest %}{{ labels.digest }}: {{ release.digest }}\n{% endif %}{% if release.notes %}\n\n{{ labels.notes }}:\n{{ release.notes }}\n{% endif %}{% endif %}\n{% if runtime %}{{ labels.runtime }}: {{ runtime }}\n\n{% endif %}\n{% if services %}{{ labels.service_changes }}:\n{% for service in services %}\n• {{ service.name }}{% if service.from_display or service.to_display %}: {{ service.from_display }} → {{ service.to_display }}{% endif %}{% if service.check_label %} · {{ service.check_label }} ({{ service.method_label }}){% endif %}\n\n{% endfor %}\n{{ '' }}\n{% if service_count > services|length %}{{ labels.more }} ({{ service_count }})\n\n{% endif %}\n{% elif from_version or to_version %}{{ labels.from_version }}: {{ from_version }}\n{{ labels.to_version }}: {{ to_version }}\n\n{% endif %}\n{% if health %}{{ labels.verification }}: {{ health.outcome_label }}\n{% if health.elapsed_seconds is not none %}{{ labels.elapsed }}: {{ health.elapsed_seconds }} {{ labels.seconds }}\n{% endif %}{% endif %}\n{% if reason %}{{ labels.reason }}: {{ reason }}\n{% endif %}{% if timestamp and not release %}{{ timestamp }}\n{% endif %}{% if category == 'test' %}{{ labels.test_message }}{% endif %}\n",
+    "want": "Runtime: ssh\n\nService changes:\n• service-1: registry.example.test/team/service-a:1.2.0 → registry.example.test/team/service-a:1.3.0 · Verification passed (Native verification)\n• service-2: registry.example.test/team/service-a:1.2.0 → registry.example.test/team/service-a:1.3.0 · Verification passed (Native verification)\n\nReadiness check: Verification passed\nVerification duration: 38 s"
+  },
+  {
+    "data": {
+      "category": "release",
+      "event": "new_release",
+      "from_version": "",
+      "health": null,
+      "labels": {
+        "absent": "未配置原生 Healthcheck，仅验证容器运行状态。",
+        "attention": "请查看执行记录确认远端状态；不会自动回滚或重新部署。",
+        "channel": "渠道",
+        "digest": "制品指纹",
+        "elapsed": "核验耗时",
+        "error": "探测错误",
+        "events": {
+          "error": "任务处理异常",
+          "executor_approval_required": "需要确认部署",
+          "executor_deployment_blocked": "部署已阻断",
+          "executor_health_check_result": "服务核验结果",
+          "executor_run_failed": "部署未完成",
+          "executor_run_skipped": "已跳过部署",
+          "executor_run_success": "部署完成",
+          "new_release": "发现新版本",
+          "republish": "版本重新发布",
+          "test": "通知测试"
+        },
+        "failed": "失败",
+        "from_version": "原版本",
+        "healthy": "核验通过",
+        "helm_status": "Helm 状态",
+        "http": "HTTP",
+        "kubernetes_rollout": "负载滚动更新",
+        "more": "其余服务请查看执行记录",
+        "not_checked": "未执行健康检查",
+        "notes": "发布说明",
+        "pending": "等待就绪",
+        "prerelease": "预发布",
+        "published": "发布时间",
+        "reason": "原因",
+        "recheck": "只读重新核验",
+        "result": "结果",
+        "runtime": "运行时",
+        "runtime_native": "原生核验",
+        "runtime_state": "容器运行状态",
+        "scope": "仅验证运行时就绪，未验证业务健康。",
+        "seconds": "秒",
+        "service_changes": "服务变更",
+        "skipped": "已跳过",
+        "source": "来源",
+        "success": "成功",
+        "superseded": "已被后续变更取代",
+        "tcp": "TCP",
+        "test_message": "这是一条来自 ReleaseTracker 的测试通知。",
+        "timeout": "在规定时间内未确认就绪",
+        "to_version": "目标版本",
+        "unhealthy": "核验未通过",
+        "unknown": "未知",
+        "unsupported": "不支持核验",
+        "verification": "服务核验",
+        "version": "版本",
+        "view_details": "查看详情"
+      },
+      "links": {
+        "detail": "https://example.test/releases/1.3.0"
+      },
+      "locale": "zh",
+      "reason": "",
+      "release": {
+        "channel": "",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "notes": "Sample release notes",
+        "prerelease": false,
+        "published_at": "2026-01-01 00:00:00",
+        "source": "github",
+        "version": "1.3.0"
+      },
+      "result": {
+        "label": "",
+        "status": ""
+      },
+      "runtime": "",
+      "safety": [],
+      "schema_version": 1,
+      "service_count": 0,
+      "services": [],
+      "subject": {
+        "name": "Sample tracker"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": ""
+    },
+    "field": "title",
+    "name": "new_release/zh/title",
+    "source": "{{ labels.events[event] }} · {{ subject.name }}",
+    "want": "发现新版本 · Sample tracker"
+  },
+  {
+    "data": {
+      "category": "release",
+      "event": "new_release",
+      "from_version": "",
+      "health": null,
+      "labels": {
+        "absent": "未配置原生 Healthcheck，仅验证容器运行状态。",
+        "attention": "请查看执行记录确认远端状态；不会自动回滚或重新部署。",
+        "channel": "渠道",
+        "digest": "制品指纹",
+        "elapsed": "核验耗时",
+        "error": "探测错误",
+        "events": {
+          "error": "任务处理异常",
+          "executor_approval_required": "需要确认部署",
+          "executor_deployment_blocked": "部署已阻断",
+          "executor_health_check_result": "服务核验结果",
+          "executor_run_failed": "部署未完成",
+          "executor_run_skipped": "已跳过部署",
+          "executor_run_success": "部署完成",
+          "new_release": "发现新版本",
+          "republish": "版本重新发布",
+          "test": "通知测试"
+        },
+        "failed": "失败",
+        "from_version": "原版本",
+        "healthy": "核验通过",
+        "helm_status": "Helm 状态",
+        "http": "HTTP",
+        "kubernetes_rollout": "负载滚动更新",
+        "more": "其余服务请查看执行记录",
+        "not_checked": "未执行健康检查",
+        "notes": "发布说明",
+        "pending": "等待就绪",
+        "prerelease": "预发布",
+        "published": "发布时间",
+        "reason": "原因",
+        "recheck": "只读重新核验",
+        "result": "结果",
+        "runtime": "运行时",
+        "runtime_native": "原生核验",
+        "runtime_state": "容器运行状态",
+        "scope": "仅验证运行时就绪，未验证业务健康。",
+        "seconds": "秒",
+        "service_changes": "服务变更",
+        "skipped": "已跳过",
+        "source": "来源",
+        "success": "成功",
+        "superseded": "已被后续变更取代",
+        "tcp": "TCP",
+        "test_message": "这是一条来自 ReleaseTracker 的测试通知。",
+        "timeout": "在规定时间内未确认就绪",
+        "to_version": "目标版本",
+        "unhealthy": "核验未通过",
+        "unknown": "未知",
+        "unsupported": "不支持核验",
+        "verification": "服务核验",
+        "version": "版本",
+        "view_details": "查看详情"
+      },
+      "links": {
+        "detail": "https://example.test/releases/1.3.0"
+      },
+      "locale": "zh",
+      "reason": "",
+      "release": {
+        "channel": "",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "notes": "Sample release notes",
+        "prerelease": false,
+        "published_at": "2026-01-01 00:00:00",
+        "source": "github",
+        "version": "1.3.0"
+      },
+      "result": {
+        "label": "",
+        "status": ""
+      },
+      "runtime": "",
+      "safety": [],
+      "schema_version": 1,
+      "service_count": 0,
+      "services": [],
+      "subject": {
+        "name": "Sample tracker"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": ""
+    },
+    "field": "body",
+    "name": "new_release/zh/body",
+    "source": "{% if release %}\n{{ labels.version }}: {{ release.version }}{% if release.prerelease %} ({{ labels.prerelease }}){% endif %}\n{{ '' }}\n{{ labels.source }}: {{ release.source }}\n{% if release.channel %}{{ labels.channel }}: {{ release.channel }}\n{% endif %}{{ labels.published }}: {{ release.published_at }}\n{% if release.digest %}{{ labels.digest }}: {{ release.digest }}\n{% endif %}{% if release.notes %}\n\n{{ labels.notes }}:\n{{ release.notes }}\n{% endif %}{% endif %}\n{% if runtime %}{{ labels.runtime }}: {{ runtime }}\n\n{% endif %}\n{% if services %}{{ labels.service_changes }}:\n{% for service in services %}\n• {{ service.name }}{% if service.from_display or service.to_display %}: {{ service.from_display }} → {{ service.to_display }}{% endif %}{% if service.check_label %} · {{ service.check_label }} ({{ service.method_label }}){% endif %}\n\n{% endfor %}\n{{ '' }}\n{% if service_count > services|length %}{{ labels.more }} ({{ service_count }})\n\n{% endif %}\n{% elif from_version or to_version %}{{ labels.from_version }}: {{ from_version }}\n{{ labels.to_version }}: {{ to_version }}\n\n{% endif %}\n{% if health %}{{ labels.verification }}: {{ health.outcome_label }}\n{% if health.elapsed_seconds is not none %}{{ labels.elapsed }}: {{ health.elapsed_seconds }} {{ labels.seconds }}\n{% endif %}{% endif %}\n{% if reason %}{{ labels.reason }}: {{ reason }}\n{% endif %}{% if timestamp and not release %}{{ timestamp }}\n{% endif %}{% if category == 'test' %}{{ labels.test_message }}{% endif %}\n",
+    "want": "版本: 1.3.0\n来源: github\n发布时间: 2026-01-01 00:00:00\n制品指纹: sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n发布说明:\nSample release notes"
+  },
+  {
+    "data": {
+      "category": "health",
+      "event": "executor_health_check_result",
+      "from_version": "1.2.0",
+      "health": {
+        "elapsed_seconds": 38,
+        "failure_policy": "unknown",
+        "native_health_absent": false,
+        "outcome": "healthy",
+        "outcome_label": "核验通过",
+        "performed": true,
+        "scope": "runtime readiness only; business health not verified",
+        "scope_label": "仅验证运行时就绪，未验证业务健康。",
+        "service_count": 2,
+        "services": [
+          {
+            "method": "runtime_native",
+            "service": "service-1",
+            "status": "healthy"
+          },
+          {
+            "method": "runtime_native",
+            "service": "service-2",
+            "status": "healthy"
+          }
+        ],
+        "strategy": "runtime_native"
+      },
+      "labels": {
+        "absent": "未配置原生 Healthcheck，仅验证容器运行状态。",
+        "attention": "请查看执行记录确认远端状态；不会自动回滚或重新部署。",
+        "channel": "渠道",
+        "digest": "制品指纹",
+        "elapsed": "核验耗时",
+        "error": "探测错误",
+        "events": {
+          "error": "任务处理异常",
+          "executor_approval_required": "需要确认部署",
+          "executor_deployment_blocked": "部署已阻断",
+          "executor_health_check_result": "服务核验结果",
+          "executor_run_failed": "部署未完成",
+          "executor_run_skipped": "已跳过部署",
+          "executor_run_success": "部署完成",
+          "new_release": "发现新版本",
+          "republish": "版本重新发布",
+          "test": "通知测试"
+        },
+        "failed": "失败",
+        "from_version": "原版本",
+        "healthy": "核验通过",
+        "helm_status": "Helm 状态",
+        "http": "HTTP",
+        "kubernetes_rollout": "负载滚动更新",
+        "more": "其余服务请查看执行记录",
+        "not_checked": "未执行健康检查",
+        "notes": "发布说明",
+        "pending": "等待就绪",
+        "prerelease": "预发布",
+        "published": "发布时间",
+        "reason": "原因",
+        "recheck": "只读重新核验",
+        "result": "结果",
+        "runtime": "运行时",
+        "runtime_native": "原生核验",
+        "runtime_state": "容器运行状态",
+        "scope": "仅验证运行时就绪，未验证业务健康。",
+        "seconds": "秒",
+        "service_changes": "服务变更",
+        "skipped": "已跳过",
+        "source": "来源",
+        "success": "成功",
+        "superseded": "已被后续变更取代",
+        "tcp": "TCP",
+        "test_message": "这是一条来自 ReleaseTracker 的测试通知。",
+        "timeout": "在规定时间内未确认就绪",
+        "to_version": "目标版本",
+        "unhealthy": "核验未通过",
+        "unknown": "未知",
+        "unsupported": "不支持核验",
+        "verification": "服务核验",
+        "version": "版本",
+        "view_details": "查看详情"
+      },
+      "links": {
+        "detail": null
+      },
+      "locale": "zh",
+      "reason": "",
+      "release": null,
+      "result": {
+        "label": "成功",
+        "status": "success"
+      },
+      "runtime": "ssh",
+      "safety": [
+        "结果: 成功",
+        "服务核验: 核验通过",
+        "仅验证运行时就绪，未验证业务健康。"
+      ],
+      "schema_version": 1,
+      "service_count": 2,
+      "services": [
+        {
+          "check_label": "核验通过",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "原生核验",
+          "name": "service-1",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        },
+        {
+          "check_label": "核验通过",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "原生核验",
+          "name": "service-2",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        }
+      ],
+      "subject": {
+        "name": "Sample executor"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": "1.3.0"
+    },
+    "field": "title",
+    "name": "executor_health_check_result/zh/title",
+    "source": "{{ labels.events[event] }} · {{ subject.name }}",
+    "want": "服务核验结果 · Sample executor"
+  },
+  {
+    "data": {
+      "category": "health",
+      "event": "executor_health_check_result",
+      "from_version": "1.2.0",
+      "health": {
+        "elapsed_seconds": 38,
+        "failure_policy": "unknown",
+        "native_health_absent": false,
+        "outcome": "healthy",
+        "outcome_label": "核验通过",
+        "performed": true,
+        "scope": "runtime readiness only; business health not verified",
+        "scope_label": "仅验证运行时就绪，未验证业务健康。",
+        "service_count": 2,
+        "services": [
+          {
+            "method": "runtime_native",
+            "service": "service-1",
+            "status": "healthy"
+          },
+          {
+            "method": "runtime_native",
+            "service": "service-2",
+            "status": "healthy"
+          }
+        ],
+        "strategy": "runtime_native"
+      },
+      "labels": {
+        "absent": "未配置原生 Healthcheck，仅验证容器运行状态。",
+        "attention": "请查看执行记录确认远端状态；不会自动回滚或重新部署。",
+        "channel": "渠道",
+        "digest": "制品指纹",
+        "elapsed": "核验耗时",
+        "error": "探测错误",
+        "events": {
+          "error": "任务处理异常",
+          "executor_approval_required": "需要确认部署",
+          "executor_deployment_blocked": "部署已阻断",
+          "executor_health_check_result": "服务核验结果",
+          "executor_run_failed": "部署未完成",
+          "executor_run_skipped": "已跳过部署",
+          "executor_run_success": "部署完成",
+          "new_release": "发现新版本",
+          "republish": "版本重新发布",
+          "test": "通知测试"
+        },
+        "failed": "失败",
+        "from_version": "原版本",
+        "healthy": "核验通过",
+        "helm_status": "Helm 状态",
+        "http": "HTTP",
+        "kubernetes_rollout": "负载滚动更新",
+        "more": "其余服务请查看执行记录",
+        "not_checked": "未执行健康检查",
+        "notes": "发布说明",
+        "pending": "等待就绪",
+        "prerelease": "预发布",
+        "published": "发布时间",
+        "reason": "原因",
+        "recheck": "只读重新核验",
+        "result": "结果",
+        "runtime": "运行时",
+        "runtime_native": "原生核验",
+        "runtime_state": "容器运行状态",
+        "scope": "仅验证运行时就绪，未验证业务健康。",
+        "seconds": "秒",
+        "service_changes": "服务变更",
+        "skipped": "已跳过",
+        "source": "来源",
+        "success": "成功",
+        "superseded": "已被后续变更取代",
+        "tcp": "TCP",
+        "test_message": "这是一条来自 ReleaseTracker 的测试通知。",
+        "timeout": "在规定时间内未确认就绪",
+        "to_version": "目标版本",
+        "unhealthy": "核验未通过",
+        "unknown": "未知",
+        "unsupported": "不支持核验",
+        "verification": "服务核验",
+        "version": "版本",
+        "view_details": "查看详情"
+      },
+      "links": {
+        "detail": null
+      },
+      "locale": "zh",
+      "reason": "",
+      "release": null,
+      "result": {
+        "label": "成功",
+        "status": "success"
+      },
+      "runtime": "ssh",
+      "safety": [
+        "结果: 成功",
+        "服务核验: 核验通过",
+        "仅验证运行时就绪，未验证业务健康。"
+      ],
+      "schema_version": 1,
+      "service_count": 2,
+      "services": [
+        {
+          "check_label": "核验通过",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "原生核验",
+          "name": "service-1",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        },
+        {
+          "check_label": "核验通过",
+          "from_display": "registry.example.test/team/service-a:1.2.0",
+          "method_label": "原生核验",
+          "name": "service-2",
+          "to_display": "registry.example.test/team/service-a:1.3.0"
+        }
+      ],
+      "subject": {
+        "name": "Sample executor"
+      },
+      "timestamp": "",
+      "timezone": "UTC",
+      "to_version": "1.3.0"
+    },
+    "field": "body",
+    "name": "executor_health_check_result/zh/body",
+    "source": "{% if release %}\n{{ labels.version }}: {{ release.version }}{% if release.prerelease %} ({{ labels.prerelease }}){% endif %}\n{{ '' }}\n{{ labels.source }}: {{ release.source }}\n{% if release.channel %}{{ labels.channel }}: {{ release.channel }}\n{% endif %}{{ labels.published }}: {{ release.published_at }}\n{% if release.digest %}{{ labels.digest }}: {{ release.digest }}\n{% endif %}{% if release.notes %}\n\n{{ labels.notes }}:\n{{ release.notes }}\n{% endif %}{% endif %}\n{% if runtime %}{{ labels.runtime }}: {{ runtime }}\n\n{% endif %}\n{% if services %}{{ labels.service_changes }}:\n{% for service in services %}\n• {{ service.name }}{% if service.from_display or service.to_display %}: {{ service.from_display }} → {{ service.to_display }}{% endif %}{% if service.check_label %} · {{ service.check_label }} ({{ service.method_label }}){% endif %}\n\n{% endfor %}\n{{ '' }}\n{% if service_count > services|length %}{{ labels.more }} ({{ service_count }})\n\n{% endif %}\n{% elif from_version or to_version %}{{ labels.from_version }}: {{ from_version }}\n{{ labels.to_version }}: {{ to_version }}\n\n{% endif %}\n{% if health %}{{ labels.verification }}: {{ health.outcome_label }}\n{% if health.elapsed_seconds is not none %}{{ labels.elapsed }}: {{ health.elapsed_seconds }} {{ labels.seconds }}\n{% endif %}{% endif %}\n{% if reason %}{{ labels.reason }}: {{ reason }}\n{% endif %}{% if timestamp and not release %}{{ timestamp }}\n{% endif %}{% if category == 'test' %}{{ labels.test_message }}{% endif %}\n",
+    "want": "运行时: ssh\n\n服务变更:\n• service-1: registry.example.test/team/service-a:1.2.0 → registry.example.test/team/service-a:1.3.0 · 核验通过 (原生核验)\n• service-2: registry.example.test/team/service-a:1.2.0 → registry.example.test/team/service-a:1.3.0 · 核验通过 (原生核验)\n\n服务核验: 核验通过\n核验耗时: 38 秒"
+  },
+  {
+    "data": {
+      "name": "示例"
+    },
+    "field": "body",
+    "name": "whitespace-macro",
+    "source": "{% macro greet(x) -%}\n {{ x | upper }} \n{%- endmacro %}\n  {{ greet(name) }}",
+    "want": "示例"
+  },
+  {
+    "data": {
+      "html": "<a>\"",
+      "names": [
+        "一",
+        "二"
+      ],
+      "value": " A "
+    },
+    "field": "body",
+    "name": "filters",
+    "source": "{{ value|trim|lower|replace(\"a\", \"b\")|upper }} {{ names|join(\"+\") }} {{ names|length }} {{ value|default(\"empty\") }} {{ html|escape }}",
+    "want": "B 一+二 2  A  &lt;a&gt;&#34;"
+  },
+  {
+    "data": {},
+    "error": "UndefinedError (line 1)",
+    "field": "body",
+    "name": "undefined",
+    "rejected": true,
+    "source": "{{ missing }}"
+  },
+  {
+    "data": {
+      "word": "a"
+    },
+    "error": "TemplateAssertionError (line 1)",
+    "field": "body",
+    "name": "unknown-filter",
+    "rejected": true,
+    "source": "{{ word|capitalize }}"
+  },
+  {
+    "data": {},
+    "error": "template_import_not_allowed (line ?)",
+    "field": "body",
+    "name": "external-template",
+    "rejected": true,
+    "source": "{% include \"absent\" %}"
+  },
+  {
+    "data": {},
+    "error": "operator_not_allowed (line 1)",
+    "field": "body",
+    "name": "restricted-operator",
+    "rejected": true,
+    "source": "{{ 2 * 3 }}"
+  },
+  {
+    "data": {},
+    "error": "operator_not_allowed (line 1)",
+    "field": "body",
+    "name": "restricted-power",
+    "rejected": true,
+    "source": "{{ 2 ** 3 }}"
+  },
+  {
+    "data": {},
+    "field": "body",
+    "name": "literal-stars",
+    "source": "**notice** {{ '*' }} {# * #}",
+    "want": "**notice** *"
+  },
+  {
+    "data": {
+      "value": "长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长"
+    },
+    "error": "template_output_too_large (line ?)",
+    "field": "title",
+    "name": "over-title",
+    "rejected": true,
+    "source": "{{ value }}"
+  }
+]

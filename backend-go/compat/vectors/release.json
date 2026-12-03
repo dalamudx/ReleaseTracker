@@ -1,0 +1,439 @@
+{
+  "approval": [
+    {
+      "evidence": {
+        "baseline_task_id": null,
+        "configuration": {
+          "image": "nginx",
+          "limit": null
+        },
+        "configuration_diff": null,
+        "configuration_hash": null,
+        "desired_configuration_hash": null,
+        "markers": [
+          {
+            "service": "网关"
+          },
+          {
+            "service": "api"
+          }
+        ],
+        "pre_rollout_hash": null,
+        "recovery": "workload_images",
+        "runtime_identity": "runtime-test",
+        "target_identity": "应用",
+        "version_evidence": []
+      },
+      "hash_steps": [
+        {
+          "canonical_utf8": "[\"runtime-test\",\"\\u5e94\\u7528\"]",
+          "sha256": "532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13"
+        },
+        {
+          "canonical_utf8": "{\"image\":\"nginx\",\"limit\":null}",
+          "sha256": "d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f"
+        },
+        {
+          "canonical_utf8": "{\"config_identity\":\"\\u5408\\u6210\",\"desired_configuration\":null,\"evidence\":\"d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f\",\"identity\":\"532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13\",\"markers\":[{\"service\":\"\\u7f51\\u5173\"},{\"service\":\"api\"}],\"policy_bindings\":[],\"recovery\":\"workload_images\",\"schema\":3,\"selection_revision\":null,\"targets\":[],\"task_id\":11,\"version_evidence\":[],\"version_policy\":\"all\"}",
+          "sha256": "e714b461f18ffbe15117b363e152d00fe7ce5c0af7466ef17a54d954574f326e"
+        }
+      ],
+      "task": {
+        "id": 11,
+        "payload": {
+          "config_identity": "合成"
+        }
+      }
+    },
+    {
+      "evidence": {
+        "baseline_task_id": null,
+        "configuration": {
+          "image": "nginx",
+          "limit": null
+        },
+        "configuration_diff": null,
+        "configuration_hash": null,
+        "desired_configuration_hash": null,
+        "markers": [
+          {
+            "service": "网关"
+          },
+          {
+            "service": "api"
+          }
+        ],
+        "pre_rollout_hash": null,
+        "recovery": "workload_images",
+        "runtime_identity": "runtime-test",
+        "target_identity": "应用",
+        "version_evidence": []
+      },
+      "hash_steps": [
+        {
+          "canonical_utf8": "[\"runtime-test\",\"\\u5e94\\u7528\"]",
+          "sha256": "532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13"
+        },
+        {
+          "canonical_utf8": "{\"image\":\"nginx\",\"limit\":null}",
+          "sha256": "d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f"
+        },
+        {
+          "canonical_utf8": "{\"config_identity\":\"\\u5408\\u6210\",\"desired_configuration\":null,\"evidence\":\"d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f\",\"identity\":\"532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13\",\"markers\":[{\"service\":\"\\u7f51\\u5173\"},{\"service\":\"api\"}],\"policy_bindings\":[],\"recovery\":\"workload_images\",\"schema\":3,\"selection_revision\":null,\"targets\":[],\"task_id\":11,\"version_evidence\":[],\"version_policy\":\"all\"}",
+          "sha256": "e714b461f18ffbe15117b363e152d00fe7ce5c0af7466ef17a54d954574f326e"
+        }
+      ],
+      "task": {
+        "id": 11,
+        "payload": {
+          "auto_update_policy": "all",
+          "config_identity": "合成",
+          "targets": []
+        }
+      }
+    },
+    {
+      "evidence": {
+        "baseline_task_id": null,
+        "configuration": {
+          "image": "nginx",
+          "limit": null
+        },
+        "configuration_diff": null,
+        "configuration_hash": null,
+        "desired_configuration_hash": null,
+        "markers": [
+          {
+            "service": "网关"
+          },
+          {
+            "service": "api"
+          }
+        ],
+        "pre_rollout_hash": null,
+        "recovery": "workload_images",
+        "runtime_identity": "runtime-test",
+        "target_identity": "应用",
+        "version_evidence": []
+      },
+      "hash_steps": [
+        {
+          "canonical_utf8": "[\"runtime-test\",\"\\u5e94\\u7528\"]",
+          "sha256": "532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13"
+        },
+        {
+          "canonical_utf8": "{\"image\":\"nginx\",\"limit\":null}",
+          "sha256": "d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f"
+        },
+        {
+          "canonical_utf8": "{\"config_identity\":\"\\u5408\\u6210\",\"desired_configuration\":null,\"evidence\":\"d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f\",\"identity\":\"532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13\",\"markers\":[{\"service\":\"\\u7f51\\u5173\"},{\"service\":\"api\"}],\"policy_bindings\":[],\"recovery\":\"workload_images\",\"schema\":3,\"selection_revision\":null,\"targets\":null,\"task_id\":11,\"version_evidence\":[],\"version_policy\":null}",
+          "sha256": "93858191d709ce0d4b6fbc6e3fb3a82e56a0d23e420e7dc74f6fd6b65e2dc5b1"
+        }
+      ],
+      "task": {
+        "id": 11,
+        "payload": {
+          "auto_update_policy": null,
+          "config_identity": "合成",
+          "targets": null
+        }
+      }
+    },
+    {
+      "evidence": {
+        "baseline_task_id": null,
+        "configuration": {
+          "image": "nginx",
+          "limit": null
+        },
+        "configuration_diff": null,
+        "configuration_hash": null,
+        "desired_configuration_hash": null,
+        "markers": [
+          {
+            "service": "网关"
+          },
+          {
+            "service": "api"
+          }
+        ],
+        "pre_rollout_hash": null,
+        "recovery": "workload_images",
+        "runtime_identity": "runtime-test",
+        "target_identity": "应用",
+        "version_evidence": []
+      },
+      "hash_steps": [
+        {
+          "canonical_utf8": "[\"runtime-test\",\"\\u5e94\\u7528\"]",
+          "sha256": "532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13"
+        },
+        {
+          "canonical_utf8": "{\"image\":\"nginx\",\"limit\":null}",
+          "sha256": "d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f"
+        },
+        {
+          "canonical_utf8": "{\"config_identity\":\"\\u5408\\u6210\",\"desired_configuration\":null,\"evidence\":\"d502fb9868915ddf654d6685e7a241fcdcf9cf4c0618befc08f6c4837823283f\",\"identity\":\"532d89be7fa4ca0db266964c23b7de6dc9e45b630ca897f9a4a03dbad9f9de13\",\"markers\":[{\"service\":\"\\u7f51\\u5173\"},{\"service\":\"api\"}],\"policy_bindings\":[{\"service\":\"\\u7f51\\u5173\"},{\"service\":\"api\"}],\"recovery\":\"workload_images\",\"schema\":3,\"selection_revision\":null,\"targets\":[{\"aliases\":[\"4\"],\"channel_name\":\"stable\",\"chart_digest\":null,\"chart_version\":null,\"deploy_alias\":\"4\",\"digest\":null,\"display_version\":\"4\",\"identity_key\":\"4@no_digest\",\"selection_revision\":\"selection-4\",\"service\":\"api\",\"tracker_name\":\"\\u5e94\\u7528\",\"tracker_source_id\":4,\"version\":\"4\"},{\"aliases\":[\"7\"],\"channel_name\":\"\\u7a33\\u5b9a\",\"chart_digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"chart_version\":\"7\",\"deploy_alias\":\"7\",\"digest\":null,\"display_version\":\"7\",\"identity_key\":\"7@no_digest\",\"selection_revision\":\"selection-7\",\"service\":\"\\u7f51\\u5173\",\"tracker_name\":\"\\u5e94\\u7528\",\"tracker_source_id\":7,\"version\":\"7\"}],\"task_id\":11,\"version_evidence\":[],\"version_policy\":\"all\"}",
+          "sha256": "33da19ecb51552776ffde2c85fddcaaec80b08e4c4d162da4d5519d13af5e729"
+        }
+      ],
+      "task": {
+        "id": 11,
+        "payload": {
+          "config_identity": "合成",
+          "policy_bindings": [
+            {
+              "service": "网关"
+            },
+            {
+              "service": "api"
+            }
+          ],
+          "targets": [
+            {
+              "aliases": [
+                "4"
+              ],
+              "channel_name": "stable",
+              "chart_digest": null,
+              "chart_version": null,
+              "deploy_alias": "4",
+              "digest": null,
+              "display_version": "4",
+              "identity_key": "4@no_digest",
+              "selection_revision": "selection-4",
+              "service": "api",
+              "tracker_name": "应用",
+              "tracker_source_id": 4,
+              "version": "4"
+            },
+            {
+              "aliases": [
+                "7"
+              ],
+              "channel_name": "稳定",
+              "chart_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "chart_version": "7",
+              "deploy_alias": "7",
+              "digest": null,
+              "display_version": "7",
+              "identity_key": "7@no_digest",
+              "selection_revision": "selection-7",
+              "service": "网关",
+              "tracker_name": "应用",
+              "tracker_source_id": 7,
+              "version": "7"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "desired": {
+    "bindings": [
+      {
+        "channel_name": "稳定",
+        "service": "网关",
+        "tracker_source_id": 7
+      },
+      {
+        "channel_name": "stable",
+        "service": "api",
+        "tracker_source_id": 4
+      }
+    ],
+    "canonical_utf8": "[{\"channel_name\":\"stable\",\"chart_digest\":null,\"chart_version\":null,\"deploy_alias\":\"4\",\"identity_key\":\"4@no_digest\",\"service\":\"api\",\"tracker_name\":\"\\u5e94\\u7528\",\"tracker_source_id\":4},{\"channel_name\":\"\\u7a33\\u5b9a\",\"chart_digest\":\"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"chart_version\":\"7\",\"deploy_alias\":\"7\",\"identity_key\":\"7@no_digest\",\"service\":\"\\u7f51\\u5173\",\"tracker_name\":\"\\u5e94\\u7528\",\"tracker_source_id\":7}]",
+    "resolved_targets": [
+      {
+        "aliases": [
+          "4"
+        ],
+        "channel_name": "stable",
+        "chart_digest": null,
+        "chart_version": null,
+        "deploy_alias": "4",
+        "digest": null,
+        "display_version": "4",
+        "identity_key": "4@no_digest",
+        "selection_revision": "selection-4",
+        "service": "api",
+        "tracker_name": "应用",
+        "tracker_source_id": 4,
+        "version": "4"
+      },
+      {
+        "aliases": [
+          "7"
+        ],
+        "channel_name": "稳定",
+        "chart_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": "7",
+        "deploy_alias": "7",
+        "digest": null,
+        "display_version": "7",
+        "identity_key": "7@no_digest",
+        "selection_revision": "selection-7",
+        "service": "网关",
+        "tracker_name": "应用",
+        "tracker_source_id": 7,
+        "version": "7"
+      }
+    ],
+    "revision": "应用:bindings:d2f3431e1f23decf5ecc508d0eefae8f1ffb530a651c2190449ca60067bb55eb",
+    "sha256": "d2f3431e1f23decf5ecc508d0eefae8f1ffb530a651c2190449ca60067bb55eb"
+  },
+  "patterns": [
+    {
+      "accepted": true,
+      "matches": true,
+      "order": {
+        "family": "extracted",
+        "value": [
+          [
+            12
+          ],
+          10
+        ]
+      },
+      "pattern": "构建-(?<version>\\d+)-r(?<revision>\\d+)",
+      "tag": "构建-12-r10"
+    },
+    {
+      "accepted": true,
+      "matches": true,
+      "order": {
+        "family": "extracted",
+        "value": [
+          [
+            1
+          ],
+          2
+        ]
+      },
+      "pattern": "构建-(?<version>\\d+)-r(?<revision>\\d+)",
+      "tag": "构建-1-r2"
+    },
+    {
+      "accepted": true,
+      "matches": false,
+      "order": null,
+      "pattern": "构建-(?<version>\\d+)-r(?<revision>\\d+)",
+      "tag": "构建-1"
+    },
+    {
+      "accepted": true,
+      "matches": true,
+      "order": {
+        "family": "integer",
+        "value": [
+          0,
+          [
+            2,
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "pattern": "^v\\d{1,3}$",
+      "tag": "v2"
+    },
+    {
+      "accepted": true,
+      "matches": false,
+      "order": {
+        "family": "integer",
+        "value": [
+          0,
+          [
+            1234,
+            0,
+            0
+          ],
+          [
+            1,
+            0
+          ]
+        ]
+      },
+      "pattern": "^v\\d{1,3}$",
+      "tag": "v1234"
+    },
+    {
+      "accepted": false,
+      "error": "Channel pattern repetition bound is too large",
+      "pattern": "a{300}",
+      "tag": "a"
+    },
+    {
+      "accepted": false,
+      "error": "Invalid channel pattern length",
+      "pattern": "",
+      "tag": ""
+    },
+    {
+      "accepted": true,
+      "matches": true,
+      "order": null,
+      "pattern": "(a)\\1",
+      "tag": "aa"
+    },
+    {
+      "accepted": false,
+      "error": "unterminated character set",
+      "pattern": "[",
+      "tag": "x"
+    }
+  ],
+  "version": "1.1.19",
+  "versions": [
+    {
+      "comparison": -1,
+      "left": "v1.2.9",
+      "right": "release/1.2.10"
+    },
+    {
+      "comparison": 0,
+      "left": "1.2.3+build.1",
+      "right": "1.2.3+build.9"
+    },
+    {
+      "comparison": -1,
+      "left": "1.0.0-rc.2",
+      "right": "1.0.0-rc.10"
+    },
+    {
+      "comparison": -1,
+      "left": "2.0.0rc1",
+      "right": "2.0.0"
+    },
+    {
+      "comparison": 1,
+      "left": "1.0.post1",
+      "right": "1.0"
+    },
+    {
+      "comparison": 0,
+      "left": "v2",
+      "right": "2.0.0"
+    },
+    {
+      "comparison": null,
+      "left": "latest",
+      "right": "1"
+    },
+    {
+      "comparison": null,
+      "left": null,
+      "right": ""
+    },
+    {
+      "comparison": null,
+      "left": "1.0.0-01",
+      "right": "1.0.0"
+    }
+  ]
+}

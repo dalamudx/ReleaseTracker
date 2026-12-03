@@ -1,0 +1,32 @@
+{
+  "platform": "x86_64",
+  "image": "reg.aoodc.com/dalamudx/releasetracker@sha256:b834576a9c161312cc0d145013e1f1eaf2aa2f94178097583f2225c054dbbe87",
+  "image_bytes": 296249612,
+  "cpu_max": "100000 100000",
+  "memory_max": 536870912,
+  "tasks": {
+    "page_ms": {
+      "median": 4.152,
+      "max": 5.837,
+      "samples": 30
+    },
+    "claim_ms": {
+      "median": 1.905,
+      "max": 4.348,
+      "samples": 30
+    }
+  },
+  "lock": {
+    "artificial_hold_ms": 50,
+    "median_wait_ms": 54.007,
+    "samples": 8
+  },
+  "empty": {
+    "to_ready_ms": 11236.36,
+    "idle_rss_bytes": 109088768
+  },
+  "existing": {
+    "to_ready_ms": 8252.89,
+    "idle_rss_bytes": 109764608
+  }
+}

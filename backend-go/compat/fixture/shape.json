@@ -1,0 +1,19 @@
+{
+  "paired_keys": true,
+  "restored": {
+    "bindings": 1,
+    "pending_approvals": 0,
+    "sessions": 0,
+    "snapshots": 1,
+    "undelivered": 0
+  },
+  "shape_sha256": "ce9f731bdd3eef3d1a90d86391ed1bec6800427f799b2e1c14550ebfaedcb0b4",
+  "snapshot_decrypted": true,
+  "source": {
+    "bindings": 1,
+    "pending_approvals": 1,
+    "sessions": 1,
+    "snapshots": 1,
+    "undelivered": 1
+  }
+}
