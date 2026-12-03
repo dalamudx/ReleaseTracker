@@ -45,7 +45,6 @@ void i18n.use(initReactI18next).init({
     resources: {},
     lng: readInitialLanguage(),
     fallbackLng: 'zh',
-    showSupportNotice: false,
     interpolation: { escapeValue: false },
 })
 
