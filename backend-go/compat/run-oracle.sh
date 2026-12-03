@@ -44,6 +44,8 @@ elif [[ $1 == taskpage ]]; then
     (cd backend-go && CGO_ENABLED=0 go build -mod=readonly -o "$work/preview" ./cmd/releasetracker)
     "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" -v "$work/vectors:/vectors:Z" "$image" python /oracle.py preflight | diff - backend-go/compat/fixture/shape.json
     sqlite3 "$work/source/releases.db" < backend-go/compat/taskpage/seed.sql
+    "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" -v "$PWD/backend-go/compat/currentview/oracle.py:/seed-current.py:ro" "$image" python /seed-current.py --seed-copy > "$work/current-report.json"
+    diff <(jq -S .two_sources backend-go/compat/currentview/release.json) <(jq -S .two_sources "$work/current-report.json")
     for side in left right; do
         dir="$work/$side"
         cp "$work/source/"{releases.db,system-secrets.json} "$dir/"

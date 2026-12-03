@@ -3,6 +3,7 @@
 import asyncio
 import json
 import subprocess
+import sys
 from releasetracker.models import (
     AggregateTracker,
     TrackerSource,
@@ -21,17 +22,25 @@ from releasetracker.executor_scheduler_target_resolution import (
 
 async def run():
     path = database_path()
-    assert not path.exists()
-    subprocess.run(
-        ["/app/backend/scripts/docker-entrypoint.sh", "migrate"],
-        check=True,
-        capture_output=True,
-    )
+    if sys.argv[1:] == ["--seed-copy"]:
+        assert path.is_file()  # Only the private instance built by compat/fixture/oracle.py.
+    else:
+        assert not path.exists()
+        subprocess.run(
+            ["/app/backend/scripts/docker-entrypoint.sh", "migrate"],
+            check=True,
+            capture_output=True,
+        )
     keys = SystemKeyManager(system_secrets_path())
     await keys.initialize()
     store = SQLiteStorage(str(path), keys)
     try:
         await store.initialize()
+        if sys.argv[1:] == ["--seed-copy"]:
+            # The earlier relational preflight fixture deliberately omits source settings.
+            db = await store._get_connection()
+            await db.execute("UPDATE aggregate_tracker_sources SET source_config=? WHERE id=1 AND source_key='registry' AND source_config='{}'", (json.dumps({'image':'nginx','registry':'registry.invalid'}),))
+            await db.commit()
         tracker = await store.create_aggregate_tracker(
             AggregateTracker(
                 name="current-oracle",

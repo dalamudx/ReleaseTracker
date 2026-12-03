@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request, Response
 import uvicorn
 from releasetracker.main import configure_static_frontend, static_dir
 from releasetracker.paths import database_path, system_secrets_path
-from releasetracker.routers import auth, tasks
+from releasetracker.routers import auth, releases, tasks, trackers
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
 
@@ -21,11 +21,31 @@ original = sys.argv[1] == "left"
 
 class FrozenStorage(SQLiteStorage):
     async def _open_connection(self):
-        db = await aiosqlite.connect(
-            database_path().as_uri() + "?mode=ro&immutable=1", uri=True
-        )
-        db.row_factory = aiosqlite.Row
-        return db
+        # 1.1.19 reads issue a DELETE of blank tracker names. Exercise it without mutating the copy.
+        db = await aiosqlite.connect(":memory:")
+        try:
+            async with aiosqlite.connect(database_path().as_uri() + "?mode=ro&immutable=1", uri=True) as source:
+                await source.backup(db)
+            db.row_factory = aiosqlite.Row
+            self.open_reads.add(db)
+            close = db.close
+
+            async def counted_close():
+                if db in self.open_reads:
+                    self.closed_changes += db.total_changes
+                    self.open_reads.remove(db)
+                await close()
+
+            db.close = counted_close
+            return db
+        except BaseException:
+            await db.close()
+            raise
+
+    def __init__(self, *args):
+        super().__init__(*args)
+        self.open_reads = set()
+        self.closed_changes = 0
 
 
 @asynccontextmanager
@@ -80,6 +100,9 @@ app = FastAPI(lifespan=lifespan)
 
 @app.middleware("http")
 async def only_get(request, next_handler):
+    if original and request.method == "GET" and request.url.path == "/__test__/row-changes":
+        store = app.state.storage
+        return Response(str(store.closed_changes + sum(db.total_changes for db in store.open_reads)))
     if request.method != "GET":
         return Response(status_code=405)
     return await next_handler(request)
@@ -88,6 +111,8 @@ async def only_get(request, next_handler):
 if original:
     app.include_router(tasks.router)
     app.include_router(auth.router)
+    app.include_router(releases.router)
+    app.include_router(trackers.router)
 else:
 
     @app.get("/api/{path:path}")

@@ -83,9 +83,33 @@ async function main() {
       responses.push({ status: response.status(), headers, body });
       assert.ok(!JSON.stringify(body).includes('private-fixture-marker'));
     }
-    assert.deepEqual(effects, { 'GET fonts.googleapis.com/css2': 1 });
+    const dashboard = page.waitForResponse(r => new URL(r.url()).pathname === '/api/releases/latest');
+    await page.goto(origin + '/');
+    assert.equal((await dashboard).status(), 200);
+    await page.getByText('isolated-pair', {exact:true}).first().waitFor();
+    const latest = '/api/releases/latest';
+    const pair = '/api/trackers/isolated-pair/current';
+    const currentQueries = [pair, pair+'?channel=stable-right', '/api/trackers/current-oracle/current', '/api/trackers/synthetic/current', '/api/trackers/absent/current', pair+'?channel=absent', latest, latest+'?search=ISOLATED', latest+'?prerelease=yes', latest+'?limit=0', latest+'?prerelease=maybe&limit=foo', latest+'?include_history=false', latest+'?channel=stable-right', latest+'?tracker=absent', latest+'?tracker=isolated-pair&channel=absent', latest+'?tracker=isolated-pair&channel=stable-left', latest+'?tracker=isolated-pair&channel=stable-right'];
+    let matrix;
+    for(const p of currentQueries){
+      const resp = await ctx.request.get(origin+p);
+      const body = await resp.json();
+      if(p===pair){assert.equal(resp.status(),200); matrix=body.matrix.rows[0]; assert.deepEqual(matrix.channel_keys,['stable-left','stable-right']);}
+      if(p.endsWith('&channel=stable-right')){
+        const s=matrix.source_contributions.find(c=>c.source_key===`image-${side==='left'?'left':'right'}`);
+        assert.equal(body.length,1); assert.equal(body[0].digest,s.digest);assert.equal(body[0].identity_key,s.commit_sha);
+        assert.deepEqual(body[0].primary_source,{source_release_history_id:s.source_release_history_id,source_key:s.source_key,source_type:s.source_type});
+        // Compare the remaining fields byte-for-value. The divergent fields above are checked, not ignored.
+        body[0].digest=body[0].identity_key='<asserted-source-identity>';body[0].primary_source='<asserted-source>';
+      }
+      const headers=Object.entries(resp.headers()).filter(([key])=>contractHeaders.includes(key));
+      responses.push({status:resp.status(),headers,body});
+    }
+    if(side==='left') assert.equal(await (await ctx.request.get(origin+'/__test__/row-changes')).text(),'0');
+    assert.deepEqual(Object.keys(effects),['GET fonts.googleapis.com/css2']);
+    assert.ok([1,2].includes(effects['GET fonts.googleapis.com/css2']));
     fs.writeFileSync(path.join(dir, side + '.json'), JSON.stringify({ clock: '2000-01-01T00:00:00+00:00', responses, effects }));
-    console.log(`${side}: shipped SPA rendered and filtered tasks; ${queries.length} HTTP cases`);
+    console.log(`${side}: shipped SPA displayed tasks and current releases; ${queries.length} task and ${currentQueries.length} current HTTP cases`);
   } finally {
     if (browser) await browser.close();
     server.closeAllConnections();
