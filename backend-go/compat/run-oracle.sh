@@ -7,8 +7,8 @@ case ${1:-} in
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
-    fixture|preflight) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|templates|inventory|benchmark|fixture|preflight}' >&2; exit 2 ;;
+    fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -34,6 +34,22 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
+elif [[ $1 == taskpage ]]; then
+    mkdir -m 700 "$work/source" "$work/vectors" "$work/left" "$work/right"
+    (cd backend-go && CGO_ENABLED=0 go build -mod=readonly -o "$work/preview" ./cmd/releasetracker)
+    "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" -v "$work/vectors:/vectors:Z" "$image" python /oracle.py preflight | diff - backend-go/compat/fixture/shape.json
+    sqlite3 "$work/source/releases.db" < backend-go/compat/taskpage/seed.sql
+    for side in left right; do
+        dir="$work/$side"
+        cp "$work/source/"{releases.db,system-secrets.json} "$dir/"
+        (cd "$dir" && sha256sum -- * && stat --format '%n %s %y' -- *) > "$work/before"
+        "${run[@]}" -d -e GIN_MODE=release -v "$work/preview:/preview:ro" -v "$dir:/app/backend/data:ro,Z" -v "$work/vectors:/vectors:Z" -v "$PWD/backend-go/compat/taskpage/oracle.py:/probe.py:ro" "$image" python /probe.py "$side" >/dev/null
+        if ! timeout 80 node backend-go/compat/taskpage/browser.cjs "$work/vectors" "$side"; then "${p[@]}" logs oracle >&2; exit 1; fi
+        "${p[@]}" stop -t 5 oracle >/dev/null
+        "${p[@]}" rm oracle >/dev/null
+        (cd "$dir" && sha256sum -- * && stat --format '%n %s %y' -- *) | diff "$work/before" -
+    done
+    python -B backend-go/compat/differential/compare.py "$work/left/releases.db" "$work/right/releases.db" "$work/vectors/left.json" "$work/vectors/right.json"
 elif [[ $1 == preflight ]]; then
     mkdir "$work/source" "$work/cases" "$work/vectors"
     (cd backend-go && CGO_ENABLED=0 go build -mod=readonly -o "$work/preview" ./cmd/releasetracker)

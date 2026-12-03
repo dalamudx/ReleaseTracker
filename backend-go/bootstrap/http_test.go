@@ -36,7 +36,7 @@ func TestPreview(t *testing.T) {
 		method, path string
 		status       int
 		body         string
-	}{{"GET", "/api/health/live", 200, `{"status":"ok"}`}, {"GET", "/api/health/ready", 503, `{"status":"unavailable"}`}, {"GET", "/api/tasks", 404, "404 page not found"}, {"POST", "/api/tasks", 404, "404 page not found"}} {
+	}{{"GET", "/api/health/live", 200, `{"status":"ok"}`}, {"GET", "/api/health/ready", 503, `{"status":"unavailable"}`}, {"GET", "/api/tasks", 401, `{"detail":"Not authenticated"}`}, {"POST", "/api/tasks", 404, "404 page not found"}} {
 		req, err := http.NewRequest(tc.method, "http://"+listener.Addr().String()+tc.path, nil)
 		if err != nil {
 			t.Fatal(err)
