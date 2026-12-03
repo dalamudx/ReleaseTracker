@@ -1,0 +1,125 @@
+package sqlite
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
+)
+
+// snapshotRow is internal: config hashes, stored payload and inventory are not public DTO fields.
+type snapshotRow struct {
+	SourceID                            int64
+	Key, Name, State, Revision, Updated string
+	Reason                              *string
+	SourceKey, SourceType               string
+	Enabled                             bool
+	Payload                             map[string]any
+}
+
+var namedGroup = regexp.MustCompile(`\(\?<([A-Za-z_][\pL\pN_]*)>`)
+
+// The hash is over the normalized TrackerSource model, not the JSON text on disk.
+func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credential *string, raw string) (string, error) {
+	var cfg map[string]any
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil || cfg == nil {
+		return "", errors.New("invalid source config")
+	}
+	channels := []any{}
+	if value, ok := cfg["release_channels"]; ok {
+		var valid bool
+		channels, valid = value.([]any)
+		if !valid {
+			return "", errors.New("invalid release channels")
+		}
+		delete(cfg, "release_channels")
+	}
+	for _, raw := range channels {
+		c, ok := raw.(map[string]any)
+		if !ok {
+			return "", errors.New("invalid release channel")
+		}
+		k, ok := c["release_channel_key"].(string)
+		if !ok || strings.TrimSpace(k) == "" {
+			return "", errors.New("invalid channel key")
+		}
+		c["release_channel_key"] = strings.TrimSpace(k)
+		if _, ok := c["enabled"]; !ok {
+			c["enabled"] = true
+		}
+		for _, p := range []string{"include_pattern", "exclude_pattern"} {
+			if pattern, ok := c[p].(string); ok {
+				c[p] = namedGroup.ReplaceAllString(pattern, `(?P<${1}>`)
+			} else if c[p] != nil {
+				return "", errors.New("invalid channel pattern")
+			} else {
+				c[p] = nil
+			}
+		}
+		if _, ok := c["type"]; !ok {
+			c["type"] = nil
+		}
+	}
+	if kind == "container" {
+		for _, k := range []string{"published_at_mode", "metadata_credential_name", "version_format"} {
+			delete(cfg, k)
+		}
+	}
+	var cred any
+	if credential != nil {
+		cred = strings.TrimSpace(*credential)
+	}
+	return selection.Hash(map[string]any{"aggregate_tracker_id": tracker, "id": id, "source_key": strings.TrimSpace(key), "source_type": kind, "enabled": enabled, "credential_name": cred, "source_config": cfg, "source_rank": rank, "release_channels": channels})
+}
+
+// readSelections does not discard an observation when its write evidence has expired.
+func (p *Preview) readSelections(ctx context.Context, trackerID int64) ([]snapshotRow, error) {
+	rows, err := p.db.QueryContext(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config FROM tracker_channel_selections c JOIN aggregate_tracker_sources s ON s.id=c.tracker_source_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=c.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.tracker_source_id,c.channel_key`, trackerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := []snapshotRow{}
+	var previousID int64
+	var hash string
+	for rows.Next() {
+		var r snapshotRow
+		var evidence selection.Snapshot
+		var payload, inventory, origin, credential *string
+		var parent, rank int64
+		var cfg string
+		if err = rows.Scan(&r.SourceID, &r.Key, &r.Name, &evidence.State, &evidence.Reason, &evidence.Revision, &r.Updated, &evidence.Inventory, &evidence.ConfigHash, &payload, &inventory, &origin, &parent, &r.SourceKey, &r.SourceType, &r.Enabled, &credential, &rank, &cfg); err != nil {
+			return nil, err
+		}
+		if parent != trackerID {
+			return nil, errors.New("selection tracker mismatch")
+		}
+		if len(result) == 0 || previousID != r.SourceID {
+			hash, err = sourceHash(r.SourceID, parent, rank, r.SourceKey, r.SourceType, r.Enabled, credential, cfg)
+			if err != nil {
+				return nil, err
+			}
+			previousID = r.SourceID
+		}
+		if payload != nil && *payload != "" {
+			if err = json.Unmarshal([]byte(*payload), &r.Payload); err != nil || r.Payload == nil {
+				return nil, errors.New("invalid selection payload")
+			}
+		}
+		evidence.Key = r.Key
+		r.Revision = evidence.Revision
+		var generation string
+		if origin != nil {
+			generation = *origin
+		}
+		r.State, r.Reason, err = evidence.Status(hash, inventory, generation, r.Payload)
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, r)
+	}
+	return result, rows.Err()
+}

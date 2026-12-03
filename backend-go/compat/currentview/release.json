@@ -1,0 +1,151 @@
+{
+  "empty": {
+    "current_latest": null,
+    "deploy_alias": null,
+    "latest": [],
+    "proof": null,
+    "rows": [],
+    "selections": []
+  },
+  "inventory_mismatch": {
+    "current_latest": "1.2.3",
+    "deploy_alias": null,
+    "latest": [
+      "1.2.3"
+    ],
+    "proof": {
+      "config_hash": "95e23954f2791bab1d73e45a99c30849f25445c1026c3434c4347eb0fb347cf5",
+      "key": "stable",
+      "revision": "62fe0f4c9d219c0e5f8f2c71c1f5046660f166d226dfbe96567df03f739917eb",
+      "source": {
+        "aggregate_tracker_id": 1,
+        "credential_name": null,
+        "enabled": true,
+        "id": 1,
+        "release_channels": [
+          {
+            "enabled": true,
+            "exclude_pattern": null,
+            "include_pattern": null,
+            "name": "stable",
+            "release_channel_key": "stable",
+            "type": "release"
+          }
+        ],
+        "source_config": {
+          "image": "nginx",
+          "registry": "registry.invalid"
+        },
+        "source_key": "镜像🚀<&>",
+        "source_rank": 0,
+        "source_type": "container"
+      },
+      "state": "ready",
+      "target": {
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logical_version": null,
+        "tag_name": "1.2.3",
+        "version": "1.2.3"
+      }
+    },
+    "rows": [
+      "1.2.3"
+    ],
+    "selections": [
+      [
+        "pending",
+        "awaiting_check"
+      ]
+    ]
+  },
+  "ready": {
+    "current_latest": "1.2.3",
+    "deploy_alias": "1.2.3",
+    "latest": [
+      "1.2.3"
+    ],
+    "proof": {
+      "config_hash": "95e23954f2791bab1d73e45a99c30849f25445c1026c3434c4347eb0fb347cf5",
+      "key": "stable",
+      "revision": "62fe0f4c9d219c0e5f8f2c71c1f5046660f166d226dfbe96567df03f739917eb",
+      "source": {
+        "aggregate_tracker_id": 1,
+        "credential_name": null,
+        "enabled": true,
+        "id": 1,
+        "release_channels": [
+          {
+            "enabled": true,
+            "exclude_pattern": null,
+            "include_pattern": null,
+            "name": "stable",
+            "release_channel_key": "stable",
+            "type": "release"
+          }
+        ],
+        "source_config": {
+          "image": "nginx",
+          "registry": "registry.invalid"
+        },
+        "source_key": "镜像🚀<&>",
+        "source_rank": 0,
+        "source_type": "container"
+      },
+      "state": "ready",
+      "target": {
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "logical_version": null,
+        "tag_name": "1.2.3",
+        "version": "1.2.3"
+      }
+    },
+    "rows": [
+      "1.2.3"
+    ],
+    "selections": [
+      [
+        "ready",
+        null
+      ]
+    ]
+  },
+  "two_sources": {
+    "channels": {
+      "stable-left": {
+        "bound_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "executor_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "page_digest": [
+          "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "page_source": [
+          "image-left"
+        ]
+      },
+      "stable-right": {
+        "bound_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "executor_digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "page_digest": [
+          "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        ],
+        "page_source": [
+          "image-left"
+        ]
+      }
+    },
+    "matrix": [
+      {
+        "channel_keys": [
+          "stable-left",
+          "stable-right"
+        ],
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "selection_state": "ready",
+        "version": "1.2.3"
+      }
+    ]
+  }
+}
