@@ -1,6 +1,6 @@
 # Go backend rewrite
 
-Development branch: `feat/go-backend-rewrite`. The current code is the M0 compatibility harness, not a runnable Go replacement. No serving, scheduling, migration, or deployment entrypoint is enabled. See `openspec/changes/rewrite-backend-in-go/tasks.md` for the release gates.
+Development branch: `feat/go-backend-rewrite`. From `backend-go/`, run `go run ./cmd/releasetracker serve` for the M1 skeleton on `127.0.0.1:18080`. Only the two health routes are registered: live returns 200 and ready deliberately returns 503 until storage and key preflight are implemented. The server opens no database, starts no worker, performs no migration and cannot replace the Python service. See `openspec/changes/rewrite-backend-in-go/tasks.md` for release gates.
 
 - `compat/baseline/`: immutable Python 1.1.19 image, source and asset inventory, fresh install and restart check.
 - `compat/inventory/`: mounted endpoints, frontend calls, jobs, integrations and release commands with milestones.

@@ -17,6 +17,30 @@ permissions:
   contents: read
 
 jobs:
+  go-backend:
+    name: Go rewrite checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-go
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.10'
+          cache-dependency-path: |
+            backend-go/go.sum
+            backend-go/compat/templates/go.sum
+      - name: Check domain dependency boundary
+        run: |
+          go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./domain/... > "$RUNNER_TEMP/domain-packages"
+          if grep -Ev '^$|^github\.com/dalamudx/ReleaseTracker/backend-go/domain/' "$RUNNER_TEMP/domain-packages"; then exit 1; fi
+          go list -deps ./domain/... > "$RUNNER_TEMP/domain-imports"
+          if grep -Eq '^database/sql($|/)' "$RUNNER_TEMP/domain-imports"; then exit 1; fi
+      - run: CGO_ENABLED=0 go test -mod=readonly ./... && go vet -mod=readonly ./...
+      - run: go test -mod=readonly -race ./bootstrap ./repository/sqlite
+      - run: cd compat/templates && go test -mod=readonly ./... && go vet -mod=readonly ./...
+      - run: cd compat/differential && python3 -B -m unittest -v test_compare.py
   backend:
     name: Backend quality and tests
     runs-on: ubuntu-latest
