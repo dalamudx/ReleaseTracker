@@ -111,6 +111,32 @@ func TestPreviewAcceptsOnlyFrozenPairedCopy(t *testing.T) {
 	}
 }
 
+func TestSessionUsesPersistedAdminID(t *testing.T) {
+	dir, _ := fixture(t)
+	u := url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db")}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO users(id,username,email,password_hash,created_at) VALUES(9,'renamed','first@example.invalid','','2025-01-02T03:04:05+00:00'),(10,'admin','second@example.invalid','','2025-01-02T03:04:05+00:00');
+ INSERT INTO sessions(user_id,token_hash,expires_at,created_at) VALUES(9,'first','2030-01-02T03:04:05','2025-01-02T03:04:05'),(10,'second','2030-01-02T03:04:05','2025-01-02T03:04:05');
+ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.admin_user_id','9','2025-01-02');`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenPreview(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for hash, expected := range map[string]bool{"first": true, "second": false} {
+		s, err := p.Session(t.Context(), hash)
+		if err != nil || s == nil || s.Admin != expected || s.User.Created != "2025-01-02T03:04:05Z" {
+			t.Fatalf("%s: incorrect session mapping (%v)", hash, err)
+		}
+	}
+}
 func TestPreviewRejectsMissingFilesAndSidecars(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := OpenPreview(t.Context(), dir); !errors.Is(err, errFiles) {

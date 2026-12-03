@@ -7,6 +7,7 @@ toolchain go1.26.10
 require (
 	github.com/fernet/fernet-go v0.0.0-20240119011108-303da6aec611
 	github.com/gin-gonic/gin v1.12.0
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	modernc.org/sqlite v1.64.0
 )
 

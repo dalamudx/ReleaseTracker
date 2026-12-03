@@ -49,9 +49,10 @@ func supportedLayout(ctx context.Context, db *sql.DB) bool {
 }
 
 type Preview struct {
-	db    *sql.DB
-	dir   string
-	files [2]os.FileInfo
+	db        *sql.DB
+	jwtSecret string
+	dir       string
+	files     [2]os.FileInfo
 }
 
 func (p *Preview) Close() error { return p.db.Close() }
@@ -95,7 +96,7 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 	if err := p.checkFiles(); err != nil {
 		return nil, err
 	}
-	key, err := readKey(filepath.Join(dir, "system-secrets.json"))
+	key, jwt, err := readKey(filepath.Join(dir, "system-secrets.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +132,7 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 	if err = checkPair(ctx, db, key); err != nil {
 		return nil, err
 	}
+	p.jwtSecret = jwt
 	if err = p.Ready(ctx); err != nil {
 		return nil, err
 	}

@@ -4,6 +4,7 @@ import asyncio
 from contextlib import closing
 import hashlib
 import json
+from pathlib import Path
 import secrets
 import sqlite3
 import subprocess
@@ -47,7 +48,13 @@ async def populate():
         admin = await store.get_user_by_username("admin")
         password = secrets.token_urlsafe(32)
         await store.update_user_password(admin.id, pwd_context.hash(password))
-        await auth.login(LoginRequest(username="admin", password=password))
+        _, pair = await auth.login(LoginRequest(username="admin", password=password))
+        if sys.argv[1:] == ["preflight"]:
+            me = await auth.get_current_user(pair.access_token)
+            with (Path("/vectors") / "identity.json").open("x") as f:
+                json.dump(
+                    {"access": pair.access_token, "me": me.model_dump(mode="json")}, f
+                )
         notifier = await store.create_notifier(
             {
                 "name": "synthetic",

@@ -35,9 +35,9 @@ if [[ $1 == benchmark ]]; then
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
 elif [[ $1 == preflight ]]; then
-    mkdir "$work/source" "$work/cases"
+    mkdir "$work/source" "$work/cases" "$work/vectors"
     (cd backend-go && CGO_ENABLED=0 go build -mod=readonly -o "$work/preview" ./cmd/releasetracker)
-    "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" "$image" python /oracle.py | diff - backend-go/compat/fixture/shape.json
+    "${run[@]}" --rm -v "$work/source:/app/backend/data:Z" -v "$work/vectors:/vectors:Z" "$image" python /oracle.py preflight | diff - backend-go/compat/fixture/shape.json
     probe="$PWD/backend-go/compat/preflight/check.py:/check.py:ro"
     "${run[@]}" --rm -v "$probe" -v "$work/source:/app/backend/data:ro,Z" -v "$work/cases:/cases:Z" "$image" python -B /check.py prepare
     fingerprint() { (cd "$1" && stat --format '%n %s %y' -- * && sha256sum -- *); }
@@ -46,7 +46,7 @@ elif [[ $1 == preflight ]]; then
         opts=()
         if [[ $name == legacy_override ]]; then opts=(-e RELEASETRACKER_DB_PATH=/other/releases.db); fi
         fingerprint "$dir" > "$work/before"
-        "${run[@]}" -d "${opts[@]}" -e GIN_MODE=release -v "$probe" -v "$work/preview:/preview:ro" -v "$dir:/app/backend/data:ro,Z" "$image" /preview serve >/dev/null
+        "${run[@]}" -d "${opts[@]}" -e GIN_MODE=release -v "$work/vectors:/vectors:ro,Z" -v "$probe" -v "$work/preview:/preview:ro" -v "$dir:/app/backend/data:ro,Z" "$image" /preview serve >/dev/null
         reason=$("${p[@]}" exec oracle python -B /check.py "$name")
         "${p[@]}" stop -t 6 oracle >/dev/null
         test "$("${p[@]}" inspect --format '{{.State.ExitCode}}' oracle)" = 0

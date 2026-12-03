@@ -15,24 +15,24 @@ import (
 	"github.com/fernet/fernet-go"
 )
 
-func readKey(path string) (*fernet.Key, error) {
+func readKey(path string) (*fernet.Key, string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, errFiles
+		return nil, "", errFiles
 	}
 	var keys map[string]json.RawMessage
 	var jwt, encryption, pending string
 	if !utf8.Valid(raw) || json.Unmarshal(raw, &keys) != nil || json.Unmarshal(keys["jwt_secret"], &jwt) != nil || utf8.RuneCountInString(strings.TrimSpace(jwt)) < 32 || json.Unmarshal(keys["encryption_key"], &encryption) != nil {
-		return nil, errKeys
+		return nil, "", errKeys
 	}
 	if v, ok := keys["pending_encryption_key"]; ok && (json.Unmarshal(v, &pending) != nil || pending != "") {
-		return nil, errKeys
+		return nil, "", errKeys
 	}
 	b, err := base64.URLEncoding.DecodeString(strings.TrimSpace(encryption))
 	if err != nil || len(b) != 32 {
-		return nil, errKeys
+		return nil, "", errKeys
 	}
-	return (*fernet.Key)(b), nil
+	return (*fernet.Key)(b), strings.TrimSpace(jwt), nil
 }
 
 // Match the old key inventory. Only encrypted data is evidence; legacy plain strings aren't.

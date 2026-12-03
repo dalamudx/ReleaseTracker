@@ -8,7 +8,7 @@ import sqlite3
 import sys
 from time import monotonic, sleep
 from urllib.error import HTTPError, URLError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from cryptography.fernet import Fernet
 
@@ -18,6 +18,9 @@ KEYS = "system-secrets.json"
 CASES = {
     "paired": None,
     "restored": None,
+    "expired_session": None,
+    "inactive_user": None,
+    "reset_required": None,
     "missing_db": "preview_files_unavailable",
     "missing_keys": "preview_files_unavailable",
     "wrong_keys": "preview_key_pair_unverified",
@@ -52,6 +55,9 @@ def prepare():
         if name == "wal":
             (d / (DB + "-wal")).touch()
         sql = {
+            "expired_session": "UPDATE sessions SET expires_at='2000-01-01T00:00:00'",
+            "inactive_user": "UPDATE users SET status='inactive'",
+            "reset_required": "INSERT OR REPLACE INTO settings VALUES('system.admin_password_reset_required','true','now')",
             "missing_column": "ALTER TABLE credentials DROP COLUMN description",
             "unknown_migration": "INSERT INTO schema_migrations VALUES('99999999999999')",
             "missing_migration": "DELETE FROM schema_migrations WHERE version=(SELECT MIN(version) FROM schema_migrations)",
@@ -65,6 +71,53 @@ def prepare():
                 con.commit()
                 if name == "observation":
                     assert con.execute("PRAGMA foreign_key_check").fetchone() is None
+
+
+def identity_probe(name):
+    v = json.loads(Path("/vectors/identity.json").read_bytes())
+    token = v["access"]
+
+    def check(headers, code, expected):
+        request = Request("http://127.0.0.1:18080/api/auth/me", headers=headers)
+        try:
+            response = urlopen(request, timeout=2)
+        except HTTPError as e:
+            response = e
+        with response:
+            assert response.status == code and json.load(response) == expected, name
+            assert not response.headers.get("Set-Cookie")
+            if code == 401:
+                assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    check({}, 401, {"detail": "Not authenticated"})
+    errors = {
+        "expired_session": "Session expired",
+        "inactive_user": "Invalid token",
+        "reset_required": "Administrator password reset is required",
+        "restored": "Session expired or invalid",
+    }
+    if name in errors:
+        check({"Authorization": "Bearer " + token}, 401, {"detail": errors[name]})
+        return
+    check({"Authorization": "Bearer " + token}, 200, v["me"])
+    check({"Cookie": "releasetracker-access=" + token}, 200, v["me"])
+    check(
+        {
+            "Cookie": "__Host-releasetracker-access="
+            + token
+            + "; releasetracker-access=unused"
+        },
+        200,
+        v["me"],
+    )
+    check(
+        {
+            "Authorization": "Bearer not-a-valid-token",
+            "Cookie": "releasetracker-access=" + token,
+        },
+        401,
+        {"detail": "Invalid token"},
+    )
 
 
 def get(path):
@@ -90,6 +143,8 @@ def probe(name):
     assert get("ready") == (
         (503, {"status": "unavailable"}) if reason else (200, {"status": "ok"})
     ), name
+    if not reason:
+        identity_probe(name)
     print(reason or "")
 
 
