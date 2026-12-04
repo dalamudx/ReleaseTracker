@@ -1,0 +1,542 @@
+[
+  {
+    "auth": false,
+    "calls": [
+      {
+        "method": "GET",
+        "response": [
+          {
+            "body": "notes",
+            "html_url": "https://github.com/example/demo/releases/tag/v1.0",
+            "name": "Stable",
+            "prerelease": false,
+            "published_at": "2025-01-02T03:04:05Z",
+            "tag_name": "v1.0"
+          }
+        ],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/releases?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": {
+          "commit": {
+            "committer": {
+              "date": "2025-01-02T03:04:05Z"
+            },
+            "message": "message"
+          },
+          "sha": "abc"
+        },
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/commits/v1.0",
+        "variables": null
+      }
+    ],
+    "fallback": false,
+    "mode": "rest_first",
+    "rows": [
+      {
+        "body": "notes",
+        "commit_sha": "abc",
+        "name": "Stable",
+        "prerelease": false,
+        "published_at": "2025-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      }
+    ],
+    "scenario": "release"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "GET",
+        "response": [],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/releases?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": [
+          {
+            "commit": {
+              "sha": "abc",
+              "url": "https://api.github.com/repos/example/demo/commits/abc"
+            },
+            "name": "v1.0"
+          }
+        ],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/tags?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": {
+          "commit": {
+            "committer": {
+              "date": "2025-01-02T03:04:05Z"
+            },
+            "message": "message"
+          },
+          "sha": "abc"
+        },
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/commits/abc",
+        "variables": null
+      }
+    ],
+    "fallback": true,
+    "mode": "rest_first",
+    "rows": [
+      {
+        "body": "message",
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      }
+    ],
+    "scenario": "tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "GET",
+        "response": [],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/releases?per_page=10",
+        "variables": null
+      }
+    ],
+    "fallback": false,
+    "mode": "rest_first",
+    "rows": [],
+    "scenario": "empty"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "GET",
+        "response": [
+          {
+            "body": "notes",
+            "html_url": "https://github.com/example/demo/releases/tag/v1.0",
+            "name": "Stable",
+            "prerelease": true,
+            "published_at": "2025-01-02T03:04:05Z",
+            "tag_name": "v1.0"
+          }
+        ],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/releases?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": {
+          "commit": {
+            "committer": {
+              "date": "2025-01-02T03:04:05Z"
+            },
+            "message": "message"
+          },
+          "sha": "abc"
+        },
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/commits/v1.0",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": [
+          {
+            "commit": {
+              "sha": "abc",
+              "url": "https://api.github.com/repos/example/demo/commits/abc"
+            },
+            "name": "v1.0"
+          }
+        ],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/tags?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": {
+          "commit": {
+            "committer": {
+              "date": "2025-01-02T03:04:05Z"
+            },
+            "message": "message"
+          },
+          "sha": "abc"
+        },
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/commits/abc",
+        "variables": null
+      }
+    ],
+    "fallback": true,
+    "mode": "rest_first",
+    "rows": [
+      {
+        "body": "message",
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      }
+    ],
+    "scenario": "filtered"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "releases": {
+                "nodes": [
+                  {
+                    "description": null,
+                    "isPrerelease": false,
+                    "name": null,
+                    "publishedAt": "2025-01-02T03:04:05Z",
+                    "tagCommit": {
+                      "message": "notes",
+                      "oid": "abc"
+                    },
+                    "tagName": "v1.0",
+                    "url": "https://github.com/example/demo/releases/tag/v1.0"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      }
+    ],
+    "fallback": false,
+    "mode": "graphql_first",
+    "rows": [
+      {
+        "body": "notes",
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": "2025-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      }
+    ],
+    "scenario": "release"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "releases": {
+                "nodes": []
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      },
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "refs": {
+                "nodes": [
+                  {
+                    "name": "v1.0",
+                    "target": {
+                      "__typename": "Commit",
+                      "committedDate": "2025-01-02T03:04:05Z",
+                      "message": "message",
+                      "oid": "abc"
+                    }
+                  },
+                  {
+                    "name": "v2.0",
+                    "target": {
+                      "__typename": "Tag",
+                      "message": "annotation",
+                      "target": {
+                        "__typename": "Commit",
+                        "committedDate": "2025-01-02T03:04:05Z",
+                        "message": "message",
+                        "oid": "abc"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      }
+    ],
+    "fallback": true,
+    "mode": "graphql_first",
+    "rows": [
+      {
+        "body": "message",
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      },
+      {
+        "body": "annotation",
+        "commit_sha": "abc",
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v2.0",
+        "url": "https://github.com/example/demo/releases/tag/v2.0"
+      }
+    ],
+    "scenario": "tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "releases": {
+                "nodes": []
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      }
+    ],
+    "fallback": false,
+    "mode": "graphql_first",
+    "rows": [],
+    "scenario": "empty"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "releases": {
+                "nodes": [
+                  {
+                    "description": null,
+                    "isPrerelease": true,
+                    "name": null,
+                    "publishedAt": "2025-01-02T03:04:05Z",
+                    "tagCommit": {
+                      "message": "notes",
+                      "oid": "abc"
+                    },
+                    "tagName": "v1.0",
+                    "url": "https://github.com/example/demo/releases/tag/v1.0"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      },
+      {
+        "method": "POST",
+        "response": {
+          "data": {
+            "repository": {
+              "refs": {
+                "nodes": [
+                  {
+                    "name": "v1.0",
+                    "target": {
+                      "__typename": "Commit",
+                      "committedDate": "2025-01-02T03:04:05Z",
+                      "message": "message",
+                      "oid": "abc"
+                    }
+                  },
+                  {
+                    "name": "v2.0",
+                    "target": {
+                      "__typename": "Tag",
+                      "message": "annotation",
+                      "target": {
+                        "__typename": "Commit",
+                        "committedDate": "2025-01-02T03:04:05Z",
+                        "message": "message",
+                        "oid": "abc"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "status": 200,
+        "url": "https://api.github.com/graphql",
+        "variables": {
+          "limit": 10,
+          "name": "demo",
+          "owner": "example"
+        }
+      }
+    ],
+    "fallback": true,
+    "mode": "graphql_first",
+    "rows": [
+      {
+        "body": "message",
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      },
+      {
+        "body": "annotation",
+        "commit_sha": "abc",
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2025-01-02T03:04:05Z",
+        "tag_name": "v2.0",
+        "url": "https://github.com/example/demo/releases/tag/v2.0"
+      }
+    ],
+    "scenario": "filtered"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "method": "GET",
+        "response": [
+          {
+            "body": "notes",
+            "html_url": "https://github.com/example/demo/releases/tag/v1.0",
+            "name": "Stable",
+            "prerelease": false,
+            "published_at": "2025-01-02T03:04:05Z",
+            "tag_name": "v1.0"
+          }
+        ],
+        "status": 200,
+        "url": "https://api.github.com/repos/example/demo/releases?per_page=10",
+        "variables": null
+      },
+      {
+        "method": "GET",
+        "response": {
+          "commit": {
+            "committer": {
+              "date": "2025-01-02T03:04:05Z"
+            },
+            "message": "message"
+          },
+          "sha": "abc"
+        },
+        "status": 404,
+        "url": "https://api.github.com/repos/example/demo/commits/v1.0",
+        "variables": null
+      }
+    ],
+    "fallback": false,
+    "mode": "rest_first",
+    "rows": [
+      {
+        "body": "notes",
+        "commit_sha": null,
+        "name": "Stable",
+        "prerelease": false,
+        "published_at": "2025-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v1.0",
+        "url": "https://github.com/example/demo/releases/tag/v1.0"
+      }
+    ],
+    "scenario": "unknown_sha"
+  }
+]
