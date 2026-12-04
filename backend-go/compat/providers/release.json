@@ -1,0 +1,452 @@
+[
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[{\"tag_name\": \"v2.0\", \"released_at\": \"2024-01-02T03:04:05Z\", \"published_at\": \"2024-01-02T03:04:05Z\", \"target_commitish\": \"abc\", \"commit\": {\"id\": \"abc\"}}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitea",
+    "rows": [
+      {
+        "app_version": null,
+        "body": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": "2024-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v2.0",
+        "url": "https://source.example/sub/team/demo/releases/tag/v2.0",
+        "version": "v2.0"
+      }
+    ],
+    "scenario": "release"
+  },
+  {
+    "auth": false,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitea",
+    "rows": [],
+    "scenario": "empty"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "{}",
+        "method": "GET",
+        "status": 403,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      }
+    ],
+    "error": "ValueError",
+    "fallback": false,
+    "kind": "gitea",
+    "rows": null,
+    "scenario": "denied"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      },
+      {
+        "body": "[{\"name\": \"v1.0\", \"tag_name\": \"v1.0\", \"message\": \"annotated\", \"commit\": {\"sha\": \"abc\", \"id\": \"abc\", \"created\": \"2024-01-02T03:04:05Z\", \"authored_date\": \"2024-01-02T03:04:05Z\"}}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/tags?limit=1&page=1"
+      }
+    ],
+    "error": null,
+    "fallback": true,
+    "kind": "gitea",
+    "rows": [
+      {
+        "app_version": null,
+        "body": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2024-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://source.example/sub/team/demo/src/tag/v1.0",
+        "version": "v1.0"
+      }
+    ],
+    "scenario": "tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      },
+      {
+        "body": "[{\"name\": \"v1.0\", \"tag_name\": \"v1.0\", \"message\": \"annotated\", \"commit\": {\"sha\": \"abc\", \"id\": \"abc\", \"created\": \"2024-01-02T03:04:05Z\", \"authored_date\": \"2024-01-02T03:04:05Z\"}}]",
+        "method": "GET",
+        "status": 503,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/tags?limit=1&page=1"
+      }
+    ],
+    "error": null,
+    "fallback": true,
+    "kind": "gitea",
+    "rows": [],
+    "scenario": "failed_tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "{}",
+        "method": "GET",
+        "status": 403,
+        "url": "https://source.example/sub/api/v1/repos/team/demo/releases?limit=1&page=1"
+      }
+    ],
+    "error": "ValueError",
+    "fallback": true,
+    "kind": "gitea",
+    "rows": null,
+    "scenario": "denied_fallback"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[{\"tag_name\": \"v2.0\", \"released_at\": \"2024-01-02T03:04:05Z\", \"published_at\": \"2024-01-02T03:04:05Z\", \"target_commitish\": \"abc\", \"commit\": {\"id\": \"abc\"}}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitlab",
+    "rows": [
+      {
+        "app_version": null,
+        "body": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": "2024-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v2.0",
+        "url": "https://source.example/sub/group/sub/demo/-/releases/v2.0",
+        "version": "v2.0"
+      }
+    ],
+    "scenario": "release"
+  },
+  {
+    "auth": false,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitlab",
+    "rows": [],
+    "scenario": "empty"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "{}",
+        "method": "GET",
+        "status": 403,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      }
+    ],
+    "error": "HTTPStatusError",
+    "fallback": false,
+    "kind": "gitlab",
+    "rows": null,
+    "scenario": "denied"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      },
+      {
+        "body": "[{\"name\": \"v1.0\", \"tag_name\": \"v1.0\", \"message\": \"annotated\", \"commit\": {\"sha\": \"abc\", \"id\": \"abc\", \"created\": \"2024-01-02T03:04:05Z\", \"authored_date\": \"2024-01-02T03:04:05Z\"}}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/repository/tags?per_page=1&order_by=version"
+      }
+    ],
+    "error": null,
+    "fallback": true,
+    "kind": "gitlab",
+    "rows": [
+      {
+        "app_version": null,
+        "body": "annotated",
+        "chart_version": null,
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2024-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://source.example/sub/group/sub/demo/-/tags/v1.0",
+        "version": "v1.0"
+      }
+    ],
+    "scenario": "tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      },
+      {
+        "body": "[{\"name\": \"v1.0\", \"tag_name\": \"v1.0\", \"message\": \"annotated\", \"commit\": {\"sha\": \"abc\", \"id\": \"abc\", \"created\": \"2024-01-02T03:04:05Z\", \"authored_date\": \"2024-01-02T03:04:05Z\"}}]",
+        "method": "GET",
+        "status": 503,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/repository/tags?per_page=1&order_by=version"
+      }
+    ],
+    "error": "HTTPStatusError",
+    "fallback": true,
+    "kind": "gitlab",
+    "rows": null,
+    "scenario": "failed_tags"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "{}",
+        "method": "GET",
+        "status": 403,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      },
+      {
+        "body": "[{\"name\": \"v1.0\", \"tag_name\": \"v1.0\", \"message\": \"annotated\", \"commit\": {\"sha\": \"abc\", \"id\": \"abc\", \"created\": \"2024-01-02T03:04:05Z\", \"authored_date\": \"2024-01-02T03:04:05Z\"}}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/repository/tags?per_page=1&order_by=version"
+      }
+    ],
+    "error": null,
+    "fallback": true,
+    "kind": "gitlab",
+    "rows": [
+      {
+        "app_version": null,
+        "body": "annotated",
+        "chart_version": null,
+        "commit_sha": "abc",
+        "name": "v1.0",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2024-01-02T03:04:05Z",
+        "tag_name": "v1.0",
+        "url": "https://source.example/sub/group/sub/demo/-/tags/v1.0",
+        "version": "v1.0"
+      }
+    ],
+    "scenario": "denied_fallback"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[{\"tag_name\": \"v2.0\", \"released_at\": \"2024-01-02T03:04:05Z\", \"published_at\": \"2024-01-02T03:04:05Z\", \"target_commitish\": \"abc\"}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      },
+      {
+        "body": "{\"commit\": {\"id\": \"recovered\"}}",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/repository/tags/v2.0"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitlab",
+    "rows": [
+      {
+        "app_version": null,
+        "body": null,
+        "chart_version": null,
+        "commit_sha": "recovered",
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": "2024-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v2.0",
+        "url": "https://source.example/sub/group/sub/demo/-/releases/v2.0",
+        "version": "v2.0"
+      }
+    ],
+    "scenario": "enrich"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "[{\"tag_name\": \"v2.0\", \"released_at\": \"2024-01-02T03:04:05Z\", \"published_at\": \"2024-01-02T03:04:05Z\", \"target_commitish\": \"abc\"}]",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/releases?per_page=1"
+      },
+      {
+        "body": "{}",
+        "method": "GET",
+        "status": 404,
+        "url": "https://source.example/sub/api/v4/projects/group%2Fsub%2Fdemo/repository/tags/v2.0"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "gitlab",
+    "rows": [
+      {
+        "app_version": null,
+        "body": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "name": "v2.0",
+        "prerelease": false,
+        "published_at": "2024-01-02T03:04:05Z",
+        "published_at_source": "upstream_release",
+        "source_created_at": null,
+        "tag_name": "v2.0",
+        "url": "https://source.example/sub/group/sub/demo/-/releases/v2.0",
+        "version": "v2.0"
+      }
+    ],
+    "scenario": "missing_commit"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "entries:\n  demo:\n    - version: \"1.2.3\"\n      appVersion: \"9.0\"\n    - version: \"2.0.0\"\n      appVersion: \"1.0\"\n      digest: abc\n      created: \"2024-01-02T03:04:05Z\"\n",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/index.yaml"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "helm",
+    "rows": [
+      {
+        "app_version": "1.0",
+        "body": null,
+        "chart_version": "2.0.0",
+        "commit_sha": "abc",
+        "name": "demo",
+        "prerelease": false,
+        "published_at": null,
+        "published_at_source": null,
+        "source_created_at": "2024-01-02T03:04:05Z",
+        "tag_name": "2.0.0",
+        "url": "https://source.example/sub",
+        "version": "1.0"
+      }
+    ],
+    "scenario": "release"
+  },
+  {
+    "auth": false,
+    "calls": [
+      {
+        "body": "entries: {}",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/index.yaml"
+      }
+    ],
+    "error": null,
+    "fallback": false,
+    "kind": "helm",
+    "rows": [],
+    "scenario": "empty"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "entries:\n  demo:\n    - version: \"1.2.3\"\n      appVersion: \"9.0\"\n    - version: \"2.0.0\"\n      appVersion: \"1.0\"\n      digest: abc\n      created: \"2024-01-02T03:04:05Z\"\n",
+        "method": "GET",
+        "status": 403,
+        "url": "https://source.example/sub/index.yaml"
+      }
+    ],
+    "error": "HTTPStatusError",
+    "fallback": false,
+    "kind": "helm",
+    "rows": null,
+    "scenario": "denied"
+  },
+  {
+    "auth": true,
+    "calls": [
+      {
+        "body": "entries:\n  demo:\n    - version: \"1.2.3\"\n      appVersion: \"9.0\"\n    - version: \"2.0.0\"\n      appVersion: \"1.0\"\n      digest: abc\n      created: 2024-01-02T03:04:05Z\n",
+        "method": "GET",
+        "status": 200,
+        "url": "https://source.example/sub/index.yaml"
+      }
+    ],
+    "error": "TypeError",
+    "fallback": false,
+    "kind": "helm",
+    "rows": null,
+    "scenario": "unquoted"
+  }
+]

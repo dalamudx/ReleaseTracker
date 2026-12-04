@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/fernet/fernet-go"
 )
@@ -102,5 +103,35 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 	execQueue(t, q, `UPDATE aggregate_trackers SET enabled=0 WHERE id=71`)
 	if _, err = q.DiscoverySource(ctx, 11); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatal("disabled tracker returned source input")
+	}
+}
+
+func TestConfiguredProviderRoutes(t *testing.T) {
+	q, _ := newTestQueue(t)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'configured','now','now')`)
+	for _, c := range []struct{ kind, config, host, path, header, auth string }{
+		{"gitlab", `{"project":"group/sub/demo"}`, "gitlab.com", "/api/v4/projects/group%2Fsub%2Fdemo/releases", "PRIVATE-TOKEN", "synthetic credential"},
+		{"gitea", `{"repo":"group/demo","instance":"https://forge.example/git/"}`, "forge.example", "/git/api/v1/repos/group/demo/releases", "Authorization", "token synthetic credential"},
+		{"helm", `{"repo":"https://helm.example/charts/","chart":"demo"}`, "helm.example", "/charts/index.yaml", "Authorization", "Bearer synthetic credential"},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,credential_name,source_config,created_at,updated_at) VALUES(17,71,?,?,'synthetic',?,'now','now')`, c.kind, c.kind, c.config)
+			s, err := q.DiscoverySource(t.Context(), 17)
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			rows, err := source.FetchReleases(t.Context(), s, discoveryTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.URL.Host != c.host || r.URL.EscapedPath() != c.path || r.Header.Get(c.header) != c.auth {
+					t.Fatal("wrong configured endpoint or credential")
+				}
+				return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("sensitive body"))}, nil
+			}), func(discovery.Release) bool { return true })
+			if calls != 1 || rows != nil || err == nil || err.Error() != "upstream_http_403" {
+				t.Fatal("denied scan returned evidence or private error", calls)
+			}
+			execQueue(t, q, `DELETE FROM aggregate_tracker_sources WHERE id=17`)
+		})
 	}
 }

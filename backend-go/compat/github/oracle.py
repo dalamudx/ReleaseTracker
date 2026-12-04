@@ -10,7 +10,7 @@ from releasetracker.trackers.github import GitHubTracker
 DATE = "2025-01-02T03:04:05Z"
 URL = "https://github.com/example/demo/releases/tag/v1.0"
 COMMIT = "https://api.github.com/repos/example/demo/commits/abc"
-FIELDS = {"name", "tag_name", "url", "prerelease", "body", "commit_sha", "published_at", "published_at_source", "source_created_at"}
+FIELDS = {"name", "tag_name", "version", "app_version", "chart_version", "url", "prerelease", "body", "commit_sha", "published_at", "published_at_source", "source_created_at"}
 
 
 async def run(mode, scenario):

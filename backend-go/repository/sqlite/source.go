@@ -28,13 +28,14 @@ func (q *Queue) DiscoverySource(ctx context.Context, id int64) (discovery.Source
 	}
 	s.Timeout = time.Duration(seconds) * time.Second
 	var options struct {
-		Repo, Registry, Image string
-		Mode                  string `json:"fetch_mode"`
+		Repo, Instance, Project, Chart, Registry, Image string
+		Mode                                            string `json:"fetch_mode"`
 	}
 	if json.Unmarshal([]byte(config), &options) != nil {
 		return discovery.Source{}, errors.New("invalid_source_config")
 	}
 	s.Repo, s.Registry, s.Image = options.Repo, options.Registry, options.Image
+	s.Instance, s.Project, s.Chart = options.Instance, options.Project, options.Chart
 	if options.Mode != "" {
 		s.Mode = options.Mode
 	}

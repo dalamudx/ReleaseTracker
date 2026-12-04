@@ -11,23 +11,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
 )
 
 const githubAPI = "https://api.github.com"
-const githubBodyLimit = 32 << 20
+const sourceBodyLimit = 32 << 20
 
-// GitHubRelease holds upstream evidence, not local observation times or channel selection.
-type GitHubRelease struct {
-	Name            string     `json:"name"`
-	Tag             string     `json:"tag_name"`
-	URL             string     `json:"url"`
-	Prerelease      bool       `json:"prerelease"`
-	Body            *string    `json:"body"`
-	Commit          *string    `json:"commit_sha"`
-	Published       *time.Time `json:"published_at"`
-	PublishedSource *string    `json:"published_at_source"`
-	SourceCreated   *time.Time `json:"source_created_at"`
-}
+type GitHubRelease = discovery.Release
 
 type GitHub struct {
 	Repo, Mode, Token string
@@ -80,8 +71,8 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return errors.New("upstream_http_" + strconv.Itoa(resp.StatusCode))
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, githubBodyLimit+1))
-	if err != nil || len(raw) > githubBodyLimit || json.Unmarshal(raw, out) != nil {
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
+	if err != nil || len(raw) > sourceBodyLimit || json.Unmarshal(raw, out) != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
@@ -110,10 +101,10 @@ func release(tag, name, link string, pre bool, body *string, published string) G
 		name = tag
 	}
 	source := "upstream_release"
-	return GitHubRelease{Name: name, Tag: tag, URL: link, Prerelease: pre, Body: body, Published: sourceDate(published), PublishedSource: &source}
+	return GitHubRelease{Name: name, Tag: tag, Version: tag, URL: link, Prerelease: pre, Body: body, Published: sourceDate(published), PublishedSource: &source}
 }
 func (g GitHub) tag(tag string, sha *string, body, date string) GitHubRelease {
-	return GitHubRelease{Name: tag, Tag: tag, URL: "https://github.com/" + g.Repo + "/releases/tag/" + tag, Body: &body, Commit: sha, SourceCreated: sourceDate(date)}
+	return GitHubRelease{Name: tag, Tag: tag, Version: tag, URL: "https://github.com/" + g.Repo + "/releases/tag/" + tag, Body: &body, Commit: sha, SourceCreated: sourceDate(date)}
 }
 
 // Fetch applies the caller's channel predicate before deciding whether tags are needed.
