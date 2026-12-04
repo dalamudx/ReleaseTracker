@@ -72,7 +72,15 @@ type channelColumn struct {
 	ruleErr *channelrule.Error
 }
 
-func (p *Preview) columns(ctx context.Context, id int64) ([]channelColumn, error) {
+// Read the same projection from a frozen preview or the caller's immediate transaction.
+type projectionReader struct {
+	db interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}
+}
+
+func (p projectionReader) columns(ctx context.Context, id int64) ([]channelColumn, error) {
 	rows, e := p.db.QueryContext(ctx, `SELECT id,source_config FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND enabled=1 ORDER BY source_rank,id`, id)
 	if e != nil {
 		return nil, e
@@ -128,7 +136,7 @@ func snapshotAuditReference(ctx context.Context, query func(context.Context, str
 	}
 	return source, history, key, err
 }
-func (p *Preview) observation(ctx context.Context, id int64, r snapshotRow) (observation, error) {
+func (p projectionReader) observation(ctx context.Context, id int64, r snapshotRow) (observation, error) {
 	v := pick(r.Payload, publicPayload)
 	for _, x := range v {
 		switch x.(type) {
@@ -277,7 +285,7 @@ type projection struct {
 	runtimeSource    int64
 }
 
-func (p *Preview) projection(ctx context.Context, name string) (projection, error) {
+func (p projectionReader) projection(ctx context.Context, name string) (projection, error) {
 	var id int64
 	var proj projection
 	e := p.db.QueryRowContext(ctx, `SELECT t.id,s.last_check,s.error,COALESCE(t.primary_changelog_source_id,(SELECT a.id FROM aggregate_tracker_sources a WHERE a.aggregate_tracker_id=t.id ORDER BY a.enabled DESC,a.source_rank,a.id LIMIT 1),0) FROM aggregate_trackers t LEFT JOIN tracker_status s ON s.name=t.name WHERE t.name=?`, name).Scan(&id, &proj.lastCheck, &proj.issue, &proj.runtimeSource)
@@ -291,7 +299,7 @@ func (p *Preview) projection(ctx context.Context, name string) (projection, erro
 	if e != nil {
 		return proj, e
 	}
-	ss, e := p.readSelections(ctx, id)
+	ss, e := loadSelections(ctx, id, p.db.QueryContext)
 	if e != nil {
 		return proj, e
 	}
@@ -408,7 +416,7 @@ func (proj projection) winner(gs []displayGroup) (*observation, error) {
 	return bestObservation(winners, nil, false)
 }
 func (p *Preview) Current(ctx context.Context, name string, channel *string) (fields, error) {
-	proj, e := p.projection(ctx, name)
+	proj, e := (projectionReader{p.db}).projection(ctx, name)
 	if e != nil {
 		return nil, e
 	}
@@ -474,7 +482,7 @@ func (p *Preview) Latest(ctx context.Context, f currentview.Filter) ([]fields, e
 	}
 	out := []fields{}
 	for _, name := range names {
-		proj, e := p.projection(ctx, name)
+		proj, e := (projectionReader{p.db}).projection(ctx, name)
 		if errors.Is(e, currentview.ErrTrackerNotFound) {
 			continue
 		}

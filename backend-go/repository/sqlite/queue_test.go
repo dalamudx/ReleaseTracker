@@ -202,13 +202,23 @@ func TestQueueSupersedeCancelAndRollback(t *testing.T) {
 	eqQuery(t, q, "0", `SELECT COUNT(*) FROM tasks WHERE payload LIKE '%rollback%'`)
 }
 
+// Replay persisted pre-upgrade work for lease/reconciliation tests, not new deploy requests.
+func seedQueuedDeploy(t *testing.T, q *Queue, resource, payload string, at time.Time) int64 {
+	t.Helper()
+	var id int64
+	stamp := epoch(at)
+	if err := q.db.QueryRow(`INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,max_retries,due_at,created_at,updated_at) VALUES('deploy',?,?,'test',?,0,?,?,?) RETURNING id`, resource, "deploy:"+resource, payload, stamp, stamp, stamp).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
 func TestQueueClaimFencesAndNeutralDeferral(t *testing.T) {
 	q, _ := newTestQueue(t)
 	now := time.Unix(100, 0)
 	q.now = func() time.Time { return now }
 	ctx := t.Context()
 	key := func(c string) string { return "deployment-mutations:engine:" + strings.Repeat(c, 64) }
-	first := addWork(t, q, taskReq("deploy", key("a"), `{"executor_id":1}`), now)
+	first := seedQueuedDeploy(t, q, key("a"), `{"executor_id":1}`, now)
 	same := addWork(t, q, taskReq("recover", key("b"), `{"executor_id":1}`), now)
 	other := addWork(t, q, taskReq("recover", key("b"), `{"executor_id":2}`), now)
 	c := take(t, q, "deploy", 2, first)
@@ -228,7 +238,7 @@ func TestQueueClaimFencesAndNeutralDeferral(t *testing.T) {
 		t.Fatal(n, e)
 	}
 	eqQuery(t, q, "needs_attention", `SELECT state FROM tasks WHERE id=?`, first)
-	second := addWork(t, q, taskReq("deploy", key("a"), `{"executor_id":3}`), now)
+	second := seedQueuedDeploy(t, q, key("a"), `{"executor_id":3}`, now)
 	take(t, q, "deploy", 2, 0)
 	repair := take(t, q, "recover", 2, same)
 	if ok, e := q.Finish(ctx, *repair, Completion{State: "succeeded"}); !ok || e != nil {
@@ -359,7 +369,7 @@ func TestQueueRulesAndAdmission(t *testing.T) {
 	q, _ := newTestQueue(t)
 	now := time.Now()
 	for i, s := range []string{`{"manual":true,"selection_revision":6}`, `{"manual":true,"selection_revision":7}`, `{"executor_id":3,"desired_revision":"gone"}`} {
-		addWork(t, q, taskReq("deploy", fmt.Sprint(i), s), now)
+		seedQueuedDeploy(t, q, fmt.Sprint(i), s, now)
 	}
 	if n, e := q.SupersedeObsolete(t.Context(), 7, now); n != 2 || e != nil {
 		t.Fatal(n, e)

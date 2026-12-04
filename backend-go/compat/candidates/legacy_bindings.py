@@ -2,23 +2,24 @@
 
 import asyncio
 import json
+import secrets
 import shutil
 from pathlib import Path
-
-import secrets
 from types import SimpleNamespace
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
-from releasetracker.models import LoginRequest
+from releasetracker.config import ExecutorConfig
+from releasetracker.executor_scheduler import ExecutorScheduler
+from releasetracker.executor_trigger import enqueue_executor_binding_targets
+from releasetracker.models import AggregateTracker, LoginRequest, Release, TrackerSource
+from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.routers.executors import router
 from releasetracker.services.auth import AuthService, pwd_context
-from releasetracker.config import ExecutorConfig
-from releasetracker.executor_trigger import enqueue_executor_binding_targets
-from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.services.deploy_tasks import DeployTasks
 from releasetracker.services.deployment_targets import resolve_deployment_targets
 from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage import sqlite_selection
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
@@ -106,6 +107,7 @@ async def run():
                 request = await run_manual(store, keys, eid)
                 task = await store.tasks.get(request["task_id"])
                 assert task["state"] == "queued"
+                manual_eid = eid
                 manual_request = task["payload"]["targets"]
                 assert manual_request == manual
             results.append(
@@ -135,6 +137,124 @@ async def run():
         )
         assert by_name["explicit"]["queued"][0]["target"] == image_b
         assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
+        for phase in ("conflict", "single", "shared"):
+            if phase == "single":
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET enabled=0 WHERE id IN (11,12)"
+                )
+                await db.commit()
+            if phase == "shared":
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET enabled=1 WHERE id IN (11,12)"
+                )
+                tracker = await store.get_aggregate_tracker("scope")
+                release = Release(
+                    tracker_name="scope",
+                    tracker_type="container",
+                    name="1.0",
+                    version="1.0",
+                    tag_name="1.0",
+                    url="",
+                    commit_sha=image_a[1],
+                    artifact_digest=image_a[1],
+                )
+                for source in tracker.sources:
+                    if source.id in (11, 12):
+                        await sqlite_selection.save_candidates(
+                            store, source, [release], listed_tags=["1.0"]
+                        )
+                await sqlite_selection.refresh_selections(store, tracker)
+            response = await run_manual(store, keys, manual_eid)
+            task = await store.tasks.get(response["task_id"])
+            assert task["payload"]["targets"][0]["target"] == image_a
+            assert task["payload"]["targets"][0]["source_id"] is None
+            out = database_path().parent / phase
+            out.mkdir()
+            shutil.copyfile(system_secrets_path(), out / "system-secrets.json")
+            await db.commit()
+            await db.execute("VACUUM INTO ?", (str(out / "releases.db"),))
+            if phase == "conflict":
+                await db.execute(
+                    "UPDATE executors SET tracker_source_id=11,channel_name='stable' WHERE id=?",
+                    (manual_eid,),
+                )
+                await db.commit()
+                response = await run_manual(store, keys, manual_eid)
+                rebound = await store.tasks.get(response["task_id"])
+                assert rebound["payload"]["targets"][0]["target"] == image_b
+                assert (
+                    rebound["payload"]["config_identity"]
+                    != task["payload"]["config_identity"]
+                )
+                (out / "rebound.json").write_text(json.dumps(rebound["payload"]))
+                await db.execute(
+                    "UPDATE executors SET tracker_source_id=NULL,channel_name=NULL WHERE id=?",
+                    (manual_eid,),
+                )
+                await db.commit()
+        git = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="git-only",
+                sources=[
+                    TrackerSource(
+                        source_key="git",
+                        source_type="github",
+                        source_config={"repo": "offline/example"},
+                    )
+                ],
+            )
+        )
+        version = "2.3.4"
+        await sqlite_selection.save_candidates(
+            store,
+            git.sources[0],
+            [
+                Release(
+                    tracker_name="git-only",
+                    tracker_type="github",
+                    name=version,
+                    version=version,
+                    tag_name=version,
+                    url="",
+                    commit_sha="a" * 40,
+                )
+            ],
+        )
+        await sqlite_selection.refresh_selections(store, git)
+        ex = await store.save_executor_config(
+            ExecutorConfig(
+                name="git-only",
+                runtime_type="docker",
+                runtime_connection_id=1,
+                tracker_name="git-only",
+                channel_name=None,
+                update_mode="manual",
+                target_ref={"mode": "container", "container_name": "isolated"},
+            )
+        )
+        req = await run_manual(store, keys, ex)
+        task = await store.tasks.get(req["task_id"])
+        assert task["state"] == "queued"
+        assert task["payload"]["targets"][0]["target"] == [version, None]
+        # Exercise the released pre-adapter guard, not a real engine or a claimed task.
+        await db.execute("UPDATE runtime_connections SET enabled=1 WHERE id=1")
+        await db.commit()
+        scheduler = ExecutorScheduler(store)
+
+        def no_adapter(*args, **kwargs):
+            raise AssertionError("an unbound executor must not reach its runtime")
+
+        scheduler._get_adapter = no_adapter
+        for eid in (ex, manual_eid):
+            config = await store.get_executor_config(eid)
+            outcome = await scheduler._execute_executor(config, manual=True)
+            assert (outcome.status, outcome.message) == (
+                "failed",
+                "tracker source binding missing",
+            ), outcome
+        results.append(
+            {"name": "git-only", "manual_request": task["payload"]["targets"]}
+        )
         print(json.dumps(results, indent=2, sort_keys=True))
     finally:
         await store.close()

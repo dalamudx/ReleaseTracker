@@ -211,14 +211,7 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	}
 	queueTargets := make([]fields, len(targets))
 	for i, t := range targets {
-		v := pick(t, "tracker_name chart_version chart_digest")
-		v["channel"] = t["channel_name"]
-		v["source_id"] = t["tracker_source_id"]
-		v["target"] = []any{t["deploy_alias"], t["digest"]}
-		if r := str(t["selection_revision"]); r != "" {
-			v["selection_revision"] = r
-		}
-		queueTargets[i] = v
+		queueTargets[i] = queueBindingTarget(t)
 		if !sameBindingJSON(pick(desired.Targets[i], bindingCoordinates+" selection_revision digest"), pick(t, bindingCoordinates+" selection_revision digest")) {
 			return errStaleDesired
 		}
@@ -229,6 +222,16 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	return nil
 }
 
+func queueBindingTarget(t fields) fields {
+	v := pick(t, "tracker_name chart_version chart_digest")
+	v["channel"] = t["channel_name"]
+	v["source_id"] = t["tracker_source_id"]
+	v["target"] = []any{t["deploy_alias"], t["digest"]}
+	if r := str(t["selection_revision"]); r != "" {
+		v["selection_revision"] = r
+	}
+	return v
+}
 func sameBindingJSON(a, b any) bool {
 	x, e := json.Marshal(a)
 	if e != nil {

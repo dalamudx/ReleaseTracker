@@ -96,6 +96,14 @@ func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (
 	var id int64
 	e = q.transaction(ctx, func(tx *sql.Tx) error {
 		automaticDeploy := in.Kind == "deploy" && in.TriggerMode == "automatic"
+		if in.Kind == "deploy" && !automaticDeploy {
+			if in.TriggerMode != "manual" {
+				return errors.New("invalid deployment trigger")
+			}
+			if err := verifyLegacyManual(ctx, tx, fields); err != nil {
+				return err
+			}
+		}
 		if automaticDeploy {
 			if err := verifyAutomaticTargets(ctx, tx, fields); err != nil {
 				return err
@@ -106,7 +114,7 @@ func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (
 			e := tx.QueryRowContext(ctx, `SELECT t.id,t.state,t.payload FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state, &priorPayload)
 			switch {
 			case e == nil && state != "superseded":
-				if automaticDeploy && priorPayload != payload {
+				if in.Kind == "deploy" && priorPayload != payload {
 					return errStaleDesired
 				}
 				if in.SupersedePending && (state == "queued" || state == "retry_wait" || state == "running") {

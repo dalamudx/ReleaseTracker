@@ -7,7 +7,7 @@ import (
 )
 
 // Read only the columns named by internal SQL; all dynamic selectors are bound values.
-func (p *Preview) readFields(ctx context.Context, query string, args ...any) ([]fields, error) {
+func (p projectionReader) readFields(ctx context.Context, query string, args ...any) ([]fields, error) {
 	rs, e := p.db.QueryContext(ctx, query, args...)
 	if e != nil {
 		return nil, e
@@ -71,7 +71,7 @@ func legacyChannel(gs []displayGroup, col channelColumn, bound bool) (*observati
 	col.Type = nil
 	return bestObservation(eligible, &col, true)
 }
-func (p *Preview) legacyGroups(ctx context.Context, id int64, proj projection) ([]displayGroup, error) {
+func (p projectionReader) legacyGroups(ctx context.Context, id int64, proj projection) ([]displayGroup, error) {
 	rows, e := p.readFields(ctx, `SELECT c.tracker_release_history_id,c.identity_key,c.version,c.digest,c.published_at,c.name,c.tag_name,c.prerelease,c.url,c.changelog_url,c.body,c.projected_at,s.id AS sid,s.source_key,s.source_type,h.id AS source_release_history_id,h.commit_sha,json_extract(h.raw_payload,'$.channel_name') AS channel_name,json_extract(h.raw_payload,'$.chartVersion') AS chart_version,json_extract(h.raw_payload,'$.appVersion') AS app_version FROM tracker_current_releases c JOIN tracker_release_history t ON t.id=c.tracker_release_history_id JOIN source_release_history h ON h.id=t.primary_source_release_history_id JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.published_at DESC,c.id DESC`, id)
 	if e != nil {
 		return nil, e
@@ -127,7 +127,7 @@ func (p *Preview) legacyGroups(ctx context.Context, id int64, proj projection) (
 	}
 	return gs, nil
 }
-func (p *Preview) historyContributions(ctx context.Context, hid any) ([]observation, error) {
+func (p projectionReader) historyContributions(ctx context.Context, hid any) ([]observation, error) {
 	rows, e := p.readFields(ctx, `SELECT s.id AS sid,s.source_key,h.id AS source_release_history_id,h.source_type,x.contribution_kind,h.version,h.tag_name,h.published_at,h.url,h.changelog_url,h.prerelease,h.body,h.digest,h.raw_payload,h.first_observed_at FROM tracker_release_history_sources x JOIN tracker_release_history t ON t.id=x.tracker_release_history_id JOIN source_release_history h ON h.id=x.source_release_history_id JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id AND s.aggregate_tracker_id=t.aggregate_tracker_id WHERE t.id=? ORDER BY CASE WHEN x.contribution_kind='primary' THEN 0 ELSE 1 END,h.published_at DESC,h.id DESC`, hid)
 	if e != nil {
 		return nil, e
