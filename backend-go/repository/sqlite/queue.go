@@ -75,26 +75,35 @@ type EnqueueRequest struct {
 
 // Enqueue compares Python's exact sorted payload bytes, not just the business dedupe key.
 func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (int64, error) {
-	if (in.Kind != "fetch" && in.Kind != "deploy" && in.Kind != "recover") || in.TriggerMode == "" || in.DedupeKey == "" || in.ResourceKey == "" || !json.Valid(in.Payload) {
-		return 0, errors.New("invalid task")
-	}
-	var fields map[string]any
-	dec := json.NewDecoder(strings.NewReader(string(in.Payload)))
-	dec.UseNumber()
-	if e := dec.Decode(&fields); e != nil || fields == nil {
-		return 0, errors.New("invalid task payload")
-	}
-	payload, e := legacyjson.Sorted(fields, true)
-	if e != nil {
-		return 0, e
-	}
-	stamp := epoch(now)
-	due := stamp
-	if in.DueAt != nil {
-		due = epoch(*in.DueAt)
-	}
+	return q.enqueue(ctx, now, func(*sql.Tx) (EnqueueRequest, error) { return in, nil })
+}
+
+// Build and insert in the same write transaction: a config edit cannot split selection from enqueue.
+func (q *Queue) enqueue(ctx context.Context, now time.Time, build func(*sql.Tx) (EnqueueRequest, error)) (int64, error) {
 	var id int64
-	e = q.transaction(ctx, func(tx *sql.Tx) error {
+	e := q.transaction(ctx, func(tx *sql.Tx) error {
+		in, e := build(tx)
+		if e != nil {
+			return e
+		}
+		if (in.Kind != "fetch" && in.Kind != "deploy" && in.Kind != "recover") || in.TriggerMode == "" || in.DedupeKey == "" || in.ResourceKey == "" || !json.Valid(in.Payload) {
+			return errors.New("invalid task")
+		}
+		var fields map[string]any
+		dec := json.NewDecoder(strings.NewReader(string(in.Payload)))
+		dec.UseNumber()
+		if e := dec.Decode(&fields); e != nil || fields == nil {
+			return errors.New("invalid task payload")
+		}
+		payload, e := legacyjson.Sorted(fields, true)
+		if e != nil {
+			return e
+		}
+		stamp := epoch(now)
+		due := stamp
+		if in.DueAt != nil {
+			due = epoch(*in.DueAt)
+		}
 		automaticDeploy := in.Kind == "deploy" && in.TriggerMode == "automatic"
 		if in.Kind == "deploy" && !automaticDeploy {
 			if in.TriggerMode != "manual" {
@@ -130,7 +139,7 @@ func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (
 				return e
 			}
 		}
-		e := tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE dedupe_key=? AND payload=? AND (state IN ('queued','retry_wait') OR (? AND state='running')) ORDER BY id LIMIT 1`, in.DedupeKey, payload, in.JoinRunning).Scan(&id)
+		e = tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE dedupe_key=? AND payload=? AND (state IN ('queued','retry_wait') OR (? AND state='running')) ORDER BY id LIMIT 1`, in.DedupeKey, payload, in.JoinRunning).Scan(&id)
 		if errors.Is(e, sql.ErrNoRows) {
 			retries := 0
 			if in.MaxRetries != nil {

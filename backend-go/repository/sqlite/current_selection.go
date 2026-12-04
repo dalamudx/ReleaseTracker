@@ -50,27 +50,34 @@ func channelColumns(raw string, id int64) ([]channelColumn, error) {
 
 // The hash is over the normalized TrackerSource model, not the JSON text on disk.
 func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credential *string, raw string) (string, error) {
+	m, err := sourceModel(id, tracker, rank, key, kind, enabled, credential, raw)
+	if err != nil {
+		return "", err
+	}
+	return selection.Hash(m)
+}
+func sourceModel(id, tracker, rank int64, key, kind string, enabled bool, credential *string, raw string) (fields, error) {
 	var cfg map[string]any
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil || cfg == nil {
-		return "", errors.New("invalid source config")
+		return nil, errors.New("invalid source config")
 	}
 	channels := []any{}
 	if value, ok := cfg["release_channels"]; ok {
 		var valid bool
 		channels, valid = value.([]any)
 		if !valid {
-			return "", errors.New("invalid release channels")
+			return nil, errors.New("invalid release channels")
 		}
 		delete(cfg, "release_channels")
 	}
 	for _, raw := range channels {
 		c, ok := raw.(map[string]any)
 		if !ok {
-			return "", errors.New("invalid release channel")
+			return nil, errors.New("invalid release channel")
 		}
 		k, ok := c["release_channel_key"].(string)
 		if !ok || strings.TrimSpace(k) == "" {
-			return "", errors.New("invalid channel key")
+			return nil, errors.New("invalid channel key")
 		}
 		c["release_channel_key"] = strings.TrimSpace(k)
 		if _, ok := c["enabled"]; !ok {
@@ -80,7 +87,7 @@ func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credent
 			if pattern, ok := c[p].(string); ok {
 				c[p] = channelrule.Normalize(pattern)
 			} else if c[p] != nil {
-				return "", errors.New("invalid channel pattern")
+				return nil, errors.New("invalid channel pattern")
 			} else {
 				c[p] = nil
 			}
@@ -98,7 +105,7 @@ func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credent
 	if credential != nil {
 		cred = strings.TrimSpace(*credential)
 	}
-	return selection.Hash(map[string]any{"aggregate_tracker_id": tracker, "id": id, "source_key": strings.TrimSpace(key), "source_type": kind, "enabled": enabled, "credential_name": cred, "source_config": cfg, "source_rank": rank, "release_channels": channels})
+	return fields{"aggregate_tracker_id": tracker, "id": id, "source_key": strings.TrimSpace(key), "source_type": kind, "enabled": enabled, "credential_name": cred, "source_config": cfg, "source_rank": rank, "release_channels": channels}, nil
 }
 
 // readSelections does not discard an observation when its write evidence has expired.
