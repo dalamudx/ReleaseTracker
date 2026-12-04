@@ -112,12 +112,13 @@ async def run():
             directory = root / str(i)
             directory.mkdir()
             shutil.copyfile(system_secrets_path(), directory / "system-secrets.json")
+            # Unlike a second connection's online backup, serialization includes pending observations.
+            image = await db._execute(lambda: db._conn.serialize())
+            (directory / "releases.db").write_bytes(image)
             with (
-                closing(sqlite3.connect(path)) as reader,
-                closing(sqlite3.connect(directory / "releases.db")) as writer,
+                patch("releasetracker.storage.sqlite.datetime", Clock),
+                patch("releasetracker.storage.sqlite_release_history.datetime", Clock),
             ):
-                reader.backup(writer)
-            with patch("releasetracker.storage.sqlite_release_history.datetime", Clock):
                 result = await call() if call is not None else None
             tables = {
                 t: [
@@ -126,7 +127,11 @@ async def run():
                         await db.execute("SELECT * FROM " + t + " ORDER BY 1,2")
                     ).fetchall()
                 ]
-                for t in ("tracker_release_history", "tracker_release_history_sources")
+                for t in (
+                    ("canonical_releases", "canonical_release_observations")
+                    if kind == "rebuild"
+                    else ("tracker_release_history", "tracker_release_history_sources")
+                )
             }
             steps.append(
                 dict(
@@ -163,6 +168,14 @@ async def run():
 
         store.upsert_tracker_release_history = observe_upsert
         store.merge_tracker_release_history_sources = observe_merge
+        rebuild = store._rebuild_canonical_releases_for_tracker
+
+        async def observe_rebuild(conn, parent):
+            return await record(
+                "rebuild", {}, lambda: rebuild(conn, parent), selected=parent
+            )
+
+        store._rebuild_canonical_releases_for_tracker = observe_rebuild
         # Exercise the digest and tag-key lookups against newer unrelated rows with identical keys.
         selected = None
         for name in ("read-selected", "read-unrelated"):
@@ -369,6 +382,11 @@ async def run():
             ):
                 r.backup(w)
         (root / "steps.json").write_text(json.dumps(steps))
+        summary[-1]["operations"] = {
+            k: sum(s["kind"] == k for s in steps)
+            for k in sorted({s["kind"] for s in steps})
+        }
+        assert summary[-1]["operations"]["rebuild"] >= 6
         print(json.dumps(summary, indent=2))
     finally:
         await store.close()

@@ -97,6 +97,11 @@ func TestReleasedTrackerHistory(t *testing.T) {
 			}
 			defer q.Close()
 			err := q.transaction(ctx, func(tx *sql.Tx) error {
+				if s.Kind == "rebuild" {
+					if err := rebuildCanonical(ctx, tx, s.Tracker, s.Stamp); err != nil {
+						return err
+					}
+				}
 				got, e := correlatedHistoryCandidates(ctx, tx, s.Tracker)
 				if e != nil {
 					return e
@@ -115,7 +120,7 @@ func TestReleasedTrackerHistory(t *testing.T) {
 				before := retentionTaskState(t, ctx, tx)
 				a := s.Args
 				switch s.Kind {
-				case "correlations": // Read-only source-scoping and conflicting-digest fixtures.
+				case "correlations", "rebuild": // No tracker audit write.
 				case "upsert":
 					a.Item.Kind = a.SourceType
 					id, fresh, e := upsertTrackerHistory(ctx, tx, a.Parent, a.Item, a.Primary, a.Supporting, s.Stamp)
@@ -141,7 +146,7 @@ func TestReleasedTrackerHistory(t *testing.T) {
 				default:
 					t.Fatal(s.Kind)
 				}
-				for _, table := range []string{"tracker_release_history", "tracker_release_history_sources"} {
+				for table := range s.Tables {
 					compareAuditTable(t, tx, table, s.Tables[table])
 				}
 				if before != retentionTaskState(t, ctx, tx) {
