@@ -143,6 +143,9 @@ func (r *RegistryScan) request(ctx context.Context, origin *url.URL, method, end
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if cause := transportFailure(err); cause != errProviderRequest {
+				return nil, cause
+			}
 			return nil, errRegistryTransport
 		}
 		if res.StatusCode < 300 || res.StatusCode >= 400 {
@@ -282,7 +285,11 @@ func (r *RegistryScan) Tags(ctx context.Context) ([]string, error) {
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
 			res.Body.Close()
-			return nil, errors.New(RegistryTagListFailure(res.StatusCode))
+			switch res.StatusCode {
+			case 401, 403, 404:
+				return nil, errors.New(RegistryTagListFailure(res.StatusCode))
+			}
+			return nil, httpFailure(res, time.Now())
 		}
 		var page struct{ Tags []string }
 		if err := readRegistryJSON(res, &page); err != nil {

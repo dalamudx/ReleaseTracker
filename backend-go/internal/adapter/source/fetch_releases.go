@@ -46,11 +46,12 @@ func classifiedFailure(e error) *uc.Failure {
 	}
 }
 
-// ReleaseReader handles Git and Helm releases; registries require their own complete tag inventory.
+// ReleaseReader reads one admitted source. Registries return the complete tag list and a bounded set of manifest observations.
 func ReleaseReader(wire http.RoundTripper) uc.Reader {
+	probes := probeHistory{sources: map[int64]probeSelection{}}
 	return func(ctx context.Context, in uc.Input) (uc.Result, error) {
 		if in.Source.Kind == "container" {
-			return uc.Result{}, errors.New("container requires inventory reader")
+			return probes.readRegistry(ctx, in, wire)
 		}
 		type compiled struct {
 			uc.Channel

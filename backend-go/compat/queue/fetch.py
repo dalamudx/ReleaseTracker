@@ -675,6 +675,11 @@ async def run():
             linked_source_ids=[image.id],
         )
         hook = await store.webhooks.save(data)
+        # Freeze before the first HTTP delivery; the Go replay must authorize and dispatch it itself.
+        flow = root / "signed-flow"
+        flow.mkdir()
+        await db.execute("VACUUM INTO ?", (str(flow / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), flow / "system-secrets.json")
         event = RepositoryEvent(
             kind="workflow",
             action="success",

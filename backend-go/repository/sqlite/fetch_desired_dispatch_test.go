@@ -3,10 +3,9 @@ package sqlite
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 	"io"
 	"net/http"
 	"strconv"
@@ -53,41 +52,7 @@ func TestFetchToDesiredQueue(t *testing.T) {
 			t.Fatal(e)
 		}
 		claim := take(t, q, "fetch", 1, id)
-		execute := func(ctx context.Context, c Claim) (out worker.FetchOutcome, err error) {
-			check, e := q.beginFetchCheck(ctx, c)
-			if e != nil {
-				return out, e
-			}
-			run, e := q.beginSourceRun(ctx, c, 10)
-			if e != nil {
-				return out, e
-			}
-			cfg, e := q.DiscoverySource(ctx, 10)
-			if e != nil {
-				return out, e
-			}
-			scan, e := source.OpenRegistry(cfg, wire)
-			if e != nil {
-				return out, e
-			}
-			tags, e := scan.Tags(ctx)
-			if e != nil {
-				return out, e
-			}
-			if len(tags) != 1 {
-				t.Fatal(tags)
-			}
-			obs, e := scan.Resolve(ctx, tags[0])
-			if e != nil {
-				return out, e
-			}
-			item := selection.Candidate{Tracker: "edge", Kind: "container", Digest: &obs.Digest, Release: discovery.Release{Name: obs.Tag, Version: obs.Tag, Tag: obs.Tag, Commit: &obs.Digest}}
-			items := []selection.Candidate{item}
-			if e = q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Listed: tags, Filtered: 1}); e != nil {
-				return out, e
-			}
-			return q.completeFetchCheck(ctx, check, []sourceRun{run}, nil, false)
-		}
+		execute := uc.Execute(q, source.ReleaseReader(wire))
 		h := worker.FetchHandler(q, execute)
 		if step == 0 { // Stop after publication and dispatch but before the fetch worker records its own terminal state.
 			interrupted := errors.New("simulated worker stop")
@@ -120,7 +85,7 @@ func TestFetchToDesiredQueue(t *testing.T) {
 				t.Fatal(n, e)
 			}
 			eqQuery(t, q, "interrupted", `SELECT state FROM task_attempts WHERE task_id=?`, id)
-			h = worker.FetchHandler(q, execute)
+			h = worker.FetchHandler(q, uc.Execute(q, source.ReleaseReader(wire)))
 			retry := take(t, q, "fetch", 1, id)
 			if e = h(ctx, *retry); e != nil {
 				t.Fatal(e)

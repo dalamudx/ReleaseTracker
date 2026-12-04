@@ -14,6 +14,12 @@ type Channel struct {
 	Name, Key, Type, Include, Exclude string
 	Enabled                           bool
 }
+
+// Alias pointers are ordered by normalized alias, as in the released source ledger.
+type AliasPointer struct {
+	Tag, Digest                  string
+	Pushed, Registered, Modified *time.Time
+}
 type Input struct {
 	ID              int64
 	Tracker         string
@@ -21,6 +27,8 @@ type Input struct {
 	Channels        []Channel
 	History         []selection.Candidate
 	PriorityAliases []string
+	ObservedAt      map[string]string
+	Pointers        []AliasPointer
 }
 
 // Items is the fresh inventory. Observed includes eligible retained history, which does not count toward Filtered.

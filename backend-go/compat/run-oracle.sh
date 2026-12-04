@@ -11,6 +11,7 @@ case ${1:-} in
     schedule) entry=backend-go/compat/schedule/oracle.py ;;
     github) entry=backend-go/compat/github/oracle.py ;;
     registry) entry=backend-go/compat/registry/oracle.py ;;
+    registry-window) entry=backend-go/compat/registry/window.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
     retained-history|retained-readback|retention-protection|retention-quota) entry=backend-go/compat/candidates/retained_history.py ;;
@@ -25,7 +26,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -57,7 +58,7 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress ]];
     if [[ $1 == source-history ]]; then
         (cd backend-go && RT_SOURCE_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(SourceHistory|InventoryBootstrap)$' -count=1)
     elif [[ $1 == fetch-ingress ]]; then
-        (cd backend-go && RT_FETCH_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedFetch(Ingress|Receipts|Dispatch|HTTP|Started|Outcomes)$' -count=1)
+        (cd backend-go && RT_FETCH_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedFetch(Ingress|Receipts|Dispatch|HTTP|Started|Outcomes|SignedFlow)$' -count=1)
     else
         (cd backend-go && RT_TRACKER_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(TrackerHistory|CheckedHistory)$' -count=1) >&2
     fi

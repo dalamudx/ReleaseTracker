@@ -3,11 +3,14 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
 	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 	"regexp"
 	"slices"
+	"strings"
 )
 
 // Credentials never enter retained run handles or the task payload. Only the reader gets this attempt's input.
@@ -27,6 +30,11 @@ func (q *Queue) readFetchInput(ctx context.Context, tx *sql.Tx, p fetchPayload, 
 	}
 	for _, c := range cols {
 		input.Channels = append(input.Channels, uc.Channel{Name: c.Name, Key: c.Key, Type: normalized(c.Type), Include: c.Include, Exclude: c.Exclude, Enabled: c.Enabled})
+	}
+	if s.Kind == "container" {
+		if e = readProbeState(ctx, tx, id, input); e != nil {
+			return e
+		}
 	}
 	aliases := map[int64][]string{}
 	rows, e := tx.QueryContext(ctx, `SELECT source_release_history_id,alias FROM source_release_aliases WHERE tracker_source_id=? ORDER BY source_release_history_id,last_observed_at DESC,normalized_alias`, id)
@@ -60,6 +68,41 @@ func (q *Queue) readFetchInput(ctx context.Context, tx *sql.Tx, p fetchPayload, 
 		input.History = append(input.History, c)
 	}
 	return history.Err()
+}
+
+func readProbeState(ctx context.Context, tx *sql.Tx, id int64, in *uc.Input) error {
+	rows, err := tx.QueryContext(ctx, bootstrapPointers+`SELECT alias,last_observed_at,digest,n,c.payload FROM pointers p LEFT JOIN source_current_candidates c ON p.n=1 AND c.tracker_source_id=? AND c.tag_name=p.alias WHERE p.alias!='' ORDER BY normalized_alias,last_observed_at DESC,n`, id, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	in.ObservedAt = map[string]string{}
+	for rows.Next() {
+		var a, at string
+		var digest *string
+		var rank int
+		var payload *string
+		if err = rows.Scan(&a, &at, &digest, &rank, &payload); err != nil {
+			return err
+		}
+		if at > in.ObservedAt[a] {
+			in.ObservedAt[a] = at
+		}
+		if rank == 1 && normalized(digest) != "" {
+			a := uc.AliasPointer{Tag: a, Digest: normalized(digest)}
+			if payload != nil {
+				var c selection.Candidate
+				if err = json.Unmarshal([]byte(*payload), &c); err != nil {
+					return err
+				}
+				if c.Tag == a.Tag && strings.EqualFold(c.Identity(), a.Digest) {
+					a.Pushed, a.Registered, a.Modified = c.RegistryPushed, c.RegistryCreated, c.RegistryModified
+				}
+			}
+			in.Pointers = append(in.Pointers, a)
+		}
+	}
+	return rows.Err()
 }
 
 type fetchSession struct {

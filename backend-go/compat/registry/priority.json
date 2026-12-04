@@ -1,0 +1,8 @@
+[
+  {"label":"startup","version":"1.2","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","observed":{"latest":"2026-01-01T00:00:00","1.2":"2026-01-01T00:00:00","2.0":"2026-01-01T00:00:00"},"reset":true,"priority":["event","latest","1.2"]},
+  {"label":"failed","version":"1.2","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","observed":{"latest":"2026-01-01T00:00:00","1.2":"2026-01-01T00:00:00","2.0":"2026-01-01T00:00:00"},"reset":false,"priority":["event","latest","1.2"]},
+  {"label":"observed","version":"1.2","digest":"sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","observed":{"latest":"2026-01-01T00:00:01","1.2":"2026-01-01T00:00:01","2.0":"2026-01-01T00:00:01"},"reset":false,"priority":["event"]},
+  {"label":"republished","version":"1.2","digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","observed":{"latest":"2026-01-01T00:00:01","1.2":"2026-01-01T00:00:01","2.0":"2026-01-01T00:00:01"},"reset":false,"priority":["event","latest","1.2"]},
+  {"label":"restart","version":"1.2","digest":"sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","observed":{"latest":"2026-01-01T00:00:02","1.2":"2026-01-01T00:00:02","2.0":"2026-01-01T00:00:02"},"reset":true,"priority":["event","latest","1.2"]},
+  {"label":"new-winner","version":"2.0","digest":"sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","observed":{"latest":"2026-01-01T00:00:02","1.2":"2026-01-01T00:00:02","2.0":"2026-01-01T00:00:02"},"reset":false,"priority":["event","latest","2.0"]}
+]
