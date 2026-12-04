@@ -100,11 +100,9 @@ func historyDigest(kind string, c selection.Candidate) (digest, algo *string) {
 	}
 	return nil, nil
 }
-func upsertSourceObservation(ctx context.Context, tx *sql.Tx, parent, source, run int64, key, kind, identity, stamp string, c selection.Candidate) (int64, error) {
-	var pub *string
-	digest, algo := historyDigest(kind, c)
-	v, tag := c.Version, c.Tag
-	raw := fields{"aggregate_tracker_id": parent, "source_key": key, "source_type": kind, "channel_name": c.Channel, "published_at_source": c.PublishedSource}
+func observationFields(parent int64, key, kind string, c selection.Candidate) (v, tag string, pub *string, raw fields, meta map[string]string) {
+	v, tag = strings.TrimSpace(c.Version), strings.TrimSpace(c.Tag)
+	raw = fields{"aggregate_tracker_id": parent, "source_key": key, "source_type": kind, "channel_name": c.Channel, "published_at_source": c.PublishedSource}
 	if kind == "helm" {
 		v = normalized(c.AppVersion)
 		raw["appVersion"] = v
@@ -113,16 +111,24 @@ func upsertSourceObservation(ctx context.Context, tx *sql.Tx, parent, source, ru
 			raw["chartVersion"] = tag
 		}
 	}
+	if tag == "" {
+		tag = v
+	}
 	if c.Published != nil {
 		s := historyTime(*c.Published)
 		pub = &s
 	}
-	meta := map[string]string{}
+	meta = map[string]string{}
 	for k, t := range map[string]*time.Time{"artifact_created_at": c.ArtifactCreated, "registry_pushed_at": c.RegistryPushed, "registry_created_at": c.RegistryCreated, "registry_modified_at": c.RegistryModified, "source_created_at": c.SourceCreated} {
 		if t != nil {
 			meta[k] = historyTime(t.UTC())
 		}
 	}
+	return v, tag, pub, raw, meta
+}
+func upsertSourceObservation(ctx context.Context, tx *sql.Tx, parent, source, run int64, key, kind, identity, stamp string, c selection.Candidate) (int64, error) {
+	digest, algo := historyDigest(kind, c)
+	v, tag, pub, raw, meta := observationFields(parent, key, kind, c)
 	for k, p := range map[string]*string{"oci_version": c.OCIVersion, "oci_revision": c.OCIRevision, "oci_source": c.OCISource} {
 		if p != nil {
 			meta[k] = *p

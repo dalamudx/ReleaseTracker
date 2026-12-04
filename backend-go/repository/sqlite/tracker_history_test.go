@@ -67,6 +67,9 @@ func TestReleasedTrackerHistory(t *testing.T) {
 		Kind, Phase, Stamp string
 		Args               struct {
 			Parent     int64
+			Source     int64
+			Observed   string
+			Items      []selection.Candidate
 			Item       selection.Candidate
 			Primary    int64   `json:"primary_source_release_history_id"`
 			Supporting []int64 `json:"supporting_source_release_history_ids"`
@@ -97,6 +100,20 @@ func TestReleasedTrackerHistory(t *testing.T) {
 			}
 			defer q.Close()
 			err := q.transaction(ctx, func(tx *sql.Tx) error {
+				if s.Kind == "observations" {
+					ids, e := replaceSourceObservations(ctx, tx, s.Tracker, s.Args.Source, s.Args.Items, s.Args.Observed, s.Stamp)
+					if e != nil {
+						return e
+					}
+					if len(ids) != len(s.Result) {
+						t.Fatal(ids, s.Result)
+					}
+					for j, id := range ids {
+						if float64(id) != s.Result[j] {
+							t.Fatal(ids, s.Result)
+						}
+					}
+				}
 				if s.Kind == "rebuild" {
 					if err := rebuildCanonical(ctx, tx, s.Tracker, s.Stamp); err != nil {
 						return err
@@ -120,7 +137,7 @@ func TestReleasedTrackerHistory(t *testing.T) {
 				before := retentionTaskState(t, ctx, tx)
 				a := s.Args
 				switch s.Kind {
-				case "correlations", "rebuild": // No tracker audit write.
+				case "correlations", "rebuild", "observations": // No tracker audit write.
 				case "upsert":
 					a.Item.Kind = a.SourceType
 					id, fresh, e := upsertTrackerHistory(ctx, tx, a.Parent, a.Item, a.Primary, a.Supporting, s.Stamp)

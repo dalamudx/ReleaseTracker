@@ -109,6 +109,9 @@ async def run():
 
         async def record(kind, args, call=None, *, selected=tracker.id):
             i = len(steps)
+            steps.append(
+                None
+            )  # Reserve the parent operation while a nested rebuild is recorded.
             directory = root / str(i)
             directory.mkdir()
             shutil.copyfile(system_secrets_path(), directory / "system-secrets.json")
@@ -128,31 +131,37 @@ async def run():
                     ).fetchall()
                 ]
                 for t in (
-                    ("canonical_releases", "canonical_release_observations")
+                    (
+                        "source_release_observations",
+                        "canonical_releases",
+                        "canonical_release_observations",
+                    )
+                    if kind == "observations"
+                    else ("canonical_releases", "canonical_release_observations")
                     if kind == "rebuild"
                     else ("tracker_release_history", "tracker_release_history_sources")
                 )
             }
-            steps.append(
-                dict(
-                    phase=phase,
-                    kind=kind,
-                    args=args,
-                    result=result,
-                    tracker=selected,
-                    correlated=[
-                        # A fresh Release model stamps created_at on every read, not an upstream observation.
-                        c
-                        | {
-                            "release": c["release"].model_dump(
-                                mode="json", exclude={"created_at"}
-                            )
-                        }
-                        for c in await store.get_correlated_release_candidates(selected)
-                    ],
-                    tables=tables,
-                    stamp=Clock.now().isoformat(),
-                )
+            for row in tables.get("source_release_observations", []):
+                row["raw_payload"] = json.loads(row["raw_payload"])
+            steps[i] = dict(
+                phase=phase,
+                kind=kind,
+                args=args,
+                result=result,
+                tracker=selected,
+                correlated=[
+                    # A fresh Release model stamps created_at on every read, not an upstream observation.
+                    c
+                    | {
+                        "release": c["release"].model_dump(
+                            mode="json", exclude={"created_at"}
+                        )
+                    }
+                    for c in await store.get_correlated_release_candidates(selected)
+                ],
+                tables=tables,
+                stamp=Clock.now().isoformat(),
             )
             return result
 
@@ -176,6 +185,30 @@ async def run():
             )
 
         store._rebuild_canonical_releases_for_tracker = observe_rebuild
+        save = store.save_source_observations
+
+        async def observe_source(
+            parent, source, items, *, observed_at=None, append_truth=True
+        ):
+            if append_truth:
+                return await save(
+                    parent, source, items, observed_at=observed_at, append_truth=True
+                )
+            when = observed_at or Clock.now()
+            return await record(
+                "observations",
+                dict(
+                    source=source.id,
+                    observed=when.isoformat(),
+                    items=[c.model_dump(mode="json") for c in items],
+                ),
+                lambda: save(
+                    parent, source, items, observed_at=when, append_truth=False
+                ),
+                selected=parent,
+            )
+
+        store.save_source_observations = observe_source
         # Exercise the digest and tag-key lookups against newer unrelated rows with identical keys.
         selected = None
         for name in ("read-selected", "read-unrelated"):
@@ -387,6 +420,7 @@ async def run():
             for k in sorted({s["kind"] for s in steps})
         }
         assert summary[-1]["operations"]["rebuild"] >= 6
+        assert summary[-1]["operations"]["observations"] == 19
         print(json.dumps(summary, indent=2))
     finally:
         await store.close()
