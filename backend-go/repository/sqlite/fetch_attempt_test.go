@@ -66,7 +66,7 @@ func TestFetchAttemptFences(t *testing.T) {
 	result := sourceFetchResult{Items: []selection.Candidate{item}, Observed: []selection.Candidate{item}, Filtered: 1}
 	execQueue(t, q, `UPDATE aggregate_trackers SET description='changed' WHERE id=71`)
 	check(q, "configuration_changed")
-	if e = q.saveSourceFetch(ctx, run, result); !errors.Is(e, errFetchChanged) {
+	if e = q.saveSourceFetch(ctx, &run, result); !errors.Is(e, errFetchChanged) {
 		t.Fatal(e)
 	}
 	execQueue(t, q, `UPDATE aggregate_trackers SET description=NULL WHERE id=71`)
@@ -79,7 +79,7 @@ func TestFetchAttemptFences(t *testing.T) {
 	}
 	missing()
 	execQueue(t, q, `CREATE TRIGGER fail_fetch_end BEFORE UPDATE OF status ON source_fetch_runs WHEN NEW.status='success' BEGIN SELECT RAISE(ABORT,'test'); END`)
-	if e = q.saveSourceFetch(ctx, run, result); e == nil {
+	if e = q.saveSourceFetch(ctx, &run, result); e == nil {
 		t.Fatal("injected failure committed")
 	}
 	missing()
@@ -92,16 +92,16 @@ func TestFetchAttemptFences(t *testing.T) {
 		}
 		return at.Add(time.Minute)
 	}
-	if e = q.saveSourceFetch(ctx, run, result); !errors.Is(e, errFetchLease) {
+	if e = q.saveSourceFetch(ctx, &run, result); !errors.Is(e, errFetchLease) {
 		t.Fatal(e)
 	}
 	missing()
 	q.now = func() time.Time { return at }
-	if e = q.saveSourceFetch(ctx, run, result); e != nil {
+	if e = q.saveSourceFetch(ctx, &run, result); e != nil {
 		t.Fatal(e)
 	}
 	eqQuery(t, q, "success:1:1", `SELECT status||':'||fetched_count||':'||filtered_in_count FROM source_fetch_runs WHERE id=?`, run.id)
-	if e = q.saveSourceFetch(ctx, run, result); !errors.Is(e, sql.ErrNoRows) {
+	if e = q.saveSourceFetch(ctx, &run, result); !errors.Is(e, sql.ErrNoRows) {
 		t.Fatal(e)
 	}
 	eqQuery(t, q, "1", `SELECT count(*) FROM source_release_history`)

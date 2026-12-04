@@ -139,6 +139,7 @@ func fetchStamp(t time.Time) string {
 type sourceRun struct {
 	claim      Claim
 	source, id int64
+	history    *checkedHistory
 }
 
 // Open the run only after a durable attempt has started. No network call holds a DB transaction.
@@ -186,11 +187,12 @@ type sourceFetchResult struct {
 	Filtered        int
 }
 
-func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceFetchResult) error {
+func (q *Queue) saveSourceFetch(ctx context.Context, r *sourceRun, result sourceFetchResult) error {
 	if result.Filtered < 0 || result.Filtered > len(result.Items) {
 		return errors.New("invalid_source_counts")
 	}
-	return q.transaction(ctx, func(tx *sql.Tx) error {
+	var history checkedHistory
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		now := q.now()
 		stamp := fetchStamp(now)
 		p, err := ownedFetch(ctx, tx, r.claim, now)
@@ -202,7 +204,7 @@ func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceF
 		}
 		var kind string
 		var scanned bool
-		if err = tx.QueryRowContext(ctx, `SELECT s.source_type,EXISTS(SELECT 1 FROM source_inventory_scans WHERE tracker_source_id=s.id) FROM source_fetch_runs f JOIN aggregate_tracker_sources s ON s.id=f.tracker_source_id WHERE f.id=? AND s.id=? AND s.aggregate_tracker_id=? AND f.status='running' AND NOT EXISTS(SELECT 1 FROM source_fetch_runs n WHERE n.tracker_source_id=s.id AND n.id>f.id)`, r.id, r.source, p.ID).Scan(&kind, &scanned); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT s.source_type,s.source_rank,EXISTS(SELECT 1 FROM source_inventory_scans WHERE tracker_source_id=s.id) FROM source_fetch_runs f JOIN aggregate_tracker_sources s ON s.id=f.tracker_source_id WHERE f.id=? AND s.id=? AND s.aggregate_tracker_id=? AND f.status='running' AND NOT EXISTS(SELECT 1 FROM source_fetch_runs n WHERE n.tracker_source_id=s.id AND n.id>f.id)`, r.id, r.source, p.ID).Scan(&kind, &history.rank, &scanned); err != nil {
 			return err
 		}
 		if !scanned {
@@ -217,7 +219,12 @@ func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceF
 		if err = saveCandidates(ctx, tx, r.source, kind, result.Listed, result.Items, stamp); err != nil {
 			return err
 		}
-		if _, err = appendSourceHistory(ctx, tx, r.source, r.id, audit, stamp); err != nil {
+		written, err := appendSourceHistory(ctx, tx, r.source, r.id, audit, stamp)
+		if err != nil {
+			return err
+		}
+		history.items, err = checkedHistoryItems(ctx, tx, r.source, kind, result.Observed, written)
+		if err != nil {
 			return err
 		}
 		if _, err = replaceSourceObservations(ctx, tx, p.ID, r.source, result.Observed, stamp, stamp); err != nil {
@@ -228,6 +235,10 @@ func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceF
 		}
 		return q.checkFetchCommit(ctx, tx, r.claim)
 	})
+	if err == nil {
+		r.history = &history
+	}
+	return err
 }
 
 // A write transaction excludes other owners but not the passage of time.
@@ -243,7 +254,7 @@ func (q *Queue) checkFetchCommit(ctx context.Context, tx *sql.Tx, c Claim) error
 	return nil
 }
 
-// Publish after tracker history has been reconciled, using exactly the runs of this attempt.
+// Reconcile audit history and publish only complete checks, under the same lease/config fence.
 func (q *Queue) publishFetch(ctx context.Context, c Claim, runs []sourceRun) (bool, error) {
 	var published bool
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -262,8 +273,18 @@ func (q *Queue) publishFetch(ctx context.Context, c Claim, runs []sourceRun) (bo
 		if len(ids) != len(p.Sources) {
 			return errors.New("incomplete_fetch_run_set")
 		}
+		if err := reconcileCheckedHistory(ctx, tx, p.ID, runs, fetchStamp(now)); err != nil {
+			return err
+		}
 		published, e = publishCheckedProjection(ctx, tx, p.ID, ids, fetchStamp(now))
 		if e != nil {
+			return e
+		}
+		limit, e := historyQuota(ctx, tx)
+		if e != nil {
+			return e
+		}
+		if _, e = pruneTrackerHistory(ctx, tx, p.ID, limit, now); e != nil {
 			return e
 		}
 		return q.checkFetchCommit(ctx, tx, c)

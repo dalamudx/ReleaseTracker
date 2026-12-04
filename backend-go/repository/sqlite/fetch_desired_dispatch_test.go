@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
@@ -80,17 +79,7 @@ func TestFetchToDesiredQueue(t *testing.T) {
 			}
 			item := selection.Candidate{Tracker: "edge", Kind: "container", Digest: &obs.Digest, Release: discovery.Release{Name: obs.Tag, Version: obs.Tag, Tag: obs.Tag, Commit: &obs.Digest}}
 			items := []selection.Candidate{item}
-			if e = q.saveSourceFetch(ctx, run, sourceFetchResult{Items: items, Observed: items, Listed: tags, Filtered: 1}); e != nil {
-				return out, e
-			}
-			if e = q.transaction(ctx, func(tx *sql.Tx) error {
-				var hid int64
-				if e := tx.QueryRowContext(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND immutable_key=?`, run.source, obs.Digest).Scan(&hid); e != nil {
-					return e
-				}
-				_, _, e := upsertTrackerHistory(ctx, tx, 71, item, hid, nil, fetchStamp(now))
-				return e
-			}); e != nil {
+			if e = q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Listed: tags, Filtered: 1}); e != nil {
 				return out, e
 			}
 			ok, e := q.publishFetch(ctx, c, []sourceRun{run})

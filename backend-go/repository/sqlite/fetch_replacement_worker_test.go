@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -86,21 +85,10 @@ func TestReleasedFetchStarted(t *testing.T) {
 				eqQuery(t, copy, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, r.claim.ID)
 			})
 			item := selection.Candidate{Kind: "github", Tracker: label, Release: discovery.Release{Tag: "v2.0", Version: "v2.0", Name: "v2.0", URL: "https://github.com/org/" + label + "/releases/v2.0", Commit: point("1234")}}
-			if e = q.saveSourceFetch(ctx, r, sourceFetchResult{Items: []selection.Candidate{item}, Observed: []selection.Candidate{item}, Filtered: 1}); e != nil {
+			if e = q.saveSourceFetch(ctx, &r, sourceFetchResult{Items: []selection.Candidate{item}, Observed: []selection.Candidate{item}, Filtered: 1}); e != nil {
 				t.Fatal(e)
 			}
 			eqQuery(t, q, "success", `SELECT status FROM source_fetch_runs WHERE id=?`, r.id)
-			e = q.transaction(ctx, func(tx *sql.Tx) error {
-				var h int64
-				if e := tx.QueryRowContext(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND commit_sha=?`, r.source, *item.Commit).Scan(&h); e != nil {
-					return e
-				}
-				_, _, e := upsertTrackerHistory(ctx, tx, parent, item, h, nil, fetchStamp(clock))
-				return e
-			})
-			if e != nil {
-				t.Fatal(e)
-			}
 			runs := []sourceRun{r}
 			if ok, e := q.publishFetch(ctx, r.claim, nil); ok || e == nil {
 				t.Fatal("missing run", ok, e)
@@ -122,6 +110,7 @@ func TestReleasedFetchStarted(t *testing.T) {
 				t.Fatal("lease expired at commit", ok, e)
 			}
 			eqQuery(t, q, "0", `SELECT count(*) FROM tracker_current_releases WHERE aggregate_tracker_id=?`, parent)
+			eqQuery(t, q, "0", `SELECT count(*) FROM tracker_release_history WHERE aggregate_tracker_id=?`, parent)
 			q.now = func() time.Time { return clock }
 			if ok, e := q.publishFetch(ctx, r.claim, runs); !ok || e != nil {
 				t.Fatal(ok, e)
@@ -201,7 +190,7 @@ func exerciseReplacementFetch(t *testing.T, q *Queue, c Claim, b int64) {
 			items = append(items, selection.Candidate{Release: release, Kind: cfg.Kind, Tracker: "two-hooks"})
 		}
 		out.End.State = "succeeded"
-		return out, q.saveSourceFetch(ctx, run, sourceFetchResult{Items: items, Observed: items, Filtered: len(items)})
+		return out, q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Filtered: len(items)})
 	})
 	before := time.Now()
 	if e := h(ctx, c); e != nil {

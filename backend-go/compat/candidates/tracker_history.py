@@ -119,6 +119,16 @@ async def run():
 
         sched._create_tracker = upstream
         steps = []
+        checks = []
+        written = {}
+        append = store.append_source_history_for_run
+
+        async def capture_append(run, source, items, **kw):
+            result = await append(run, source, items, **kw)
+            written[run] = result.copy()
+            return result
+
+        store.append_source_history_for_run = capture_append
         phase = ""
         upsert = store.upsert_tracker_release_history
         merge = store.merge_tracker_release_history_sources
@@ -251,6 +261,35 @@ async def run():
             for step in steps:
                 if step["phase"] == name and step["kind"] == "projection":
                     step["args"]["runs"] = res["source_fetch_run_ids"]
+            batch = [(i, s) for i, s in enumerate(steps) if s["phase"] == name]
+            ops = [(i, s) for i, s in batch if s["kind"] in {"upsert", "merge"}]
+            assert ops, name
+            first, begin = ops[0]
+            _, end = ops[-1]
+            shutil.copytree(root / str(first), root / ("check-" + name))
+            obs = {
+                s["args"]["source"]: s["args"]["items"]
+                for _, s in batch
+                if s["kind"] == "observations"
+            }
+            checks.append(
+                dict(
+                    phase=name,
+                    tracker=begin["args"].get("parent")
+                    or begin["args"]["aggregate_tracker_id"],
+                    stamp=begin["stamp"],
+                    sources=[
+                        dict(
+                            source=s,
+                            run=r,
+                            items=obs.get(s),
+                            written=written.get(r, {}),
+                        )
+                        for s, r in res["source_fetch_run_ids"].items()
+                    ],
+                    tables=end["tables"],
+                )
+            )
 
         publish = sched._refresh_tracker_projection_and_notify
 
@@ -556,6 +595,7 @@ async def run():
             ):
                 r.backup(w)
         (root / "steps.json").write_text(json.dumps(steps))
+        (root / "checks.json").write_text(json.dumps(checks))
         summary[-1]["operations"] = {
             k: sum(s["kind"] == k for s in steps)
             for k in sorted({s["kind"] for s in steps})

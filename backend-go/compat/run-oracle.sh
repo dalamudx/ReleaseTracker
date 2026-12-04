@@ -59,7 +59,7 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress ]];
     elif [[ $1 == fetch-ingress ]]; then
         (cd backend-go && RT_FETCH_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedFetch(Ingress|Receipts|Dispatch|HTTP|Started)$' -count=1)
     else
-        (cd backend-go && RT_TRACKER_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTrackerHistory$' -count=1) >&2
+        (cd backend-go && RT_TRACKER_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(TrackerHistory|CheckedHistory)$' -count=1) >&2
     fi
 elif [[ $1 == binding-readback || $1 == legacy-bindings ]]; then
     mkdir "$work/data" "$work/replay"

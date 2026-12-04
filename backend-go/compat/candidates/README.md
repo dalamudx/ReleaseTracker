@@ -78,6 +78,9 @@ The same run captures the released canonical rebuild **inside the connection tha
 
 The replay includes source replacements with the actual inputs from the released scheduler. It compares the returned observation IDs, every source observation (including decoded metadata), and both canonical tables after replacement. A separate failure-injection test aborts the last link insert and verifies the old digest and push time survive together; a successful digest change drops the old push time and clearing this source leaves its neighbor intact.
 
+### Whole-check history reconciliation
+
+`bash backend-go/compat/run-oracle.sh tracker-history` replays eleven released scheduler checks from the database just before the first tracker-history write. The Go coordinator receives the source run IDs, observed candidates and source-audit identities, not the released tracker-history write instructions. It must reproduce both history tables in full, including the existing documented exception preventing a merge cycle. Input runs are deliberately reversed to check that completion order cannot choose the primary source. The same coordinator now runs in fetch publication before retention and the final lease check. Successful source evidence survives a failed sibling; publishing an incomplete target does not.
 ### When a checked tracker publishes
 
 `tracker-history` covers 28 source replacements, 34 canonical rebuilds, ten projection calls and five partial-check checkpoints in 1.1.19. Go replays the inputs **before** the first selection refresh. For checked sources the complete channel rows must match the released output; for unchecked sources they must match the input. The known cyclic input is still rejected on open. A final-insert failure rolls back both selection and projection changes.

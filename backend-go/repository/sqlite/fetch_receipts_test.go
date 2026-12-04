@@ -65,7 +65,7 @@ func TestReleasedFetchReceipts(t *testing.T) {
 					t.Fatal(e)
 				}
 				revoke(q)
-				if e = q.saveSourceFetch(ctx, ra, sourceFetchResult{}); e != nil {
+				if e = q.saveSourceFetch(ctx, &ra, sourceFetchResult{}); e != nil {
 					t.Fatal(e)
 				}
 				rb, e := q.beginSourceRun(ctx, c, b)
