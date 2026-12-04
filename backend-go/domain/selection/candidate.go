@@ -15,7 +15,6 @@ type Candidate struct {
 	Confirmed        *bool      `json:"candidate_confirmed"`
 	Aliases          []string   `json:"aliases"`
 	Logical          *string    `json:"logical_version"`
-	Changelog        *string    `json:"changelog_url"`
 	ArtifactCreated  *time.Time `json:"artifact_created_at"`
 	RegistryPushed   *time.Time `json:"registry_pushed_at"`
 	RegistryCreated  *time.Time `json:"registry_created_at"`

@@ -57,7 +57,11 @@ func FetchReleases(ctx context.Context, s discovery.Source, wire http.RoundTripp
 		return nil, errors.New("unsupported_source_type")
 	}
 	base = strings.TrimRight(base, "/")
-	get, err := providerReader(ctx, s, base, timeout, wire)
+	accept := ""
+	if s.Kind == "gitea" {
+		accept = "application/json"
+	}
+	get, err := providerReader(ctx, s, base, accept, timeout, wire)
 	if err != nil {
 		return nil, err
 	}
@@ -71,7 +75,7 @@ func FetchReleases(ctx context.Context, s discovery.Source, wire http.RoundTripp
 	return forgeReleases(ctx, s, base, project, get, include)
 }
 
-func providerReader(ctx context.Context, s discovery.Source, base string, timeout time.Duration, wire http.RoundTripper) (func(string) ([]byte, error), error) {
+func providerReader(ctx context.Context, s discovery.Source, base, accept string, timeout time.Duration, wire http.RoundTripper) (func(string) ([]byte, error), error) {
 	u, err := url.Parse(base)
 	token := ""
 	if s.Credential != nil {
@@ -91,8 +95,14 @@ func providerReader(ctx context.Context, s discovery.Source, base string, timeou
 		if e != nil {
 			return nil, errProviderURL
 		}
-		if s.Kind == "gitea" {
-			req.Header.Set("Accept", "application/json")
+		if token != "" && !sameRegistryOrigin(u, req.URL) {
+			return nil, errProviderURL
+		}
+		if accept != "" {
+			req.Header.Set("Accept", accept)
+		}
+		if s.Kind == "github" {
+			req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 		}
 		if token != "" {
 			switch s.Kind {
@@ -100,7 +110,7 @@ func providerReader(ctx context.Context, s discovery.Source, base string, timeou
 				req.Header.Set("PRIVATE-TOKEN", token)
 			case "gitea":
 				req.Header.Set("Authorization", "token "+token)
-			case "helm":
+			case "helm", "github":
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
 		}

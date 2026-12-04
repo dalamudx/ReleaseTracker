@@ -14,12 +14,13 @@ case ${1:-} in
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
     retained-history|retained-readback|retention-protection|retention-quota) entry=backend-go/compat/candidates/retained_history.py ;;
     channel-patterns) entry=backend-go/compat/candidates/channel_patterns.py ;;
+    changelog) entry=backend-go/compat/changelog/oracle.py ;;
     version-preview) entry=backend-go/compat/candidates/version_preview.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|channel-patterns|version-preview|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|channel-patterns|version-preview|changelog|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)

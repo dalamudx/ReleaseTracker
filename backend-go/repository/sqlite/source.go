@@ -15,13 +15,16 @@ import (
 // In particular the tracker-level credential is NOT a fallback for an aggregate source.
 func (q *Queue) DiscoverySource(ctx context.Context, id int64) (discovery.Source, error) {
 	var s discovery.Source
-	var config string
+	var config, notes string
 	var name, token, secrets sql.NullString
 	var seconds int
-	err := q.db.QueryRowContext(ctx, `SELECT s.source_type,s.source_config,COALESCE(s.credential_name,''),c.name,c.token,c.secrets,COALESCE(t.fetch_limit,10),COALESCE(t.fetch_timeout,15),COALESCE(t.fallback_tags,0),COALESCE(t.github_fetch_mode,'rest_first'),COALESCE((SELECT value='true' FROM settings WHERE key='system.oci_registry_redirects_enabled'),0)
- FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id LEFT JOIN trackers t ON t.name=a.name LEFT JOIN credentials c ON c.name=s.credential_name AND s.credential_name<>'' WHERE s.id=? AND s.enabled=1 AND a.enabled=1`, id).Scan(&s.Kind, &config, &s.CredentialName, &name, &token, &secrets, &s.Limit, &seconds, &s.FallbackTags, &s.Mode, &s.AllowRedirects)
+	err := q.db.QueryRowContext(ctx, `SELECT s.source_type,s.source_key,a.release_notes_config,s.source_config,COALESCE(s.credential_name,''),c.name,c.token,c.secrets,COALESCE(t.fetch_limit,10),COALESCE(t.fetch_timeout,15),COALESCE(t.fallback_tags,0),COALESCE(t.github_fetch_mode,'rest_first'),COALESCE((SELECT value='true' FROM settings WHERE key='system.oci_registry_redirects_enabled'),0)
+ FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id LEFT JOIN trackers t ON t.name=a.name LEFT JOIN credentials c ON c.name=s.credential_name AND s.credential_name<>'' WHERE s.id=? AND s.enabled=1 AND a.enabled=1`, id).Scan(&s.Kind, &s.Key, &notes, &config, &s.CredentialName, &name, &token, &secrets, &s.Limit, &seconds, &s.FallbackTags, &s.Mode, &s.AllowRedirects)
 	if err != nil {
 		return discovery.Source{}, err
+	}
+	if err = json.Unmarshal([]byte(notes), &s.Notes); err != nil {
+		return discovery.Source{}, errors.New("invalid_release_notes_config")
 	}
 	if seconds <= 0 || int64(seconds) > int64((1<<63-1)/time.Second) || s.Limit <= 0 {
 		return discovery.Source{}, errors.New("invalid_source_policy")

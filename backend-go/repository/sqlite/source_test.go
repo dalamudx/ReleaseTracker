@@ -33,8 +33,9 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now')`)
 	execQueue(t, q, `INSERT INTO credentials(name,type,token,secrets,created_at,updated_at) VALUES('pull','docker',?,json_object('username',?,'password',?),'now','now')`, seal("unused-pull-token"), seal("pull-user"), seal("pull-secret"))
 	execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,credential_name,source_config,created_at,updated_at) VALUES(10,71,'gh','github','synthetic','{"repo":"example/demo","fetch_mode":"rest_first"}','now','now'),(11,71,'oci','container','pull','{"registry":"registry.example","image":"example/demo"}','now','now')`)
+	execQueue(t, q, `UPDATE aggregate_trackers SET release_notes_config='{"source":"custom_changelog","changelog_source_key":"gh","path_template":"notes/{tag}.md"}' WHERE id=71`)
 	gh, err := q.DiscoverySource(ctx, 10)
-	if err != nil || gh.Limit != 4 || gh.Timeout != 9*time.Second || !gh.FallbackTags || gh.Mode != "rest_first" {
+	if err != nil || gh.Key != "gh" || gh.Notes.SourceKey != "gh" || gh.Notes.Path != "notes/{tag}.md" || gh.Limit != 4 || gh.Timeout != 9*time.Second || !gh.FallbackTags || gh.Mode != "rest_first" {
 		t.Fatal("GitHub source policy mismatch", err)
 	}
 	okResponse := func(body string) *http.Response {

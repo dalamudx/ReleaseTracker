@@ -9,6 +9,8 @@ type Credential struct {
 
 type Source struct {
 	Kind, Repo, Instance, Project, Chart, Mode, Registry, Image, CredentialName string
+	Key                                                                         string
+	Notes                                                                       NotesConfig
 	Credential                                                                  *Credential `json:"-"`
 	Limit                                                                       int
 	Timeout                                                                     time.Duration
@@ -25,6 +27,7 @@ type Release struct {
 	URL             string     `json:"url"`
 	Prerelease      bool       `json:"prerelease"`
 	Body            *string    `json:"body"`
+	Changelog       *string    `json:"changelog_url"`
 	Commit          *string    `json:"commit_sha"`
 	Published       *time.Time `json:"published_at"`
 	PublishedSource *string    `json:"published_at_source"`

@@ -1,0 +1,540 @@
+[
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "github-section",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "*/*",
+        "auth": "fixture",
+        "url": "https://gitlab.invalid/api/v4/projects/org%2Fsub%2Fproject/repository/files/CHANGELOG.md/raw?ref=HEAD"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitlab",
+    "name": "gitlab-default",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "text/plain",
+        "auth": "token fixture",
+        "url": "https://gitea.invalid/api/v1/repos/org/repo/raw/CHANGELOG.md?ref=v1.2.3"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "release_tag",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitea",
+    "name": "gitea-release",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "*/*",
+        "auth": "fixture",
+        "url": "https://gitlab.invalid/api/v4/projects/org%2Fsub%2Fproject/repository/files/notes%201%2F1.2.3.md/raw?ref=release%2Fv1"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "notes {major}/{version}.md",
+      "ref": "release/v1",
+      "ref_strategy": "configured_ref",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitlab",
+    "name": "gitlab-ref",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section_from_subheading",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": "FIX",
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "subheading",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "whole_file",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "whole-file",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": "# [{tag}]"
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "templated-heading",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": null,
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# v2.0\nnope",
+    "kind": "github",
+    "name": "missing-heading",
+    "url": null,
+    "warning": true
+  },
+  {
+    "body": null,
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section_from_subheading",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": "absent",
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "missing-subheading",
+    "url": null,
+    "warning": true
+  },
+  {
+    "body": null,
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "whole_file",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": " \n",
+    "kind": "github",
+    "name": "empty-file",
+    "url": null,
+    "warning": true
+  },
+  {
+    "body": null,
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/CHANGELOG.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": null,
+    "kind": "github",
+    "name": "missing-file",
+    "url": null,
+    "warning": true
+  },
+  {
+    "body": null,
+    "calls": [],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "other-source",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "original",
+    "calls": [],
+    "config": {
+      "changelog_source_key": null,
+      "extraction_mode": "version_section",
+      "path_template": "CHANGELOG.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "release_notes",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitea",
+    "name": "default-notes",
+    "url": "https://example.invalid/original",
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/docs/%7Bold%7D/1/2.3.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "docs/{{old}}/{major}/{minor}.{patch}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "escaped-braces",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/changes/01/1.2.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "changes/{major:0>2}/{version:.3}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "string-format",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "*/*",
+        "auth": "fixture",
+        "url": "https://gitlab.invalid/api/v4/projects/org%2Fsub%2Fproject/repository/files/changes%2Fv%2F2.md/raw?ref=HEAD"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "changes/{tag[0]}/{minor}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitlab",
+    "name": "indexed",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "application/vnd.github.raw+json",
+        "auth": "Bearer fixture",
+        "url": "https://api.github.com/repos/org/repo/contents/docs/%27v1.2.3%27/%272%27.md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "docs/{tag!r}/{minor!a}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "github",
+    "name": "repr-conversion",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "text/plain",
+        "auth": "token fixture",
+        "url": "https://gitea.invalid/api/v1/repos/org/repo/raw/001/1..md"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "{major:0>{patch}}/{version:.{minor}}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitea",
+    "name": "nested-width",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": "## [v1.2.3](https://example.invalid/tag) - 2026-01-01\nsummary\n### Fixes\nfirst\n### Other\nsecond",
+    "calls": [
+      {
+        "accept": "*/*",
+        "auth": "fixture",
+        "url": "https://gitlab.invalid/api/v4/projects/org%2Fsub%2Fproject/repository/files/notes.md/raw?ref=HEAD"
+      }
+    ],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "{major:.0}notes.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitlab",
+    "name": "no-precision",
+    "url": null,
+    "warning": false
+  },
+  {
+    "body": null,
+    "calls": [],
+    "config": {
+      "changelog_source_key": "notes",
+      "extraction_mode": "version_section",
+      "path_template": "changes/{branch}.md",
+      "ref": null,
+      "ref_strategy": "default_branch",
+      "source": "custom_changelog",
+      "subheading_prefix": null,
+      "version_heading_template": null
+    },
+    "credentials": [
+      "notes-credential"
+    ],
+    "input": "# Changelog\r\n\r\n## [v1.2.3](https://example.invalid/tag) - 2026-01-01\r\nsummary\r\n### Fixes\r\nfirst\r\n### Other\r\nsecond\r\n## 1.2.2\r\nold\n",
+    "kind": "gitea",
+    "name": "unknown-field",
+    "url": null,
+    "warning": true
+  }
+]
