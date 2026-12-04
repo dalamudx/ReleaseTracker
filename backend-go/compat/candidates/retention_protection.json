@@ -1,0 +1,191 @@
+[
+  {
+    "deleted": 0,
+    "kept": [
+      "1.0",
+      "2.0",
+      "3.0"
+    ],
+    "merged": {
+      "deleted": 0,
+      "kept": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "protected": 2
+    },
+    "phase": "both",
+    "protected_artifacts": [
+      "registry.invalid/image@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "protected_ids": [
+      1
+    ],
+    "tasks": [
+      {
+        "kind": "deploy",
+        "payload": {
+          "versions": [
+            {
+              "tracker_release_history_id": [
+                1
+              ]
+            }
+          ]
+        },
+        "result": null,
+        "state": "queued"
+      },
+      {
+        "kind": "recover",
+        "payload": {},
+        "result": {
+          "image": "registry.invalid/image@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "state": "needs_attention"
+      },
+      {
+        "kind": "fetch",
+        "payload": {
+          "tracker_release_history_id": 999
+        },
+        "result": null,
+        "state": "running"
+      },
+      {
+        "kind": "deploy",
+        "payload": {
+          "tracker_release_history_id": 998
+        },
+        "result": {
+          "digest": "ignored"
+        },
+        "state": "failed"
+      }
+    ]
+  },
+  {
+    "deleted": 1,
+    "kept": [
+      "2.0",
+      "3.0"
+    ],
+    "merged": {
+      "deleted": 0,
+      "kept": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "protected": 2
+    },
+    "phase": "recover-only",
+    "protected_artifacts": [
+      "registry.invalid/image@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    ],
+    "protected_ids": [],
+    "tasks": [
+      {
+        "kind": "deploy",
+        "payload": {
+          "versions": [
+            {
+              "tracker_release_history_id": [
+                1
+              ]
+            }
+          ]
+        },
+        "result": null,
+        "state": "succeeded"
+      },
+      {
+        "kind": "recover",
+        "payload": {},
+        "result": {
+          "image": "registry.invalid/image@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "state": "needs_attention"
+      },
+      {
+        "kind": "fetch",
+        "payload": {
+          "tracker_release_history_id": 999
+        },
+        "result": null,
+        "state": "running"
+      },
+      {
+        "kind": "deploy",
+        "payload": {
+          "tracker_release_history_id": 998
+        },
+        "result": {
+          "digest": "ignored"
+        },
+        "state": "failed"
+      }
+    ]
+  },
+  {
+    "deleted": 1,
+    "kept": [
+      "3.0"
+    ],
+    "merged": {
+      "deleted": 2,
+      "kept": [
+        "3.0"
+      ],
+      "protected": 0
+    },
+    "phase": "settled",
+    "protected_artifacts": [],
+    "protected_ids": [],
+    "tasks": [
+      {
+        "kind": "deploy",
+        "payload": {
+          "versions": [
+            {
+              "tracker_release_history_id": [
+                1
+              ]
+            }
+          ]
+        },
+        "result": null,
+        "state": "succeeded"
+      },
+      {
+        "kind": "recover",
+        "payload": {},
+        "result": {
+          "image": "registry.invalid/image@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "state": "succeeded"
+      },
+      {
+        "kind": "fetch",
+        "payload": {
+          "tracker_release_history_id": 999
+        },
+        "result": null,
+        "state": "running"
+      },
+      {
+        "kind": "deploy",
+        "payload": {
+          "tracker_release_history_id": 998
+        },
+        "result": {
+          "digest": "ignored"
+        },
+        "state": "failed"
+      }
+    ]
+  }
+]

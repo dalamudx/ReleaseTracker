@@ -39,3 +39,9 @@ bash backend-go/compat/run-oracle.sh version-preview | diff - backend-go/compat/
 ```
 
 The 12 released HTTP-handler vectors cover the full response, not just the winning tag: duplicate tags, display groups, version families that cannot be compared, pinned aliases, named extraction, lookahead, backreferences and errors. Go intentionally includes the offending field in its 422 response. The Go repository regression seeds an old `ready` row with a valid revision **for the invalid config hash**. It checks a frozen read, refresh, correction, untouched source config, sibling binding, and an invalid pre-inventory fallback. No deployed workload or queue is involved.
+
+## Retention with active tasks and merged history
+
+`RT_PROTECTION_READBACK=1 bash backend-go/compat/run-oracle.sh retention-protection` compares the released cleanup to `retention_protection.json` and tests Go against an online backup of that same synthetic database (including its original key). `go test ./repository/sqlite` also replays the recorded task references without an image. A deploy payload references `1.0` by history ID and a parked recovery result references `2.0` by image digest. With an ordinary quota of one, the released cleanup keeps `1.0, 2.0, 3.0`, then `2.0, 3.0`, then only `3.0` as the two tasks settle. Running fetches and terminal deployments do not protect obsolete history.
+
+In the merged variant `2.0 → 1.0 → 3.0`, the active recovery also protects the intermediate parent after the deploy settles. Go matches the released versions retained, deletion/protection counts and foreign-key check. The task rows remain unchanged. Forcing the final DELETE to fail rolls back earlier link removals. This is the merged-history phase, not the full per-channel quota algorithm or a live maintenance worker.

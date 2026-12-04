@@ -3,6 +3,7 @@
 import asyncio
 import json
 import subprocess
+import sys
 
 from releasetracker.models import (
     Credential,
@@ -16,6 +17,143 @@ from releasetracker.routers import trackers
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage import sqlite_selection as selection
 from releasetracker.storage.sqlite import SQLiteStorage
+
+
+async def protection(store, db, tracker_id):
+    from releasetracker.storage.sqlite_retention_merged import prune_merged
+    from releasetracker.storage.sqlite_retention_protection import protected_artifacts
+
+    rows = await (
+        await db.execute(
+            "SELECT id,version,digest FROM tracker_release_history WHERE aggregate_tracker_id=? ORDER BY id",
+            (tracker_id,),
+        )
+    ).fetchall()
+    (first, _, _), (second, _, second_digest), (canonical, _, _) = rows
+    tasks = [
+        (
+            "deploy",
+            "queued",
+            {"versions": [{"tracker_release_history_id": [first]}]},
+            None,
+        ),
+        (
+            "recover",
+            "needs_attention",
+            {},
+            {"image": "registry.invalid/image@" + second_digest},
+        ),
+        ("fetch", "running", {"tracker_release_history_id": 999}, None),
+        (
+            "deploy",
+            "failed",
+            {"tracker_release_history_id": 998},
+            {"digest": "ignored"},
+        ),
+    ]
+    for kind, state, payload, result in tasks:
+        await db.execute(
+            "INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,result,state,max_retries,due_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,0,0,0,0)",
+            (
+                kind,
+                state,
+                state,
+                state,
+                json.dumps(payload),
+                json.dumps(result) if result else None,
+                state,
+            ),
+        )
+    await db.commit()
+    if "--export" in sys.argv:
+        import sqlite3
+        import shutil
+        from contextlib import closing
+
+        with (
+            closing(sqlite3.connect(database_path())) as src,
+            closing(sqlite3.connect("/replay/releases.db")) as dest,
+        ):
+            src.backup(dest)
+        shutil.copyfile(system_secrets_path(), "/replay/system-secrets.json")
+    merged = {}
+    for phase, settle in [
+        ("both", ()),
+        ("recover-only", ("queued",)),
+        ("settled", ("queued", "needs_attention")),
+    ]:
+        await db.execute("SAVEPOINT merged")
+        for state in settle:
+            await db.execute(
+                "UPDATE tasks SET state='succeeded' WHERE state=?", (state,)
+            )
+        # The digest-referenced child (2.0) must keep its merged parent (1.0), even after deploy settles.
+        await db.executemany(
+            "UPDATE tracker_release_history SET merged_into_tracker_release_history_id=? WHERE id=?",
+            [(canonical, first), (first, second)],
+        )
+        snapshot = await protected_artifacts(store)
+        deleted, protected = await prune_merged(store, tracker_id, *snapshot)
+        keep = [
+            r[0]
+            for r in await (
+                await db.execute(
+                    "SELECT version FROM tracker_release_history WHERE aggregate_tracker_id=? ORDER BY id",
+                    (tracker_id,),
+                )
+            ).fetchall()
+        ]
+        assert keep == (["3.0"] if phase == "settled" else ["1.0", "2.0", "3.0"])
+        assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
+        merged[phase] = dict(kept=keep, protected=protected, deleted=deleted)
+        await db.execute("ROLLBACK TO merged")
+        await db.execute("RELEASE merged")
+    out = []
+    for phase, change, expect in [
+        ("both", None, ["1.0", "2.0", "3.0"]),
+        ("recover-only", "queued", ["2.0", "3.0"]),
+        ("settled", "needs_attention", ["3.0"]),
+    ]:
+        if change:
+            await db.execute(
+                "UPDATE tasks SET state='succeeded' WHERE state=?", (change,)
+            )
+            await db.commit()
+        before = await (await db.execute("SELECT * FROM tasks ORDER BY id")).fetchall()
+        ids, artifacts = await protected_artifacts(store)
+        summary = await store.cleanup_release_history(
+            tracker_name="history", reclaim=False
+        )
+        kept = sorted(
+            r.tag_name
+            for r in await store.get_tracker_release_history_releases(tracker_id)
+        )
+        assert kept == expect, kept
+        assert (
+            before
+            == await (await db.execute("SELECT * FROM tasks ORDER BY id")).fetchall()
+        )
+        assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
+        out.append(
+            dict(
+                phase=phase,
+                tasks=[
+                    dict(
+                        kind=r["kind"],
+                        state=r["state"],
+                        payload=json.loads(r["payload"]),
+                        result=json.loads(r["result"]) if r["result"] else None,
+                    )
+                    for r in before
+                ],
+                protected_ids=sorted(ids),
+                protected_artifacts=sorted(artifacts),
+                kept=kept,
+                deleted=summary["tracker_release_history_deleted"],
+                merged=merged[phase],
+            )
+        )
+    print(json.dumps(out, sort_keys=True, indent=2))
 
 
 async def run():
@@ -96,6 +234,9 @@ async def run():
             tracker.id, releases[-1:], source_type="container"
         )
         await db.commit()
+        if "--protected" in sys.argv:
+            await protection(store, db, tracker.id)
+            return
         removed = await store.cleanup_release_history(
             tracker_name="history", reclaim=False
         )
