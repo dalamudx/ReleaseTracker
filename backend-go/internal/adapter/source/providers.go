@@ -148,7 +148,7 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, errProviderRequest
+			return nil, transportFailure(e)
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode >= 300 && resp.StatusCode < 400 && token != "" {

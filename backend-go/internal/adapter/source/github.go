@@ -44,7 +44,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
 	if err != nil || !githubOrigin(req.URL) {
-		return errors.New("github_origin_rejected")
+		return errProviderURL
 	}
 	if query != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -65,7 +65,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return errors.New("github_request_failed")
+		return transportFailure(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

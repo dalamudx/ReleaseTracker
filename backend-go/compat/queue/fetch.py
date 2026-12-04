@@ -27,7 +27,6 @@ async def fetch_outcomes(root, original, keys):
     import httpx
     from unittest.mock import patch
     from releasetracker.scheduler import ReleaseScheduler
-    from releasetracker.storage import sqlite_selection
     from releasetracker.services.task_queue import TaskQueue
 
     parent = root / "outcomes"
@@ -53,8 +52,6 @@ async def fetch_outcomes(root, original, keys):
         )
         service = FetchTasks(store, ReleaseScheduler(store))
         task_queue = TaskQueue(store.tasks, None)
-        save = sqlite_selection.save_candidates
-        observations = store.save_source_observations
         real_client = httpx.AsyncClient
         for label, a, b in [
             ("empty", [], []),
@@ -87,32 +84,15 @@ async def fetch_outcomes(root, original, keys):
             await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
             shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
             assert await store.tasks.start_attempt(task)
-            inputs = {
-                s.id: dict(
-                    id=s.id,
-                    kind="github",
-                    status=200,
-                    retry_after=0,
-                    items=[],
-                    observed=[],
-                )
-                for s in selected
-            }
             values = {"a": a, "b": b}
+            exchanges = []
 
             def reply(req):
                 key = req.url.path.split("/")[3]
                 value = values[key]
-                s = next(s for s in selected if s.source_key == key)
-                entry = inputs[s.id]
                 if isinstance(value, int):
-                    entry["status"] = value
-                    entry["retry_after"] = (
-                        90 if value == 503 else 180 if value == 429 else 0
-                    )
-                    return httpx.Response(
-                        value, headers={"Retry-After": str(entry["retry_after"])}
-                    )
+                    delay = 90 if value == 503 else 180 if value == 429 else 0
+                    return httpx.Response(value, headers={"Retry-After": str(delay)})
                 if "/commits/" in req.url.path:
                     return httpx.Response(
                         200,
@@ -138,23 +118,24 @@ async def fetch_outcomes(root, original, keys):
                     ],
                 )
 
-            async def capture_candidates(st, s, items, **kw):
-                inputs[s.id]["items"] = [v.model_dump(mode="json") for v in items]
-                return await save(st, s, items, **kw)
+            def record_response(req):
+                response = reply(req)
+                exchanges.append(
+                    dict(
+                        method=req.method,
+                        url=str(req.url),
+                        status=response.status_code,
+                        delay=response.headers.get("Retry-After", ""),
+                        body=response.text,
+                    )
+                )
+                return response
 
-            async def capture_obs(p, s, items, **kw):
-                inputs[s.id]["observed"] = [v.model_dump(mode="json") for v in items]
-                return await observations(p, s, items, **kw)
-
-            with (
-                patch(
-                    "httpx.AsyncClient",
-                    side_effect=lambda **kw: real_client(
-                        transport=httpx.MockTransport(reply), **kw
-                    ),
+            with patch(
+                "httpx.AsyncClient",
+                side_effect=lambda **kw: real_client(
+                    transport=httpx.MockTransport(record_response), **kw
                 ),
-                patch.object(sqlite_selection, "save_candidates", capture_candidates),
-                patch.object(store, "save_source_observations", capture_obs),
             ):
                 out = await service.execute(task)
             attempt_result = out.result.copy()
@@ -171,7 +152,8 @@ async def fetch_outcomes(root, original, keys):
             cases.append(
                 dict(
                     label=label,
-                    inputs=list(inputs.values()),
+                    inputs=[s.id for s in selected],
+                    exchanges=exchanges,
                     state=out.state,
                     code=out.code,
                     result=attempt_result,

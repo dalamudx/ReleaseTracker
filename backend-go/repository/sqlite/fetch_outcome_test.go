@@ -4,13 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
 	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,15 +27,14 @@ func TestReleasedFetchOutcomes(t *testing.T) {
 	var cases []struct {
 		Label, State, Code, Terminal string
 		Result, Status, Stored       fields
-		Attempts                     int
-		Retryable                    bool
-		After                        float64 `json:"retry_after"`
-		Inputs                       []struct {
-			ID              int64
-			Status          int
-			After           int `json:"retry_after"`
-			Items, Observed []selection.Candidate
+		Exchanges                    []struct {
+			Method, URL, Body, Delay string
+			Status                   int
 		}
+		Attempts  int
+		Retryable bool
+		After     float64 `json:"retry_after"`
+		Inputs    []int64
 	}
 	raw, e := os.ReadFile(filepath.Join(base, "cases.json"))
 	if e != nil {
@@ -62,21 +64,37 @@ func TestReleasedFetchOutcomes(t *testing.T) {
 			}
 			h := worker.FetchHandler(q, func(ctx context.Context, c Claim) (worker.FetchOutcome, error) {
 				n := 0
+				cursor := 0
+				readHTTP := source.ReleaseReader(discoveryTransport(func(req *http.Request) (*http.Response, error) {
+					if cursor >= len(s.Exchanges) {
+						t.Fatalf("extra %s %s", req.Method, req.URL.Path)
+					}
+					x := s.Exchanges[cursor]
+					cursor++
+					if x.Method != req.Method || x.URL != req.URL.String() {
+						t.Fatalf("request %s %s; want %s %s", req.Method, req.URL, x.Method, x.URL)
+					}
+					header := http.Header{}
+					if x.Delay != "" {
+						header.Set("Retry-After", x.Delay)
+					}
+					return &http.Response{StatusCode: x.Status, Header: header, Body: io.NopCloser(strings.NewReader(x.Body))}, nil
+				}))
 				read := func(ctx context.Context, in uc.Input) (uc.Result, error) {
 					if n >= len(s.Inputs) {
 						t.Fatal("extra source", in.ID)
 					}
 					expected := s.Inputs[n]
 					n++
-					if expected.ID != in.ID || in.Source.Kind != "github" || in.Tracker != "settlement" || in.Source.Repo != "org/"+in.Source.Key {
+					if expected != in.ID || in.Source.Kind != "github" || in.Tracker != "settlement" || in.Source.Repo != "org/"+in.Source.Key {
 						t.Fatal("source input", in.ID, in.Source.Key, n)
 					}
-					if expected.Status != 200 {
-						return uc.Result{Failure: &uc.Failure{Code: "upstream_http_" + strconv.Itoa(expected.Status), Retryable: expected.Status != 403, RetryAfter: time.Duration(expected.After) * time.Second}}, nil
-					}
-					return uc.Result{Batch: uc.Batch{Items: expected.Items, Observed: expected.Observed, Filtered: len(expected.Items)}}, nil
+					return readHTTP(ctx, in)
 				}
 				out, e := uc.Execute(q, read)(ctx, c)
+				if cursor != len(s.Exchanges) {
+					t.Fatal("omitted HTTP request", cursor, len(s.Exchanges))
+				}
 				if n != len(s.Inputs) {
 					t.Fatal("omitted source", n)
 				}

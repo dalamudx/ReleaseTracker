@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
+	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 )
 
 func TestProviderReleasedConversations(t *testing.T) {
@@ -40,7 +41,7 @@ func TestProviderReleasedConversations(t *testing.T) {
 				s.Credential = &discovery.Credential{Token: "fixture"}
 			}
 			i := 0
-			rows, err := FetchReleases(t.Context(), s, testTransport(func(req *http.Request) (*http.Response, error) {
+			wire := testTransport(func(req *http.Request) (*http.Response, error) {
 				if i >= len(c.Calls) {
 					t.Fatal("unexpected request", i)
 				}
@@ -61,9 +62,21 @@ func TestProviderReleasedConversations(t *testing.T) {
 					t.Fatalf("request %d mismatch: %s %s", i, req.Method, req.URL.EscapedPath())
 				}
 				return response(v.Status, v.Body), nil
-			}), func(discovery.Release) bool { return true })
+			})
+			rows, err := FetchReleases(t.Context(), s, wire, func(discovery.Release) bool { return true })
 			if i != len(c.Calls) || (err != nil) != (c.Error != nil) || !reflect.DeepEqual(rows, c.Rows) {
 				t.Fatalf("calls=%d error=%v rows=%+v want=%+v", i, err, rows, c.Rows)
+			}
+			i = 0
+			input := uc.Input{Tracker: "demo", Source: s, Channels: []uc.Channel{{Name: "broken", Exclude: "[", Enabled: true}, {Name: "all", Enabled: true}}}
+			out, e := ReleaseReader(wire)(t.Context(), input)
+			if e != nil || i != len(c.Calls) || (out.Failure != nil) != (c.Error != nil) || len(out.Batch.Items) != len(c.Rows) || out.Batch.Filtered != len(c.Rows) {
+				t.Fatalf("reader: %d calls, %v, %v", i, out, e)
+			}
+			for i, r := range out.Batch.Items {
+				if r.Channel == nil || *r.Channel != "all" || r.Tracker != input.Tracker || r.Kind != s.Kind || !reflect.DeepEqual(r.Release, c.Rows[i]) {
+					t.Fatalf("reader item %d: %+v", i, r)
+				}
 			}
 		})
 	}
