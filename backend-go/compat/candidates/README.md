@@ -106,3 +106,19 @@ The two requests use the released `DeployTasks.enqueue`, in disposable copies wi
 **Approved grouped behavior:** after a successful relevant check, publish and queue the available B/C subset even if neither image changed. Keep A/B/C configured; the task's target list is B/C only. The previous A/B/C snapshot is not evidence for A. Queue nothing for an empty vector; reintroduce A only when it has a valid selection. Approval, schedule, runtime identity and write-boundary checks still apply to the actual submission.
 
 The Go check now updates affected explicitly bound executors **inside the same transaction** as the channel/page projections. The released reader compares that result to its independently republished desired row in all four stages. Go replays seven saved desired payloads/fingerprints/revisions, including a completed legacy revision rebase without rearming it. Queue admission checks the current selection, full policy bindings and requested coordinates in the immediate transaction *before* trigger deduplication. Replaying the released pending A/B/C request while A is stale is rejected; deleting and recreating the B/C request yields the exact released task payload. This check protects enqueue, not a later adapter mutation. A failure at the final desired-state update also rolls back earlier channel updates.
+
+### Legacy single-container requests
+
+`bash backend-go/compat/run-oracle.sh legacy-bindings` mounts only a synthetic Go snapshot and keys in a network-isolated 1.1.19 container. Three sources have the same `1.0` tag but distinct digests: A ends `0095`, B `009f`, C `00a9`.
+
+| Stored single-container binding | 1.1.19 manual target | 1.1.19 automatic task |
+| --- | --- | --- |
+| No source, channel `stable`, no configured aggregate stable channel | None | None |
+| Explicit never-observed source, no configured stable channel | None | None |
+| Explicit never-observed source **with** a configured stable channel | A's digest | Attributes A's digest to the never-observed source |
+| Neither source nor channel | Aggregate winner, A's digest | None |
+| B with current stable selection | B's digest | B's digest |
+
+For the no-source/no-channel row, the released `POST /api/executors/{id}/run` returns 401 without credentials and 202 with a real synthetic administrator session. Its persisted manual task has `source_id=null`, `channel=null`, and A's digest. The test mounts no runtime and never claims the task: this is not evidence that a runtime write would succeed.
+
+Go never borrows an image for an explicitly bound source with neither history nor observations. In the grouped test, it keeps B/C available; after that source actually observes `3.0`, its own digest joins the group. Legacy sources with history but without backfilled inventory still need separate coverage. **Open compatibility decision for manual requests only:** when neither source nor channel was specified and multiple images share the selected tag, should Go preserve the old aggregate winner or require an explicit binding before enqueue? Automatic subset deployment is unaffected.

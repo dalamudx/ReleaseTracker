@@ -15,6 +15,7 @@ case ${1:-} in
     retained-history|retained-readback|retention-protection|retention-quota) entry=backend-go/compat/candidates/retained_history.py ;;
     channel-patterns) entry=backend-go/compat/candidates/channel_patterns.py ;;
     binding-readback) entry=backend-go/compat/candidates/binding_readback.py ;;
+    legacy-bindings) entry=backend-go/compat/candidates/legacy_bindings.py ;;
     changelog) entry=backend-go/compat/changelog/oracle.py ;;
     source-history) entry=backend-go/compat/candidates/source_history.py ;;
     tracker-history) entry=backend-go/compat/candidates/tracker_history.py ;;
@@ -23,7 +24,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -57,9 +58,13 @@ elif [[ $1 == source-history || $1 == tracker-history ]]; then
     else
         (cd backend-go && RT_TRACKER_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTrackerHistory$' -count=1) >&2
     fi
-elif [[ $1 == binding-readback ]]; then
+elif [[ $1 == binding-readback || $1 == legacy-bindings ]]; then
     mkdir "$work/data" "$work/replay"
     (cd backend-go && RT_BINDING_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestScopedContainerPublication$' -count=1) >&2
+    if [[ $1 == legacy-bindings ]]; then
+        "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" "$image" python /oracle.py
+        exit 0
+    fi
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" "$image" python /oracle.py > "$work/data/bindings.json"
     (cd backend-go && RT_BINDING_READBACK="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedExecutorBindings$' -count=1) >&2
     cat "$work/data/bindings.json"

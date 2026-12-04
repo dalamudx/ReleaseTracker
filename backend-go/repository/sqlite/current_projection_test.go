@@ -151,6 +151,14 @@ func TestScopedContainerPublication(t *testing.T) {
 	observe(10, 36, "2.0")
 	publish(map[int64]int64{10: 36}, true)
 	check("2.0", "1.0", "1.0")
+	// A configured source that has never produced evidence cannot borrow a sibling's image.
+	execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(90,71,'never-seen','container','{"registry":"registry.invalid","image":"never-seen","release_channels":[{"release_channel_key":"stable","name":"stable"}]}','2026-01-01','2026-01-01');UPDATE executor_service_bindings SET tracker_source_id=90 WHERE executor_id=1 AND service='a'`)
+	observe(12, 37, "1.0")
+	publish(map[int64]int64{12: 37}, true)
+	eqQuery(t, q, "b,c", `SELECT group_concat(json_extract(j.value,'$.service')) FROM executor_desired_state d,json_each(d.desired_target,'$.binding_targets') j WHERE d.executor_id=1`)
+	observe(90, 38, "3.0")
+	publish(map[int64]int64{90: 38}, true)
+	eqQuery(t, q, digest(90, "3.0"), `SELECT json_extract(desired_target,'$.binding_targets[0].digest') FROM executor_desired_state WHERE executor_id=1 AND json_extract(desired_target,'$.binding_targets[0].tracker_source_id')=90`)
 	// Losing all targets does not turn an empty plan into a new revision or reauthorize the old one.
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET enabled=0 WHERE aggregate_tracker_id=71`)
 	replayDesired(t, q, 1, "", false)
