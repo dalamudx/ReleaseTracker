@@ -490,6 +490,22 @@ async def run():
         assert combined["payload"]["tracker_name"] == "two-hooks" and combined[
             "payload"
         ]["source_ids"] == sorted(s.id for s in multi.sources)
+        await store.webhooks.save(
+            RepositoryWebhookInput(
+                tracker_source_id=multi.sources[0].id,
+                provider="github",
+                enabled=False,
+                secret="synthetic-independent",
+            ),
+            hs[0]["id"],
+        )
+        assert (
+            await scheduler.fetch_tasks.prepare(combined)
+        ).code == "configuration_changed"
+        dest = root / "pair-disabled"
+        dest.mkdir()
+        await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
         await store.webhooks.delete(hs[0]["id"])
         remaining = await scheduler.fetch_tasks.requests(combined)
         assert [r["tracker_source_id"] for r in remaining] == [

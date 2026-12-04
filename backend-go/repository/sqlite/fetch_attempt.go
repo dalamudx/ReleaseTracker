@@ -36,7 +36,7 @@ func ownedFetch(ctx context.Context, tx *sql.Tx, c Claim, now time.Time) (fetchP
 		return p, errFetchChanged
 	}
 	if p.Mode == "webhook" {
-		err = checkFetchReceipts(ctx, tx, p)
+		err = checkFetchReceipts(ctx, tx, p, c.ID)
 	}
 	return p, err
 }
@@ -48,29 +48,38 @@ func webhookSourceIdentity(id, parent, rank int64, key, kind string, cred *strin
 	}
 	return selection.Hash(fields{"type": kind, "config": m["source_config"], "credential": m["credential_name"]})
 }
-func checkFetchReceipts(ctx context.Context, tx *sql.Tx, p fetchPayload) error {
+
+// A deleted or reassigned receipt cannot authorize the old payload.
+func currentReceiptSource(ctx context.Context, tx *sql.Tx, p fetchPayload, taskID, request int64) (int64, error) {
+	var id, rank int64
+	var key, kind, raw, want string
+	var cred *string
+	err := tx.QueryRowContext(ctx, `SELECT s.id,s.source_rank,s.source_key,s.source_type,s.credential_name,s.source_config,r.source_identity FROM source_refresh_requests r JOIN webhook_deliveries d ON d.id=r.delivery_id JOIN repository_webhooks h ON h.id=d.webhook_id AND h.enabled=1 AND h.generation=r.webhook_generation JOIN aggregate_tracker_sources s ON s.id=r.tracker_source_id AND s.enabled=1 JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id AND a.enabled=1 WHERE r.id=? AND r.task_id=? AND r.state IN ('pending','running','deferred') AND a.id=? AND a.name=?`, request, taskID, p.ID, p.Name).Scan(&id, &rank, &key, &kind, &cred, &raw, &want)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, errFetchChanged
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !slices.Contains(p.Sources, id) {
+		return 0, errFetchChanged
+	}
+	got, err := webhookSourceIdentity(id, p.ID, rank, key, kind, cred, raw)
+	if err != nil {
+		return 0, err
+	}
+	if got != want {
+		return 0, errFetchChanged
+	}
+	return id, nil
+}
+func checkFetchReceipts(ctx context.Context, tx *sql.Tx, p fetchPayload, taskID int64) error {
 	// A workflow receipt may target linked sources, not only the source on the hook itself.
 	covered := map[int64]bool{}
 	for _, request := range p.Requests {
-		var id, rank int64
-		var key, kind, raw, want string
-		var cred *string
-		err := tx.QueryRowContext(ctx, `SELECT s.id,s.source_rank,s.source_key,s.source_type,s.credential_name,s.source_config,r.source_identity FROM source_refresh_requests r JOIN webhook_deliveries d ON d.id=r.delivery_id JOIN repository_webhooks h ON h.id=d.webhook_id AND h.enabled=1 AND h.generation=r.webhook_generation JOIN aggregate_tracker_sources s ON s.id=r.tracker_source_id AND s.enabled=1 WHERE r.id=? AND s.aggregate_tracker_id=?`, request, p.ID).Scan(&id, &rank, &key, &kind, &cred, &raw, &want)
-		if errors.Is(err, sql.ErrNoRows) {
-			return errFetchChanged
-		}
+		id, err := currentReceiptSource(ctx, tx, p, taskID, request)
 		if err != nil {
 			return err
-		}
-		if !slices.Contains(p.Sources, id) {
-			return errFetchChanged
-		}
-		got, err := webhookSourceIdentity(id, p.ID, rank, key, kind, cred, raw)
-		if err != nil {
-			return err
-		}
-		if got != want {
-			return errFetchChanged
 		}
 		covered[id] = true
 	}

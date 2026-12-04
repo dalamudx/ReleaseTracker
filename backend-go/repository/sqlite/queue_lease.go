@@ -130,7 +130,8 @@ func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, erro
 	}
 	ok := false
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		now := epoch(q.now())
+		at := q.now()
+		now := epoch(at)
 		due := now
 		if end.DueAt != nil {
 			due = epoch(*end.DueAt)
@@ -144,6 +145,9 @@ func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, erro
 			return e
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE task_attempts SET state=?,error_code=?,message=?,result=?,finished_at=? WHERE task_id=? AND owner=? AND finished_at IS NULL`, end.State, end.Code, end.Message, result, now, c.ID, c.Owner)
+		if e == nil && end.State == "superseded" && end.Code != nil && *end.Code == "configuration_changed" {
+			e = requeueSurvivingReceipts(ctx, tx, c.ID, at)
+		}
 		ok = e == nil
 		return e
 	})
