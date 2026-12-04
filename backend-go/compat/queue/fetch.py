@@ -23,6 +23,219 @@ from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
+async def http_receipts(root, store, db):
+    import base64, hashlib, hmac, time
+    import httpx
+    from fastapi import FastAPI
+    from releasetracker.routers.webhooks import router, get_storage
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_storage] = lambda: store
+    dest = root / "http"
+    dest.mkdir()
+    cases = []
+    hooks = []
+    secret = "synthetic-http-oracle-key"
+    for provider, mode in [
+        ("github", "hmac"),
+        ("forgejo", "hmac"),
+        ("gitea", "hmac"),
+        ("gitlab", "gitlab_token"),
+        ("gitlab", "gitlab_signing"),
+    ]:
+        gitlab = provider == "gitlab"
+        kind = "gitea" if provider == "forgejo" else provider
+        t = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name=f"{provider}-{mode}",
+                sources=[
+                    TrackerSource(
+                        source_key="git",
+                        source_type=kind,
+                        source_config={"project": "group/demo"}
+                        if gitlab
+                        else {"repo": "group/demo"},
+                    ),
+                    TrackerSource(
+                        source_key="image",
+                        source_type="container",
+                        source_config={
+                            "registry": "registry.invalid",
+                            "image": "nginx",
+                        },
+                    ),
+                ],
+            )
+        )
+        key = (
+            "whsec_" + base64.b64encode(secret.encode()).decode()
+            if mode == "gitlab_signing"
+            else secret
+        )
+        hook = await store.webhooks.save(
+            RepositoryWebhookInput(
+                tracker_source_id=t.sources[0].id,
+                provider=provider,
+                enabled=True,
+                auth_mode=mode,
+                secret=key,
+                linked_source_ids=[t.sources[1].id],
+                branches=["main", "stable/[0-9]*"],
+            )
+        )
+        hooks.append((provider, mode, hook["id"]))
+    await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+    shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://isolated"
+    ) as client:
+        for provider, mode, hook in hooks:
+
+            async def send(
+                label, obj, event="release", key="release", bad=False, stale=False
+            ):
+                b = (
+                    json.dumps(obj, ensure_ascii=False)
+                    if not isinstance(obj, str)
+                    else obj
+                )
+                body = b.encode()
+                name = "gitea" if provider == "forgejo" else provider
+                headers = {
+                    "x-" + name + "-event": event,
+                    "x-" + name + "-delivery": key,
+                }
+                digest = hmac.new(secret.encode(), body, "sha256").hexdigest()
+                if mode == "gitlab_token":
+                    headers.update(
+                        {"x-gitlab-token": secret, "x-gitlab-event-uuid": key}
+                    )
+                elif mode == "gitlab_signing":
+                    ts = str(int(time.time()) - (600 if stale else 0))
+                    sig = base64.b64encode(
+                        hmac.digest(
+                            secret.encode(),
+                            key.encode() + b"." + ts.encode() + b"." + body,
+                            "sha256",
+                        )
+                    ).decode()
+                    headers.update(
+                        {
+                            "webhook-timestamp": ts,
+                            "webhook-id": key,
+                            "webhook-signature": "v1," + sig,
+                        }
+                    )
+                elif provider == "github":
+                    headers["x-hub-signature-256"] = "sha256=" + digest
+                else:
+                    headers["x-" + name + "-signature"] = digest
+                if bad:
+                    body += b"!"
+                    b = body.decode()
+                    headers["x-gitlab-token"] = "wrong"
+                url = "/api/webhooks/repository/" + hook
+                r = await client.post(url, content=body, headers=headers)
+                cases.append(
+                    dict(
+                        label=provider + "-" + mode + "-" + label,
+                        url=url,
+                        headers=headers,
+                        body=b,
+                        status=r.status_code,
+                        response=r.json(),
+                        retry=r.headers.get("retry-after", ""),
+                    )
+                )
+                return r.status_code
+
+            gl = provider == "gitlab"
+            repo = (
+                {"web_url": "https://gitlab.com/group/demo"}
+                if gl
+                else {
+                    "html_url": (
+                        "https://github.com"
+                        if provider == "github"
+                        else "https://gitea.com"
+                    )
+                    + "/group/demo"
+                }
+            )
+            rel = (
+                {"project": repo, "tag": "v1", "action": "create"}
+                if gl
+                else {
+                    "action": "published",
+                    "repository": repo,
+                    "release": {"tag_name": "v1"},
+                }
+            )
+            event = "Release Hook" if gl else "release"
+            assert await send("accepted", rel, event) == 202
+            assert await send("repeat", rel, event) == 200
+            assert await send("body-repeat", rel, event, "another") == 200
+            assert await send("conflict", rel | {"note": "changed"}, event) == 409
+            assert await send("bad-signature", rel, event, bad=True) == 401
+            assert await send("invalid-json", "{", event) == 400
+            assert (
+                await send("wrong-repo", rel | {"project": {}, "repository": {}}, event)
+                == 403
+            )
+            if gl:
+                w = {
+                    "project": repo,
+                    "object_attributes": {
+                        "status": "success",
+                        "tag": False,
+                        "ref": "stable/2",
+                        "id": 17,
+                    },
+                }
+                ev = "Pipeline Hook"
+            elif provider == "github":
+                w = {
+                    "action": "completed",
+                    "repository": repo,
+                    "workflow_run": {
+                        "status": "completed",
+                        "conclusion": "success",
+                        "head_branch": "stable/2",
+                        "id": 17,
+                    },
+                }
+                ev = "workflow_run"
+            else:
+                w = {
+                    "action": "success",
+                    "run": {
+                        "repository": repo,
+                        "id": 17,
+                        "ref": "stable/2",
+                        "event_payload": json.dumps(
+                            {"ref_type": "branch", "ref": "stable/2"}
+                        ),
+                    },
+                }
+                ev = "action_run_success"
+            assert await send("linked-workflow", w, ev, "workflow") == 202
+            if mode == "gitlab_signing":
+                assert await send("expired", rel, event, "old", stale=True) == 401
+    rows = [
+        dict(r)
+        for r in await (
+            await db.execute(
+                "SELECT delivery_id,tracker_source_id,webhook_generation,source_identity FROM source_refresh_requests ORDER BY id"
+            )
+        ).fetchall()
+    ]
+    (dest / "cases.json").write_text(json.dumps(dict(cases=cases, requests=rows)))
+    print(
+        f"{len(cases)} released HTTP responses and {len(rows)} source refresh requests"
+    )
+
+
 async def run():
     root = Path("/replay")
     path = database_path()
@@ -236,6 +449,61 @@ async def run():
         await snapshot("hook-disabled", "configuration_changed")
         await store.webhooks.delete(hook["id"])
         await snapshot("hook-deleted", None)
+        multi = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="two-hooks",
+                sources=[
+                    TrackerSource(
+                        source_key=k,
+                        source_type="github",
+                        source_config={"repo": f"org/{k}"},
+                    )
+                    for k in ("a", "b")
+                ],
+            )
+        )
+        hs = []
+        for s in multi.sources:
+            h = await store.webhooks.save(
+                RepositoryWebhookInput(
+                    tracker_source_id=s.id,
+                    provider="github",
+                    enabled=True,
+                    secret="synthetic-independent",
+                )
+            )
+            hs.append(h)
+            await store.webhooks.receive(
+                h,
+                "released-" + s.source_key,
+                "body-" + s.source_key,
+                RepositoryEvent(
+                    kind="release",
+                    action="published",
+                    repository={"full_name": "org/" + s.source_key},
+                ),
+                "",
+                now=1,
+            )
+        await scheduler.tick()
+        combined = await store.tasks.claim("fetch")
+        assert combined["payload"]["tracker_name"] == "two-hooks" and combined[
+            "payload"
+        ]["source_ids"] == sorted(s.id for s in multi.sources)
+        await store.webhooks.delete(hs[0]["id"])
+        remaining = await scheduler.fetch_tasks.requests(combined)
+        assert [r["tracker_source_id"] for r in remaining] == [
+            multi.sources[1].id
+        ] and await scheduler.fetch_tasks.prepare(combined) is None
+        dest = root / "pair-deleted"
+        dest.mkdir()
+        await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+        print(
+            "released two-hook fetch: A deleted, B receipt survives, A+B payload remains eligible"
+        )
+        await store.webhooks.delete(hs[1]["id"])
+        await http_receipts(root, store, db)
     finally:
         await store.close()
 

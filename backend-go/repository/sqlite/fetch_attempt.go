@@ -41,6 +41,13 @@ func ownedFetch(ctx context.Context, tx *sql.Tx, c Claim, now time.Time) (fetchP
 	return p, err
 }
 
+func webhookSourceIdentity(id, parent, rank int64, key, kind string, cred *string, raw string) (string, error) {
+	m, e := sourceModel(id, parent, rank, key, kind, true, cred, raw)
+	if e != nil {
+		return "", e
+	}
+	return selection.Hash(fields{"type": kind, "config": m["source_config"], "credential": m["credential_name"]})
+}
 func checkFetchReceipts(ctx context.Context, tx *sql.Tx, p fetchPayload) error {
 	// A workflow receipt may target linked sources, not only the source on the hook itself.
 	covered := map[int64]bool{}
@@ -58,11 +65,7 @@ func checkFetchReceipts(ctx context.Context, tx *sql.Tx, p fetchPayload) error {
 		if !slices.Contains(p.Sources, id) {
 			return errFetchChanged
 		}
-		m, err := sourceModel(id, p.ID, rank, key, kind, true, cred, raw)
-		if err != nil {
-			return err
-		}
-		got, err := selection.Hash(fields{"type": kind, "config": m["source_config"], "credential": m["credential_name"]})
+		got, err := webhookSourceIdentity(id, p.ID, rank, key, kind, cred, raw)
 		if err != nil {
 			return err
 		}
