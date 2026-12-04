@@ -445,11 +445,20 @@ export function TrackerDetail({
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="p-3.5 pt-0">
-                    {trackerCurrentView?.channel_selections?.filter(selection => selection.state === "empty" && selection.reason === "no_matching_tag").map(selection => (
-                        <p key={`${selection.tracker_source_id}:${selection.channel_key}`} role="status" className="mb-2 text-xs text-muted-foreground">
-                            {t("trackers.aggregate.detail.selectionRegexMismatch", { channel: selection.channel_name })}
-                        </p>
-                    ))}
+                    {trackerCurrentView?.channel_selections?.map(selection => {
+                        let message: string
+                        if (selection.state === "empty" && selection.reason === "no_matching_tag") message = "selectionRegexMismatch"
+                        else if (selection.state === "pending" && selection.reason === "invalid_include_pattern") message = "invalidIncludeRule"
+                        else if (selection.state === "pending" && selection.reason === "invalid_exclude_pattern") message = "invalidExcludeRule"
+                        else if (selection.state === "pending" && selection.reason === "pattern_evaluation_limit") message = "ruleEvaluationLimit"
+                        else return null
+                        const source = tracker.sources.find(s => s.id === selection.tracker_source_id)?.source_key ?? selection.tracker_source_id
+                        return (
+                            <p key={`${selection.tracker_source_id}:${selection.channel_key}`} role="status" className="mb-2 text-xs text-muted-foreground">
+                                {t(`trackers.aggregate.detail.${message}`, { source, channel: selection.channel_name })}
+                            </p>
+                        )
+                    })}
                     {versionViewMatrixModel.rows.length === 0 ? (
                         <div className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/60 py-8 text-center">
                             <span className="text-xs text-muted-foreground">

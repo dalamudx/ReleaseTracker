@@ -3,9 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
-	"regexp"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"slices"
 	"sort"
 	"strings"
@@ -69,6 +68,8 @@ type channelColumn struct {
 	Source  int64   `json:"-"`
 	Include string  `json:"include_pattern"`
 	Exclude string  `json:"exclude_pattern"`
+	rules   channelrule.Rules
+	ruleErr *channelrule.Error
 }
 
 func (p *Preview) columns(ctx context.Context, id int64) ([]channelColumn, error) {
@@ -84,21 +85,11 @@ func (p *Preview) columns(ctx context.Context, id int64) ([]channelColumn, error
 		if e = rows.Scan(&sid, &raw); e != nil {
 			return nil, e
 		}
-		var cfg struct {
-			Channels []json.RawMessage `json:"release_channels"`
-		}
-		if e = json.Unmarshal([]byte(raw), &cfg); e != nil {
+		src, e := channelColumns(raw, sid)
+		if e != nil {
 			return nil, e
 		}
-		for _, b := range cfg.Channels {
-			c := channelColumn{Enabled: true, Source: sid}
-			if e = json.Unmarshal(b, &c); e != nil {
-				return nil, e
-			}
-			if c.Key != "" {
-				cols = append(cols, c)
-			}
-		}
+		cols = append(cols, src...)
 	}
 	return cols, rows.Err()
 }
@@ -303,6 +294,11 @@ func (p *Preview) projection(ctx context.Context, name string) (projection, erro
 			proj.obs = append(proj.obs, o)
 		}
 	}
+	for _, col := range proj.cols {
+		if col.Enabled && col.ruleErr != nil && !slices.ContainsFunc(ss, func(s snapshotRow) bool { return col.Source == s.SourceID && col.Key == s.Key }) {
+			proj.selections = append(proj.selections, fields{"tracker_source_id": col.Source, "channel_key": col.Key, "channel_name": col.Name, "state": "pending", "reason": col.ruleErr.Reason(), "revision": nil})
+		}
+	}
 	if len(ss) == 0 {
 		var legacy bool
 		e = p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tracker_current_releases WHERE aggregate_tracker_id=?) AND NOT EXISTS(SELECT 1 FROM source_inventory_scans i JOIN aggregate_tracker_sources s ON i.tracker_source_id=s.id WHERE s.aggregate_tracker_id=?)`, id, id).Scan(&legacy)
@@ -328,31 +324,28 @@ func (g projection) col(key string) *channelColumn {
 }
 
 func bestObservation(obs []observation, col *channelColumn, matchedAliases bool) (*observation, error) {
-	var include, exclude *regexp.Regexp
+	var rules channelrule.Rules
 	var pin string
-	var err error
 	if col != nil {
-		if col.Include != "" {
-			include, err = regexp.Compile(col.Include)
-			if err != nil {
-				return nil, err
-			}
-			pin = version.PinnedAlias(col.Include)
+		if col.ruleErr != nil {
+			return nil, nil
 		}
-		if col.Exclude != "" {
-			exclude, err = regexp.Compile(col.Exclude)
-			if err != nil {
-				return nil, err
-			}
-		}
+		rules = col.rules
+		pin = version.PinnedAlias(col.Include)
 	}
 	cs := []version.Candidate{}
 	eligible := []observation{}
 	for _, o := range obs {
 		v := o.contrib
 		tag := str(v["tag_name"])
-		if !matchedAliases && (include != nil && !include.MatchString(tag) || exclude != nil && exclude.MatchString(tag)) {
-			continue
+		if !matchedAliases {
+			ok, e := rules.Accepts(tag)
+			if e != nil {
+				return nil, nil
+			}
+			if !ok {
+				continue
+			}
 		}
 		if col != nil && col.Type != nil && ((*col.Type == "release" && v["prerelease"] == true) || (*col.Type == "prerelease" && v["prerelease"] == false)) {
 			continue
@@ -360,7 +353,10 @@ func bestObservation(obs []observation, col *channelColumn, matchedAliases bool)
 		cs = append(cs, version.Candidate{Tag: tag, Version: str(o.summary["version"]), ChartVersion: str(v["chart_version"]), Kind: o.snap.SourceType, Name: str(v["name"]), Identity: str(o.summary["digest"]), Source: o.snap.SourceID})
 		eligible = append(eligible, o)
 	}
-	idx := version.Select(cs, include, pin)
+	idx, _, e := version.Rank(cs, rules.Include, pin)
+	if e != nil {
+		return nil, nil
+	}
 	if idx < 0 {
 		return nil, nil
 	}

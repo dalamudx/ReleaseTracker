@@ -1,7 +1,7 @@
 package version
 
 import (
-	"regexp"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"testing"
 )
 
@@ -16,11 +16,11 @@ func TestTagSelection(t *testing.T) {
 		for i, s := range x.tags {
 			cs = append(cs, Candidate{Tag: s, Kind: "container", Identity: string(rune('a' + i))})
 		}
-		var p *regexp.Regexp
-		if x.pattern != "" {
-			p = regexp.MustCompile(x.pattern)
+		r, err := channelrule.Compile(x.pattern, "")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if got := Select(cs, p, x.pin); got != x.want {
+		if got, _, err := Rank(cs, r.Include, x.pin); err != nil || got != x.want {
 			t.Errorf("%v: got %d want %d", x.tags, got, x.want)
 		}
 	}

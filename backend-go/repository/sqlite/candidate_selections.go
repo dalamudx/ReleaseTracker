@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/version"
 )
@@ -43,6 +45,7 @@ func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64) error {
 			if err = json.Unmarshal(data, &c); err != nil {
 				return err
 			}
+			c.Key = strings.TrimSpace(c.Key)
 			if c.Enabled {
 				cols = append(cols, c)
 			}
@@ -98,12 +101,23 @@ func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64) error {
 		if col.Type != nil {
 			typ = *col.Type
 		}
+
 		d, e := selection.Decide(candidates, kind, typ, col.Include, col.Exclude, origin == "bootstrap")
-		if e != nil {
-			return e
-		}
 		var m fields
 		var encoded *string
+		if e != nil {
+			var invalid *channelrule.Error
+			if !errors.As(e, &invalid) {
+				return e
+			}
+			d = selection.Decision{State: "pending", Reason: invalid.Reason(), Winner: -1}
+			if prev := prior[col.Key]; prev != "" {
+				if err = json.Unmarshal([]byte(prev), &m); err != nil {
+					return err
+				}
+				encoded = &prev
+			}
+		}
 		if d.Winner >= 0 {
 			c := candidates[d.Winner]
 			var previous fields

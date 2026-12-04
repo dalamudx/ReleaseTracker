@@ -148,7 +148,7 @@ export interface TrackerCurrentView {
         error: string | null
     }
     latest_release: LatestCurrentReleaseSummary | null
-    channel_selections?: Array<{ tracker_source_id: number; channel_key: string; channel_name: string; state: "ready" | "pending" | "conflict" | "empty"; reason: string | null; revision: string }>
+    channel_selections?: Array<{ tracker_source_id: number; channel_key: string; channel_name: string; state: "ready" | "pending" | "conflict" | "empty"; reason: string | null; revision: string | null }>
     matrix: {
         columns: TrackerCurrentMatrixColumn[]
         rows: TrackerCurrentMatrixRow[]

@@ -9,9 +9,13 @@ import (
 )
 
 // ReadAccess is only for read routes. Cookie-authorized writes require separate CSRF validation.
-func ReadAccess(a identity.Access, admin bool) gin.HandlerFunc {
+func ReadAccess(a identity.Access, admin bool) gin.HandlerFunc { return sessionAccess(a, admin, false) }
+
+// PreviewAccess authorizes only the side-effect-free version preview POST, not configuration writes.
+func PreviewAccess(a identity.Access) gin.HandlerFunc { return sessionAccess(a, true, true) }
+func sessionAccess(a identity.Access, admin, preview bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead {
+		if (!preview && c.Request.Method != http.MethodGet && c.Request.Method != http.MethodHead) || (preview && c.Request.Method != http.MethodPost) {
 			c.AbortWithStatus(http.StatusMethodNotAllowed)
 			return
 		}
@@ -19,12 +23,10 @@ func ReadAccess(a identity.Access, admin bool) gin.HandlerFunc {
 		scheme, token, _ := strings.Cut(raw, " ")
 		bearer := strings.EqualFold(scheme, "Bearer")
 		if !bearer {
-			token = ""
-			for _, name := range []string{"__Host-releasetracker-access", "releasetracker-access"} {
-				if cookie, err := c.Request.Cookie(name); err == nil && cookie.Value != "" {
-					token = cookie.Value
-					break
-				}
+			token = sessionCookie(c.Request, "access")
+			if preview && token != "" && !validCSRF(c.Request) {
+				c.AbortWithStatusJSON(403, gin.H{"detail": "CSRF validation failed"})
+				return
 			}
 		}
 		if token == "" && !bearer {

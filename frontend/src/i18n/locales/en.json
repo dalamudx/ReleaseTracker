@@ -548,6 +548,9 @@
         "trackerChannelsDescription": "",
         "credential": "Credential",
         "selectionRegexMismatch": "No tags pass the regex filter for {{channel}}.",
+        "invalidIncludeRule": "{{source}} / {{channel}}: the include rule is invalid. Edit it to resume updates for this channel.",
+        "invalidExcludeRule": "{{source}} / {{channel}}: the exclude rule is invalid. Edit it to resume updates for this channel.",
+        "ruleEvaluationLimit": "{{source}} / {{channel}}: matching took too long to select an update. Simplify the channel rule and check again.",
         "selectionDiagnostics": {
           "show": "Show problem tags",
           "hide": "Hide problem tags",

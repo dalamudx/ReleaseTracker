@@ -173,13 +173,14 @@ describe("TrackerDetail layout improvements", () => {
         { tracker_source_id: 2, channel_key: "e", channel_name: "stable", state: "empty", reason: "incomparable_versions" },
         { tracker_source_id: 2, channel_key: "f", channel_name: "stable", state: "empty", reason: "no_eligible_version" },
         { tracker_source_id: 2, channel_key: "g", channel_name: "stable", state: "empty", reason: "no_matching_tag" },
+        { tracker_source_id: 2, channel_key: "h", channel_name: "beta", state: "pending", reason: "invalid_exclude_pattern", revision: null },
       ],
     } as typeof original
     const onCheck = vi.fn()
     try {
       render(<TrackerDetail trackerName="test-tracker" refreshKey={0} onCheck={onCheck} />)
       const notices = screen.getAllByRole("status").map((node) => node.textContent)
-      expect(notices).toEqual(["trackers.aggregate.detail.selectionRegexMismatch"])
+      expect(notices).toEqual(["trackers.aggregate.detail.selectionRegexMismatch", "trackers.aggregate.detail.invalidExcludeRule"])
     } finally {
       queries.current.data = original
     }

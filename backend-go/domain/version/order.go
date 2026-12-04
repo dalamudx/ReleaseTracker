@@ -1,6 +1,7 @@
 package version
 
 import (
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"regexp"
 	"slices"
 	"strings"
@@ -48,7 +49,7 @@ func numericParts(s string) []string {
 	}
 	return p
 }
-func (c Candidate) rank(pattern *regexp.Regexp) order {
+func (c Candidate) rank(pattern *channelrule.Pattern) (order, error) {
 	s := c.Version
 	if c.Kind == "helm" {
 		s = c.ChartVersion
@@ -58,22 +59,22 @@ func (c Candidate) rank(pattern *regexp.Regexp) order {
 	} else if c.Kind == "container" {
 		s = c.Tag
 	}
-	if pattern != nil && pattern.SubexpIndex("version") >= 0 {
-		m := pattern.FindStringSubmatch(s)
-		if m == nil || m[0] != s {
-			return order{}
+	if pattern.Extracts() {
+		v, r, err := pattern.Extract(s)
+		if err != nil {
+			return order{}, err
 		}
-		v := m[pattern.SubexpIndex("version")]
-		r := "0"
-		if i := pattern.SubexpIndex("revision"); i >= 0 && m[i] != "" {
-			r = m[i]
+		if r == "" {
+			r = "0"
 		}
 		if !dotted.MatchString(v) || !digits.MatchString(r) {
-			return order{}
+			return order{}, nil
 		}
-		return order{family: "extracted", key: Version{release: numericParts(v)}, digits: []string{number(r)}}
+		return order{family: "extracted", key: Version{release: numericParts(v)}, digits: []string{number(r)}}, nil
 	}
-	s = normalized(s)
+	return c.defaultRank(normalized(s)), nil
+}
+func (c Candidate) defaultRank(s string) order {
 	if c.Kind == "container" && compactHex.MatchString(s) && !digits.MatchString(s) {
 		return order{}
 	}
@@ -143,14 +144,8 @@ func (c Candidate) before(b Candidate) bool {
 	return c.Name < b.Name
 }
 
-// Select returns an index, never a cross-family guess or an ambiguous source identity.
-func Select(cs []Candidate, pattern *regexp.Regexp, exact string) int {
-	i, _ := Rank(cs, pattern, exact)
-	return i
-}
-
 // Rank also distinguishes ambiguous artifacts from missing or incomparable ordering keys.
-func Rank(cs []Candidate, pattern *regexp.Regexp, exact string) (int, string) {
+func Rank(cs []Candidate, pattern *channelrule.Pattern, exact string) (int, string, error) {
 	keys := make([]order, len(cs))
 	hasVersion := false
 	for i, c := range cs {
@@ -159,7 +154,11 @@ func Rank(cs []Candidate, pattern *regexp.Regexp, exact string) (int, string) {
 				keys[i] = order{family: "pinned"}
 			}
 		} else {
-			keys[i] = c.rank(pattern)
+			var err error
+			keys[i], err = c.rank(pattern)
+			if err != nil {
+				return -1, "", err
+			}
 		}
 		hasVersion = hasVersion || keys[i].family == "version"
 	}
@@ -174,7 +173,7 @@ func Rank(cs []Candidate, pattern *regexp.Regexp, exact string) (int, string) {
 			continue
 		}
 		if best >= 0 && k.family != keys[best].family {
-			return -1, "incomparable_versions"
+			return -1, "incomparable_versions", nil
 		}
 		cmp := 1
 		if best >= 0 {
@@ -204,10 +203,10 @@ func Rank(cs []Candidate, pattern *regexp.Regexp, exact string) (int, string) {
 		}
 	}
 	if ambiguous {
-		return -1, "artifact_conflict"
+		return -1, "artifact_conflict", nil
 	}
 	if best < 0 {
-		return -1, "unorderable_version"
+		return -1, "unorderable_version", nil
 	}
-	return best, ""
+	return best, "", nil
 }

@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
-	"regexp"
 	"strings"
 )
 
@@ -40,18 +39,10 @@ func aliasMatches(col channelColumn, kind string, tag string, pre bool) (bool, e
 	if col.Type != nil && (kind == "" || kind == "github" || kind == "gitea" || kind == "gitlab") && (*col.Type == "release" && pre || *col.Type == "prerelease" && !pre) {
 		return false, nil
 	}
-	for i, p := range []string{col.Include, col.Exclude} {
-		if p != "" {
-			ok, e := regexp.MatchString(p, tag)
-			if e != nil {
-				return false, e
-			}
-			if ok == (i == 1) {
-				return false, nil
-			}
-		}
+	if col.ruleErr != nil {
+		return false, nil
 	}
-	return true, nil
+	return col.rules.Accepts(tag)
 }
 func legacyChannel(gs []displayGroup, col channelColumn, bound bool) (*observation, error) {
 	var eligible []observation
@@ -64,7 +55,7 @@ func legacyChannel(gs []displayGroup, col channelColumn, bound bool) (*observati
 			for _, a := range c.aliases {
 				ok, e := aliasMatches(col, c.snap.SourceType, a, c.contrib["prerelease"] == true)
 				if e != nil {
-					return nil, e
+					return nil, nil // An evaluation failure cannot select a different alias.
 				}
 				if ok {
 					found = true
@@ -97,7 +88,7 @@ func (p *Preview) legacyGroups(ctx context.Context, id int64, proj projection) (
 			enabled = true
 			ok, e := aliasMatches(col, "", str(r["tag_name"]), r["prerelease"] == true)
 			if e != nil {
-				return nil, e
+				continue // A sibling channel may still match this display row.
 			}
 			visible = visible || ok
 		}

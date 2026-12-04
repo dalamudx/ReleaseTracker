@@ -548,6 +548,9 @@
         "trackerChannelsDescription": "",
         "credential": "凭证",
         "selectionRegexMismatch": "{{channel}} 渠道的标签均未通过正则筛选。",
+        "invalidIncludeRule": "{{source}} / {{channel}}：包含规则无效。请在追踪器设置中修正规则，此渠道才能恢复更新。",
+        "invalidExcludeRule": "{{source}} / {{channel}}：排除规则无效。请在追踪器设置中修正规则，此渠道才能恢复更新。",
+        "ruleEvaluationLimit": "{{source}} / {{channel}}：规则匹配超时，未选择更新目标。请简化规则后重新检查。",
         "selectionDiagnostics": {
           "show": "查看问题标签",
           "hide": "收起问题标签",

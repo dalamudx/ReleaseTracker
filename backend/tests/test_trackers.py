@@ -167,6 +167,32 @@ async def test_create_tracker(authed_client):
     assert resp.json()["sources"][0]["source_key"] == "repo"
 
 
+def test_save_and_preview_validate_channel_patterns_before_writing(authed_client):
+    name = "pattern-check"
+    payload = make_tracker_payload(name)
+    channel = {"release_channel_key": "image-stable", "name": "stable", "exclude_pattern": "["}
+    payload["sources"][1]["release_channels"] = [channel]
+    url = f"/api/trackers/{name}"
+    invalid = authed_client.post("/api/trackers", json=payload)
+    assert invalid.status_code == 422
+    assert "sources[1].release_channels[0].exclude_pattern" in invalid.json()["detail"]
+    assert authed_client.get(url).status_code == 404
+
+    channel["exclude_pattern"] = r"^2\.(\d)\1$"
+    assert authed_client.post("/api/trackers", json=payload).status_code == 200
+    before = authed_client.get(url + "/config").json()
+    channel["include_pattern"] = "a{300}"
+    for invalid in (
+        authed_client.put(url, json=payload),
+        authed_client.post("/api/trackers/version-preview", json={"channel": channel, "tags": []}),
+    ):
+        assert invalid.status_code == 422
+        assert "include_pattern" in invalid.json()["detail"] and "bound" in invalid.json()["detail"]
+    assert authed_client.get(url + "/config").json() == before
+    channel["include_pattern"] = r"^1(?=\.)"
+    assert authed_client.put(url, json=payload).status_code == 200
+
+
 @pytest.mark.asyncio
 async def test_create_tracker_returns_canonical_source_contract(authed_client):
     response = authed_client.post(

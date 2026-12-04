@@ -18,6 +18,18 @@ router = APIRouter(prefix="/api/trackers", tags=["trackers"])
 logger = logging.getLogger(__name__)
 
 
+def _validate_channel_patterns(channel, path: str) -> None:
+    from ..tag_ordering import compile_pattern
+
+    for field in ("include_pattern", "exclude_pattern"):
+        if pattern := getattr(channel, field):
+            try:
+                compile_pattern(pattern)
+            except (re.error, OverflowError) as exc:
+                problem = exc.msg if isinstance(exc, re.error) else "repetition is too large"
+                raise HTTPException(422, f"{path}.{field}: {problem}") from exc
+
+
 class VersionPreviewPayload(BaseModel):
     channel: Channel
     tags: list[Annotated[str, Field(max_length=256)]] = Field(max_length=100)
@@ -29,7 +41,6 @@ async def preview_version_order(
     _user=Depends(get_current_admin_user),
 ):
     from ..tag_ordering import (
-        compile_pattern,
         history_order_key,
         ordering_issue,
         release_tag_order,
@@ -41,12 +52,7 @@ async def preview_version_order(
         tag_specificity,
     )
 
-    for pattern in (payload.channel.include_pattern, payload.channel.exclude_pattern):
-        if pattern:
-            try:
-                compile_pattern(pattern)
-            except re.error as error:
-                raise HTTPException(422, "Invalid channel pattern") from error
+    _validate_channel_patterns(payload.channel, "channel")
     releases = [
         Release(
             tracker_name="preview",
@@ -176,6 +182,11 @@ class AggregateTrackerPayload(BaseModel):
 
     @model_validator(mode="after")
     def validate_payload(self):
+        for i, channel in enumerate(self.channels):
+            _validate_channel_patterns(channel, f"channels[{i}]")
+        for i, source in enumerate(self.sources):
+            for j, channel in enumerate(source.release_channels):
+                _validate_channel_patterns(channel, f"sources[{i}].release_channels[{j}]")
         AggregateTracker(
             name=self.name,
             enabled=self.enabled,

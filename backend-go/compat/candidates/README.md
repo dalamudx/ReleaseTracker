@@ -32,4 +32,10 @@ The released save route runs against a migrated synthetic DB; only the scheduler
 - The save route also persists `[` (invalid syntax) and `a{300}` (above the release's bound of 256). Preview returns 422; the stored channel still publishes a `ready` snapshot for `2.00`, but the evidence predicate accepts neither tag. This is not evidence that any deployment was or would be executed.
 - A valid exclusion that matches nothing leaves both tags eligible and selects `2.00`. Do not confuse this with an invalid exclusion.
 
-Open decision for genuinely invalid legacy patterns: preserve the `ready` display/binding inconsistency, or mark just that channel invalid, show the previous observation separately, and withhold its bound target until corrected. The latter is recommended. Do not rewrite source configuration on upgrade, substitute a different pattern dialect, or enable writes on the strength of a saved `ready` row.
+The rewrite uses the released rule dialect at preview and target selection. An invalid legacy rule leaves that channel pending with a field diagnostic; its previous payload, if present, is for observation only. It does not block a valid explicit sibling binding. No upgrade edits the stored rule. The branch's existing Python create/update endpoints now call the same released compiler as Python preview, before persistence. Go tracker-management writes are not enabled in the isolated preview and must use `channelrule.Compile` when ported in M2 3.7.
+
+```sh
+bash backend-go/compat/run-oracle.sh version-preview | diff - backend-go/compat/candidates/version_preview.json
+```
+
+The 12 released HTTP-handler vectors cover the full response, not just the winning tag: duplicate tags, display groups, version families that cannot be compared, pinned aliases, named extraction, lookahead, backreferences and errors. Go intentionally includes the offending field in its 422 response. The Go repository regression seeds an old `ready` row with a valid revision **for the invalid config hash**. It checks a frozen read, refresh, correction, untouched source config, sibling binding, and an invalid pre-inventory fallback. No deployed workload or queue is involved.

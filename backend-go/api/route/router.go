@@ -19,6 +19,7 @@ func New(h controller.Health, access identity.Access, tasks tasklist.Reader, cur
 	r.GET("/api/health/ready", h.Ready)
 	r.GET("/api/auth/me", controller.ReadAccess(access, false), controller.Me)
 	r.GET("/api/tasks", controller.ReadAccess(access, true), controller.TaskList(tasks))
+	r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
 	r.GET("/api/trackers/:tracker_name/current", controller.ReadAccess(access, true), controller.CurrentView(current))
 	r.GET("/api/releases/latest", controller.ReadAccess(access, true), controller.LatestCurrent(current))
 	return r

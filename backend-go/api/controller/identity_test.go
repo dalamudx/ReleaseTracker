@@ -61,6 +61,8 @@ func TestAdminReadAccess(t *testing.T) {
 	send(tok, 403)
 	r.session.Admin = true
 	send(tok, 200)
+	router.POST("/preview", controller.PreviewAccess(access), controller.VersionPreview)
+	testPreviewAuth(t, router, tok)
 	r.hash = ""
 	send(tok, 401)
 	send(sign("2", "refresh", future, jwt.SigningMethodHS256, key), 401)

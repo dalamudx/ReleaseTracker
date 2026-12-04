@@ -1,0 +1,295 @@
+[
+  {
+    "name": "default",
+    "payload": {
+      "channel": {
+        "name": "stable"
+      },
+      "tags": [
+        "2.0",
+        "1.0",
+        "latest",
+        "2.0"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "2.0"
+        },
+        {
+          "family": "version",
+          "tag": "1.0"
+        },
+        {
+          "family": null,
+          "tag": "latest"
+        }
+      ],
+      "reason": null,
+      "selected": "2.0"
+    },
+    "status": 200
+  },
+  {
+    "name": "disabled",
+    "payload": {
+      "channel": {
+        "enabled": false,
+        "name": "stable"
+      },
+      "tags": [
+        "1.0",
+        "latest"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "1.0"
+        },
+        {
+          "family": null,
+          "tag": "latest"
+        }
+      ],
+      "reason": null,
+      "selected": "1.0"
+    },
+    "status": 200
+  },
+  {
+    "name": "prerelease",
+    "payload": {
+      "channel": {
+        "name": "stable",
+        "type": "prerelease"
+      },
+      "tags": [
+        "2.0",
+        "2.0-rc.1"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "2.0-rc.1"
+        }
+      ],
+      "reason": null,
+      "selected": "2.0-rc.1"
+    },
+    "status": 200
+  },
+  {
+    "name": "pinned",
+    "payload": {
+      "channel": {
+        "include_pattern": "^latest$",
+        "name": "stable"
+      },
+      "tags": [
+        "latest",
+        "2.0"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": null,
+          "tag": "latest"
+        }
+      ],
+      "reason": null,
+      "selected": "latest"
+    },
+    "status": 200
+  },
+  {
+    "name": "backref",
+    "payload": {
+      "channel": {
+        "exclude_pattern": "^2\\.(\\d)\\1$",
+        "name": "stable"
+      },
+      "tags": [
+        "2.00",
+        "1.0"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "1.0"
+        }
+      ],
+      "reason": null,
+      "selected": "1.0"
+    },
+    "status": 200
+  },
+  {
+    "name": "assertion",
+    "payload": {
+      "channel": {
+        "include_pattern": "^v(?=1)(?<version>[\\d.]+)$",
+        "name": "stable"
+      },
+      "tags": [
+        "v2.0",
+        "v1.9",
+        "v1.11"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "extracted",
+          "tag": "v1.11"
+        },
+        {
+          "family": "extracted",
+          "tag": "v1.9"
+        }
+      ],
+      "reason": null,
+      "selected": "v1.11"
+    },
+    "status": 200
+  },
+  {
+    "name": "incomparable",
+    "payload": {
+      "channel": {
+        "name": "stable"
+      },
+      "tags": [
+        "1.0-alpine",
+        "1.0-slim"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": null,
+          "tag": "1.0-alpine"
+        },
+        {
+          "family": null,
+          "tag": "1.0-slim"
+        }
+      ],
+      "reason": "unorderable_version",
+      "selected": null
+    },
+    "status": 200
+  },
+  {
+    "name": "empty",
+    "payload": {
+      "channel": {
+        "include_pattern": "never",
+        "name": "stable"
+      },
+      "tags": [
+        "1.0"
+      ]
+    },
+    "result": {
+      "groups": [],
+      "reason": "no_eligible_version",
+      "selected": null
+    },
+    "status": 200
+  },
+  {
+    "name": "nonmatching",
+    "payload": {
+      "channel": {
+        "exclude_pattern": "never",
+        "name": "stable"
+      },
+      "tags": [
+        "1.0",
+        "2.00"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "2.00"
+        },
+        {
+          "family": "version",
+          "tag": "1.0"
+        }
+      ],
+      "reason": null,
+      "selected": "2.00"
+    },
+    "status": 200
+  },
+  {
+    "name": "integers",
+    "payload": {
+      "channel": {
+        "name": "stable"
+      },
+      "tags": [
+        "1",
+        "0.9",
+        "v1.2"
+      ]
+    },
+    "result": {
+      "groups": [
+        {
+          "family": "version",
+          "tag": "v1.2"
+        },
+        {
+          "family": "version",
+          "tag": "0.9"
+        },
+        {
+          "family": "integer",
+          "tag": "1"
+        }
+      ],
+      "reason": null,
+      "selected": "v1.2"
+    },
+    "status": 200
+  },
+  {
+    "name": "invalid",
+    "payload": {
+      "channel": {
+        "exclude_pattern": "[",
+        "name": "stable"
+      },
+      "tags": [
+        "1.0"
+      ]
+    },
+    "result": null,
+    "status": 422
+  },
+  {
+    "name": "limit",
+    "payload": {
+      "channel": {
+        "include_pattern": "a{300}",
+        "name": "stable"
+      },
+      "tags": []
+    },
+    "result": null,
+    "status": 422
+  }
+]

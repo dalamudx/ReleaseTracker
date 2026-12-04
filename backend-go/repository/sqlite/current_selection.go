@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
@@ -22,7 +22,31 @@ type snapshotRow struct {
 	InventoryStale                      bool
 }
 
-var namedGroup = regexp.MustCompile(`\(\?<([A-Za-z_][\pL\pN_]*)>`)
+func channelColumns(raw string, id int64) ([]channelColumn, error) {
+	var cfg struct {
+		Channels []json.RawMessage `json:"release_channels"`
+	}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return nil, err
+	}
+	var cols []channelColumn
+	for _, v := range cfg.Channels {
+		c := channelColumn{Enabled: true, Source: id}
+		if err := json.Unmarshal(v, &c); err != nil {
+			return nil, err
+		}
+		c.Key = strings.TrimSpace(c.Key)
+		if c.Key != "" {
+			var err error
+			c.rules, err = channelrule.Compile(c.Include, c.Exclude)
+			if err != nil && !errors.As(err, &c.ruleErr) {
+				return nil, err
+			}
+			cols = append(cols, c)
+		}
+	}
+	return cols, nil
+}
 
 // The hash is over the normalized TrackerSource model, not the JSON text on disk.
 func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credential *string, raw string) (string, error) {
@@ -54,7 +78,7 @@ func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credent
 		}
 		for _, p := range []string{"include_pattern", "exclude_pattern"} {
 			if pattern, ok := c[p].(string); ok {
-				c[p] = namedGroup.ReplaceAllString(pattern, `(?P<${1}>`)
+				c[p] = channelrule.Normalize(pattern)
 			} else if c[p] != nil {
 				return "", errors.New("invalid channel pattern")
 			} else {
@@ -90,6 +114,7 @@ func loadSelections(ctx context.Context, trackerID int64, query func(context.Con
 	defer rows.Close()
 	result := []snapshotRow{}
 	var previousID int64
+	var columns []channelColumn
 	var hash string
 	for rows.Next() {
 		var r snapshotRow
@@ -105,6 +130,10 @@ func loadSelections(ctx context.Context, trackerID int64, query func(context.Con
 		}
 		if len(result) == 0 || previousID != r.SourceID {
 			hash, err = sourceHash(r.SourceID, parent, rank, r.SourceKey, r.SourceType, r.Enabled, credential, cfg)
+			if err != nil {
+				return nil, err
+			}
+			columns, err = channelColumns(cfg, r.SourceID)
 			if err != nil {
 				return nil, err
 			}
@@ -125,6 +154,16 @@ func loadSelections(ctx context.Context, trackerID int64, query func(context.Con
 		r.State, r.Reason, err = evidence.Status(hash, inventory, generation, r.Payload)
 		if err != nil {
 			return nil, err
+		}
+		for _, c := range columns {
+			if c.Key != r.Key {
+				continue
+			}
+			if c.ruleErr != nil {
+				reason := c.ruleErr.Reason()
+				r.State, r.Reason = "pending", &reason
+			}
+			break
 		}
 		result = append(result, r)
 	}

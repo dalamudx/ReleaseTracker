@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/channelrule"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/version"
 )
 
@@ -31,42 +32,39 @@ func CompatibleDisplay(tag, label string) bool {
 	return true
 }
 
+func eligible(kind, typ, pin, tag string, pre bool) bool {
+	if kind == "helm" {
+		return true
+	}
+	if kind == "container" {
+		if pin != "" {
+			return tag == pin
+		}
+		pre = imagePre.MatchString(tag)
+	}
+	return !(typ == "release" && pre || typ == "prerelease" && !pre)
+}
 func Decide(cs []Candidate, kind, channelType, include, exclude string, bootstrap bool) (Decision, error) {
 	empty := Decision{State: "empty", Reason: "no_eligible_version", Winner: -1}
-	var in, out *regexp.Regexp
-	var err error
-	if include != "" {
-		in, err = regexp.Compile(include)
-		if err != nil {
-			return empty, err
-		}
-	}
-	if exclude != "" {
-		out, err = regexp.Compile(exclude)
-		if err != nil {
-			return empty, err
-		}
+	rules, err := channelrule.Compile(include, exclude)
+	if err != nil {
+		return empty, err
 	}
 	pin := version.PinnedAlias(include)
 	keys := []version.Candidate{}
 	idx := []int{}
 	matched := false
 	for i, c := range cs {
-		if in != nil && !in.MatchString(c.Tag) || out != nil && out.MatchString(c.Tag) {
+		ok, err := rules.Accepts(c.Tag)
+		if err != nil {
+			return empty, err
+		}
+		if !ok {
 			continue
 		}
 		matched = true
-		if kind == "container" && pin != "" && c.Tag != pin {
+		if !eligible(kind, channelType, pin, c.Tag, c.Prerelease) {
 			continue
-		}
-		if kind != "helm" && !(kind == "container" && pin != "") {
-			pre := c.Prerelease
-			if kind == "container" {
-				pre = imagePre.MatchString(c.Tag)
-			}
-			if channelType == "release" && pre || channelType == "prerelease" && !pre {
-				continue
-			}
 		}
 		chart := ""
 		if c.ChartVersion != nil {
@@ -76,12 +74,15 @@ func Decide(cs []Candidate, kind, channelType, include, exclude string, bootstra
 		idx = append(idx, i)
 	}
 	if len(idx) == 0 {
-		if !matched && len(cs) > 0 && (in != nil || out != nil) {
+		if !matched && len(cs) > 0 && (rules.Include != nil || rules.Exclude != nil) {
 			empty.Reason = "no_matching_tag"
 		}
 		return empty, nil
 	}
-	pos, reason := version.Rank(keys, in, pin)
+	pos, reason, err := version.Rank(keys, rules.Include, pin)
+	if err != nil {
+		return empty, err
+	}
 	if pos < 0 {
 		empty.Reason = reason
 		if reason == "artifact_conflict" {

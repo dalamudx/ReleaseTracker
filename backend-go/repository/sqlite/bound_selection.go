@@ -13,13 +13,26 @@ import (
 func boundSelection(ctx context.Context, tx *sql.Tx, sourceID int64, channel string) (fields, bool, error) {
 	var tracker int64
 	var initialized bool
-	err := tx.QueryRowContext(ctx, `SELECT a.id,EXISTS(SELECT 1 FROM source_inventory_scans i WHERE i.tracker_source_id=s.id) FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id WHERE s.id=? AND a.enabled=1 AND s.enabled=1`, sourceID).Scan(&tracker, &initialized)
+	var config string
+	err := tx.QueryRowContext(ctx, `SELECT a.id,s.source_config,EXISTS(SELECT 1 FROM source_inventory_scans i WHERE i.tracker_source_id=s.id) FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id WHERE s.id=? AND a.enabled=1 AND s.enabled=1`, sourceID).Scan(&tracker, &config, &initialized)
 	if err != nil {
 		return nil, false, err
 	}
 	rows, err := loadSelections(ctx, tracker, tx.QueryContext)
 	if err != nil {
 		return nil, false, err
+	}
+	// No inventory yet: an invalid configured channel must not fall back to an older history target.
+	if !initialized {
+		cols, e := channelColumns(config, sourceID)
+		if e != nil {
+			return nil, false, e
+		}
+		for _, c := range cols {
+			if c.Enabled && (channel == "" || channel == c.Name) && c.ruleErr != nil {
+				return nil, true, nil
+			}
+		}
 	}
 	var payloads []fields
 	var keys []version.Candidate
@@ -53,7 +66,11 @@ func boundSelection(ctx context.Context, tx *sql.Tx, sourceID int64, channel str
 		return payloads[0], true, nil
 	}
 	if len(payloads) > 1 {
-		if i := version.Select(keys, nil, ""); i >= 0 {
+		i, _, err := version.Rank(keys, nil, "")
+		if err != nil {
+			return nil, true, err
+		}
+		if i >= 0 {
 			return payloads[i], true, nil
 		}
 	}
