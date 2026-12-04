@@ -99,22 +99,48 @@ func compile(s string, extract bool) (*Pattern, error) {
 var globalPrefix = regexp.MustCompile(`^(?:(?:\(\?[aimsux]+\)|\(\?#[^)]*\)|\s|#[^\n]*\n)+)$`)
 
 func (p *Pattern) Extracts() bool { return p != nil && p.full != nil }
+func (p *Pattern) fullMatch(s string) ([]int, error) {
+	if !p.Extracts() {
+		return nil, nil
+	}
+	m, e := p.full.BuildInput(s, len(s)).Find(0, false, nil)
+	if e != nil {
+		return nil, &Error{"include_pattern", "pattern evaluation limit reached"}
+	}
+	return m, nil
+}
+func (p *Pattern) capture(s string, m []int, name string) (string, bool) {
+	i := p.full.SubexpIndex(name)
+	if i < 0 || 2*i+1 >= len(m) || m[2*i] < 0 {
+		return "", false
+	}
+	return s[m[2*i]:m[2*i+1]], true
+}
 func (p *Pattern) Extract(s string) (string, string, error) {
-	m, err := p.full.BuildInput(s, len(s)).Find(0, false, nil)
-	if err != nil {
-		return "", "", &Error{"include_pattern", "pattern evaluation limit reached"}
+	m, e := p.fullMatch(s)
+	if m == nil || e != nil {
+		return "", "", e
 	}
-	if m == nil {
-		return "", "", nil
+	v, _ := p.capture(s, m, "version")
+	r, _ := p.capture(s, m, "revision")
+	return v, r, nil
+}
+
+// Nil fields mean no full match; a nil capture means the named group did not participate.
+func (p *Pattern) Captures(s string) (map[string]*string, error) {
+	m, e := p.fullMatch(s)
+	if m == nil || e != nil {
+		return nil, e
 	}
-	field := func(name string) string {
-		i := p.full.SubexpIndex(name)
-		if i < 0 || 2*i+1 >= len(m) || m[2*i] < 0 {
-			return ""
+	out := map[string]*string{}
+	for _, k := range []string{"version", "revision"} {
+		if v, ok := p.capture(s, m, k); ok {
+			out[k] = &v
+		} else if p.full.SubexpIndex(k) >= 0 {
+			out[k] = nil
 		}
-		return s[m[2*i]:m[2*i+1]]
 	}
-	return field("version"), field("revision"), nil
+	return out, nil
 }
 func (r Rules) Accepts(s string) (bool, error) {
 	for i, p := range []*Pattern{r.Include, r.Exclude} {

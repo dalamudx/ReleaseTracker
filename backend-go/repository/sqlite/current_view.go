@@ -234,10 +234,14 @@ func (g displayGroup) matrixRow(cols []channelColumn) fields {
 		}
 	}
 	r["cells"] = cells
+	addContributions(r, g.cs)
+	return r
+}
+func addContributions(r fields, obs []observation) {
 	aliases := []string{}
 	artifacts := []fields{}
 	cs := []fields{}
-	for _, o := range g.cs {
+	for _, o := range obs {
 		v := o.contrib
 		cs = append(cs, v)
 		aliases = union(aliases, o.aliases...)
@@ -273,7 +277,6 @@ func (g displayGroup) matrixRow(cols []channelColumn) fields {
 	r["source_contributions"] = cs
 	r["artifacts"] = artifacts
 	r["aliases"] = aliases
-	return r
 }
 
 type projection struct {

@@ -62,31 +62,10 @@ func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64, selected
 			}
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT payload,confirmed FROM source_current_candidates WHERE tracker_source_id=? AND listed=1 ORDER BY tag_name`, id)
+	candidates, payloads, err := listedSourceCandidates(ctx, tx, id, kind)
 	if err != nil {
 		return err
 	}
-	defer rows.Close()
-	var candidates []selection.Candidate
-	var payloads []string
-	for rows.Next() {
-		var payload string
-		var confirmed bool
-		if err = rows.Scan(&payload, &confirmed); err != nil {
-			return err
-		}
-		var v selection.Candidate
-		if json.Unmarshal([]byte(payload), &v) != nil || v.Tag == "" || v.Kind != kind {
-			return errors.New("invalid_candidate")
-		}
-		v.Confirmed = &confirmed
-		candidates = append(candidates, v)
-		payloads = append(payloads, payload)
-	}
-	if err = rows.Err(); err != nil {
-		return err
-	}
-	rows.Close()
 	oldRows, err := tx.QueryContext(ctx, `SELECT channel_key,release_payload FROM tracker_channel_selections WHERE tracker_source_id=? AND release_payload IS NOT NULL`, id)
 	if err != nil {
 		return err

@@ -73,6 +73,35 @@ async def main():
             if name == "Alpha":
                 sources.append(
                     TrackerSource(
+                        source_key="diag",
+                        source_type="container",
+                        source_rank=1,
+                        source_config={
+                            "image": "haproxy",
+                            "registry": "registry.invalid",
+                        },
+                        release_channels=[
+                            ReleaseChannel(name="stable", release_channel_key="mixed"),
+                            ReleaseChannel(
+                                name="canary",
+                                release_channel_key="extract",
+                                include_pattern=r"build-(?P<version>[a-z]+)-(?P<revision>\d+)",
+                            ),
+                            ReleaseChannel(
+                                name="beta",
+                                release_channel_key="hash",
+                                include_pattern=r"^[0-9a-f]{8}$",
+                            ),
+                            ReleaseChannel(
+                                name="stable",
+                                release_channel_key="pin",
+                                include_pattern=r"^latest$",
+                            ),
+                        ],
+                    )
+                )
+                sources.append(
+                    TrackerSource(
                         source_key="notes-only",
                         source_type="github",
                         source_rank=2,
@@ -106,7 +135,62 @@ async def main():
         await store.finalize_source_fetch_run(
             run, status="success", fetched_count=1, filtered_in_count=1
         )
+        # Capture audit history separately from the inventory used for channel selections.
+        h = (
+            await (
+                await db.execute(
+                    "SELECT id FROM source_release_history WHERE tracker_source_id=?",
+                    (src.id,),
+                )
+            ).fetchone()
+        )[0]
+        await store.upsert_tracker_release_history(
+            alpha.id, item, primary_source_release_history_id=h, source_type="container"
+        )
+        other = await store.get_aggregate_tracker("beta")
+        git = other.sources[0]
+        for idx, v in enumerate(["v1.0", "v2.0", "v3.0-rc1"]):
+            release = Release(
+                tracker_name=other.name,
+                tracker_type="github",
+                version=v,
+                tag_name=v,
+                name="test " + v,
+                url="",
+                commit_sha="commit-" + str(idx),
+                prerelease=idx == 2,
+                body="audit body",
+            )
+            r = await store.create_source_fetch_run(git.id, trigger_mode="manual")
+            written = await store.append_source_history_for_run(
+                r, git, [release], aggregate_tracker_id=other.id
+            )
+            await store.finalize_source_fetch_run(
+                r, status="success", fetched_count=1, filtered_in_count=1
+            )
+            await store.upsert_tracker_release_history(
+                other.id,
+                release,
+                primary_source_release_history_id=next(iter(written.values())),
+                source_type="github",
+            )
         await sqlite_selection.refresh_selections(store, alpha)
+        ds = next(s for s in alpha.sources if s.source_key == "diag")
+        await sqlite_selection.save_candidates(
+            store,
+            ds,
+            [],
+            listed_tags=[
+                "latest",
+                "1.2",
+                "2",
+                "1.2-alpine",
+                "build-abc-3",
+                "xbuild-abc-4",
+                "ab12cd34",
+            ],
+            commit=True,
+        )
         await db.execute(
             "INSERT INTO trackers(name,type,interval,fetch_limit,fetch_timeout,fallback_tags,github_fetch_mode,created_at,updated_at) VALUES('Alpha','container',12,4,30,1,'graphql_first','2026-01-01','2026-01-01')"
         )
@@ -158,10 +242,68 @@ async def main():
                     and detail.json() == config.json()
                 )
                 details[item["name"]] = detail.json()
+            history = []
+            for tracker_name, query in [
+                ("Alpha", ""),
+                ("beta", ""),
+                ("beta", "?skip=1&limit=1"),
+                ("beta", "?skip=-2&limit=1"),
+                ("beta", "?limit=-1"),
+                ("beta", "?prerelease=true"),
+                ("beta", "?prerelease=off&search=TEST"),
+                ("beta", "?limit=200"),
+                ("beta", "?search=no-match"),
+                ("a_b", ""),
+                ("missing", ""),
+                ("beta", "?prerelease=bad"),
+            ]:
+                url = "/api/trackers/" + tracker_name + "/releases/history" + query
+                response = await client.get(url)
+                history.append(
+                    dict(url=url, code=response.status_code, body=response.json())
+                )
+            assert (
+                len(history[0]["body"]["items"]) == 1
+                and len(history[1]["body"]["items"]) == 3
+            )
+            diagnostics = []
+            for tracker_name, tail in [
+                ("Alpha", f"tracker_source_id={ds.id}&channel_key={key}")
+                for key in ["mixed", "extract", "hash", "pin", "missing"]
+            ] + [
+                (
+                    "Alpha",
+                    f"tracker_source_id={ds.id}&channel_key=extract&offset=1&limit=1",
+                ),
+                ("Alpha", f"tracker_source_id={ds.id}&channel_key=extract&search=ABC"),
+                ("beta", f"tracker_source_id={ds.id}&channel_key=mixed"),
+                ("missing", f"tracker_source_id={ds.id}&channel_key=mixed"),
+                ("Alpha", ""),
+                ("Alpha", "tracker_source_id=0&channel_key=&limit=101"),
+                ("Alpha", "tracker_source_id=bad&channel_key=a&offset=-1"),
+            ]:
+                url = "/api/trackers/" + tracker_name + "/selection-diagnostics?" + tail
+                resp = await client.get(url)
+                diagnostics.append(
+                    dict(url=url, code=resp.status_code, body=resp.json())
+                )
+            assert (
+                diagnostics[0]["body"]["reason"] == "incomparable_versions"
+                and diagnostics[1]["body"]["affected_count"] == 2
+                and diagnostics[2]["body"]["affected_count"] == 1
+            )
             missing = await client.get("/api/trackers/missing/config")
             assert missing.status_code == 404
         (root / "admin.json").write_text(
-            json.dumps(dict(cases=cases, details=details, missing=missing.json()))
+            json.dumps(
+                dict(
+                    cases=cases,
+                    details=details,
+                    history=history,
+                    diagnostics=diagnostics,
+                    missing=missing.json(),
+                )
+            )
         )
         print(
             f"{len(cases)} released tracker pages and {len(details)} detail/config pairs"

@@ -128,35 +128,43 @@ func (p projectionReader) legacyGroups(ctx context.Context, id int64, proj proje
 	return gs, nil
 }
 func (p projectionReader) historyContributions(ctx context.Context, hid any) ([]observation, error) {
-	rows, e := p.readFields(ctx, `SELECT s.id AS sid,s.source_key,h.id AS source_release_history_id,h.source_type,x.contribution_kind,h.version,h.tag_name,h.published_at,h.url,h.changelog_url,h.prerelease,h.body,h.digest,h.raw_payload,h.first_observed_at FROM tracker_release_history_sources x JOIN tracker_release_history t ON t.id=x.tracker_release_history_id JOIN source_release_history h ON h.id=x.source_release_history_id JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id AND s.aggregate_tracker_id=t.aggregate_tracker_id WHERE t.id=? ORDER BY CASE WHEN x.contribution_kind='primary' THEN 0 ELSE 1 END,h.published_at DESC,h.id DESC`, hid)
+	id := hid.(int64)
+	m, e := p.contributionGroups(ctx, []int64{id})
+	return m[id], e
+}
+func (p projectionReader) contributionGroups(ctx context.Context, ids []int64) (map[int64][]observation, error) {
+	groups := map[int64][]observation{}
+	if len(ids) == 0 {
+		return groups, nil
+	}
+	b, e := json.Marshal(ids)
 	if e != nil {
 		return nil, e
 	}
-	out := []observation{}
+	rows, e := p.readFields(ctx, `SELECT t.id AS hid,s.id AS sid,s.source_key,h.id AS source_release_history_id,h.source_type,x.contribution_kind,h.version,h.tag_name,h.published_at,h.url,h.changelog_url,h.prerelease,h.body,h.digest,h.raw_payload,h.first_observed_at,
+ CASE WHEN h.source_type='container' THEN (SELECT json_group_array(a.alias ORDER BY a.normalized_alias) FROM source_release_aliases a WHERE a.source_release_history_id=h.id AND a.id=(SELECT z.id FROM source_release_aliases z WHERE z.tracker_source_id=a.tracker_source_id AND z.normalized_alias=a.normalized_alias ORDER BY z.last_observed_at DESC,z.id DESC LIMIT 1)) ELSE (SELECT json_group_array(a.alias ORDER BY a.last_observed_at DESC,a.normalized_alias) FROM source_release_aliases a WHERE a.source_release_history_id=h.id) END AS alias_json
+ FROM tracker_release_history_sources x JOIN tracker_release_history t ON t.id=x.tracker_release_history_id JOIN source_release_history h ON h.id=x.source_release_history_id JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id AND s.aggregate_tracker_id=t.aggregate_tracker_id WHERE t.id IN (SELECT value FROM json_each(?)) ORDER BY t.id,CASE WHEN x.contribution_kind='primary' THEN 0 ELSE 1 END,h.published_at DESC,h.id DESC`, string(b))
+	if e != nil {
+		return nil, e
+	}
 	for _, r := range rows {
-		sid := r["sid"].(int64)
+		sid, hid := r["sid"].(int64), r["hid"].(int64)
 		delete(r, "sid")
+		delete(r, "hid")
+		kind := str(r["source_type"])
+		names := []string{}
+		if e = json.Unmarshal([]byte(str(r["alias_json"])), &names); e != nil {
+			return nil, e
+		}
+		delete(r, "alias_json")
+		if len(names) == 0 && kind == "container" {
+			continue
+		}
 		raw := fields{}
 		if e = json.Unmarshal([]byte(str(r["raw_payload"])), &raw); e != nil {
 			return nil, e
 		}
 		delete(r, "raw_payload")
-		kind := str(r["source_type"])
-		q := `SELECT alias FROM source_release_aliases a WHERE source_release_history_id=? ORDER BY last_observed_at DESC,normalized_alias`
-		if kind == "container" {
-			q = `SELECT alias FROM source_release_aliases a WHERE source_release_history_id=? AND id=(SELECT latest.id FROM source_release_aliases latest WHERE latest.tracker_source_id=a.tracker_source_id AND latest.normalized_alias=a.normalized_alias ORDER BY latest.last_observed_at DESC,latest.id DESC LIMIT 1) ORDER BY normalized_alias`
-		}
-		aliases, e := p.readFields(ctx, q, r["source_release_history_id"])
-		if e != nil {
-			return nil, e
-		}
-		if len(aliases) == 0 && kind == "container" {
-			continue
-		}
-		names := []string{}
-		for _, a := range aliases {
-			names = append(names, str(a["alias"]))
-		}
 		for _, k := range strings.Fields("artifact_created_at registry_pushed_at registry_created_at registry_modified_at source_created_at channel_name") {
 			r[k] = scalar(raw[k])
 		}
@@ -169,9 +177,9 @@ func (p projectionReader) historyContributions(ctx context.Context, hid any) ([]
 		if r["published_at"] != nil && (raw["published_at_source"] == "source" || raw["published_at_source"] == "upstream_release") {
 			r["published_at_source"] = "upstream_release"
 		}
-		out = append(out, observation{contrib: r, aliases: names, snap: snapshotRow{SourceID: sid, SourceType: kind, SourceKey: str(r["source_key"])}})
+		groups[hid] = append(groups[hid], observation{contrib: r, aliases: names, snap: snapshotRow{SourceID: sid, SourceType: kind, SourceKey: str(r["source_key"])}})
 	}
-	return out, nil
+	return groups, nil
 }
 func scalar(v any) any {
 	if s, ok := v.(string); ok {

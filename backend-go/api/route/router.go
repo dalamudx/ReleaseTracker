@@ -26,6 +26,8 @@ func New(h controller.Health, access identity.Access, tasks tasklist.Reader, cur
 	r.GET("/api/trackers", admin, manage)
 	r.GET("/api/trackers/:tracker_name", admin, manage)
 	r.GET("/api/trackers/:tracker_name/config", admin, manage)
+	r.GET("/api/trackers/:tracker_name/releases/history", admin, controller.TrackerHistory(trackers))
+	r.GET("/api/trackers/:tracker_name/selection-diagnostics", admin, controller.TrackerDiagnostics(trackers))
 	r.GET("/api/trackers/:tracker_name/current", controller.ReadAccess(access, true), controller.CurrentView(current))
 	r.GET("/api/releases/latest", controller.ReadAccess(access, true), controller.LatestCurrent(current))
 	return r

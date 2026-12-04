@@ -22,7 +22,7 @@ func PreviewTags(tags []string, typ, include, exclude string) (version.Preview, 
 		if err != nil {
 			return version.Preview{}, err
 		}
-		if ok && eligible("container", typ, pin, tag, false) {
+		if ok && Eligible("container", typ, pin, tag, false) {
 			cs = append(cs, version.Candidate{Kind: "container", Tag: tag, Version: tag, Name: tag})
 		}
 	}

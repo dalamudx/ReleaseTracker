@@ -32,7 +32,7 @@ func CompatibleDisplay(tag, label string) bool {
 	return true
 }
 
-func eligible(kind, typ, pin, tag string, pre bool) bool {
+func Eligible(kind, typ, pin, tag string, pre bool) bool {
 	if kind == "helm" {
 		return true
 	}
@@ -63,7 +63,7 @@ func Decide(cs []Candidate, kind, channelType, include, exclude string, bootstra
 			continue
 		}
 		matched = true
-		if !eligible(kind, channelType, pin, c.Tag, c.Prerelease) {
+		if !Eligible(kind, channelType, pin, c.Tag, c.Prerelease) {
 			continue
 		}
 		chart := ""

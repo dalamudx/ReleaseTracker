@@ -28,7 +28,12 @@ func TestReleasedTrackerPages(t *testing.T) {
 			Search      string
 			Page        map[string]any
 		}
-		Details map[string]map[string]any
+		Details              map[string]map[string]any
+		History, Diagnostics []struct {
+			URL  string
+			Code int
+			Body map[string]any
+		}
 		Missing map[string]any
 	}
 	raw, e := os.ReadFile(filepath.Join(dir, "admin.json"))
@@ -76,6 +81,19 @@ func TestReleasedTrackerPages(t *testing.T) {
 		get(path+"/config", true, 200, item)
 		get(path+"/config", false, 401, nil)
 	}
+	if len(ref.Diagnostics) != 12 {
+		t.Fatal("diagnostic cases", len(ref.Diagnostics))
+	}
+	for _, s := range ref.Diagnostics {
+		get(s.URL, true, s.Code, s.Body)
+	}
+	if len(ref.History) != 12 {
+		t.Fatal("history cases", len(ref.History))
+	}
+	for _, s := range ref.History {
+		get(s.URL, true, s.Code, s.Body)
+	}
+	get("/api/trackers/Alpha/releases/history", false, 401, nil)
 	get("/api/trackers/missing/config", true, 404, ref.Missing)
 	for _, c := range ref.Cases {
 		v := url.Values{"skip": {strconv.Itoa(c.Skip)}, "limit": {strconv.Itoa(c.Limit)}, "search": {c.Search}}
