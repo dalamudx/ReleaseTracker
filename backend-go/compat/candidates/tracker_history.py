@@ -1,0 +1,287 @@
+"""Record the history decisions of the released scheduler, with only upstream I/O stubbed."""
+
+import asyncio
+from contextlib import closing
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sqlite3
+import shutil
+import subprocess
+from unittest.mock import patch
+
+from releasetracker.models import AggregateTracker, Credential, Release, TrackerSource
+from releasetracker.paths import database_path, system_secrets_path
+from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage.sqlite import SQLiteStorage
+from releasetracker.scheduler import ReleaseScheduler
+from releasetracker.trackers.base import BaseTracker
+
+
+class Clock(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 1, 3, 4, 5, 6, 678901, tzinfo=tz)
+
+
+class Fixture(BaseTracker):
+    def __init__(self, kind, key, sha):
+        super().__init__("history", channels=[])
+        self.rows = [
+            Release(
+                tracker_name="history",
+                tracker_type=kind,
+                tag_name="v1.2.3" if kind != "container" else "1.2.3",
+                version="1.2.3",
+                name=key,
+                url="",
+                published_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                body=key,
+                commit_sha=sha,
+            )
+        ]
+
+    async def fetch_all(self, limit=10, fallback_tags=False):
+        return self.rows
+
+    async def fetch_latest(self, fallback_tags=False):
+        return self.rows[0]
+
+
+async def run():
+    path = database_path()
+    root = Path("/replay")
+    assert not path.exists()
+    subprocess.run(
+        ["/app/backend/scripts/docker-entrypoint.sh", "migrate"],
+        capture_output=True,
+        check=True,
+    )
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(path), keys)
+    try:
+        await store.initialize()
+        await store.create_credential(
+            Credential(name="proof", type="github", token="synthetic-fixture")
+        )
+        tracker = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="history",
+                primary_changelog_source_key="left",
+                sources=[
+                    TrackerSource(
+                        source_key=k, source_type=kind, source_rank=i, source_config=cfg
+                    )
+                    for i, (k, kind, cfg) in enumerate(
+                        [
+                            ("left", "github", {"repo": "org/left"}),
+                            ("right", "github", {"repo": "org/right"}),
+                            (
+                                "image",
+                                "container",
+                                {"image": "demo/nginx", "registry": "example.invalid"},
+                            ),
+                        ]
+                    )
+                ],
+            )
+        )
+        db = await store._get_connection()
+        sched = ReleaseScheduler(store)
+        a = "sha256:" + "a" * 64
+        b = "sha256:" + "b" * 64
+        sha = a
+
+        async def upstream(cfg):
+            key = cfg.repo if cfg.type == "github" else "image"
+            return Fixture(
+                cfg.type,
+                key,
+                sha if key == "image" else "a1" if key == "org/left" else "b2",
+            )
+
+        sched._create_tracker = upstream
+        steps = []
+        phase = ""
+        upsert = store.upsert_tracker_release_history
+        merge = store.merge_tracker_release_history_sources
+
+        async def record(kind, args, call):
+            i = len(steps)
+            directory = root / str(i)
+            directory.mkdir()
+            shutil.copyfile(system_secrets_path(), directory / "system-secrets.json")
+            with (
+                closing(sqlite3.connect(path)) as reader,
+                closing(sqlite3.connect(directory / "releases.db")) as writer,
+            ):
+                reader.backup(writer)
+            with patch("releasetracker.storage.sqlite_release_history.datetime", Clock):
+                result = await call()
+            tables = {
+                t: [
+                    dict(r)
+                    for r in await (
+                        await db.execute("SELECT * FROM " + t + " ORDER BY 1,2")
+                    ).fetchall()
+                ]
+                for t in ("tracker_release_history", "tracker_release_history_sources")
+            }
+            steps.append(
+                dict(
+                    phase=phase,
+                    kind=kind,
+                    args=args,
+                    result=result,
+                    tables=tables,
+                    stamp=Clock.now().isoformat(),
+                )
+            )
+            return result
+
+        async def observe_upsert(parent, release, **kw):
+            return await record(
+                "upsert",
+                dict(parent=parent, item=release.model_dump(mode="json"), **kw),
+                lambda: upsert(parent, release, **kw),
+            )
+
+        async def observe_merge(**kw):
+            return await record("merge", kw, lambda: merge(**kw))
+
+        store.upsert_tracker_release_history = observe_upsert
+        store.merge_tracker_release_history_sources = observe_merge
+        summary = []
+        for phase, active in [
+            ("image-alone", {"image"}),
+            ("right-arrives", {"right", "image"}),
+            ("left-arrives", {"left", "right", "image"}),
+            ("repeat", {"left", "right", "image"}),
+            ("new-image", {"left", "right", "image"}),
+            ("primary-change", {"left", "right", "image"}),
+        ]:
+            if phase == "new-image":
+                sha = b
+            if phase == "primary-change":
+                tracker = await store.update_aggregate_tracker(
+                    tracker.model_copy(
+                        update={
+                            "primary_changelog_source_key": "right",
+                            "sources": [
+                                s.model_copy(
+                                    update={
+                                        "source_rank": 0
+                                        if s.source_key == "right"
+                                        else 1
+                                        if s.source_key == "left"
+                                        else 2
+                                    }
+                                )
+                                for s in tracker.sources
+                            ],
+                        }
+                    )
+                )
+            status = await sched._process_aggregate_tracker_check(
+                "history",
+                tracker,
+                None,
+                source_ids={s.id for s in tracker.sources if s.source_key in active},
+                trigger_mode="manual",
+                queued_check=True,
+            )
+            if phase == "right-arrives":
+                # A recovery that needs operator attention pins the actual right-hand record across the handoff.
+                cursor = await db.execute(
+                    "INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,state,max_retries,due_at,created_at,updated_at) SELECT 'recover','fixture','fixture','fixture',json_object('tracker_release_history_id',id),'needs_attention',0,0,0,0 FROM tracker_release_history WHERE identity_key='b2'"
+                )
+                assert cursor.rowcount == 1
+                await db.commit()
+            edges = [
+                list(r)
+                for r in await (
+                    await db.execute(
+                        "SELECT id,identity_key,merged_into_tracker_release_history_id FROM tracker_release_history ORDER BY id"
+                    )
+                ).fetchall()
+            ]
+            visible = [
+                r.version
+                for r in await store.get_tracker_release_history_releases(tracker.id)
+            ]
+            summary.append(
+                dict(
+                    phase=phase,
+                    history=edges,
+                    visible=visible,
+                    latest=status.get("latest_version"),
+                    failures=status.get("source_failures"),
+                )
+            )
+            assert status["latest_version"] == "1.2.3" and not status["source_failures"]
+            assert len(visible) == (2 if phase == "new-image" else 1)
+            assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
+        assert any(s["kind"] == "merge" for s in steps) and all(
+            any(s["phase"] == item["phase"] for s in steps) for item in summary
+        )
+        from releasetracker.services.database_orphans import prune_orphans
+        from releasetracker.services.database_integrity import validate_relations
+        from releasetracker.services.instance_backup import (
+            _create_archive,
+            restore_to_new_directory,
+        )
+
+        def cycle_state(file):
+            with closing(sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)) as conn:
+                cycle = conn.execute(
+                    "SELECT a.identity_key,b.identity_key FROM tracker_release_history a JOIN tracker_release_history b ON b.id=a.merged_into_tracker_release_history_id AND b.merged_into_tracker_release_history_id=a.id ORDER BY 1"
+                ).fetchall()
+                return dict(
+                    cycle=cycle,
+                    intent=conn.execute(
+                        "SELECT state FROM tasks WHERE target_label='fixture'"
+                    ).fetchone()[0],
+                    fk=conn.execute("PRAGMA foreign_key_check").fetchall(),
+                )
+
+        with closing(sqlite3.connect(path)) as conn:
+            # 1.1.19 checks FK and task relationships, not whether merge chains end.
+            validate_relations(conn)
+            assert not prune_orphans(conn)
+        archive = _create_archive(
+            path, system_secrets_path().read_bytes(), root / "archives"
+        )
+        restored = root / "restored"
+        manifest = await asyncio.to_thread(restore_to_new_directory, archive, restored)
+        assert not manifest.get("pruned_orphans")
+        states = {
+            "released": cycle_state(path),
+            "restored": cycle_state(restored / "releases.db"),
+        }
+        assert states["released"] == dict(
+            cycle=[("a1", "b2"), ("b2", "a1")], intent="needs_attention", fk=[]
+        ) and states["restored"] == dict(
+            cycle=states["released"]["cycle"], intent="cancelled", fk=[]
+        )
+        summary[-1]["recovery_paths"] = states
+        for file, name in (
+            (path, "cycle"),
+            (restored / "releases.db", "restored-cycle"),
+        ):
+            folder = root / name
+            folder.mkdir()
+            shutil.copyfile(system_secrets_path(), folder / "system-secrets.json")
+            with (
+                closing(sqlite3.connect(file)) as r,
+                closing(sqlite3.connect(folder / "releases.db")) as w,
+            ):
+                r.backup(w)
+        (root / "steps.json").write_text(json.dumps(steps))
+        print(json.dumps(summary, indent=2))
+    finally:
+        await store.close()
+
+
+if __name__ == "__main__":
+    asyncio.run(run())

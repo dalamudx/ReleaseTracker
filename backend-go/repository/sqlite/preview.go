@@ -17,10 +17,12 @@ import (
 )
 
 var (
-	errFiles     = errors.New("preview_files_unavailable")
-	errMutable   = errors.New("preview_copy_not_frozen")
-	errSchema    = errors.New("preview_schema_unsupported")
+	errFiles   = errors.New("preview_files_unavailable")
+	errMutable = errors.New("preview_copy_not_frozen")
+	errSchema  = errors.New("preview_schema_unsupported")
+
 	errRelations = errors.New("preview_relations_invalid")
+	errMerge     = errors.New("preview_history_merge_invalid")
 	errKeys      = errors.New("preview_keys_invalid")
 	errPair      = errors.New("preview_key_pair_unverified")
 )
@@ -30,6 +32,9 @@ const baselineVersions = "20000101000001 20260508152003 20260508153215 202605130
 
 //go:embed baseline_layout.sql
 var layoutSQL string
+
+//go:embed invalid_history_merges.sql
+var invalidHistoryMergesSQL string
 
 func supportedLayout(ctx context.Context, db *sql.DB) bool {
 	rows, err := db.QueryContext(ctx, layoutSQL)
@@ -121,6 +126,11 @@ func checkBaseline(ctx context.Context, db *sql.DB) error {
  SELECT 1 FROM deployment_observations o LEFT JOIN tasks t ON o.task_id=t.id LEFT JOIN executor_run_history h ON o.run_id=h.id
  WHERE t.id IS NULL OR h.id IS NULL OR h.executor_id!=o.executor_id OR (o.state IN ('waiting','finalizing') AND t.state!='running'))`).Scan(&broken); err != nil || broken {
 		return errRelations
+	}
+
+	// A cycle passes foreign_key_check but has no visible, same-tracker root.
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS(`+invalidHistoryMergesSQL+`)`).Scan(&broken); err != nil || broken {
+		return errMerge
 	}
 	return nil
 }

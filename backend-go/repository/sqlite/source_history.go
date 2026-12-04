@@ -91,8 +91,18 @@ func historyTime(t time.Time) string {
 	}
 	return t.Format(layout + "-07:00")
 }
+func historyDigest(kind string, c selection.Candidate) (digest, algo *string) {
+	if kind == "container" || kind == "helm" {
+		if d := strings.ToLower(normalized(c.Commit)); d != "" {
+			a := "sha256"
+			return &d, &a
+		}
+	}
+	return nil, nil
+}
 func upsertSourceObservation(ctx context.Context, tx *sql.Tx, parent, source, run int64, key, kind, identity, stamp string, c selection.Candidate) (int64, error) {
-	var digest, algo, pub *string
+	var pub *string
+	digest, algo := historyDigest(kind, c)
 	v, tag := c.Version, c.Tag
 	raw := fields{"aggregate_tracker_id": parent, "source_key": key, "source_type": kind, "channel_name": c.Channel, "published_at_source": c.PublishedSource}
 	if kind == "helm" {
@@ -101,12 +111,6 @@ func upsertSourceObservation(ctx context.Context, tx *sql.Tx, parent, source, ru
 		if chart := normalized(c.ChartVersion); chart != "" {
 			tag = chart
 			raw["chartVersion"] = tag
-		}
-	}
-	if kind == "container" || kind == "helm" {
-		if d := strings.ToLower(normalized(c.Commit)); d != "" {
-			a := "sha256"
-			digest, algo = &d, &a
 		}
 	}
 	if c.Published != nil {
