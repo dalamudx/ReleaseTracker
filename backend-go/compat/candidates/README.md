@@ -70,4 +70,19 @@ The replay also compares the correlated release, ordered source/history IDs and 
 
 The same run captures the released canonical rebuild **inside the connection that has the uncommitted source observations**. Go rebuilds `canonical_releases` and `canonical_release_observations` on that copy, comparing every column, including IDs, creation timestamps and primary roles. For a digest with several aliases, only an unambiguous, non-floating repository tag can attach it to a logical release. The rebuild is not itself a successful tracker check or a deployment request.
 
-The replay includes 19 source replacements with the actual inputs from the released scheduler. It compares the returned observation IDs, every source observation (including decoded metadata), and both canonical tables after replacement. A separate failure-injection test aborts the last link insert and verifies the old digest and push time survive together; a successful digest change drops the old push time and clearing this source leaves its neighbor intact.
+The replay includes source replacements with the actual inputs from the released scheduler. It compares the returned observation IDs, every source observation (including decoded metadata), and both canonical tables after replacement. A separate failure-injection test aborts the last link insert and verifies the old digest and push time survive together; a successful digest change drops the old push time and clearing this source leaves its neighbor intact.
+
+### When a checked tracker publishes
+
+`tracker-history` now covers 27 source replacements, 33 canonical rebuilds, nine calls to the released projection step and four partial-check checkpoints. Go starts before the **first** channel refresh. Eight projection calls match both `tracker_channel_selections` and `tracker_current_releases` column by column, including revisions, timestamps and decoded payloads. The ninth input has the known merge cycle and is rejected on open, not counted as a match. A separate Go test aborts the final projection insert and verifies the previous selection and projection both survive. A source with no evidence can bootstrap empty; an inventory missing from a populated legacy source cannot be replaced with an empty one.
+
+The released queued-check scenario uses three Git sources of one tracker. “Target” is the bound-selection lookup, not a deployment or an executor write.
+
+| Requested sources and response | Persisted current version | A target | B target | C target |
+| --- | --- | --- | --- | --- |
+| A, B, C all return `1.0` | `1.0` | `1.0` | `1.0` | `1.0` |
+| A returns `2.0`, B fails; C not requested | `1.0` | none | `1.0` | `1.0` |
+| Only C is checked and still returns `1.0` | **`2.0`** | **`2.0`** | `1.0` | `1.0` |
+| A, B, C all return `2.0` | `2.0` | `2.0` | `2.0` | `2.0` |
+
+1.1.19 tests completion against the sources requested **this time**, then refreshes selections for **all enabled sources**. An unrelated successful check can release a previously withheld target. This records the compatibility baseline; it does not approve dispatch. Keep the preview disconnected from workers pending a decision on the scope of a successful check.

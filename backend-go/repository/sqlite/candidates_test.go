@@ -113,7 +113,7 @@ func TestReleasedCandidateLedger(t *testing.T) {
 				if err := saveCandidates(ctx, tx, id, c.Kind, c.Listed, c.Items, stamp); err != nil {
 					return err
 				}
-				return refreshSourceSelections(ctx, tx, id)
+				return refreshSourceSelections(ctx, tx, id, stamp)
 			}); err != nil {
 				t.Fatal(err)
 			}
@@ -198,7 +198,7 @@ func TestReleasedCandidateLedger(t *testing.T) {
 	}
 	// A stale inventory affects the whole source; a pending decision affects only its matching channels.
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_insert(source_config,'$.release_channels[#]',json('{"release_channel_key":"second","name":"beta","type":"release"}')) WHERE id=19`)
-	if err = q.transaction(ctx, func(tx *sql.Tx) error { return refreshSourceSelections(ctx, tx, 19) }); err != nil {
+	if err = q.transaction(ctx, func(tx *sql.Tx) error { return refreshSourceSelections(ctx, tx, 19, stamp) }); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

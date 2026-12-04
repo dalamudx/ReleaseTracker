@@ -13,7 +13,7 @@ import (
 )
 
 // Re-evaluate one initialized source. Uninitialized legacy sources need a history bootstrap first.
-func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64) error {
+func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64, selectedAt string) error {
 	var parent, rank int64
 	var name, key, kind, raw, stamp, origin string
 	var cred *string
@@ -174,7 +174,7 @@ func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64) error {
 		if d.Reason != "" {
 			reason = &d.Reason
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO tracker_channel_selections(aggregate_tracker_id,tracker_source_id,channel_key,channel_name,state,reason,release_payload,config_hash,revision,updated_at,inventory_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, parent, id, col.Key, col.Name, d.State, reason, encoded, hash, rev, stamp, stamp); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO tracker_channel_selections(aggregate_tracker_id,tracker_source_id,channel_key,channel_name,state,reason,release_payload,config_hash,revision,updated_at,inventory_revision) VALUES(?,?,?,?,?,?,?,?,?,?,?)`, parent, id, col.Key, col.Name, d.State, reason, encoded, hash, rev, selectedAt, stamp); err != nil {
 			return err
 		}
 	}

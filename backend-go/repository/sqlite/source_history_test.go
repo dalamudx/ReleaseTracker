@@ -135,7 +135,7 @@ func compareAuditTable(t *testing.T, tx *sql.Tx, table string, want []map[string
 			case int64:
 				v = float64(n)
 			case string:
-				if k == "raw_payload" {
+				if k == "raw_payload" || k == "release_payload" {
 					if err = json.Unmarshal([]byte(n), &v); err != nil {
 						t.Fatal(err)
 					}

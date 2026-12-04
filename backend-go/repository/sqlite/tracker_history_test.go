@@ -68,6 +68,8 @@ func TestReleasedTrackerHistory(t *testing.T) {
 		Args               struct {
 			Parent     int64
 			Source     int64
+			Bound      map[int64]*string
+			Runs       map[int64]int64
 			Observed   string
 			Items      []selection.Candidate
 			Item       selection.Candidate
@@ -92,14 +94,43 @@ func TestReleasedTrackerHistory(t *testing.T) {
 		t.Fatal(len(steps), e)
 	}
 	divergences := 0
+	refusedCyclicProjection := 0
 	for i, s := range steps {
 		t.Run(fmt.Sprintf("%d/%s/%s", i, s.Phase, s.Kind), func(t *testing.T) {
 			q, e := OpenQueue(ctx, filepath.Join(dir, strconv.Itoa(i)))
+			if s.Kind == "projection" && s.Phase == "primary-change" {
+				if q != nil {
+					q.Close()
+				}
+				if !errors.Is(e, errMerge) {
+					t.Fatalf("expected released cyclic history rejection, got %v", e)
+				}
+				refusedCyclicProjection++
+				return
+			}
 			if e != nil {
 				t.Fatal(e)
 			}
 			defer q.Close()
 			err := q.transaction(ctx, func(tx *sql.Tx) error {
+				before := retentionTaskState(t, ctx, tx)
+				if s.Kind == "projection" || s.Kind == "partial-state" && s.Phase == "partial-failure" {
+					published, e := publishCheckedProjection(ctx, tx, s.Tracker, s.Args.Runs, s.Stamp)
+					if e != nil {
+						return e
+					}
+					if published != (s.Kind == "projection") {
+						t.Fatal("unexpected publish decision", published, s.Phase)
+					}
+				}
+				if s.Kind == "partial-state" {
+					for id, want := range s.Args.Bound {
+						p, init, e := boundSelection(ctx, tx, id, "stable")
+						if e != nil || !init || want == nil && p != nil || want != nil && (p == nil || p["version"] != *want) {
+							t.Fatal(id, p, init, want, e)
+						}
+					}
+				}
 				if s.Kind == "observations" {
 					ids, e := replaceSourceObservations(ctx, tx, s.Tracker, s.Args.Source, s.Args.Items, s.Args.Observed, s.Stamp)
 					if e != nil {
@@ -134,10 +165,9 @@ func TestReleasedTrackerHistory(t *testing.T) {
 				if !bytes.Equal(actual, expected) {
 					t.Fatalf("correlations: got %s; released %s", actual, expected)
 				}
-				before := retentionTaskState(t, ctx, tx)
 				a := s.Args
 				switch s.Kind {
-				case "correlations", "rebuild", "observations": // No tracker audit write.
+				case "correlations", "rebuild", "observations", "projection", "partial-state": // No tracker audit write.
 				case "upsert":
 					a.Item.Kind = a.SourceType
 					id, fresh, e := upsertTrackerHistory(ctx, tx, a.Parent, a.Item, a.Primary, a.Supporting, s.Stamp)
@@ -178,6 +208,9 @@ func TestReleasedTrackerHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+	if refusedCyclicProjection != 1 {
+		t.Fatal("missing released cyclic projection")
 	}
 	if divergences != 1 {
 		t.Fatalf("unexpected number of corrected merge roots: %d", divergences)

@@ -17,12 +17,13 @@ func TestInvalidLegacyRuleFencesOnlyItsChannel(t *testing.T) {
 	execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(20,74,'registry','container',?,'2000','2000')`, cfg)
 	observe := func(tag string) {
 		t.Helper()
+		stamp := "2025-01-0" + tag[:1] + "T00:00:00"
 		err := q.transaction(ctx, func(tx *sql.Tx) error {
 			item := selection.Candidate{Release: discovery.Release{Tag: tag, Name: tag, Version: tag}, Tracker: "rules", Digest: point("sha256:" + strings.Repeat(string(tag[0]), 64))}
-			if e := saveCandidates(ctx, tx, 20, "container", []string{tag}, []selection.Candidate{item}, "2025-01-0"+string(tag[0])+"T00:00:00"); e != nil {
+			if e := saveCandidates(ctx, tx, 20, "container", []string{tag}, []selection.Candidate{item}, stamp); e != nil {
 				return e
 			}
-			return refreshSourceSelections(ctx, tx, 20)
+			return refreshSourceSelections(ctx, tx, 20, stamp)
 		})
 		if err != nil {
 			t.Fatal(err)

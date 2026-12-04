@@ -14,6 +14,7 @@ from releasetracker.models import AggregateTracker, Credential, Release, Tracker
 from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
+from releasetracker.storage import sqlite_selection
 from releasetracker.scheduler import ReleaseScheduler
 from releasetracker.trackers.base import BaseTracker
 
@@ -95,6 +96,21 @@ async def run():
 
         async def upstream(cfg):
             key = cfg.repo if cfg.type == "github" else "image"
+            if key.startswith("org/partial-"):
+                if phase == "partial-failure" and key.endswith("right"):
+                    raise RuntimeError("synthetic upstream unavailable")
+                v = "1.0" if phase in {"partial-baseline", "third-only"} else "2.0"
+                f = Fixture("github", key, key + v)
+                f.rows[0] = f.rows[0].model_copy(
+                    update={
+                        "tag_name": v,
+                        "version": v,
+                        "published_at": datetime(
+                            2026, 1, int(v[0]), tzinfo=timezone.utc
+                        ),
+                    }
+                )
+                return f
             return Fixture(
                 cfg.type,
                 key,
@@ -120,6 +136,8 @@ async def run():
             (directory / "releases.db").write_bytes(image)
             with (
                 patch("releasetracker.storage.sqlite.datetime", Clock),
+                patch("releasetracker.storage.sqlite_current_releases.datetime", Clock),
+                patch("releasetracker.storage.sqlite_selection.datetime", Clock),
                 patch("releasetracker.storage.sqlite_release_history.datetime", Clock),
             ):
                 result = await call() if call is not None else None
@@ -139,16 +157,21 @@ async def run():
                     if kind == "observations"
                     else ("canonical_releases", "canonical_release_observations")
                     if kind == "rebuild"
+                    else ("tracker_current_releases", "tracker_channel_selections")
+                    if kind in {"projection", "partial-state"}
                     else ("tracker_release_history", "tracker_release_history_sources")
                 )
             }
             for row in tables.get("source_release_observations", []):
                 row["raw_payload"] = json.loads(row["raw_payload"])
+            for row in tables.get("tracker_channel_selections", []):
+                if row["release_payload"] is not None:
+                    row["release_payload"] = json.loads(row["release_payload"])
             steps[i] = dict(
                 phase=phase,
                 kind=kind,
                 args=args,
-                result=result,
+                result=None if kind == "projection" else result,
                 tracker=selected,
                 correlated=[
                     # A fresh Release model stamps created_at on every read, not an upstream observation.
@@ -209,6 +232,23 @@ async def run():
             )
 
         store.save_source_observations = observe_source
+
+        def attach_runs(name, res):
+            for step in steps:
+                if step["phase"] == name and step["kind"] == "projection":
+                    step["args"]["runs"] = res["source_fetch_run_ids"]
+
+        publish = sched._refresh_tracker_projection_and_notify
+
+        async def observe_projection(**kw):
+            return await record(
+                "projection",
+                {},
+                lambda: publish(**kw),
+                selected=kw["aggregate_tracker_id"],
+            )
+
+        sched._refresh_tracker_projection_and_notify = observe_projection
         # Exercise the digest and tag-key lookups against newer unrelated rows with identical keys.
         selected = None
         for name in ("read-selected", "read-unrelated"):
@@ -289,6 +329,86 @@ async def run():
                     if phase == "git-with-conflicting-digests"
                     else {first.id}
                 )
+        partial = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="partial",
+                sources=[
+                    TrackerSource(
+                        source_key=k,
+                        source_type="github",
+                        source_rank=i,
+                        source_config={"repo": "org/partial-" + k},
+                    )
+                    for i, k in enumerate(("left", "right", "third"))
+                ],
+            )
+        )
+        partial_evidence = {}
+        for phase, requested in [
+            ("partial-baseline", {"left", "right", "third"}),
+            ("partial-failure", {"left", "right"}),
+            ("third-only", {"third"}),
+            ("partial-retry", {"left", "right", "third"}),
+        ]:
+            count = len([s for s in steps if s["kind"] == "projection"])
+            res = await sched._process_aggregate_tracker_check(
+                "partial",
+                partial,
+                None,
+                source_ids={s.id for s in partial.sources if s.source_key in requested},
+                trigger_mode="manual",
+                queued_check=True,
+            )
+            attach_runs(phase, res)
+            projected = [
+                r[0]
+                for r in await (
+                    await db.execute(
+                        "SELECT version FROM tracker_current_releases WHERE aggregate_tracker_id=? ORDER BY id",
+                        (partial.id,),
+                    )
+                ).fetchall()
+            ]
+            bound = {}
+            for source in partial.sources:
+                dest, initialized = await sqlite_selection.bound_selection(
+                    store, source, "stable"
+                )
+                assert initialized
+                bound[source.id] = dest.version if dest else None
+            failed = phase == "partial-failure"
+            expect = "2.0" if phase in {"partial-retry", "third-only"} else "1.0"
+            assert (
+                bool(res["source_failures"]) == failed
+                and res["latest_version"] == expect
+                and projected == [expect]
+            ), (phase, res["latest_version"], projected, bound)
+            assert len([s for s in steps if s["kind"] == "projection"]) == count + int(
+                not failed
+            )
+            assert [bound[s.id] for s in partial.sources] == (
+                [None, "1.0", "1.0"]
+                if failed
+                else ["2.0", "1.0", "1.0"]
+                if phase == "third-only"
+                else [expect] * 3
+            ), (phase, bound)
+            await record(
+                "partial-state",
+                dict(bound=bound, runs=res["source_fetch_run_ids"]),
+                selected=partial.id,
+            )
+            partial_evidence[phase] = dict(
+                checked=sorted(
+                    s.source_key
+                    for s in partial.sources
+                    if s.id in res["source_fetch_run_ids"]
+                ),
+                projected=projected,
+                bound={s.source_key: bound[s.id] for s in partial.sources},
+                failures=len(res["source_failures"]),
+            )
+
         summary = []
         for phase, active in [
             ("image-alone", {"image"}),
@@ -328,6 +448,7 @@ async def run():
                 trigger_mode="manual",
                 queued_check=True,
             )
+            attach_runs(phase, status)
             if phase == "right-arrives":
                 # A recovery that needs operator attention pins the actual right-hand record across the handoff.
                 cursor = await db.execute(
@@ -402,6 +523,7 @@ async def run():
             cycle=states["released"]["cycle"], intent="cancelled", fk=[]
         )
         summary[-1]["recovery_paths"] = states
+        summary[-1]["partial_retry"] = partial_evidence
         for file, name in (
             (path, "cycle"),
             (restored / "releases.db", "restored-cycle"),
@@ -420,7 +542,10 @@ async def run():
             for k in sorted({s["kind"] for s in steps})
         }
         assert summary[-1]["operations"]["rebuild"] >= 6
-        assert summary[-1]["operations"]["observations"] == 19
+        assert (
+            summary[-1]["operations"]["observations"] >= 19
+            and summary[-1]["operations"]["projection"] == 9
+        )
         print(json.dumps(summary, indent=2))
     finally:
         await store.close()
