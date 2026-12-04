@@ -187,7 +187,10 @@ async def run():
         )
         hook = await store.webhooks.save(data)
         event = RepositoryEvent(
-            kind="workflow", action="success", repository={"full_name": "org/check"}
+            kind="workflow",
+            action="success",
+            ref="refs/tags/v1.2.3",
+            repository={"full_name": "org/check"},
         )
         await store.webhooks.receive(
             hook, "fixture-workflow", "fixture-body", event, "", now=1
@@ -196,12 +199,22 @@ async def run():
         scheduler.fetch_tasks = FetchTasks(
             store, SimpleNamespace(_manual_checks_in_progress=set())
         )
+        dispatch = root / "dispatch"
+        dispatch.mkdir()
+        await db.execute("VACUUM INTO ?", (str(dispatch / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), dispatch / "system-secrets.json")
         await scheduler.tick()
         task = await store.tasks.claim("fetch")
         assert (
             task["payload"]["tracker_name"] == "hook-check"
             and len(task["payload"]["request_ids"]) == 2
         )
+        row = await (
+            await db.execute(
+                "SELECT id,payload,dedupe_key FROM tasks WHERE id=?", (task["id"],)
+            )
+        ).fetchone()
+        (dispatch / "expected.json").write_text(json.dumps(dict(row)))
 
         async def snapshot(label, expected):
             receipts = await scheduler.fetch_tasks.requests(task)

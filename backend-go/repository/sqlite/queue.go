@@ -81,95 +81,101 @@ func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (
 // Build and insert in the same write transaction: a config edit cannot split selection from enqueue.
 func (q *Queue) enqueue(ctx context.Context, now time.Time, build func(*sql.Tx) (EnqueueRequest, error)) (int64, error) {
 	var id int64
-	e := q.transaction(ctx, func(tx *sql.Tx) error {
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		in, e := build(tx)
 		if e != nil {
 			return e
 		}
-		if (in.Kind != "fetch" && in.Kind != "deploy" && in.Kind != "recover") || in.TriggerMode == "" || in.DedupeKey == "" || in.ResourceKey == "" || !json.Valid(in.Payload) {
-			return errors.New("invalid task")
-		}
-		var fields map[string]any
-		dec := json.NewDecoder(strings.NewReader(string(in.Payload)))
-		dec.UseNumber()
-		if e := dec.Decode(&fields); e != nil || fields == nil {
-			return errors.New("invalid task payload")
-		}
-		payload, e := legacyjson.Sorted(fields, true)
-		if e != nil {
-			return e
-		}
-		stamp := epoch(now)
-		due := stamp
-		if in.DueAt != nil {
-			due = epoch(*in.DueAt)
-		}
-		automaticDeploy := in.Kind == "deploy" && in.TriggerMode == "automatic"
-		if in.Kind == "deploy" && !automaticDeploy {
-			if in.TriggerMode != "manual" {
-				return errors.New("invalid deployment trigger")
-			}
-			if err := verifyLegacyManual(ctx, tx, fields); err != nil {
-				return err
-			}
-		}
-		if automaticDeploy {
-			if err := verifyAutomaticTargets(ctx, tx, fields); err != nil {
-				return err
-			}
-		}
-		if in.TriggerKey != nil && *in.TriggerKey != "" {
-			var state, priorPayload string
-			e := tx.QueryRowContext(ctx, `SELECT t.id,t.state,t.payload FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state, &priorPayload)
-			switch {
-			case e == nil && state != "superseded":
-				if in.Kind == "deploy" && priorPayload != payload {
-					return errStaleDesired
-				}
-				if in.SupersedePending && (state == "queued" || state == "retry_wait" || state == "running") {
-					return supersedePending(ctx, tx, id, in, stamp)
-				}
-				return nil
-			case e == nil:
-				_, e = tx.ExecContext(ctx, `UPDATE task_triggers SET trigger_key=NULL WHERE trigger_key=?`, *in.TriggerKey)
-				if e != nil {
-					return e
-				}
-			case !errors.Is(e, sql.ErrNoRows):
-				return e
-			}
-		}
-		e = tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE dedupe_key=? AND payload=? AND (state IN ('queued','retry_wait') OR (? AND state='running')) ORDER BY id LIMIT 1`, in.DedupeKey, payload, in.JoinRunning).Scan(&id)
-		if errors.Is(e, sql.ErrNoRows) {
-			retries := 0
-			if in.MaxRetries != nil {
-				retries = *in.MaxRetries
-			} else if in.Kind == "fetch" {
-				var raw string
-				if e := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key='system.fetch_retry_count'),'3')`).Scan(&raw); e != nil {
-					return e
-				}
-				n, e := strconv.Atoi(strings.TrimSpace(raw))
-				retries = 3
-				if e == nil && n >= 0 && n <= 10 {
-					retries = n
-				}
-			}
-			e = tx.QueryRowContext(ctx, `INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,max_retries,attempts,due_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id`, in.Kind, in.ResourceKey, in.DedupeKey, in.Label, payload, retries, max(in.InitialAttempts, 0), due, stamp, stamp).Scan(&id)
-		}
-		if e != nil {
-			return e
-		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO task_triggers(task_id,trigger_mode,trigger_key,created_at) VALUES(?,?,?,?)`, id, in.TriggerMode, in.TriggerKey, stamp); e != nil {
-			return e
-		}
-		if in.SupersedePending {
-			return supersedePending(ctx, tx, id, in, stamp)
-		}
-		return nil
+		id, e = enqueueTx(ctx, tx, in, now)
+		return e
 	})
+	if err != nil {
+		return 0, err
+	}
+	return id, nil
+}
+
+func enqueueTx(ctx context.Context, tx *sql.Tx, in EnqueueRequest, now time.Time) (int64, error) {
+	var id int64
+	if (in.Kind != "fetch" && in.Kind != "deploy" && in.Kind != "recover") || in.TriggerMode == "" || in.DedupeKey == "" || in.ResourceKey == "" || !json.Valid(in.Payload) {
+		return 0, errors.New("invalid task")
+	}
+	var fields map[string]any
+	dec := json.NewDecoder(strings.NewReader(string(in.Payload)))
+	dec.UseNumber()
+	if e := dec.Decode(&fields); e != nil || fields == nil {
+		return 0, errors.New("invalid task payload")
+	}
+	payload, e := legacyjson.Sorted(fields, true)
 	if e != nil {
 		return 0, e
+	}
+	stamp := epoch(now)
+	due := stamp
+	if in.DueAt != nil {
+		due = epoch(*in.DueAt)
+	}
+	automaticDeploy := in.Kind == "deploy" && in.TriggerMode == "automatic"
+	if in.Kind == "deploy" && !automaticDeploy {
+		if in.TriggerMode != "manual" {
+			return 0, errors.New("invalid deployment trigger")
+		}
+		if err := verifyLegacyManual(ctx, tx, fields); err != nil {
+			return 0, err
+		}
+	}
+	if automaticDeploy {
+		if err := verifyAutomaticTargets(ctx, tx, fields); err != nil {
+			return 0, err
+		}
+	}
+	if in.TriggerKey != nil && *in.TriggerKey != "" {
+		var state, priorPayload string
+		e := tx.QueryRowContext(ctx, `SELECT t.id,t.state,t.payload FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state, &priorPayload)
+		switch {
+		case e == nil && state != "superseded":
+			if in.Kind == "deploy" && priorPayload != payload {
+				return 0, errStaleDesired
+			}
+			if in.SupersedePending && (state == "queued" || state == "retry_wait" || state == "running") {
+				return id, supersedePending(ctx, tx, id, in, stamp)
+			}
+			return id, nil
+		case e == nil:
+			_, e = tx.ExecContext(ctx, `UPDATE task_triggers SET trigger_key=NULL WHERE trigger_key=?`, *in.TriggerKey)
+			if e != nil {
+				return 0, e
+			}
+		case !errors.Is(e, sql.ErrNoRows):
+			return 0, e
+		}
+	}
+	e = tx.QueryRowContext(ctx, `SELECT id FROM tasks WHERE dedupe_key=? AND payload=? AND (state IN ('queued','retry_wait') OR (? AND state='running')) ORDER BY id LIMIT 1`, in.DedupeKey, payload, in.JoinRunning).Scan(&id)
+	if errors.Is(e, sql.ErrNoRows) {
+		retries := 0
+		if in.MaxRetries != nil {
+			retries = *in.MaxRetries
+		} else if in.Kind == "fetch" {
+			var raw string
+			if e := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key='system.fetch_retry_count'),'3')`).Scan(&raw); e != nil {
+				return 0, e
+			}
+			n, e := strconv.Atoi(strings.TrimSpace(raw))
+			retries = 3
+			if e == nil && n >= 0 && n <= 10 {
+				retries = n
+			}
+		}
+		e = tx.QueryRowContext(ctx, `INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,max_retries,attempts,due_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id`, in.Kind, in.ResourceKey, in.DedupeKey, in.Label, payload, retries, max(in.InitialAttempts, 0), due, stamp, stamp).Scan(&id)
+	}
+	if e != nil {
+		return 0, e
+	}
+	if _, e = tx.ExecContext(ctx, `INSERT INTO task_triggers(task_id,trigger_mode,trigger_key,created_at) VALUES(?,?,?,?)`, id, in.TriggerMode, in.TriggerKey, stamp); e != nil {
+		return 0, e
+	}
+	if in.SupersedePending {
+		return id, supersedePending(ctx, tx, id, in, stamp)
 	}
 	return id, nil
 }

@@ -27,31 +27,33 @@ var errFetchDisabled = errors.New("Tracker is disabled")
 var errFetchSources = errors.New("Tracker source is missing or disabled")
 
 func (q *Queue) EnqueueFetch(ctx context.Context, r FetchRequest, now time.Time) (int64, error) {
-	return q.enqueue(ctx, now, func(tx *sql.Tx) (EnqueueRequest, error) {
-		var in EnqueueRequest
-		if r.Mode != "manual" && r.Mode != "scheduled" && r.Mode != "webhook" {
-			return in, errors.New("invalid fetch trigger")
-		}
-		id, ids, hash, err := fetchScope(ctx, tx, r.Tracker, r.SourceIDs)
-		if errors.Is(err, sql.ErrNoRows) {
-			return in, errors.New("Tracker not found")
-		}
-		if err != nil {
-			return in, err
-		}
-		requests := append([]int64{}, r.RequestIDs...)
-		slices.Sort(requests)
-		aliases := append([]string{}, r.PriorityAliases...)
-		body, err := json.Marshal(fields{"tracker_id": id, "tracker_name": r.Tracker, "source_ids": ids, "config_identity": hash, "trigger_mode": r.Mode, "request_ids": requests, "priority_aliases": aliases})
-		if err != nil {
-			return in, err
-		}
-		parts := make([]string, len(ids))
-		for i, id := range ids {
-			parts[i] = strconv.FormatInt(id, 10)
-		}
-		return EnqueueRequest{Kind: "fetch", ResourceKey: fmt.Sprintf("tracker:%d", id), DedupeKey: fmt.Sprintf("fetch:%d:%s", id, strings.Join(parts, ",")), Label: r.Tracker, TriggerMode: r.Mode, Payload: body, JoinRunning: r.Mode == "manual", TriggerKey: r.TriggerKey, InitialAttempts: r.InitialAttempts, MaxRetries: r.MaxRetries}, nil
-	})
+	return q.enqueue(ctx, now, func(tx *sql.Tx) (EnqueueRequest, error) { return buildFetch(ctx, tx, r) })
+}
+
+func buildFetch(ctx context.Context, tx *sql.Tx, r FetchRequest) (EnqueueRequest, error) {
+	var in EnqueueRequest
+	if r.Mode != "manual" && r.Mode != "scheduled" && r.Mode != "webhook" {
+		return in, errors.New("invalid fetch trigger")
+	}
+	id, ids, hash, err := fetchScope(ctx, tx, r.Tracker, r.SourceIDs)
+	if errors.Is(err, sql.ErrNoRows) {
+		return in, errors.New("Tracker not found")
+	}
+	if err != nil {
+		return in, err
+	}
+	requests := append([]int64{}, r.RequestIDs...)
+	slices.Sort(requests)
+	aliases := append([]string{}, r.PriorityAliases...)
+	body, err := json.Marshal(fields{"tracker_id": id, "tracker_name": r.Tracker, "source_ids": ids, "config_identity": hash, "trigger_mode": r.Mode, "request_ids": requests, "priority_aliases": aliases})
+	if err != nil {
+		return in, err
+	}
+	parts := make([]string, len(ids))
+	for i, id := range ids {
+		parts[i] = strconv.FormatInt(id, 10)
+	}
+	return EnqueueRequest{Kind: "fetch", ResourceKey: fmt.Sprintf("tracker:%d", id), DedupeKey: fmt.Sprintf("fetch:%d:%s", id, strings.Join(parts, ",")), Label: r.Tracker, TriggerMode: r.Mode, Payload: body, JoinRunning: r.Mode == "manual", TriggerKey: r.TriggerKey, InitialAttempts: r.InitialAttempts, MaxRetries: r.MaxRetries}, nil
 }
 
 // source_ids are sorted for the resource key; models retain their released (rank,id) order in the hash.
