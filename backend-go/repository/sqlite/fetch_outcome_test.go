@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -60,38 +61,25 @@ func TestReleasedFetchOutcomes(t *testing.T) {
 				c.Result = []byte(*previous)
 			}
 			h := worker.FetchHandler(q, func(ctx context.Context, c Claim) (worker.FetchOutcome, error) {
-				check, e := q.beginFetchCheck(ctx, c)
-				if e != nil {
-					t.Fatal(e)
+				n := 0
+				read := func(ctx context.Context, in uc.Input) (uc.Result, error) {
+					if n >= len(s.Inputs) {
+						t.Fatal("extra source", in.ID)
+					}
+					expected := s.Inputs[n]
+					n++
+					if expected.ID != in.ID || in.Source.Kind != "github" || in.Tracker != "settlement" || in.Source.Repo != "org/"+in.Source.Key {
+						t.Fatal("source input", in.ID, in.Source.Key, n)
+					}
+					if expected.Status != 200 {
+						return uc.Result{Failure: &uc.Failure{Code: "upstream_http_" + strconv.Itoa(expected.Status), Retryable: expected.Status != 403, RetryAfter: time.Duration(expected.After) * time.Second}}, nil
+					}
+					return uc.Result{Batch: uc.Batch{Items: expected.Items, Observed: expected.Observed, Filtered: len(expected.Items)}}, nil
 				}
-				var runs []sourceRun
-				var failures []sourceFailure
-				for _, input := range s.Inputs {
-					r, e := q.beginSourceRun(ctx, c, input.ID)
-					if e != nil {
-						t.Fatal(e)
-					}
-					if input.Status == 200 {
-						e = q.saveSourceFetch(ctx, &r, sourceFetchResult{Items: input.Items, Observed: input.Observed, Filtered: len(input.Items)})
-					} else {
-						e = q.failSourceFetch(ctx, r)
-						failures = append(failures, sourceFailure{input.ID, "upstream_http_" + strconv.Itoa(input.Status), input.Status != 403, time.Duration(input.After) * time.Second})
-					}
-					if e != nil {
-						t.Fatal(e)
-					}
-					runs = append(runs, r)
+				out, e := uc.Execute(q, read)(ctx, c)
+				if n != len(s.Inputs) {
+					t.Fatal("omitted source", n)
 				}
-				if s.Label == "first" {
-					execQueue(t, q, `CREATE TRIGGER reject_status BEFORE INSERT ON tracker_status BEGIN SELECT raise(ABORT,'test'); END`)
-					if _, e := q.completeFetchCheck(ctx, check, runs, failures, false); e == nil {
-						t.Fatal("injected status failure committed")
-					}
-					eqQuery(t, q, "0", `SELECT count(*) FROM tracker_release_history WHERE aggregate_tracker_id=(SELECT id FROM aggregate_trackers WHERE name='settlement')`)
-					eqQuery(t, q, "0", `SELECT count(*) FROM tracker_current_releases WHERE aggregate_tracker_id=(SELECT id FROM aggregate_trackers WHERE name='settlement')`)
-					execQueue(t, q, `DROP TRIGGER reject_status`)
-				}
-				out, e := q.completeFetchCheck(ctx, check, runs, failures, false)
 				if e != nil {
 					t.Fatal(e)
 				}

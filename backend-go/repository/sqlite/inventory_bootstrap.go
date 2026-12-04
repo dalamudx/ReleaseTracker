@@ -17,6 +17,42 @@ func confirmBootstrapPointers(ctx context.Context, tx *sql.Tx, id int64) error {
 	return err
 }
 
+const auditInputRows = `SELECT id,name,tag_name,version,url,prerelease,body,commit_sha,changelog_url,published_at,digest,created_at,first_observed_at,raw_payload FROM source_release_history WHERE tracker_source_id=? ORDER BY published_at DESC,id DESC`
+
+func scanAuditCandidate(history *sql.Rows) (int64, selection.Candidate, error) {
+	var h int64
+	var c selection.Candidate
+	var pub *string
+	var raw string
+	if err := history.Scan(&h, &c.Name, &c.Tag, &c.Version, &c.URL, &c.Prerelease, &c.Body, &c.Commit, &c.Changelog, &pub, &c.Digest, &c.Created, &c.FirstObserved, &raw); err != nil {
+		return 0, c, err
+	}
+	// Raw payload is source metadata, not authority to override stored identity or audit fields.
+	var meta struct {
+		App   *string `json:"appVersion"`
+		Chart *string `json:"chartVersion"`
+		selection.Candidate
+	}
+	if err := json.Unmarshal([]byte(raw), &meta); err != nil {
+		return 0, c, err
+	}
+	c.AppVersion, c.ChartVersion, c.Channel = meta.App, meta.Chart, meta.Channel
+	c.ArtifactCreated, c.RegistryPushed, c.RegistryCreated, c.RegistryModified, c.SourceCreated = meta.ArtifactCreated, meta.RegistryPushed, meta.RegistryCreated, meta.RegistryModified, meta.SourceCreated
+	c.OCIVersion, c.OCIRevision, c.OCISource, c.PublishedSource = meta.OCIVersion, meta.OCIRevision, meta.OCISource, meta.PublishedSource
+	if pub != nil && *pub != "" {
+		v, _, err := legacyTime(*pub)
+		if err != nil {
+			return 0, c, err
+		}
+		c.Published = &v
+	}
+	if c.Digest != nil {
+		v := strings.ToLower(strings.TrimSpace(*c.Digest))
+		c.Digest = &v
+	}
+	return h, c, nil
+}
+
 // Bootstrap is not a fetch: it creates no runs, audit rows, or registry LIST timestamp.
 func bootstrapInventory(ctx context.Context, tx *sql.Tx, id int64, kind, stamp string) error {
 	var partial bool
@@ -53,42 +89,16 @@ func bootstrapInventory(ctx context.Context, tx *sql.Tx, id int64, kind, stamp s
 		return err
 	}
 	rows.Close()
-	history, err := tx.QueryContext(ctx, `SELECT id,name,tag_name,version,url,prerelease,body,commit_sha,changelog_url,published_at,digest,created_at,first_observed_at,raw_payload FROM source_release_history WHERE tracker_source_id=? ORDER BY published_at DESC,id DESC`, id)
+	history, err := tx.QueryContext(ctx, auditInputRows, id)
 	if err != nil {
 		return err
 	}
 	defer history.Close()
 	var items []selection.Candidate
 	for history.Next() {
-		var h int64
-		var c selection.Candidate
-		var pub *string
-		var raw string
-		if err = history.Scan(&h, &c.Name, &c.Tag, &c.Version, &c.URL, &c.Prerelease, &c.Body, &c.Commit, &c.Changelog, &pub, &c.Digest, &c.Created, &c.FirstObserved, &raw); err != nil {
+		h, c, err := scanAuditCandidate(history)
+		if err != nil {
 			return err
-		}
-		// Raw payload is source metadata, not authority to override stored identity or audit fields.
-		var meta struct {
-			App   *string `json:"appVersion"`
-			Chart *string `json:"chartVersion"`
-			selection.Candidate
-		}
-		if err = json.Unmarshal([]byte(raw), &meta); err != nil {
-			return err
-		}
-		c.AppVersion, c.ChartVersion, c.Channel = meta.App, meta.Chart, meta.Channel
-		c.ArtifactCreated, c.RegistryPushed, c.RegistryCreated, c.RegistryModified, c.SourceCreated = meta.ArtifactCreated, meta.RegistryPushed, meta.RegistryCreated, meta.RegistryModified, meta.SourceCreated
-		c.OCIVersion, c.OCIRevision, c.OCISource, c.PublishedSource = meta.OCIVersion, meta.OCIRevision, meta.OCISource, meta.PublishedSource
-		if pub != nil && *pub != "" {
-			v, _, err := legacyTime(*pub)
-			if err != nil {
-				return err
-			}
-			c.Published = &v
-		}
-		if c.Digest != nil {
-			v := strings.ToLower(strings.TrimSpace(*c.Digest))
-			c.Digest = &v
 		}
 		if len(refs[h]) == 0 {
 			items = append(items, c)

@@ -16,8 +16,9 @@ type fetchEvidence struct {
 	projection map[string]bool
 }
 type fetchCheck struct {
-	claim  Claim
-	before fetchEvidence
+	claim   Claim
+	before  fetchEvidence
+	ordered []int64
 }
 type sourceFailure struct {
 	source int64
@@ -91,6 +92,26 @@ func (q *Queue) beginFetchCheck(ctx context.Context, c Claim) (fetchCheck, error
 		if e = q.checkFetchCommit(ctx, tx, c); e != nil {
 			return e
 		}
+		raw, e := json.Marshal(p.Sources)
+		if e != nil {
+			return e
+		}
+		rows, e := tx.QueryContext(ctx, `SELECT id FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND id IN (SELECT value FROM json_each(?)) ORDER BY source_rank,id`, p.ID, string(raw))
+		if e != nil {
+			return e
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id int64
+			if e = rows.Scan(&id); e != nil {
+				return e
+			}
+			check.ordered = append(check.ordered, id)
+		}
+		if e = rows.Err(); e != nil {
+			return e
+		}
+		rows.Close()
 		check.before, e = readFetchEvidence(ctx, tx, p)
 		return e
 	})

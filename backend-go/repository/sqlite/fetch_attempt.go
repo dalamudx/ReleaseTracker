@@ -10,6 +10,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
+	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 )
 
 var errFetchLease = errors.New("fetch_lease_lost")
@@ -144,6 +145,9 @@ type sourceRun struct {
 
 // Open the run only after a durable attempt has started. No network call holds a DB transaction.
 func (q *Queue) beginSourceRun(ctx context.Context, c Claim, source int64) (sourceRun, error) {
+	return q.startSourceRead(ctx, c, source, nil)
+}
+func (q *Queue) startSourceRead(ctx context.Context, c Claim, source int64, input *uc.Input) (sourceRun, error) {
 	var run sourceRun
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		now := q.now()
@@ -156,6 +160,11 @@ func (q *Queue) beginSourceRun(ctx context.Context, c Claim, source int64) (sour
 		}
 		stamp := fetchStamp(now)
 		run = sourceRun{claim: c, source: source}
+		if input != nil {
+			if e = q.readFetchInput(ctx, tx, p, source, input); e != nil {
+				return e
+			}
+		}
 		return tx.QueryRowContext(ctx, `INSERT INTO source_fetch_runs(tracker_source_id,trigger_mode,started_at,status,created_at) SELECT ?,?,?,'running',? WHERE EXISTS(SELECT 1 FROM task_attempts WHERE task_id=? AND owner=? AND state='running' AND finished_at IS NULL) RETURNING id`, source, p.Mode, stamp, stamp, c.ID, c.Owner).Scan(&run.id)
 	})
 	if err != nil {
@@ -181,11 +190,7 @@ func (q *Queue) failSourceFetch(ctx context.Context, r sourceRun) error {
 }
 
 // The projection includes retained eligible history, whereas inventory and audit reflect only this fetch.
-type sourceFetchResult struct {
-	Items, Observed []selection.Candidate
-	Listed          []string
-	Filtered        int
-}
+type sourceFetchResult = uc.Batch
 
 func (q *Queue) saveSourceFetch(ctx context.Context, r *sourceRun, result sourceFetchResult) error {
 	if result.Filtered < 0 || result.Filtered > len(result.Items) {
