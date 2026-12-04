@@ -12,14 +12,14 @@ case ${1:-} in
     registry) entry=backend-go/compat/registry/oracle.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
-    retained-history|retained-readback|retention-protection) entry=backend-go/compat/candidates/retained_history.py ;;
+    retained-history|retained-readback|retention-protection|retention-quota) entry=backend-go/compat/candidates/retained_history.py ;;
     channel-patterns) entry=backend-go/compat/candidates/channel_patterns.py ;;
     version-preview) entry=backend-go/compat/candidates/version_preview.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|channel-patterns|version-preview|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|channel-patterns|version-preview|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -45,6 +45,13 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
+elif [[ $1 == retention-quota ]]; then
+    mkdir "$work/data" "$work/replay"
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py --quota > "$work/quota.json"
+    if [[ ${RT_QUOTA_READBACK:-0} == 1 ]]; then
+        (cd backend-go && RT_QUOTA_TEST_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedQuota$' -count=1) >&2
+    fi
+    cat "$work/quota.json"
 elif [[ $1 == retention-protection ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py --protected --export > "$work/protection.json"

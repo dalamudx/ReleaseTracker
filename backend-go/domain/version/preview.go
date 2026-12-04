@@ -32,10 +32,10 @@ func PreviewOrder(cs []Candidate, p *channelrule.Pattern, pin string) (Preview, 
 	}
 	ordered := make([]struct {
 		c Candidate
-		k order
+		k OrderKey
 	}, len(cs))
 	for i, c := range cs {
-		k, err := c.rank(p)
+		k, err := c.AuditKey(p)
 		if err != nil {
 			return Preview{}, err
 		}
@@ -43,10 +43,7 @@ func PreviewOrder(cs []Candidate, p *channelrule.Pattern, pin string) (Preview, 
 	}
 	sort.SliceStable(ordered, func(i, j int) bool {
 		a, b := ordered[i], ordered[j]
-		if a.k.family != b.k.family {
-			return a.k.family > b.k.family
-		}
-		if comp := a.k.compare(b.k); comp != 0 {
+		if comp := a.k.CompareHistory(b.k); comp != 0 {
 			return comp > 0
 		}
 		return a.c.before(b.c)

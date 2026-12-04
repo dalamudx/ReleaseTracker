@@ -100,6 +100,34 @@ type observation struct {
 	aliases          []string
 }
 
+// A snapshot is still current without an audit row. Use the same correlation for display and retention.
+func snapshotAuditReference(ctx context.Context, query func(context.Context, string, ...any) *sql.Row, tracker int64, r snapshotRow) (source, history *int64, identity string, err error) {
+	rawVersion := str(r.Payload["version"])
+	if rawVersion == "" || str(r.Payload["tag_name"]) == "" {
+		return nil, nil, "", errors.New("invalid release payload")
+	}
+	v := rawVersion
+	if r.SourceType == "helm" {
+		v = str(firstValue(r.Payload["chart_version"], r.Payload["app_version"]))
+	}
+	identity = strings.ToLower(strings.TrimSpace(str(firstValue(r.Payload["commit_sha"], v))))
+	err = query(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND immutable_key=?`, r.SourceID, identity).Scan(&source)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, identity, nil
+	}
+	if err != nil {
+		return nil, nil, "", err
+	}
+	var key string
+	err = query(ctx, `SELECT h.id,h.identity_key FROM tracker_release_history h
+ WHERE h.aggregate_tracker_id=? AND h.merged_into_tracker_release_history_id IS NULL
+ AND (h.primary_source_release_history_id=? OR EXISTS(SELECT 1 FROM tracker_release_history_sources x WHERE x.tracker_release_history_id=h.id AND x.source_release_history_id=?))
+ ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, tracker, *source, *source, rawVersion).Scan(&history, &key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return source, nil, identity, nil
+	}
+	return source, history, key, err
+}
 func (p *Preview) observation(ctx context.Context, id int64, r snapshotRow) (observation, error) {
 	v := pick(r.Payload, publicPayload)
 	for _, x := range v {
@@ -114,27 +142,11 @@ func (p *Preview) observation(ctx context.Context, id int64, r snapshotRow) (obs
 	if tag == "" || rawVersion == "" {
 		return observation{}, errors.New("invalid release payload")
 	}
-	idVersion := rawVersion
-	if r.SourceType == "helm" {
-		idVersion = str(firstValue(v["chart_version"], v["app_version"]))
-	}
-	identity := strings.ToLower(strings.TrimSpace(str(firstValue(v["commit_sha"], idVersion))))
-	d := firstValue(v["artifact_digest"], v["commit_sha"])
-	var sh, h *int64
-	var histKey *string
-	e := p.db.QueryRowContext(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND immutable_key=?`, r.SourceID, identity).Scan(&sh)
-	if e != nil && e != sql.ErrNoRows {
+	sh, h, identity, e := snapshotAuditReference(ctx, p.db.QueryRowContext, id, r)
+	if e != nil {
 		return observation{}, e
 	}
-	if sh != nil {
-		e = p.db.QueryRowContext(ctx, `SELECT h.id,h.identity_key FROM tracker_release_history h LEFT JOIN tracker_release_history_sources x ON x.tracker_release_history_id=h.id WHERE h.aggregate_tracker_id=? AND (h.primary_source_release_history_id=? OR x.source_release_history_id=?) AND h.merged_into_tracker_release_history_id IS NULL ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, id, *sh, *sh, rawVersion).Scan(&h, &histKey)
-		if e != nil && e != sql.ErrNoRows {
-			return observation{}, e
-		}
-		if histKey != nil {
-			identity = *histKey
-		}
-	}
+	d := firstValue(v["artifact_digest"], v["commit_sha"])
 	aliases, e := strList(r.Payload["aliases"])
 	if e != nil {
 		return observation{}, e

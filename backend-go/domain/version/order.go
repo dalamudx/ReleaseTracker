@@ -11,7 +11,7 @@ type Candidate struct {
 	Tag, Version, ChartVersion, Kind, Name, Identity string
 	Source                                           int64
 }
-type order struct {
+type OrderKey struct {
 	family string
 	key    Version
 	digits []string
@@ -26,7 +26,7 @@ var tokens = regexp.MustCompile(`[A-Za-z0-9]+|[-._/]`)
 var letters = regexp.MustCompile(`^[A-Za-z]+$`)
 var specificity = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*`)
 
-func normalized(s string) string {
+func NormalizeTag(s string) string {
 	s = strings.TrimSpace(s)
 	for _, p := range []string{"version/", "release/"} {
 		if strings.HasPrefix(strings.ToLower(s), p) {
@@ -49,7 +49,9 @@ func numericParts(s string) []string {
 	}
 	return p
 }
-func (c Candidate) rank(pattern *channelrule.Pattern) (order, error) {
+
+// AuditKey returns the tag's ordering family and value; different families cannot pick a deployment winner.
+func (c Candidate) AuditKey(pattern *channelrule.Pattern) (OrderKey, error) {
 	s := c.Version
 	if c.Kind == "helm" {
 		s = c.ChartVersion
@@ -62,21 +64,21 @@ func (c Candidate) rank(pattern *channelrule.Pattern) (order, error) {
 	if pattern.Extracts() {
 		v, r, err := pattern.Extract(s)
 		if err != nil {
-			return order{}, err
+			return OrderKey{}, err
 		}
 		if r == "" {
 			r = "0"
 		}
 		if !dotted.MatchString(v) || !digits.MatchString(r) {
-			return order{}, nil
+			return OrderKey{}, nil
 		}
-		return order{family: "extracted", key: Version{release: numericParts(v)}, digits: []string{number(r)}}, nil
+		return OrderKey{family: "extracted", key: Version{release: numericParts(v)}, digits: []string{number(r)}}, nil
 	}
-	return c.defaultRank(normalized(s)), nil
+	return c.defaultRank(NormalizeTag(s)), nil
 }
-func (c Candidate) defaultRank(s string) order {
+func (c Candidate) defaultRank(s string) OrderKey {
 	if c.Kind == "container" && compactHex.MatchString(s) && !digits.MatchString(s) {
-		return order{}
+		return OrderKey{}
 	}
 	if v, ok := Parse(s); ok {
 		f := "version"
@@ -86,11 +88,11 @@ func (c Candidate) defaultRank(s string) order {
 		if m := suffix.FindStringSubmatch(s); c.Kind == "container" && m != nil && !preLabel.MatchString(m[1]) {
 			f = "variant:" + strings.ToLower(m[1])
 		}
-		return order{family: f, key: v}
+		return OrderKey{family: f, key: v}
 	}
 	ts := tokens.FindAllString(s, -1)
 	if len(ts) == 0 || strings.Join(ts, "") != s {
-		return order{}
+		return OrderKey{}
 	}
 	var f strings.Builder
 	var ns []string
@@ -101,32 +103,54 @@ func (c Candidate) defaultRank(s string) order {
 			f.WriteByte('#')
 		case letters.MatchString(t):
 			if digits.MatchString(ts[0]) {
-				return order{}
+				return OrderKey{}
 			}
 			f.WriteString(t)
 		case len(t) == 1 && strings.Contains("-._/", t):
 			f.WriteString(t)
 		default:
-			return order{}
+			return OrderKey{}
 		}
 	}
 	if len(ns) == 0 {
-		return order{}
+		return OrderKey{}
 	}
-	return order{family: "natural:" + f.String(), digits: ns}
+	return OrderKey{family: "natural:" + f.String(), digits: ns}
 }
-func (a order) compare(b order) int {
+func (a OrderKey) compare(b OrderKey) int {
 	if c := a.key.Compare(b.key); c != 0 {
 		return c
 	}
 	return slices.CompareFunc(a.digits, b.digits, numericCmp)
+}
+
+// Unconfigured histories use the legacy version-only order, not channel tag families.
+func (c Candidate) LegacyAuditKey() OrderKey {
+	s := c.Version
+	if c.Kind == "helm" {
+		s = c.ChartVersion
+		if s == "" {
+			s = c.Tag
+		}
+	}
+	if v, ok := Parse(s); ok {
+		return OrderKey{family: "version", key: v}
+	}
+	return OrderKey{}
+}
+
+func (a OrderKey) CompareHistory(b OrderKey) int {
+	if n := strings.Compare(a.family, b.family); n != 0 {
+		return n
+	}
+	return a.compare(b)
 }
 func (c Candidate) before(b Candidate) bool {
 	if (c.Kind == "container") != (b.Kind == "container") {
 		return c.Kind != "container"
 	}
 	components := func(v string) int {
-		s := specificity.FindString(normalized(v))
+		s := specificity.FindString(NormalizeTag(v))
 		if s == "" {
 			return 0
 		}
@@ -146,16 +170,16 @@ func (c Candidate) before(b Candidate) bool {
 
 // Rank also distinguishes ambiguous artifacts from missing or incomparable ordering keys.
 func Rank(cs []Candidate, pattern *channelrule.Pattern, exact string) (int, string, error) {
-	keys := make([]order, len(cs))
+	keys := make([]OrderKey, len(cs))
 	hasVersion := false
 	for i, c := range cs {
 		if exact != "" {
 			if c.Tag == exact {
-				keys[i] = order{family: "pinned"}
+				keys[i] = OrderKey{family: "pinned"}
 			}
 		} else {
 			var err error
-			keys[i], err = c.rank(pattern)
+			keys[i], err = c.AuditKey(pattern)
 			if err != nil {
 				return -1, "", err
 			}

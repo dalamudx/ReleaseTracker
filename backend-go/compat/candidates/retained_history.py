@@ -156,6 +156,217 @@ async def protection(store, db, tracker_id):
     print(json.dumps(out, sort_keys=True, indent=2))
 
 
+async def quota_cases(keys, tracker_id, source_id):
+    from contextlib import closing
+    from pathlib import Path
+    import shutil
+    import sqlite3
+
+    def backup(src, dest):
+        with (
+            closing(sqlite3.connect(src)) as reader,
+            closing(sqlite3.connect(dest)) as writer,
+        ):
+            reader.backup(writer)
+
+    summary = {}
+    for case in (
+        "overlap",
+        "separate",
+        "legacy",
+        "latest-run",
+        "two-sources",
+        "old-current",
+        "uninitialized-current",
+        "stale-selection",
+        "parent-outside-quota",
+    ):
+        directory = Path("/replay") / case
+        directory.mkdir()
+        path = directory / "oracle.db"
+        backup(database_path(), path)
+        other = SQLiteStorage(str(path), keys)
+        try:
+            db = await other._get_connection()
+            if case in ("overlap", "separate"):
+                channels = [
+                    dict(
+                        name="stable" if key == "all" else "beta",
+                        release_channel_key=key,
+                        type="release",
+                        include_pattern=pattern,
+                    )
+                    for key, pattern in [
+                        ("all", "^[123]"),
+                        ("subset", "^[23]" if case == "overlap" else "^2"),
+                    ]
+                ]
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json(?)) WHERE id=?",
+                    (json.dumps(channels), source_id),
+                )
+            elif case == "legacy":
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json('[]')) WHERE id=?",
+                    (source_id,),
+                )
+                await db.execute(
+                    "UPDATE source_release_history SET raw_payload=json_set(raw_payload,'$.channel_name','old') WHERE tag_name='1.0'"
+                )
+            elif case == "stale-selection":
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels[0].include_pattern','^1') WHERE id=?",
+                    (source_id,),
+                )
+                await selection.refresh_selections(
+                    other, await other.get_aggregate_tracker("history")
+                )
+                await db.execute(
+                    "UPDATE aggregate_tracker_sources SET source_config=json_remove(source_config,'$.release_channels[0].include_pattern') WHERE id=?",
+                    (source_id,),
+                )
+            elif case in ("old-current", "uninitialized-current"):
+                releases = await other.get_tracker_release_history_releases(tracker_id)
+                await other.refresh_tracker_current_releases(
+                    tracker_id,
+                    [next(r for r in releases if r.tag_name == "1.0")],
+                    source_type="container",
+                )
+                if case == "uninitialized-current":
+                    await db.execute(
+                        "DELETE FROM tracker_channel_selections WHERE aggregate_tracker_id=?",
+                        (tracker_id,),
+                    )
+                    await db.execute(
+                        "DELETE FROM source_inventory_scans WHERE tracker_source_id=?",
+                        (source_id,),
+                    )
+            elif case == "two-sources":
+                tracker = await other.get_aggregate_tracker("history")
+                tracker.sources.append(
+                    TrackerSource(
+                        source_key="right",
+                        source_type="container",
+                        source_rank=1,
+                        source_config={
+                            "image": "haproxy",
+                            "registry": "registry.invalid",
+                        },
+                        release_channels=[
+                            ReleaseChannel(
+                                name="stable",
+                                release_channel_key="right-stable",
+                                type="release",
+                            )
+                        ],
+                    )
+                )
+                tracker = await other.update_aggregate_tracker(tracker)
+                right = next(s for s in tracker.sources if s.source_key == "right")
+                releases = [
+                    Release(
+                        tracker_name="history",
+                        tracker_type="container",
+                        name=v,
+                        tag_name=v,
+                        version=v,
+                        channel_name="stable",
+                        commit_sha="sha256:" + c * 64,
+                        url="",
+                    )
+                    for v, c in [("0.7", "d"), ("0.8", "e")]
+                ]
+                fetch = await other.create_source_fetch_run(
+                    right.id, trigger_mode="manual"
+                )
+                await other.append_source_history_for_run(
+                    fetch, right, releases, aggregate_tracker_id=tracker_id
+                )
+                await other.finalize_source_fetch_run(
+                    fetch, status="success", fetched_count=2, filtered_in_count=2
+                )
+                for release in releases:
+                    sid = await other.get_source_release_history_id(
+                        right.id, release.commit_sha
+                    )
+                    await other.upsert_tracker_release_history(
+                        tracker_id,
+                        release,
+                        primary_source_release_history_id=sid,
+                        source_type="container",
+                    )
+            elif case == "latest-run":
+                await db.execute(
+                    "DELETE FROM source_inventory_scans WHERE tracker_source_id=?",
+                    (source_id,),
+                )
+            else:
+                # A recovery still needs 2.0 and its merge destination 1.0, not the quota winner 3.0.
+                await db.execute(
+                    "UPDATE tracker_release_history SET merged_into_tracker_release_history_id=(SELECT id FROM tracker_release_history WHERE version='1.0') WHERE version='2.0'"
+                )
+                await db.execute(
+                    "INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,state,max_retries,due_at,created_at,updated_at) SELECT 'recover','fixture','fixture','fixture',json_object('tracker_release_history_id',id),'needs_attention',0,0,0,0 FROM tracker_release_history WHERE version='2.0'"
+                )
+            await db.commit()
+            assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
+            backup(path, directory / "releases.db")
+            shutil.copyfile(system_secrets_path(), directory / "system-secrets.json")
+            result = await other.cleanup_release_history(
+                tracker_name="history", reclaim=False
+            )
+            queries = {
+                "history": "SELECT id,version,merged_into_tracker_release_history_id FROM tracker_release_history ORDER BY id",
+                "links": "SELECT tracker_release_history_id,source_release_history_id FROM tracker_release_history_sources ORDER BY 1,2",
+                "tombstones": "SELECT identity_key,retention_count FROM tracker_release_history_tombstones ORDER BY 1",
+                "source": "SELECT id,tag_name FROM source_release_history ORDER BY id",
+                "aliases": "SELECT id,alias FROM source_release_aliases ORDER BY id",
+                "alias_obs": "SELECT source_fetch_run_id,source_release_alias_id FROM source_release_alias_run_observations ORDER BY 1,2",
+                "observations": "SELECT source_fetch_run_id,source_release_history_id FROM source_release_run_observations ORDER BY 1,2",
+                "current": "SELECT tracker_release_history_id FROM tracker_current_releases ORDER BY 1",
+                "fk": "PRAGMA foreign_key_check",
+            }
+            tables = {
+                k: [list(row) for row in await (await db.execute(sql)).fetchall()]
+                for k, sql in queries.items()
+            }
+            if case in ("stale-selection", "uninitialized-current"):
+                assert [row[1] for row in tables["history"]] == ["1.0", "3.0"], (
+                    case,
+                    tables,
+                )
+            if case == "two-sources":
+                assert [row[1] for row in tables["history"]] == ["3.0", "0.8"]
+            if case != "parent-outside-quota":
+                assert not tables["fk"]
+            expected = dict(
+                tables=tables,
+                channels=[
+                    [c["tracker_source_id"], c["channel_key"], c["retained_count"]]
+                    for c in result["channels"]
+                ],
+                protected=result["protected_history_count"],
+                deleted=result["tracker_release_history_deleted"],
+                links=result["tracker_release_history_sources_deleted"],
+                sources=result["source_release_history_deleted"],
+                observations=result["source_release_run_observations_deleted"],
+            )
+            (directory / "expected.json").write_text(json.dumps(expected))
+            summary[case] = expected
+            if case == "parent-outside-quota":
+                assert len(tables["fk"]) == 1 and tables["history"] == [
+                    [2, "2.0", 1],
+                    [3, "3.0", None],
+                ]
+                broken = directory / "broken"
+                broken.mkdir()
+                backup(path, broken / "releases.db")
+                shutil.copyfile(system_secrets_path(), broken / "system-secrets.json")
+        finally:
+            await other.close()
+    print(json.dumps(summary, sort_keys=True, indent=2))
+
+
 async def run():
     path = database_path()
     assert not path.exists()
@@ -234,6 +445,9 @@ async def run():
             tracker.id, releases[-1:], source_type="container"
         )
         await db.commit()
+        if "--quota" in sys.argv:
+            await quota_cases(keys, tracker.id, src.id)
+            return
         if "--protected" in sys.argv:
             await protection(store, db, tracker.id)
             return
