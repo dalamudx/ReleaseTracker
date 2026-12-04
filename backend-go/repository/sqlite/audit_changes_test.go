@@ -130,6 +130,58 @@ func TestReleasedRetainedHistory(t *testing.T) {
 			checkRetainedTarget(t, ctx, tx, id, fixture.Summary.Target)
 		})
 	}
+	// Reconstruct a genuinely pruned ledger. A read must not revive either tombstone or authorize a lost pointer.
+	for _, table := range []string{"tracker_channel_selections", "source_current_candidates", "source_inventory_scans"} {
+		execQueue(t, q, `DELETE FROM `+table+` WHERE tracker_source_id=?`, id)
+	}
+	if err = q.transaction(ctx, func(tx *sql.Tx) error {
+		if _, err := unboundManualImage(ctx, tx, "history"); !errors.Is(err, errInventoryBackfill) {
+			t.Fatalf("legacy display authorized: %v", err)
+		}
+		return refreshSourceSelections(ctx, tx, id, "2026-01-01T00:00:00")
+	}); err != nil {
+		t.Fatal(err)
+	}
+	eqQuery(t, q, fixture.Summary.Target, `SELECT group_concat(tag_name) FROM source_current_candidates WHERE tracker_source_id=?`, id)
+	digest := fixture.Summary.Page["digest"].(string)
+	check := func(ready bool) {
+		t.Helper()
+		page, err := preview.Current(ctx, "history", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		latest, ok := page["latest_release"].(fields)
+		if !ok || latest["version"] != fixture.Summary.Target || latest["digest"] != digest {
+			t.Fatal("lost display", latest)
+		}
+		if err = q.transaction(ctx, func(tx *sql.Tx) error {
+			p, handled, e := boundSelection(ctx, tx, id, "stable")
+			if e != nil {
+				return e
+			}
+			if !handled || (p != nil) != ready || ready && p["artifact_digest"] != digest {
+				t.Fatalf("bound %v ready=%t", p, ready)
+			}
+			target, e := unboundManualImage(ctx, tx, "history")
+			if ready {
+				if e != nil {
+					return e
+				}
+				assertBindingJSON(t, []string{fixture.Summary.Target, digest}, target["target"])
+			} else if !errors.Is(e, errNoManualTarget) {
+				t.Fatalf("legacy manual target after pointer loss: %v %v", target, e)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check(true)
+	execQueue(t, q, `DELETE FROM source_release_alias_run_observations WHERE source_release_alias_id IN (SELECT id FROM source_release_aliases WHERE tracker_source_id=?)`, id)
+	execQueue(t, q, `DELETE FROM source_release_aliases WHERE tracker_source_id=?`, id)
+	check(false)
+	eqQuery(t, q, "ready", `SELECT state FROM tracker_channel_selections WHERE tracker_source_id=?`, id)
+	eqQuery(t, q, "0", `SELECT count(*) FROM pragma_foreign_key_check`)
 }
 func checkRetainedTarget(t *testing.T, ctx context.Context, tx *sql.Tx, id int64, want string) {
 	t.Helper()

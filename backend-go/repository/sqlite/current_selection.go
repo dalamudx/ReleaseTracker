@@ -107,7 +107,10 @@ func (p *Preview) readSelections(ctx context.Context, trackerID int64) ([]snapsh
 }
 
 func loadSelections(ctx context.Context, trackerID int64, query func(context.Context, string, ...any) (*sql.Rows, error)) ([]snapshotRow, error) {
-	rows, err := query(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config FROM tracker_channel_selections c JOIN aggregate_tracker_sources s ON s.id=c.tracker_source_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=c.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.tracker_source_id,c.channel_key`, trackerID)
+	rows, err := query(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config,
+ CASE WHEN i.origin='bootstrap' AND s.source_type='container' AND c.state='ready' THEN coalesce((SELECT a.alias=json_extract(c.release_payload,'$.tag_name') AND h.digest!='' AND h.digest=coalesce(nullif(json_extract(c.release_payload,'$.artifact_digest'),''),json_extract(c.release_payload,'$.commit_sha'))
+ FROM source_release_aliases a JOIN source_release_history h ON h.id=a.source_release_history_id AND h.tracker_source_id=a.tracker_source_id WHERE a.tracker_source_id=c.tracker_source_id AND a.normalized_alias=(SELECT k.normalized_alias FROM source_release_aliases k WHERE k.tracker_source_id=c.tracker_source_id AND k.alias=json_extract(c.release_payload,'$.tag_name') LIMIT 1) ORDER BY a.last_observed_at DESC,a.id DESC LIMIT 1),0) ELSE 1 END
+ FROM tracker_channel_selections c JOIN aggregate_tracker_sources s ON s.id=c.tracker_source_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=c.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.tracker_source_id,c.channel_key`, trackerID)
 	if err != nil {
 		return nil, err
 	}
@@ -120,9 +123,10 @@ func loadSelections(ctx context.Context, trackerID int64, query func(context.Con
 		var r snapshotRow
 		var evidence selection.Snapshot
 		var payload, inventory, origin, credential *string
+		var pointerValid bool
 		var parent, rank int64
 		var cfg string
-		if err = rows.Scan(&r.SourceID, &r.Key, &r.Name, &evidence.State, &evidence.Reason, &evidence.Revision, &r.Updated, &evidence.Inventory, &evidence.ConfigHash, &payload, &inventory, &origin, &parent, &r.SourceKey, &r.SourceType, &r.Enabled, &credential, &rank, &cfg); err != nil {
+		if err = rows.Scan(&r.SourceID, &r.Key, &r.Name, &evidence.State, &evidence.Reason, &evidence.Revision, &r.Updated, &evidence.Inventory, &evidence.ConfigHash, &payload, &inventory, &origin, &parent, &r.SourceKey, &r.SourceType, &r.Enabled, &credential, &rank, &cfg, &pointerValid); err != nil {
 			return nil, err
 		}
 		if parent != trackerID {
@@ -154,6 +158,10 @@ func loadSelections(ctx context.Context, trackerID int64, query func(context.Con
 		r.State, r.Reason, err = evidence.Status(hash, inventory, generation, r.Payload)
 		if err != nil {
 			return nil, err
+		}
+		if !pointerValid && r.State == "ready" {
+			reason := "awaiting_check"
+			r.State, r.Reason = "pending", &reason
 		}
 		for _, c := range columns {
 			if c.Key != r.Key {

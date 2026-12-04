@@ -599,6 +599,50 @@ async def run():
                 )
         await store.set_setting(setting, "1")
         await db.commit()
+        # Exercise the released lazy bootstrap on this already-pruned history; keep the exported DB unchanged.
+        await db.execute("SAVEPOINT old_inventory")
+        for table in (
+            "tracker_channel_selections",
+            "source_current_candidates",
+            "source_inventory_scans",
+        ):
+            await db.execute(
+                "DELETE FROM " + table + " WHERE tracker_source_id=?", (src.id,)
+            )
+        await selection.refresh_selections(store, tracker, commit=False)
+        backfilled, known = await selection.bound_selection(store, src, "stable")
+        assert (
+            known
+            and backfilled
+            and backfilled.tag_name == bound.tag_name
+            and backfilled.artifact_digest == latest["digest"]
+        )
+        tags = await (
+            await db.execute(
+                "SELECT tag_name FROM source_current_candidates WHERE tracker_source_id=? ORDER BY tag_name",
+                (src.id,),
+            )
+        ).fetchall()
+        assert [r[0] for r in tags] == kept
+        await db.execute(
+            "DELETE FROM source_release_alias_run_observations WHERE source_release_alias_id IN (SELECT id FROM source_release_aliases WHERE tracker_source_id=?)",
+            (src.id,),
+        )
+        await db.execute(
+            "DELETE FROM source_release_aliases WHERE tracker_source_id=?", (src.id,)
+        )
+        prior, known = await selection.bound_selection(store, src, "stable")
+        assert known and prior and prior.tag_name == backfilled.tag_name
+        await selection.refresh_selections(store, tracker, commit=False)
+        after, known = await selection.bound_selection(store, src, "stable")
+        assert known and after is None
+        print(
+            "released bootstrap after pointer removal: before refresh=%s, after refresh=None"
+            % (prior.tag_name if prior else None),
+            file=sys.stderr,
+        )
+        await db.execute("ROLLBACK TO old_inventory")
+        await db.execute("RELEASE old_inventory")
         print(json.dumps(dict(summary=summary, cases=cases), sort_keys=True, indent=2))
     finally:
         await store.close()
