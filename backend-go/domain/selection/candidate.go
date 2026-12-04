@@ -15,6 +15,10 @@ type Candidate struct {
 	Confirmed        *bool      `json:"candidate_confirmed"`
 	Aliases          []string   `json:"aliases"`
 	Logical          *string    `json:"logical_version"`
+	Channel          *string    `json:"channel_name,omitempty"`
+	OCIVersion       *string    `json:"oci_version,omitempty"`
+	OCIRevision      *string    `json:"oci_revision,omitempty"`
+	OCISource        *string    `json:"oci_source,omitempty"`
 	ArtifactCreated  *time.Time `json:"artifact_created_at"`
 	RegistryPushed   *time.Time `json:"registry_pushed_at"`
 	RegistryCreated  *time.Time `json:"registry_created_at"`

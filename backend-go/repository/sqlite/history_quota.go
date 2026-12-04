@@ -154,7 +154,7 @@ type rankedAudit struct {
 
 var auditDockerTag = regexp.MustCompile(`^([0-9]+)\.([0-9]+)(?:\.([0-9]+))?([.\-].*)?$`)
 
-func displayPriority(c auditItem) int {
+func displayPriority(c version.Candidate) int {
 	tag := version.NormalizeTag(c.Tag)
 	m := auditDockerTag.FindStringSubmatch(tag)
 	n := 0
@@ -201,7 +201,7 @@ func retainedTop(items []rankedAudit, limit int) ([]rankedAudit, error) {
 		}
 		key = strings.ToLower(key)
 		if i, ok := seen[key]; ok {
-			if c.Kind != "container" || displayPriority(c.auditItem) >= displayPriority(unique[i].auditItem) {
+			if c.Kind != "container" || displayPriority(c.Candidate) >= displayPriority(unique[i].Candidate) {
 				unique[i] = c
 			}
 			continue

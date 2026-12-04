@@ -39,15 +39,23 @@ func auditArtifact(c selection.Candidate) *string {
 	return c.Commit
 }
 
-// Read the pre-fetch ledger: calling this after saveCandidates hides real artifact changes.
-func auditChanges(ctx context.Context, tx *sql.Tx, source int64, kind string, in []selection.Candidate) ([]selection.Candidate, error) {
+func historyQuota(ctx context.Context, tx *sql.Tx) (int, error) {
 	var raw string
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key='system.release_history_retention_count'),'')`).Scan(&raw); err != nil {
-		return nil, err
+		return 0, err
 	}
 	quota, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil || quota < 1 || quota > 1000 {
-		quota = 20
+		return 20, nil
+	}
+	return quota, nil
+}
+
+// Read the pre-fetch ledger: calling this after saveCandidates hides real artifact changes.
+func auditChanges(ctx context.Context, tx *sql.Tx, source int64, kind string, in []selection.Candidate) ([]selection.Candidate, error) {
+	quota, err := historyQuota(ctx, tx)
+	if err != nil {
+		return nil, err
 	}
 	var pruned bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tracker_release_history_tombstones h WHERE h.aggregate_tracker_id=s.aggregate_tracker_id AND h.retention_count=?) FROM aggregate_tracker_sources s WHERE s.id=? AND s.source_type=?`, quota, source, kind).Scan(&pruned); err != nil {
