@@ -51,27 +51,10 @@ func minuteOfDay(s string) (time.Duration, bool) {
 	return time.Duration(60*a+b) * time.Minute, e == nil && f == nil && a >= 0 && a < 24 && b >= 0 && b < 60
 }
 
-// Match zoneinfo fold=0: first occurrence of an overlap, pre-transition offset in a gap.
-func opening(wall time.Time, loc *time.Location) time.Time {
-	_, prev := wall.Add(-36 * time.Hour).In(loc).Zone()
-	_, next := wall.Add(36 * time.Hour).In(loc).Zone()
-	first := wall.Add(-time.Duration(prev) * time.Second)
-	_, actual := first.In(loc).Zone()
-	if actual == prev || prev == next {
-		return first
-	}
-	second := wall.Add(-time.Duration(next) * time.Second)
-	_, actual = second.In(loc).Zone()
-	if actual == next {
-		return second
-	}
-	return first
-}
-
-// The released overnight predicate tests the current local weekday, not yesterday's weekday.
+// UntilWindow returns zero only when both the local weekday and wall clock permit a write.
 func UntilWindow(now time.Time, loc *time.Location, w *Window) time.Duration {
 	const fallback = 5 * time.Minute
-	if w == nil {
+	if w == nil || loc == nil {
 		return fallback
 	}
 	start, ok := minuteOfDay(w.Start)
@@ -79,20 +62,25 @@ func UntilWindow(now time.Time, loc *time.Location, w *Window) time.Duration {
 	if !ok || !okEnd {
 		return fallback
 	}
-	now = now.In(loc)
-	day := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	tod := time.Duration(now.Hour())*time.Hour + time.Duration(now.Minute())*time.Minute + time.Duration(now.Second())*time.Second + time.Duration(now.Nanosecond()/1000)*time.Microsecond
-	allowed := func(d time.Time) bool { return len(w.Days) == 0 || slices.Contains(w.Days, (int(d.Weekday())+6)%7) }
-	if allowed(day) && (start <= end && start <= tod && tod <= end || start > end && (tod >= start || tod <= end)) {
-		return 0
-	}
-	for i := 0; i <= 7; i++ {
-		d := day.AddDate(0, 0, i)
-		if !allowed(d) || i == 0 && start <= tod {
-			continue
+	// Within each zone-offset interval, wall time advances exactly as fast as UTC.
+	// At a transition, evaluate the new local clock rather than inventing a missing hour.
+	for cursor := now.In(loc); cursor.Sub(now) <= 9*24*time.Hour; {
+		clock := time.Duration(cursor.Hour())*time.Hour + time.Duration(cursor.Minute())*time.Minute + time.Duration(cursor.Second())*time.Second + time.Duration(cursor.Nanosecond())
+		_, transition := cursor.ZoneBounds()
+		next := 24*time.Hour - clock
+		if len(w.Days) == 0 || slices.Contains(w.Days, (int(cursor.Weekday())+6)%7) {
+			if start <= end && start <= clock && clock <= end || start > end && (clock >= start || clock <= end) {
+				delay := cursor.Sub(now)
+				return (delay + time.Second - 1) / time.Second * time.Second
+			}
+			if start > clock {
+				next = start - clock
+			}
 		}
-		delay := opening(d.Add(start), loc).Sub(now)
-		return time.Duration(math.Ceil(delay.Seconds())) * time.Second
+		if transition.After(cursor) && transition.Sub(cursor) < next {
+			next = transition.Sub(cursor)
+		}
+		cursor = cursor.Add(next)
 	}
 	return fallback
 }
