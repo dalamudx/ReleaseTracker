@@ -20,6 +20,142 @@ from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
+async def capture_request(store, executor, revision, label):
+    """Capture the released request before persistence, not by reading an existing task."""
+    from unittest.mock import AsyncMock, patch
+    from releasetracker.services.deployment_readiness import snapshot_readiness_profile
+    from releasetracker.services.mutation_scope import mutation_resource_key
+
+    service = DeployTasks(store, None)
+    inputs = dict(
+        identity=await service.identity(executor),
+        resource_key=await mutation_resource_key(store, None, executor),
+        health=await snapshot_readiness_profile(store, executor),
+    )
+    capture = AsyncMock(return_value={"id": 1, "state": "queued"})
+    with patch.object(store.tasks, "enqueue", capture):
+        await service.enqueue(executor.id, manual=False, desired_revision=revision)
+    assert capture.await_count == 1, label
+    request = capture.await_args.kwargs.copy()
+    request["payload"] = json.dumps(request["payload"], sort_keys=True)
+    return dict(inputs=inputs, request=request)
+
+
+async def repeated_revision(original, keys):
+    """Drive released selection and dispatch; synthesize terminal receipts, never run an adapter."""
+    import sys
+
+    root = database_path().parent / "repeat-history"
+    root.mkdir()
+    path = root / "releases.db"
+    db = await original._get_connection()
+    await db.execute("VACUUM INTO ?", (str(path),))
+    shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
+    store = SQLiteStorage(str(path), keys)
+    try:
+        db = await store._get_connection()
+        await db.execute("DELETE FROM executor_desired_state")
+        await db.commit()
+        tracker = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="returning-image",
+                sources=[
+                    TrackerSource(
+                        source_key="registry",
+                        source_type="container",
+                        source_config={
+                            "image": "nginx",
+                            "registry": "registry.invalid",
+                        },
+                    )
+                ],
+            )
+        )
+        source = tracker.sources[0]
+        eid = await store.save_executor_config(
+            ExecutorConfig(
+                name="returning-container",
+                runtime_type="docker",
+                runtime_connection_id=1,
+                tracker_name=tracker.name,
+                tracker_source_id=source.id,
+                channel_name="stable",
+                update_mode="immediate",
+                target_ref={"mode": "container", "container_name": "fixture-nginx"},
+            )
+        )
+        executor = await store.get_executor_config(eid)
+        service = DeployTasks(store, None)
+        revisions = []
+        ids = []
+        for i, d in enumerate(("a", "b", "a")):
+            digest = "sha256:" + d * 64
+            release = Release(
+                tracker_name=tracker.name,
+                tracker_type="container",
+                tag_name="1.0",
+                version="1.0",
+                name="release",
+                url="",
+                commit_sha=digest,
+            )
+            await sqlite_selection.save_candidates(
+                store, source, [release], listed_tags=["1.0"]
+            )
+            await sqlite_selection.refresh_selections(store, tracker)
+            assert await enqueue_executor_binding_targets(
+                store, executor, tracker_name=tracker.name
+            )
+            state = await store.get_executor_desired_state(eid)
+            assert state.pending
+            revisions.append(state.desired_state_revision)
+            if i == 2:
+                assert (
+                    revisions[0] == revisions[2] != revisions[1]
+                    and state.last_completed_revision == revisions[1]
+                )
+                dest = database_path().parent / "return-to-a"
+                dest.mkdir()
+                await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+                shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+            assert await service.dispatch_pending() == 1
+            task = await store.tasks.claim("deploy")
+            if i < 2:
+                assert task and task["payload"]["targets"][0]["target"] == [
+                    "1.0",
+                    digest,
+                ]
+                ids.append(task["id"])
+                assert await store.tasks.start_attempt(task)
+                assert await store.tasks.finish(
+                    task, "succeeded", result={"mutation_started": True}
+                )
+                await service.finished(await store.tasks.get(task["id"]))
+            else:
+                completed = await store.get_executor_desired_state(eid)
+                assert completed.last_completed_revision == revisions[0]
+                receipt = await store.tasks.by_trigger(
+                    f"desired:{eid}:{revisions[0]}:{await service.identity(executor)}"
+                )
+                assert receipt["id"] == ids[0] and receipt["state"] == "succeeded"
+                assert (
+                    task is None
+                    and not (await store.get_executor_desired_state(eid)).pending
+                )
+        count = (
+            await (
+                await db.execute("SELECT count(*) FROM tasks WHERE kind='deploy'")
+            ).fetchone()
+        )[0]
+        assert count == 2 and ids[0] != ids[1]
+        print(
+            "released A -> B -> A: two synthetic successful tasks, returning A marked completed without a third task",
+            file=sys.stderr,
+        )
+    finally:
+        await store.close()
+
+
 async def extra_bindings(store):
     sources = []
     for kind, config in [
@@ -136,6 +272,9 @@ async def extra_bindings(store):
         cases.append(
             dict(
                 phase=name,
+                handoff=await capture_request(
+                    store, executor, desired.desired_state_revision, name
+                ),
                 db=0,
                 executor_id=eid,
                 manual=manual,
@@ -227,6 +366,9 @@ async def run():
             assert not await (await db.execute("PRAGMA foreign_key_check")).fetchall()
             # In two copies, persist the pending request but never claim or run it.
             queued_ids = None
+            captured = await capture_request(
+                store, executor, current.desired_state_revision, phase
+            )
             if phase in {"partial", "only-c"}:
                 tasks = DeployTasks(store, None)
                 request = await tasks.enqueue(
@@ -259,6 +401,7 @@ async def run():
                 dict(
                     phase=phase,
                     queued_source_ids=queued_ids,
+                    handoff=captured,
                     tracker="scope",
                     desired=current.desired_target,
                     previous=previous.desired_target if previous else None,
@@ -274,6 +417,8 @@ async def run():
                     executor_id=executor.id,
                 )
             )
+            if i == 0:
+                await repeated_revision(store, keys)
             previous = current
             if i == 0:
                 results.extend(await extra_bindings(store))

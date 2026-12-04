@@ -71,7 +71,7 @@ elif [[ $1 == binding-readback || $1 == legacy-bindings ]]; then
         exit 0
     fi
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" "$image" python /oracle.py > "$work/data/bindings.json"
-    (cd backend-go && RT_BINDING_READBACK="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedExecutorBindings$' -count=1) >&2
+    (cd backend-go && RT_BINDING_READBACK="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleased(ExecutorBindings|ReturningRevision)$' -count=1) >&2
     cat "$work/data/bindings.json"
 elif [[ $1 == retention-quota ]]; then
     mkdir "$work/data" "$work/replay"

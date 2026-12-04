@@ -169,27 +169,45 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	if manual, ok := p["manual"].(bool); !ok || manual || p["selection_revision"] != json.Number(strconv.Itoa(selectionRulesVersion)) {
 		return errStaleDesired
 	}
-	var revision, stored, policy string
-	err = tx.QueryRowContext(ctx, `SELECT d.desired_state_revision,d.desired_target,e.auto_update_policy FROM executor_desired_state d JOIN executors e ON e.id=d.executor_id WHERE d.executor_id=? AND d.pending AND e.enabled AND e.update_mode!='manual'`, executor).Scan(&revision, &stored, &policy)
-	if errors.Is(err, sql.ErrNoRows) {
+	v, e := automaticTargets(ctx, tx, executor, str(p["desired_revision"]))
+	if e != nil {
+		return e
+	}
+	if v.policy != str(p["auto_update_policy"]) || !sameBindingJSON(p["targets"], v.targets) || !sameBindingJSON(p["policy_bindings"], v.bindings) {
 		return errStaleDesired
+	}
+	return nil
+}
+
+type automaticTargetSet struct {
+	label, policy     string
+	targets, bindings []fields
+}
+
+// Read both the published revision and current source evidence; a stale stored vector cannot authorize a new request.
+func automaticTargets(ctx context.Context, tx *sql.Tx, executor int64, expected string) (automaticTargetSet, error) {
+	var out automaticTargetSet
+	var revision, stored, policy string
+	err := tx.QueryRowContext(ctx, `SELECT d.desired_state_revision,d.desired_target,e.auto_update_policy,e.name FROM executor_desired_state d JOIN executors e ON e.id=d.executor_id WHERE d.executor_id=? AND d.pending AND e.enabled AND e.update_mode!='manual'`, executor).Scan(&revision, &stored, &policy, &out.label)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, errStaleDesired
 	}
 	if err != nil {
-		return err
+		return out, err
 	}
-	if revision != str(p["desired_revision"]) || policy != str(p["auto_update_policy"]) {
-		return errStaleDesired
+	if revision != expected {
+		return out, errStaleDesired
 	}
 	bindings, err := executorBindings(ctx, tx, executor)
 	if err != nil {
-		return err
+		return out, err
 	}
 	targets, fresh, err := bindingVector(bindings)
 	if err != nil {
-		return err
+		return out, err
 	}
 	if fresh == "" || revision != fresh {
-		return errStaleDesired
+		return out, errStaleDesired
 	}
 	var desired struct {
 		Rules   int      `json:"selection_revision"`
@@ -198,10 +216,10 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	d := json.NewDecoder(strings.NewReader(stored))
 	d.UseNumber()
 	if err = d.Decode(&desired); err != nil {
-		return err
+		return out, err
 	}
 	if desired.Rules != selectionRulesVersion || len(targets) != len(desired.Targets) {
-		return errStaleDesired
+		return out, errStaleDesired
 	}
 	policyBindings := []fields{}
 	for _, b := range bindings {
@@ -213,13 +231,11 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	for i, t := range targets {
 		queueTargets[i] = queueBindingTarget(t)
 		if !sameBindingJSON(pick(desired.Targets[i], bindingCoordinates+" selection_revision digest"), pick(t, bindingCoordinates+" selection_revision digest")) {
-			return errStaleDesired
+			return out, errStaleDesired
 		}
 	}
-	if !sameBindingJSON(p["targets"], queueTargets) || !sameBindingJSON(p["policy_bindings"], policyBindings) {
-		return errStaleDesired
-	}
-	return nil
+	out.policy, out.bindings, out.targets = policy, policyBindings, queueTargets
+	return out, nil
 }
 
 func queueBindingTarget(t fields) fields {

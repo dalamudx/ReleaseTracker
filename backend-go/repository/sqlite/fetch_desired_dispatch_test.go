@@ -1,0 +1,116 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestFetchToDesiredQueue(t *testing.T) {
+	q, dir := newTestQueue(t)
+	ctx := t.Context()
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'edge','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','now','now');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'edge',10,'stable',1,'immediate','{"mode":"container","container_name":"nginx"}','now','now')`)
+	digest := "sha256:" + strings.Repeat("a", 64)
+	wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "registry.invalid" {
+			t.Fatal("non-fixture registry")
+		}
+		h := http.Header{}
+		body := ""
+		switch r.Method + " " + r.URL.Path {
+		case "GET /v2/":
+		case "GET /v2/nginx/tags/list":
+			body = `{"tags":["1.0"]}`
+		case "HEAD /v2/nginx/manifests/1.0":
+			h.Set("Docker-Content-Digest", digest)
+		default:
+			t.Fatal("unexpected registry operation", r.Method, r.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: h}, nil
+	})
+	now := time.Now()
+	var deploy int64
+	for _, mode := range []string{"manual", "scheduled"} {
+		q.now = func() time.Time { return now }
+		id, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "edge", Mode: mode}, now)
+		if e != nil {
+			t.Fatal(e)
+		}
+		claim := take(t, q, "fetch", 1, id)
+		h := worker.FetchHandler(q, func(ctx context.Context, c Claim) (out worker.FetchOutcome, err error) {
+			run, e := q.beginSourceRun(ctx, c, 10)
+			if e != nil {
+				return out, e
+			}
+			cfg, e := q.DiscoverySource(ctx, 10)
+			if e != nil {
+				return out, e
+			}
+			scan, e := source.OpenRegistry(cfg, wire)
+			if e != nil {
+				return out, e
+			}
+			tags, e := scan.Tags(ctx)
+			if e != nil {
+				return out, e
+			}
+			if len(tags) != 1 {
+				t.Fatal(tags)
+			}
+			obs, e := scan.Resolve(ctx, tags[0])
+			if e != nil {
+				return out, e
+			}
+			item := selection.Candidate{Tracker: "edge", Kind: "container", Digest: &obs.Digest, Release: discovery.Release{Name: obs.Tag, Version: obs.Tag, Tag: obs.Tag, Commit: &obs.Digest}}
+			items := []selection.Candidate{item}
+			if e = q.saveSourceFetch(ctx, run, sourceFetchResult{Items: items, Observed: items, Listed: tags, Filtered: 1}); e != nil {
+				return out, e
+			}
+			if e = q.transaction(ctx, func(tx *sql.Tx) error {
+				var hid int64
+				if e := tx.QueryRowContext(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND immutable_key=?`, run.source, obs.Digest).Scan(&hid); e != nil {
+					return e
+				}
+				_, _, e := upsertTrackerHistory(ctx, tx, 71, item, hid, nil, fetchStamp(now))
+				return e
+			}); e != nil {
+				return out, e
+			}
+			ok, e := q.publishFetch(ctx, c, []sourceRun{run})
+			if e != nil || !ok {
+				t.Fatalf("projection %t: %v", ok, e)
+			}
+			out.End.State = "succeeded"
+			out.End.Result, _ = json.Marshal(fields{"source_fetch_run_ids": map[int64]int64{10: run.id}})
+			return out, nil
+		})
+		if e = h(ctx, *claim); e != nil {
+			t.Fatal(e)
+		}
+		q.Close()
+		q, e = OpenQueue(ctx, dir)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer q.Close()
+		got, e := q.DispatchDesired(ctx, now)
+		if got == 0 || e != nil || deploy != 0 && deploy != got {
+			t.Fatal(deploy, got, e)
+		}
+		deploy = got
+		eqQuery(t, q, digest, `SELECT json_extract(payload,'$.targets[0].target[1]') FROM tasks WHERE id=? AND state='queued' AND attempts=0`, deploy)
+		eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='deploy'`)
+		now = now.Add(time.Minute)
+	}
+	eqQuery(t, q, "1", `SELECT count(*) FROM task_triggers WHERE task_id=?`, deploy)
+	eqQuery(t, q, "0", `SELECT count(*) FROM executor_run_history`)
+}

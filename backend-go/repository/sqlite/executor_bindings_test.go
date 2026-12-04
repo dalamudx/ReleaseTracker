@@ -27,6 +27,7 @@ func TestReleasedExecutorBindings(t *testing.T) {
 		Tracker         string
 		Previous        json.RawMessage
 		PriorRevision   string `json:"previous_revision"`
+		Handoff         dispatchFixture
 	}
 	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 7 {
 		t.Fatal(err, len(cases))
@@ -38,6 +39,7 @@ func TestReleasedExecutorBindings(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer q.Close()
+			checkReleasedHandoff(t, q, filepath.Join(dir, fmt.Sprint(c.DB)), c.Executor, c.Revision, c.Phase, c.Handoff)
 			var expected string
 			if e = q.db.QueryRow(`SELECT desired_target FROM executor_desired_state WHERE executor_id=?`, c.Executor).Scan(&expected); e != nil {
 				t.Fatal(e)

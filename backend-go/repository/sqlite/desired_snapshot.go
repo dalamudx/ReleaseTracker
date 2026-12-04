@@ -1,0 +1,315 @@
+package sqlite
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+)
+
+var errSnapshotUnsupported = errors.New("unsupported_deployment_snapshot")
+
+// Read only named model fields, not timestamps, storage receipts or unrelated credentials.
+func modelRow(ctx context.Context, tx *sql.Tx, query string, id int64) (fields, error) {
+	rows, e := tx.QueryContext(ctx, query, id)
+	if e != nil {
+		return nil, e
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if e = rows.Err(); e != nil {
+			return nil, e
+		}
+		return nil, sql.ErrNoRows
+	}
+	keys, e := rows.Columns()
+	if e != nil {
+		return nil, e
+	}
+	v := make([]any, len(keys))
+	p := make([]any, len(keys))
+	for i := range v {
+		p[i] = &v[i]
+	}
+	if e = rows.Scan(p...); e != nil {
+		return nil, e
+	}
+	m := fields{}
+	for i, k := range keys {
+		m[k] = v[i]
+	}
+	return m, nil
+}
+func objectField(m fields, k string) (fields, error) {
+	raw := m[k]
+	if raw == nil || raw == "" {
+		return fields{}, nil
+	}
+	s, ok := raw.(string)
+	if !ok || !json.Valid([]byte(s)) {
+		return nil, errSnapshotUnsupported
+	}
+	var out fields
+	d := json.NewDecoder(strings.NewReader(s))
+	d.UseNumber()
+	if e := d.Decode(&out); e != nil || out == nil {
+		return nil, errSnapshotUnsupported
+	}
+	return out, nil
+}
+
+// The queue-only slice supports persisted, normalized native container, Compose and Helm models.
+// Other target/credential/probe models must fail closed until the runtime readers are integrated.
+func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploymentSnapshot, error) {
+	var s deploymentSnapshot
+	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
+	if err != nil {
+		return s, err
+	}
+	connID, ok := e["runtime_connection_id"].(int64)
+	if !ok || e["enabled"] != int64(1) || e["update_mode"] != "immediate" {
+		return s, errSnapshotUnsupported
+	}
+	if !slices.Contains([]string{"patch", "minor", "all"}, str(e["auto_update_policy"])) || !slices.Contains([]string{"tag", "digest"}, str(e["image_reference_mode"])) || !slices.Contains([]string{"replace_tag_on_current_image", "use_tracker_image_and_tag"}, str(e["image_selection_mode"])) {
+		return s, errSnapshotUnsupported
+	}
+	e["enabled"] = true
+	win, err := objectField(e, "maintenance_window")
+	if err != nil || len(win) != 0 {
+		return s, errSnapshotUnsupported
+	}
+	e["maintenance_window"] = nil
+	ref, err := objectField(e, "target_ref")
+	if err != nil {
+		return s, err
+	}
+	kind := str(e["runtime_type"])
+	native := kind == "docker" || kind == "podman"
+	var allowed string
+	switch ref["mode"] {
+	case "container":
+		if !native || str(ref["container_name"]) == "" && str(ref["container_id"]) == "" {
+			return s, errSnapshotUnsupported
+		}
+		allowed = "mode container_id container_name"
+		if str(ref["container_name"]) != "" {
+			delete(ref, "container_id")
+		}
+	case "docker_compose":
+		if !native || strings.TrimSpace(str(ref["project"])) == "" {
+			return s, errSnapshotUnsupported
+		}
+		allowed = "mode project working_dir config_files services service_count"
+		ref["project"] = strings.TrimSpace(str(ref["project"]))
+		for _, k := range []string{"config_files", "services"} {
+			if ref[k] == nil {
+				ref[k] = []any{}
+			}
+		}
+	case "helm_release":
+		if kind != "kubernetes" || str(ref["namespace"]) == "" || str(ref["release_name"]) == "" {
+			return s, errSnapshotUnsupported
+		}
+		allowed = "mode namespace release_name chart_name workloads service_count"
+		for _, k := range []string{"chart_version", "chart_digest", "chart_revision", "app_version"} {
+			delete(ref, k)
+		}
+		if ref["workloads"] == nil {
+			ref["workloads"] = []any{}
+		}
+	default:
+		return s, errSnapshotUnsupported
+	}
+	for _, key := range strings.Fields("namespace release_name chart_name working_dir container_id container_name") {
+		if v := ref[key]; v != nil {
+			a, ok := v.(string)
+			if !ok || strings.TrimSpace(a) == "" {
+				return s, errSnapshotUnsupported
+			}
+			if key != "container_id" && key != "container_name" {
+				ref[key] = strings.TrimSpace(a)
+			}
+		}
+	}
+	if n := ref["service_count"]; n != nil {
+		v, ok := n.(json.Number)
+		if !ok {
+			return s, errSnapshotUnsupported
+		}
+		if x, e := v.Int64(); e != nil || x < 0 {
+			return s, errSnapshotUnsupported
+		}
+	}
+	for _, key := range []string{"services", "workloads", "config_files"} {
+		if v := ref[key]; v != nil {
+			items, ok := v.([]any)
+			if !ok {
+				return s, errSnapshotUnsupported
+			}
+			for i, it := range items {
+				if key == "config_files" {
+					a, ok := it.(string)
+					if !ok || strings.TrimSpace(a) == "" {
+						return s, errSnapshotUnsupported
+					}
+					items[i] = strings.TrimSpace(a)
+				} else if _, ok := it.(map[string]any); !ok {
+					return s, errSnapshotUnsupported
+				}
+			}
+		}
+	}
+	keys := strings.Fields(allowed)
+	for k, v := range ref {
+		if !slices.Contains(keys, k) {
+			return s, errSnapshotUnsupported
+		}
+		if v == nil {
+			delete(ref, k)
+		}
+	}
+	e["target_ref"] = ref
+	health, err := objectField(e, "health_check")
+	if err != nil {
+		return s, err
+	}
+	delete(e, "health_check")
+	s.Health, err = readinessOnlySnapshot(ctx, tx, health)
+	if err != nil {
+		return s, err
+	}
+	conn, err := modelRow(ctx, tx, `SELECT id,name,type,enabled,config,credential_id,secrets,description FROM runtime_connections WHERE id=?`, connID)
+	if err != nil {
+		return s, err
+	}
+	if conn["type"] != kind || conn["credential_id"] != nil {
+		return s, errSnapshotUnsupported
+	}
+	if conn["enabled"] != int64(0) && conn["enabled"] != int64(1) {
+		return s, errSnapshotUnsupported
+	}
+	conn["enabled"] = conn["enabled"] == int64(1)
+	cfg, err := objectField(conn, "config")
+	if err != nil {
+		return s, err
+	}
+	if native {
+		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
+			return s, errSnapshotUnsupported
+		}
+	} else if len(cfg) != 1 || cfg["in_cluster"] != true {
+		return s, errSnapshotUnsupported
+	}
+	conn["config"] = cfg
+	secrets, err := objectField(conn, "secrets")
+	if err != nil || len(secrets) != 0 {
+		return s, errSnapshotUnsupported
+	}
+	conn["secrets"] = secrets
+	bindings, err := executorBindings(ctx, tx, id)
+	if err != nil {
+		return s, err
+	}
+	policy := []any{}
+	sources := []any{}
+	for _, b := range bindings {
+		if b.service.Valid {
+			policy = append(policy, fields{"service": b.service.String, "tracker_source_id": b.source, "channel_name": b.channel})
+		}
+		var parent, rank int64
+		var key, kind, raw string
+		var enabled bool
+		var cred *string
+		if err = tx.QueryRowContext(ctx, `SELECT aggregate_tracker_id,source_rank,source_key,source_type,enabled,credential_name,source_config FROM aggregate_tracker_sources WHERE id=?`, b.source).Scan(&parent, &rank, &key, &kind, &enabled, &cred, &raw); err != nil {
+			return s, err
+		}
+		m, err := sourceModel(b.source, parent, rank, key, kind, enabled, cred, raw)
+		if err != nil {
+			return s, err
+		}
+		sources = append(sources, m)
+	}
+	e["service_bindings"] = policy
+	raw, err := legacyjson.Sorted(fields{"executor": e, "connection": conn, "sources": sources}, true)
+	if err != nil {
+		return s, err
+	}
+	sum := sha256.Sum256([]byte(raw))
+	s.Identity = hex.EncodeToString(sum[:])
+	s.ResourceKey = "deployment-mutations"
+	return s, nil
+}
+
+// Never silently replace a configured health probe with the default profile.
+func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields) (fields, error) {
+	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
+	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
+	for k, v := range defaults {
+		out[k] = v
+	}
+	for k, v := range m {
+		d, ok := out[k]
+		if !ok {
+			return nil, errSnapshotUnsupported
+		}
+		switch d.(type) {
+		case bool:
+			if _, ok = v.(bool); !ok {
+				return nil, errSnapshotUnsupported
+			}
+		case int:
+			n, ok := v.(json.Number)
+			if !ok {
+				return nil, errSnapshotUnsupported
+			}
+			i, err := n.Int64()
+			if err != nil || i < 0 || i > 86400 {
+				return nil, errSnapshotUnsupported
+			}
+			if _, ok = defaults[k]; ok && ((i == 0 && k != "readiness_stable_seconds") || (k != "readiness_timeout_seconds" && i > 3600)) {
+				return nil, errSnapshotUnsupported
+			}
+		case string:
+			if v != d {
+				return nil, errSnapshotUnsupported
+			}
+		case nil:
+			if v != nil {
+				return nil, errSnapshotUnsupported
+			}
+		}
+		out[k] = v
+	}
+	if out["use_default_strategy"] != false {
+		return nil, errSnapshotUnsupported
+	}
+	if _, ok := m["readiness_enabled"]; !ok {
+		for _, k := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
+			if _, ok := m[k]; ok {
+				out["readiness_enabled"] = false
+				break
+			}
+		}
+	}
+	if out["use_system_readiness_defaults"] == true {
+		for k, v := range defaults {
+			var text string
+			err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, "system."+k).Scan(&text)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if n, e := strconv.Atoi(strings.TrimSpace(text)); e == nil && n >= 0 && n <= 86400 && (n > 0 || k == "readiness_stable_seconds") {
+				v = n
+			}
+			out[k] = v
+		}
+	}
+	return out, nil
+}
