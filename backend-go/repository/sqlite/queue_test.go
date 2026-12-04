@@ -33,7 +33,11 @@ func addWork(t *testing.T, q *Queue, in EnqueueRequest, at time.Time) int64 {
 	return id
 }
 func taskReq(kind, resource, payload string) EnqueueRequest {
-	return EnqueueRequest{Kind: kind, ResourceKey: resource, DedupeKey: kind + resource, Label: "test", TriggerMode: "automatic", Payload: json.RawMessage(payload)}
+	mode := "automatic"
+	if kind == "deploy" {
+		mode = "manual"
+	} // Queue plumbing cases do not have automatic desired-state evidence.
+	return EnqueueRequest{Kind: kind, ResourceKey: resource, DedupeKey: kind + resource, Label: "test", TriggerMode: mode, Payload: json.RawMessage(payload)}
 }
 func execQueue(t *testing.T, q *Queue, s string, args ...any) {
 	t.Helper()
@@ -162,7 +166,7 @@ func TestQueueAtomicCompetitionAndRestart(t *testing.T) {
 func TestQueueSupersedeCancelAndRollback(t *testing.T) {
 	q, _ := newTestQueue(t)
 	now := time.Unix(0, 0)
-	r := taskReq("deploy", "scope", `{"n":1}`)
+	r := taskReq("fetch", "scope", `{"n":1}`)
 	r.TriggerKey = point("original")
 	stale := addWork(t, q, r, now)
 	plan(t, q, stale)

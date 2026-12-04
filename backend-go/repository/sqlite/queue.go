@@ -95,11 +95,20 @@ func (q *Queue) Enqueue(ctx context.Context, in EnqueueRequest, now time.Time) (
 	}
 	var id int64
 	e = q.transaction(ctx, func(tx *sql.Tx) error {
+		automaticDeploy := in.Kind == "deploy" && in.TriggerMode == "automatic"
+		if automaticDeploy {
+			if err := verifyAutomaticTargets(ctx, tx, fields); err != nil {
+				return err
+			}
+		}
 		if in.TriggerKey != nil && *in.TriggerKey != "" {
-			var state string
-			e := tx.QueryRowContext(ctx, `SELECT t.id,t.state FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state)
+			var state, priorPayload string
+			e := tx.QueryRowContext(ctx, `SELECT t.id,t.state,t.payload FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state, &priorPayload)
 			switch {
 			case e == nil && state != "superseded":
+				if automaticDeploy && priorPayload != payload {
+					return errStaleDesired
+				}
 				if in.SupersedePending && (state == "queued" || state == "retry_wait" || state == "running") {
 					return supersedePending(ctx, tx, id, in, stamp)
 				}

@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -19,6 +20,10 @@ func TestScopedContainerPublication(t *testing.T) {
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'scope','2026-01-01','2026-01-01')`)
 	for _, s := range []int64{10, 11, 12} {
 		execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(?,71,?,'container',json_object('registry','registry.example','image',?), '2026-01-01','2026-01-01')`, s, fmt.Sprint(s), fmt.Sprintf("scope/app%d", s))
+	}
+	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'offline','docker',0,'{"socket":"unix:///no-runtime-here/docker.sock"}','2026-01-01','2026-01-01'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'offline','docker',1,'scope','immediate','{"mode":"docker_compose","project":"offline"}','2026-01-01','2026-01-01')`)
+	for i, svc := range []string{"c", "a", "b"} {
+		execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,?,?,'stable','2026-01-01','2026-01-01')`, svc, []int{12, 10, 11}[i])
 	}
 	digest := func(s int64, v string) string { return fmt.Sprintf("sha256:%064x", s*10+int64(v[0])) }
 	observe := func(s, r int64, v string) {
@@ -92,10 +97,15 @@ func TestScopedContainerPublication(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		wantServices := "a,b,c"
+		if stage == 2 {
+			wantServices = "b,c"
+		}
+		eqQuery(t, q, wantServices, `SELECT group_concat(json_extract(j.value,'$.service')) FROM executor_desired_state d,json_each(d.desired_target,'$.binding_targets') j WHERE d.executor_id=1 AND d.pending`)
 		if export != "" {
 			execQueue(t, q, `VACUUM INTO ?`, filepath.Join(export, fmt.Sprintf("%d.db", stage)))
-			stage++
 		}
+		stage++
 	}
 	observe(10, 30, "1.0")
 	observe(11, 31, "1.0")
@@ -114,6 +124,21 @@ func TestScopedContainerPublication(t *testing.T) {
 	}
 	defer q.Close()
 	observe(12, 35, "1.0")
+	var before string
+	if err := q.db.QueryRow(`SELECT desired_target FROM executor_desired_state WHERE executor_id=1`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	execQueue(t, q, `CREATE TRIGGER reject_desired BEFORE UPDATE ON executor_desired_state BEGIN SELECT RAISE(ABORT,'injected desired failure'); END`)
+	e = q.transaction(ctx, func(tx *sql.Tx) error {
+		_, err := publishCheckedProjection(ctx, tx, 71, map[int64]int64{12: 35}, "rollback-stamp")
+		return err
+	})
+	if e == nil || !strings.Contains(e.Error(), "injected desired failure") {
+		t.Fatal("late failure", e)
+	}
+	eqQuery(t, q, before, `SELECT desired_target FROM executor_desired_state WHERE executor_id=1`)
+	eqQuery(t, q, "0", `SELECT count(*) FROM tracker_channel_selections WHERE updated_at='rollback-stamp'`)
+	execQueue(t, q, `DROP TRIGGER reject_desired`)
 	publish(map[int64]int64{12: 35}, true)
 	check("", "1.0", "1.0")
 	e = q.transaction(ctx, func(tx *sql.Tx) error {
@@ -126,6 +151,20 @@ func TestScopedContainerPublication(t *testing.T) {
 	observe(10, 36, "2.0")
 	publish(map[int64]int64{10: 36}, true)
 	check("2.0", "1.0", "1.0")
+	// Losing all targets does not turn an empty plan into a new revision or reauthorize the old one.
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET enabled=0 WHERE aggregate_tracker_id=71`)
+	replayDesired(t, q, 1, "", false)
+	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+	e = q.transaction(ctx, func(tx *sql.Tx) error {
+		var rev string
+		if err := tx.QueryRow(`SELECT desired_state_revision FROM executor_desired_state WHERE executor_id=1`).Scan(&rev); err != nil {
+			return err
+		}
+		return verifyAutomaticTargets(ctx, tx, fields{"executor_id": json.Number("1"), "manual": false, "auto_update_policy": "all", "desired_revision": rev, "selection_revision": json.Number("7")})
+	})
+	if !errors.Is(e, errStaleDesired) {
+		t.Fatal("empty plan", e)
+	}
 }
 func TestProjectionPublication(t *testing.T) {
 	q, _ := newTestQueue(t)

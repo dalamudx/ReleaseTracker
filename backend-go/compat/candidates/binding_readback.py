@@ -139,6 +139,8 @@ async def extra_bindings(store):
                 db=0,
                 executor_id=eid,
                 manual=manual,
+                tracker=tracker,
+                desired=desired.desired_target,
                 revision=desired.desired_state_revision,
                 targets=targets,
             )
@@ -161,33 +163,13 @@ async def run():
         store = SQLiteStorage(str(path), keys)
         try:
             db = await store._get_connection()
-            assert (
-                await store.create_runtime_connection(
-                    RuntimeConnectionConfig(
-                        name="offline",
-                        type="docker",
-                        enabled=False,
-                        config={"socket": "unix:///no-runtime-here/docker.sock"},
-                    )
-                )
-                == 1
+            executor = await store.get_executor_config(1)
+            go = await store.get_executor_desired_state(executor.id)
+            assert go is not None
+            await db.execute(
+                "DELETE FROM executor_desired_state WHERE executor_id=?", (executor.id,)
             )
-            executor = ExecutorConfig(
-                name="offline",
-                runtime_connection_id=1,
-                runtime_type="docker",
-                tracker_name="scope",
-                update_mode="immediate",
-                target_ref={"mode": "docker_compose", "project": "offline"},
-                service_bindings=[
-                    ExecutorServiceBinding(
-                        service=s, tracker_source_id=n, channel_name="stable"
-                    )
-                    for s, n in [("c", 12), ("a", 10), ("b", 11)]
-                ],
-            )
-            executor.id = await store.save_executor_config(executor)
-            executor = await store.get_executor_config(executor.id)
+            await db.commit()
             if previous:
                 await store.upsert_executor_desired_state(
                     executor_id=executor.id,
@@ -214,6 +196,10 @@ async def run():
                 )
             )
             current = await store.get_executor_desired_state(executor.id)
+            assert (
+                go.desired_target == current.desired_target
+                and go.desired_state_revision == current.desired_state_revision
+            ), phase
             services = [t["service"] for t in current.desired_target["binding_targets"]]
             assert services == (["b", "c"] if phase == "only-c" else ["a", "b", "c"]), (
                 phase,
@@ -273,6 +259,12 @@ async def run():
                 dict(
                     phase=phase,
                     queued_source_ids=queued_ids,
+                    tracker="scope",
+                    desired=current.desired_target,
+                    previous=previous.desired_target if previous else None,
+                    previous_revision=previous.desired_state_revision
+                    if previous
+                    else None,
                     db=i,
                     changed=changed,
                     services=services,

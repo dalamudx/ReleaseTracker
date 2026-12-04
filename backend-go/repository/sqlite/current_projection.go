@@ -43,7 +43,11 @@ func publishCheckedProjection(ctx context.Context, tx *sql.Tx, parent int64, run
 			return false, err
 		}
 	}
-	err := projectCurrentHistory(ctx, tx, parent, stamp)
+
+	if err := projectCurrentHistory(ctx, tx, parent, stamp); err != nil {
+		return false, err
+	}
+	err := publishBoundExecutors(ctx, tx, parent, stamp)
 	return err == nil, err
 }
 

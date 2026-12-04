@@ -137,7 +137,7 @@ func bindingVector(bindings []executorBinding) ([]fields, string, error) {
 	}
 	coordinates := make([]any, len(targets))
 	for i, t := range targets {
-		coordinates[i] = pick(t, "service tracker_name tracker_source_id channel_name deploy_alias identity_key chart_version chart_digest")
+		coordinates[i] = pick(t, bindingCoordinates)
 	}
 	encoded, err := legacyjson.Sorted(coordinates, false)
 	if err != nil {

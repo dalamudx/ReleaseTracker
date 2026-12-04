@@ -24,6 +24,9 @@ func TestReleasedExecutorBindings(t *testing.T) {
 		DB              int
 		Executor        int64 `json:"executor_id"`
 		Manual, Targets []fields
+		Tracker         string
+		Previous        json.RawMessage
+		PriorRevision   string `json:"previous_revision"`
 	}
 	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 7 {
 		t.Fatal(err, len(cases))
@@ -35,6 +38,14 @@ func TestReleasedExecutorBindings(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer q.Close()
+			var expected string
+			if e = q.db.QueryRow(`SELECT desired_target FROM executor_desired_state WHERE executor_id=?`, c.Executor).Scan(&expected); e != nil {
+				t.Fatal(e)
+			}
+			execQueue(t, q, `DELETE FROM executor_desired_state WHERE executor_id=?`, c.Executor)
+			if c.PriorRevision != "" {
+				execQueue(t, q, `INSERT INTO executor_desired_state(executor_id,desired_state_revision,desired_target,desired_target_fingerprint,pending,created_at,updated_at) VALUES(?,?,json(?),json(?),1,'before','before')`, c.Executor, c.PriorRevision, string(c.Previous), string(c.Previous))
+			}
 			e = q.transaction(t.Context(), func(tx *sql.Tx) error {
 				bindings, e := executorBindings(t.Context(), tx, c.Executor)
 				if e != nil {
@@ -71,6 +82,20 @@ func TestReleasedExecutorBindings(t *testing.T) {
 			})
 			if e != nil {
 				t.Fatal(e)
+			}
+			if c.Phase != "partial" {
+				replayDesired(t, q, c.Executor, "not this tracker", false)
+				replayDesired(t, q, c.Executor, c.Tracker, true)
+				replayDesired(t, q, c.Executor, c.Tracker, false)
+			}
+			eqQuery(t, q, expected, `SELECT desired_target FROM executor_desired_state WHERE executor_id=? AND desired_target_fingerprint=desired_target AND desired_state_revision=? AND pending`, c.Executor, c.Revision)
+			if c.Phase == "only-c" || c.Phase == "partial" {
+				replayAutomaticRequest(t, q, c.Phase)
+			}
+			if c.Phase == "cross-tracker" {
+				execQueue(t, q, `UPDATE executor_desired_state SET pending=0,desired_state_revision='legacy',last_completed_revision='legacy',claimed_by='unchanged',next_eligible_at='later' WHERE executor_id=?`, c.Executor)
+				replayDesired(t, q, c.Executor, "other-container", false)
+				eqQuery(t, q, c.Revision, `SELECT last_completed_revision FROM executor_desired_state WHERE executor_id=? AND NOT pending AND desired_state_revision=last_completed_revision AND claimed_by='unchanged' AND next_eligible_at='later'`, c.Executor)
 			}
 		})
 	}
