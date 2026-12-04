@@ -255,39 +255,29 @@ func (q *Queue) checkFetchCommit(ctx context.Context, tx *sql.Tx, c Claim) error
 }
 
 // Reconcile audit history and publish only complete checks, under the same lease/config fence.
-func (q *Queue) publishFetch(ctx context.Context, c Claim, runs []sourceRun) (bool, error) {
-	var published bool
-	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		now := q.now()
-		p, e := ownedFetch(ctx, tx, c, now)
-		if e != nil {
-			return e
+func publishFetchTx(ctx context.Context, tx *sql.Tx, c Claim, p fetchPayload, runs []sourceRun, now time.Time) (map[int64]int64, bool, error) {
+	ids := map[int64]int64{}
+	for _, r := range runs {
+		if r.claim.ID != c.ID || r.claim.Owner != c.Owner || !slices.Contains(p.Sources, r.source) || ids[r.source] != 0 || r.id <= 0 {
+			return nil, false, errors.New("invalid_fetch_run_set")
 		}
-		ids := map[int64]int64{}
-		for _, r := range runs {
-			if r.claim.ID != c.ID || r.claim.Owner != c.Owner || !slices.Contains(p.Sources, r.source) || ids[r.source] != 0 || r.id <= 0 {
-				return errors.New("invalid_fetch_run_set")
-			}
-			ids[r.source] = r.id
-		}
-		if len(ids) != len(p.Sources) {
-			return errors.New("incomplete_fetch_run_set")
-		}
-		if err := reconcileCheckedHistory(ctx, tx, p.ID, runs, fetchStamp(now)); err != nil {
-			return err
-		}
-		published, e = publishCheckedProjection(ctx, tx, p.ID, ids, fetchStamp(now))
-		if e != nil {
-			return e
-		}
-		limit, e := historyQuota(ctx, tx)
-		if e != nil {
-			return e
-		}
-		if _, e = pruneTrackerHistory(ctx, tx, p.ID, limit, now); e != nil {
-			return e
-		}
-		return q.checkFetchCommit(ctx, tx, c)
-	})
-	return published && err == nil, err
+		ids[r.source] = r.id
+	}
+	if len(ids) != len(p.Sources) {
+		return nil, false, errors.New("incomplete_fetch_run_set")
+	}
+	stamp := fetchStamp(now)
+	if err := reconcileCheckedHistory(ctx, tx, p.ID, runs, stamp); err != nil {
+		return nil, false, err
+	}
+	published, err := publishCheckedProjection(ctx, tx, p.ID, ids, stamp)
+	if err != nil {
+		return nil, false, err
+	}
+	limit, err := historyQuota(ctx, tx)
+	if err != nil {
+		return nil, false, err
+	}
+	_, err = pruneTrackerHistory(ctx, tx, p.ID, limit, now)
+	return ids, published, err
 }

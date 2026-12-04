@@ -165,6 +165,10 @@ func exerciseReplacementFetch(t *testing.T, q *Queue, c Claim, b int64) {
 	})
 	h := worker.FetchHandler(q, func(ctx context.Context, c Claim) (worker.FetchOutcome, error) {
 		var out worker.FetchOutcome
+		check, e := q.beginFetchCheck(ctx, c)
+		if e != nil {
+			return out, e
+		}
 		run, e := q.beginSourceRun(ctx, c, b)
 		if e != nil {
 			return out, e
@@ -175,22 +179,24 @@ func exerciseReplacementFetch(t *testing.T, q *Queue, c Claim, b int64) {
 			return out, e
 		}
 		rows, e := source.FetchReleases(ctx, cfg, wire, func(discovery.Release) bool { return true })
-		out.End.Result, _ = json.Marshal(fields{"source_fetch_run_ids": map[int64]int64{b: run.id}})
 		if e != nil {
 			var httpErr *source.HTTPFailure
 			if !errors.As(e, &httpErr) {
 				return out, e
 			}
-			code := httpErr.Error()
-			out.End.State, out.End.Code, out.Retryable, out.RetryAfter = "failed", &code, httpErr.Retryable(), httpErr.RetryAfter
-			return out, q.failSourceFetch(ctx, run)
+			if e = q.failSourceFetch(ctx, run); e != nil {
+				return out, e
+			}
+			return q.completeFetchCheck(ctx, check, []sourceRun{run}, []sourceFailure{{b, httpErr.Error(), httpErr.Retryable(), httpErr.RetryAfter}}, false)
 		}
 		var items []selection.Candidate
 		for _, release := range rows {
 			items = append(items, selection.Candidate{Release: release, Kind: cfg.Kind, Tracker: "two-hooks"})
 		}
-		out.End.State = "succeeded"
-		return out, q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Filtered: len(items)})
+		if e = q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Filtered: len(items)}); e != nil {
+			return out, e
+		}
+		return q.completeFetchCheck(ctx, check, []sourceRun{run}, nil, false)
 	})
 	before := time.Now()
 	if e := h(ctx, c); e != nil {

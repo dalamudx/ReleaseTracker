@@ -23,6 +23,172 @@ from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
+async def fetch_outcomes(root, original, keys):
+    import httpx
+    from unittest.mock import patch
+    from releasetracker.scheduler import ReleaseScheduler
+    from releasetracker.storage import sqlite_selection
+    from releasetracker.services.task_queue import TaskQueue
+
+    parent = root / "outcomes"
+    parent.mkdir()
+    path = parent / "reference.db"
+    await original.execute("VACUUM INTO ?", (str(path),))
+    store = SQLiteStorage(str(path), keys)
+    cases = []
+    try:
+        db = await store._get_connection()
+        tracker = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="settlement",
+                sources=[
+                    TrackerSource(
+                        source_key=k,
+                        source_type="github",
+                        source_config={"repo": "org/" + k},
+                    )
+                    for k in ("a", "b")
+                ],
+            )
+        )
+        service = FetchTasks(store, ReleaseScheduler(store))
+        task_queue = TaskQueue(store.tasks, None)
+        save = sqlite_selection.save_candidates
+        observations = store.save_source_observations
+        real_client = httpx.AsyncClient
+        for label, a, b in [
+            ("empty", [], []),
+            ("first", ["1.0"], ["0.5"]),
+            ("repeated", ["1.0"], ["0.5"]),
+            ("body-only", ["1.0"], ["0.5"]),
+            ("new-alias", ["1.0", "stable"], ["0.5"]),
+            ("partial", ["2.0"], 503),
+            ("recheck-a", ["2.0"], None),
+            ("mixed-errors", 503, 403),
+            ("retry-delay", 429, 503),
+            ("recovered", ["2.0"], ["0.5"]),
+        ]:
+            selected = [
+                s for s in tracker.sources if (s.source_key == "a" or b is not None)
+            ]
+            receipt = await service.enqueue(
+                tracker.name, source_ids=[s.id for s in selected]
+            )
+            # Advance only this fixture receipt past a released retry deadline.
+            await db.execute(
+                "UPDATE tasks SET due_at=0 WHERE id=? AND state='retry_wait'",
+                (receipt["task_id"],),
+            )
+            await db.commit()
+            task = await store.tasks.claim("fetch")
+            assert task["id"] == receipt["task_id"]
+            dest = parent / label
+            dest.mkdir()
+            await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+            shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+            assert await store.tasks.start_attempt(task)
+            inputs = {
+                s.id: dict(
+                    id=s.id,
+                    kind="github",
+                    status=200,
+                    retry_after=0,
+                    items=[],
+                    observed=[],
+                )
+                for s in selected
+            }
+            values = {"a": a, "b": b}
+
+            def reply(req):
+                key = req.url.path.split("/")[3]
+                value = values[key]
+                s = next(s for s in selected if s.source_key == key)
+                entry = inputs[s.id]
+                if isinstance(value, int):
+                    entry["status"] = value
+                    entry["retry_after"] = (
+                        90 if value == 503 else 180 if value == 429 else 0
+                    )
+                    return httpx.Response(
+                        value, headers={"Retry-After": str(entry["retry_after"])}
+                    )
+                if "/commits/" in req.url.path:
+                    return httpx.Response(
+                        200,
+                        json={
+                            "sha": ("a1" if key == "a" else "b1")
+                            if not req.url.path.endswith("/2.0")
+                            else "a2"
+                        },
+                    )
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "tag_name": v,
+                            "name": v,
+                            "body": label if label == "body-only" else "ok",
+                            "html_url": "https://github.com/org/"
+                            + key
+                            + "/releases/"
+                            + v,
+                        }
+                        for v in value
+                    ],
+                )
+
+            async def capture_candidates(st, s, items, **kw):
+                inputs[s.id]["items"] = [v.model_dump(mode="json") for v in items]
+                return await save(st, s, items, **kw)
+
+            async def capture_obs(p, s, items, **kw):
+                inputs[s.id]["observed"] = [v.model_dump(mode="json") for v in items]
+                return await observations(p, s, items, **kw)
+
+            with (
+                patch(
+                    "httpx.AsyncClient",
+                    side_effect=lambda **kw: real_client(
+                        transport=httpx.MockTransport(reply), **kw
+                    ),
+                ),
+                patch.object(sqlite_selection, "save_candidates", capture_candidates),
+                patch.object(store, "save_source_observations", capture_obs),
+            ):
+                out = await service.execute(task)
+            attempt_result = out.result.copy()
+            await task_queue._finish(task, out)
+            saved = await store.tasks.get(task["id"])
+            status = dict(
+                await (
+                    await db.execute(
+                        "SELECT type,enabled,last_version,error FROM tracker_status WHERE name=?",
+                        (tracker.name,),
+                    )
+                ).fetchone()
+            )
+            cases.append(
+                dict(
+                    label=label,
+                    inputs=list(inputs.values()),
+                    state=out.state,
+                    code=out.code,
+                    result=attempt_result,
+                    retryable=out.retryable,
+                    retry_after=out.retry_after,
+                    status=status,
+                    terminal=saved["state"],
+                    stored=saved["result"],
+                    attempts=saved["attempts"],
+                )
+            )
+            print(f"released outcome {label}: {out.state} / {saved['state']}")
+        (parent / "cases.json").write_text(json.dumps(cases))
+    finally:
+        await store.close()
+
+
 async def started_fetch(root, store, db):
     """Pause a real released GitHub fetch at its mock transport, after durable start_attempt."""
     import httpx, time
@@ -419,6 +585,7 @@ async def run():
         db = await store._get_connection()
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
+        await fetch_outcomes(root, db, keys)
         service = FetchTasks(store, None)
         steps = []
 

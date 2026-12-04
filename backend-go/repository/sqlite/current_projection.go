@@ -51,12 +51,8 @@ func publishCheckedProjection(ctx context.Context, tx *sql.Tx, parent int64, run
 	return err == nil, err
 }
 
-// Persist display winners, not per-source deployment targets.
-func projectCurrentHistory(ctx context.Context, tx *sql.Tx, parent int64, stamp string) error {
-	rows, err := loadSelections(ctx, parent, tx.QueryContext)
-	if err != nil {
-		return err
-	}
+// Coalesce only the display winners; bound deployment decisions stay source-specific.
+func displayWinners(rows []snapshotRow) ([]selection.Candidate, error) {
 	var winners []selection.Candidate
 	for _, row := range rows {
 		if !row.Enabled || row.Payload == nil {
@@ -64,11 +60,11 @@ func projectCurrentHistory(ctx context.Context, tx *sql.Tx, parent int64, stamp 
 		}
 		b, e := json.Marshal(row.Payload)
 		if e != nil {
-			return e
+			return nil, e
 		}
 		var c selection.Candidate
 		if e = json.Unmarshal(b, &c); e != nil {
-			return e
+			return nil, e
 		}
 		if c.Logical != nil && *c.Logical != "" {
 			c.Version = *c.Logical
@@ -79,6 +75,18 @@ func projectCurrentHistory(ctx context.Context, tx *sql.Tx, parent int64, stamp 
 		} else if winners[idx].Digest == nil {
 			winners[idx].Digest = c.Digest
 		}
+	}
+	return winners, nil
+}
+
+func projectCurrentHistory(ctx context.Context, tx *sql.Tx, parent int64, stamp string) error {
+	rows, err := loadSelections(ctx, parent, tx.QueryContext)
+	if err != nil {
+		return err
+	}
+	winners, err := displayWinners(rows)
+	if err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM tracker_current_releases WHERE aggregate_tracker_id=?`, parent); err != nil {
 		return err

@@ -17,11 +17,7 @@ type FetchStore interface {
 }
 
 // Provider failures are classified outcomes; an interrupted or lost attempt must not be settled as success.
-type FetchOutcome struct {
-	End        task.Completion
-	Retryable  bool
-	RetryAfter time.Duration
-}
+type FetchOutcome = task.FetchOutcome
 
 func FetchHandler(store FetchStore, execute func(context.Context, task.Claim) (FetchOutcome, error)) Handler {
 	return func(ctx context.Context, c task.Claim) error {

@@ -21,3 +21,9 @@ type Completion struct {
 	Result        json.RawMessage
 	DueAt         *time.Time
 }
+
+type FetchOutcome struct {
+	End        Completion
+	Retryable  bool
+	RetryAfter time.Duration
+}

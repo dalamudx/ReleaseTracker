@@ -16,6 +16,11 @@ The isolated Go candidate instead requires current receipt evidence for every re
 
 `TestReleasedFetchDispatch` replays the pre-dispatch database and compares task ID, exact payload (including a workflow tag), and dedupe key with the released dispatcher. Failing the receipt link rolls back the task and trigger; concurrent dispatchers create only one task. After reopening the DB, task settlement is reflected in both requests without repeating the fetch. No HTTP receiver or upstream provider is involved in that test.
 
+### Fetch outcomes and recovery
+
+`fetch-ingress` also runs ten released `FetchTasks.execute` attempts and replays their normalized source inputs on pre-attempt database copies. Compare the outcome, retry policy, latest version, per-source run IDs and failures, tracker status, persisted task result/state and attempt count. Re-observing a release or changing only its notes is `no_change`; a new alias can be a change without a new highest version. A mixed 503/403 fails without retry, while 429/503 uses the longest requested delay. Only the current check may publish targets. A tracker-status write failure rolls back aggregate history and publication, not separately committed source evidence.
+
+`TestFetchToDesiredQueue` stops the fetch worker after its first publication and desired dispatch but before fetch settlement. Reopening storage interrupts that attempt, defers the retry through source cooldown without charging another attempt, then settles the unchanged image as `no_change`. The queued deployment and trigger are not duplicated. This is a synthetic queue boundary, not an actual runtime update.
 ### Signed events and a shared fetch
 
 `TestReleasedFetchHTTP` replays 41 responses recorded from the released FastAPI router on an isolated SQLite database against the Gin receiver. The five valid provider/auth combinations cover GitHub, Gitea, Forgejo (including its Gitea header fallback) and both GitLab modes. Compare status, response JSON and the 15 resulting source requests including source identity. Five distinct trackers each dispatch one fetch. Additional Go checks cover the streamed body limit, the per-hook sliding window and no receipt after rejection. Only the test server mounts the write route.

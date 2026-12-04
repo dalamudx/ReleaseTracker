@@ -2,7 +2,7 @@ package sqlite
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
@@ -53,7 +53,11 @@ func TestFetchToDesiredQueue(t *testing.T) {
 			t.Fatal(e)
 		}
 		claim := take(t, q, "fetch", 1, id)
-		h := worker.FetchHandler(q, func(ctx context.Context, c Claim) (out worker.FetchOutcome, err error) {
+		execute := func(ctx context.Context, c Claim) (out worker.FetchOutcome, err error) {
+			check, e := q.beginFetchCheck(ctx, c)
+			if e != nil {
+				return out, e
+			}
 			run, e := q.beginSourceRun(ctx, c, 10)
 			if e != nil {
 				return out, e
@@ -82,17 +86,59 @@ func TestFetchToDesiredQueue(t *testing.T) {
 			if e = q.saveSourceFetch(ctx, &run, sourceFetchResult{Items: items, Observed: items, Listed: tags, Filtered: 1}); e != nil {
 				return out, e
 			}
-			ok, e := q.publishFetch(ctx, c, []sourceRun{run})
-			if e != nil || !ok {
-				t.Fatalf("projection %t: %v", ok, e)
+			return q.completeFetchCheck(ctx, check, []sourceRun{run}, nil, false)
+		}
+		h := worker.FetchHandler(q, execute)
+		if step == 0 { // Stop after publication and dispatch but before the fetch worker records its own terminal state.
+			interrupted := errors.New("simulated worker stop")
+			crash := worker.FetchHandler(q, func(ctx context.Context, c Claim) (worker.FetchOutcome, error) {
+				out, e := execute(ctx, c)
+				if e != nil {
+					return out, e
+				}
+				if out.End.State != "succeeded" {
+					t.Fatal(out)
+				}
+				return out, interrupted
+			})
+			if e = crash(ctx, *claim); !errors.Is(e, interrupted) {
+				t.Fatal(e)
 			}
-			out.End.State = "succeeded"
-			out.End.Result, _ = json.Marshal(fields{"source_fetch_run_ids": map[int64]int64{10: run.id}})
-			return out, nil
-		})
+			eqQuery(t, q, "running", `SELECT state FROM tasks WHERE id=?`, id)
+			first, e := q.DispatchDesired(ctx, now)
+			if e != nil || first == 0 {
+				t.Fatal(first, e)
+			}
+			q.Close()
+			q, e = OpenQueue(ctx, dir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer q.Close()
+			q.now = func() time.Time { return now }
+			if n, e := q.RecoverExpired(ctx, true); n != 1 || e != nil {
+				t.Fatal(n, e)
+			}
+			eqQuery(t, q, "interrupted", `SELECT state FROM task_attempts WHERE task_id=?`, id)
+			h = worker.FetchHandler(q, execute)
+			retry := take(t, q, "fetch", 1, id)
+			if e = h(ctx, *retry); e != nil {
+				t.Fatal(e)
+			}
+			eqQuery(t, q, "queued:source_cooldown:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, id)
+			now = now.Add(31 * time.Second)
+			claim = take(t, q, "fetch", 1, id)
+			eqQuery(t, q, "1", `SELECT count(*) FROM task_triggers WHERE task_id=?`, first)
+		}
 		if e = h(ctx, *claim); e != nil {
 			t.Fatal(e)
 		}
+		wantState := "succeeded"
+		if step == 0 || step == 1 || step == 6 {
+			wantState = "no_change"
+		}
+		eqQuery(t, q, wantState, `SELECT state FROM tasks WHERE id=?`, id)
+		eqQuery(t, q, "1.0", `SELECT last_version FROM tracker_status WHERE name='edge' AND error IS NULL`)
 		q.Close()
 		q, e = OpenQueue(ctx, dir)
 		if e != nil {

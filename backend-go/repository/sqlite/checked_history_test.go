@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
@@ -10,6 +11,23 @@ import (
 	"testing"
 )
 
+// Projection-only fixtures assert transaction boundaries independently of worker outcome formatting.
+func (q *Queue) publishFetch(ctx context.Context, c Claim, runs []sourceRun) (bool, error) {
+	var published bool
+	e := q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		p, e := ownedFetch(ctx, tx, c, now)
+		if e != nil {
+			return e
+		}
+		_, published, e = publishFetchTx(ctx, tx, c, p, runs, now)
+		if e != nil {
+			return e
+		}
+		return q.checkFetchCommit(ctx, tx, c)
+	})
+	return published && e == nil, e
+}
 func TestReleasedCheckedHistory(t *testing.T) {
 	dir := os.Getenv("RT_TRACKER_HISTORY_DB")
 	if dir == "" {
