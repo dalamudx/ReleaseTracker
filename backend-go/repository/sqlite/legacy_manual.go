@@ -8,6 +8,9 @@ import (
 	"strings"
 )
 
+// ErrImageSourceRequired distinguishes Git-only trackers from a temporarily unconfirmed image.
+var ErrImageSourceRequired = errors.New("bind an enabled container image source before running this executor")
+
 // ErrChooseImageSource means the operator must bind an explicit source before retrying.
 var ErrChooseImageSource = errors.New("multiple images match the selected tag; choose an explicit tracker source")
 var errNoManualTarget = errors.New("no current confirmed image for the manual deployment")
@@ -28,35 +31,45 @@ func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields) error {
 	if err != nil {
 		return err
 	}
-	if mode != "container" {
-		return nil
-	}
-	var target fields
-	switch {
-	case !source.Valid && !channel.Valid:
-		target, err = unboundManualImage(ctx, tx, name)
-	case source.Valid && channel.Valid:
-		var bs []executorBinding
-		bs, err = executorBindings(ctx, tx, executor)
-		if err == nil {
-			if len(bs) != 1 || bs[0].target == nil {
-				return errNoManualTarget
-			}
-			target = queueBindingTarget(bs[0].target)
+	var targets []fields
+	if mode == "container" && !source.Valid && !channel.Valid {
+		target, err := unboundManualImage(ctx, tx, name)
+		if err != nil {
+			return err
 		}
-	default:
-		return errNoManualTarget
+		targets = []fields{target}
+	} else {
+		bindings, err := executorBindings(ctx, tx, executor)
+		if err != nil {
+			return err
+		}
+		ready := false
+		for _, b := range bindings {
+			if b.target == nil {
+				targets = append(targets, fields{"tracker_name": b.tracker, "source_id": b.source, "channel": b.channel, "target": nil, "chart_version": nil, "chart_digest": nil})
+				continue
+			}
+			ready = true
+			targets = append(targets, queueBindingTarget(b.target))
+		}
+		if !ready {
+			return errNoManualTarget
+		}
 	}
-	if err != nil {
-		return err
-	}
-	if !sameBindingJSON(p["targets"], []fields{target}) {
+	if !sameBindingJSON(p["targets"], targets) {
 		return errNoManualTarget
 	}
 	return nil
 }
 
 func unboundManualImage(ctx context.Context, tx *sql.Tx, name string) (fields, error) {
+	var hasImage bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id WHERE a.name=? AND a.enabled AND s.enabled AND s.source_type='container')`, name).Scan(&hasImage); err != nil {
+		return nil, err
+	}
+	if !hasImage {
+		return nil, ErrImageSourceRequired
+	}
 	proj, err := (projectionReader{tx}).projection(ctx, name)
 	if err != nil {
 		return nil, err

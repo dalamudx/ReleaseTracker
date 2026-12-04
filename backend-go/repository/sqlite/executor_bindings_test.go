@@ -54,6 +54,9 @@ func TestReleasedExecutorBindings(t *testing.T) {
 				if len(bindings) != len(c.Manual) {
 					t.Fatalf("bindings %d vs %d", len(bindings), len(c.Manual))
 				}
+				if err := verifyLegacyManual(t.Context(), tx, fields{"executor_id": json.Number(fmt.Sprint(c.Executor)), "manual": true, "targets": c.Manual}); err != nil {
+					return err
+				}
 				for j, b := range bindings {
 					m := c.Manual[j]
 					if m["tracker_name"] != b.tracker || m["source_id"] != float64(b.source) || m["channel"] != b.channel {

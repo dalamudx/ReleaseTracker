@@ -4,8 +4,10 @@ import asyncio
 import json
 import secrets
 import shutil
+from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
@@ -23,13 +25,14 @@ from releasetracker.storage import sqlite_selection
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
-async def run_manual(store, keys, eid):
+@asynccontextmanager
+async def api_client(store, keys):
     app = FastAPI()
     app.include_router(router)
     app.state.storage = store
     app.state.system_key_manager = keys
     app.state.executor_scheduler = SimpleNamespace(
-        deploy_tasks=DeployTasks(store, None)
+        deploy_tasks=DeployTasks(store, None), refresh_executor=AsyncMock()
     )
     auth = AuthService(store, keys)
     await auth.ensure_admin_user()
@@ -40,12 +43,15 @@ async def run_manual(store, keys, eid):
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://isolated.test"
     ) as client:
+        yield client, {"Authorization": "Bearer " + pair.access_token}
+
+
+async def run_manual(store, keys, eid):
+    async with api_client(store, keys) as (client, headers):
         path = f"/api/executors/{eid}/run"
         denied = await client.post(path)
         assert denied.status_code == 401, denied.status_code
-        response = await client.post(
-            path, headers={"Authorization": "Bearer " + pair.access_token}
-        )
+        response = await client.post(path, headers=headers)
         assert response.status_code == 202, response.status_code
         return response.json()
 
@@ -221,6 +227,52 @@ async def run():
             ],
         )
         await sqlite_selection.refresh_selections(store, git)
+        # Exercise public save routes before directly inserting the deliberately invalid upgrade fixture.
+        base = {
+            "name": "binding-api-control",
+            "runtime_type": "docker",
+            "runtime_connection_id": 1,
+            "tracker_name": "git-only",
+            "channel_name": "stable",
+            "update_mode": "manual",
+            "target_ref": {"mode": "container", "container_name": "isolated"},
+        }
+        async with api_client(store, keys) as (client, headers):
+            for src, detail in [
+                (None, "tracker_source_id must be specified"),
+                (
+                    git.sources[0].id,
+                    "Runtime executors must be bound to a deployable image source",
+                ),
+            ]:
+                response = await client.post(
+                    "/api/executors",
+                    headers=headers,
+                    json=base | ({"tracker_source_id": src} if src is not None else {}),
+                )
+                assert (response.status_code, response.json().get("detail")) == (
+                    400,
+                    detail,
+                ), response.text
+                assert await store.get_executor_config_by_name(base["name"]) is None
+            response = await client.post(
+                "/api/executors",
+                headers=headers,
+                json=base | {"tracker_name": "scope", "tracker_source_id": 91},
+            )
+            assert response.status_code == 200, response.text
+            saved = response.json()["id"]
+            response = await client.put(
+                f"/api/executors/{saved}",
+                headers=headers,
+                json=base | {"tracker_source_id": git.sources[0].id},
+            )
+            assert (response.status_code, response.json().get("detail")) == (
+                400,
+                "Runtime executors must be bound to a deployable image source",
+            ), response.text
+            assert (await store.get_executor_config(saved)).tracker_source_id == 91
+        # This bypasses the product API. It is not a valid executor binding produced by normal setup.
         ex = await store.save_executor_config(
             ExecutorConfig(
                 name="git-only",
@@ -255,6 +307,11 @@ async def run():
         results.append(
             {"name": "git-only", "manual_request": task["payload"]["targets"]}
         )
+        out = database_path().parent / "git-only"
+        out.mkdir()
+        shutil.copyfile(system_secrets_path(), out / "system-secrets.json")
+        await db.commit()
+        await db.execute("VACUUM INTO ?", (str(out / "releases.db"),))
         print(json.dumps(results, indent=2, sort_keys=True))
     finally:
         await store.close()

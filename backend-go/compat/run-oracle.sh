@@ -63,7 +63,7 @@ elif [[ $1 == binding-readback || $1 == legacy-bindings ]]; then
     (cd backend-go && RT_BINDING_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestScopedContainerPublication$' -count=1) >&2
     if [[ $1 == legacy-bindings ]]; then
         "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" "$image" python /oracle.py > "$work/results.json"
-        (cd backend-go && RT_LEGACY_MANUAL_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedManualImageRequests$' -count=1) >&2
+        (cd backend-go && RT_LEGACY_MANUAL_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleased(ManualImageRequests|GitOnlyAdmission)$' -count=1) >&2
         cat "$work/results.json"
         exit 0
     fi

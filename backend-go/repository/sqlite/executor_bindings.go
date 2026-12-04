@@ -65,12 +65,16 @@ func executorBindings(ctx context.Context, tx *sql.Tx, executor int64) ([]execut
 	if len(out) == 0 {
 		return nil, errors.New("missing_executor_bindings")
 	}
+	requiredKind := "container"
+	if mode == "helm_release" {
+		requiredKind = "helm"
+	}
 	for i := range out {
 		b := &out[i]
 		if !b.enabled {
 			continue
 		}
-		if b.kind != "container" && b.kind != "helm" {
+		if b.kind != requiredKind {
 			return nil, errors.New("invalid_executor_source_type")
 		}
 		p, handled, err := boundSelection(ctx, tx, b.source, b.channel)

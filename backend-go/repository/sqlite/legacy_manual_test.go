@@ -14,6 +14,39 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 )
 
+func TestReleasedGitOnlyAdmission(t *testing.T) {
+	root := os.Getenv("RT_LEGACY_MANUAL_DB")
+	if root == "" {
+		t.Skip("requires the isolated 1.1.19 manual request oracle")
+	}
+	q, err := OpenQueue(t.Context(), filepath.Join(root, "git-only"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	req := EnqueueRequest{Kind: "deploy", TriggerMode: "manual", JoinRunning: true}
+	var raw string
+	var old int64
+	if err = q.db.QueryRow(`SELECT t.id,t.target_label,t.resource_key,t.dedupe_key,t.payload FROM tasks t JOIN executors e ON e.id=json_extract(t.payload,'$.executor_id') WHERE e.name='git-only' AND t.kind='deploy'`).Scan(&old, &req.Label, &req.ResourceKey, &req.DedupeKey, &raw); err != nil {
+		t.Fatal(err)
+	}
+	req.Payload = json.RawMessage(raw)
+	for _, exists := range []bool{true, false} {
+		if !exists {
+			execQueue(t, q, `DELETE FROM task_triggers WHERE task_id=?`, old)
+			execQueue(t, q, `DELETE FROM tasks WHERE id=?`, old)
+		}
+		if id, err := q.Enqueue(t.Context(), req, time.Now()); id != 0 || !errors.Is(err, ErrImageSourceRequired) {
+			t.Fatalf("already queued=%t: %d %v", exists, id, err)
+		}
+		want := "0"
+		if exists {
+			want = "1"
+		}
+		eqQuery(t, q, want, `SELECT count(*) FROM tasks WHERE dedupe_key=?`, req.DedupeKey)
+	}
+}
+
 // Replay actual released administrator requests, not just reconstructed target vectors.
 func TestReleasedManualImageRequests(t *testing.T) {
 	root := os.Getenv("RT_LEGACY_MANUAL_DB")
@@ -92,6 +125,24 @@ func TestReleasedManualImageRequests(t *testing.T) {
 	}
 }
 
+func TestGitSourcesCannotAuthorizeDeployment(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := t.Context()
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'git','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(1,1,'repo','github','now','now');INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'offline','docker','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'legacy','docker',1,'git','manual','{"mode":"container"}','now','now')`)
+	req := taskReq("deploy", "offline", `{"executor_id":1,"manual":true,"targets":[{"tracker_name":"git","source_id":null,"channel":null,"target":["2.3.4",null],"chart_version":null,"chart_digest":null}]}`)
+	if _, err := q.Enqueue(ctx, req, time.Now()); !errors.Is(err, ErrImageSourceRequired) {
+		t.Fatal(err)
+	}
+	execQueue(t, q, `UPDATE executors SET tracker_source_id=1,channel_name='stable';INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',1,'stable','now','now')`)
+	for _, mode := range []string{"container", "docker_compose", "helm_release"} {
+		execQueue(t, q, `UPDATE executors SET target_ref=json_object('mode',?)`, mode)
+		if id, err := q.Enqueue(ctx, req, time.Now()); err == nil || id != 0 {
+			t.Fatalf("%s accepted git binding: %d %v", mode, id, err)
+		}
+	}
+	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+	eqQuery(t, q, "0", `SELECT count(*) FROM task_triggers`)
+}
 func TestManualImageAdmission(t *testing.T) {
 	q, _ := newTestQueue(t)
 	ctx := t.Context()
