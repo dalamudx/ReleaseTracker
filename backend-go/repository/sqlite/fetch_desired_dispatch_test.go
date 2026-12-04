@@ -10,6 +10,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +40,14 @@ func TestFetchToDesiredQueue(t *testing.T) {
 	})
 	now := time.Now()
 	var deploy int64
-	for _, mode := range []string{"manual", "scheduled"} {
+	count := 0
+	prior := map[string]int64{}
+	for step, letter := range []string{"a", "a", "b", "a", "b", "a", "a"} {
+		digest = "sha256:" + strings.Repeat(letter, 64)
+		mode := "scheduled"
+		if step == 0 {
+			mode = "manual"
+		}
 		q.now = func() time.Time { return now }
 		id, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "edge", Mode: mode}, now)
 		if e != nil {
@@ -102,13 +110,40 @@ func TestFetchToDesiredQueue(t *testing.T) {
 			t.Fatal(e)
 		}
 		defer q.Close()
+		// Confirm B without dispatching it before the next check.
+		if step == 2 {
+			now = now.Add(time.Minute)
+			continue
+		}
 		got, e := q.DispatchDesired(ctx, now)
-		if got == 0 || e != nil || deploy != 0 && deploy != got {
-			t.Fatal(deploy, got, e)
+		if e != nil || got == 0 {
+			t.Fatal(got, e)
+		}
+		repeat := step == 1 || step == 6
+		if repeat {
+			if got != deploy {
+				t.Fatal("duplicate deployment", step, deploy, got)
+			}
+		} else {
+			if got <= deploy {
+				t.Fatal("old task reused", step, deploy, got)
+			}
+			count++
+			if previous := prior[digest]; previous != 0 {
+				eqQuery(t, q, strconv.FormatInt(previous, 10), `SELECT json_extract(payload,'$.desired_after_task_id') FROM tasks WHERE id=?`, got)
+				eqQuery(t, q, "0", `SELECT count(*) FROM deployment_plans WHERE task_id=?`, got)
+			}
+			prior[digest] = got
 		}
 		deploy = got
+		if step == 0 {
+			plan(t, q, got)
+		}
+		if step == 3 {
+			eqQuery(t, q, "1", `SELECT count(*) FROM deployment_plans WHERE state='superseded'`)
+		}
 		eqQuery(t, q, digest, `SELECT json_extract(payload,'$.targets[0].target[1]') FROM tasks WHERE id=? AND state='queued' AND attempts=0`, deploy)
-		eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='deploy'`)
+		eqQuery(t, q, strconv.Itoa(count), `SELECT count(*) FROM tasks WHERE kind='deploy'`)
 		now = now.Add(time.Minute)
 	}
 	eqQuery(t, q, "1", `SELECT count(*) FROM task_triggers WHERE task_id=?`, deploy)

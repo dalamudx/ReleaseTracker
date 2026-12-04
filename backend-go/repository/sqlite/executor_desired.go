@@ -81,6 +81,13 @@ func publishBoundExecutors(ctx context.Context, tx *sql.Tx, parent int64, stamp 
 	return nil
 }
 
+// Task IDs are durable, monotonic boundaries even when several publications share a timestamp.
+func lastDesiredTask(ctx context.Context, tx *sql.Tx, executor int64, revision string) (int64, error) {
+	var id int64
+	e := tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0) FROM tasks WHERE kind='deploy' AND dedupe_key=? AND json_extract(payload,'$.executor_id')=? AND json_type(payload,'$.manual')='false' AND json_extract(payload,'$.desired_revision')=?`, "deploy:"+strconv.FormatInt(executor, 10), executor, revision).Scan(&id)
+	return id, e
+}
+
 // Call only after a complete relevant check or explicit startup reconciliation.
 // No task is dispatched here. Empty selections cannot authorize old pending work.
 func publishExecutorDesired(ctx context.Context, tx *sql.Tx, executor int64, tracker, stamp string) (bool, error) {
@@ -138,6 +145,15 @@ func publishExecutorDesired(ctx context.Context, tx *sql.Tx, executor int64, tra
 	desired := old
 	if !rebase {
 		desired = fields{"tracker_name": name, "previous_version": old["current_version"], "current_version": targets[0]["display_version"], "previous_identity_key": old["current_identity_key"]}
+		if oldRevision != "" {
+			after, e := lastDesiredTask(ctx, tx, executor, revision)
+			if e != nil {
+				return false, e
+			}
+			if after > 0 {
+				desired["desired_after_task_id"] = after
+			}
+		}
 	}
 	desired["selection_revision"] = selectionRulesVersion
 	desired["current_identity_key"] = identity
@@ -173,6 +189,10 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 	if e != nil {
 		return e
 	}
+	marker, present := p["desired_after_task_id"]
+	if v.backfill || present != (v.after > 0) || present && marker != json.Number(strconv.FormatInt(v.after, 10)) {
+		return errStaleDesired
+	}
 	if v.policy != str(p["auto_update_policy"]) || !sameBindingJSON(p["targets"], v.targets) || !sameBindingJSON(p["policy_bindings"], v.bindings) {
 		return errStaleDesired
 	}
@@ -181,6 +201,8 @@ func verifyAutomaticTargets(ctx context.Context, tx *sql.Tx, p fields) error {
 
 type automaticTargetSet struct {
 	label, policy     string
+	after             int64
+	backfill          bool
 	targets, bindings []fields
 }
 
@@ -188,7 +210,8 @@ type automaticTargetSet struct {
 func automaticTargets(ctx context.Context, tx *sql.Tx, executor int64, expected string) (automaticTargetSet, error) {
 	var out automaticTargetSet
 	var revision, stored, policy string
-	err := tx.QueryRowContext(ctx, `SELECT d.desired_state_revision,d.desired_target,e.auto_update_policy,e.name FROM executor_desired_state d JOIN executors e ON e.id=d.executor_id WHERE d.executor_id=? AND d.pending AND e.enabled AND e.update_mode!='manual'`, executor).Scan(&revision, &stored, &policy, &out.label)
+	var completed sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT d.desired_state_revision,d.desired_target,e.auto_update_policy,e.name,d.last_completed_revision FROM executor_desired_state d JOIN executors e ON e.id=d.executor_id WHERE d.executor_id=? AND d.pending AND e.enabled AND e.update_mode!='manual'`, executor).Scan(&revision, &stored, &policy, &out.label, &completed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, errStaleDesired
 	}
@@ -212,6 +235,7 @@ func automaticTargets(ctx context.Context, tx *sql.Tx, executor int64, expected 
 	var desired struct {
 		Rules   int      `json:"selection_revision"`
 		Targets []fields `json:"binding_targets"`
+		After   *int64   `json:"desired_after_task_id"`
 	}
 	d := json.NewDecoder(strings.NewReader(stored))
 	d.UseNumber()
@@ -220,6 +244,35 @@ func automaticTargets(ctx context.Context, tx *sql.Tx, executor int64, expected 
 	}
 	if desired.Rules != selectionRulesVersion || len(targets) != len(desired.Targets) {
 		return out, errStaleDesired
+	}
+	if desired.After != nil {
+		out.after = *desired.After
+		if out.after < 0 {
+			return out, errStaleDesired
+		}
+	}
+	// A 1.1.19 pending row has no occurrence marker. Separate its old receipt from intervening work.
+	prior, e := lastDesiredTask(ctx, tx, executor, revision)
+	if e != nil {
+		return out, e
+	}
+	legacyReturn := desired.After == nil && completed.Valid && completed.String == revision
+	// If old receipts were pruned, record zero once before the first new task is inserted.
+	out.backfill = prior == 0 && legacyReturn
+	if prior > out.after {
+		var intervening bool
+		e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks
+ WHERE id>? AND kind IN ('deploy','recover') AND json_extract(payload,'$.executor_id')=?
+ AND (kind='recover' OR json_extract(payload,'$.desired_revision') IS NOT ?)
+ AND ((kind='deploy' AND json_type(payload,'$.manual')='false' AND json_type(payload,'$.desired_revision')='text')
+      OR state IN ('succeeded','no_change') OR coalesce(json_extract(result,'$.mutation_started'),attempts>0)=1))`, prior, executor, revision).Scan(&intervening)
+		if e != nil {
+			return out, e
+		}
+		if intervening || legacyReturn {
+			out.after = prior
+			out.backfill = true
+		}
 	}
 	policyBindings := []fields{}
 	for _, b := range bindings {

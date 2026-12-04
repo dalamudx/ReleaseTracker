@@ -30,6 +30,22 @@ func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision st
 		return 0, e
 	}
 	base := fmt.Sprintf("desired:%d:%s:%s", executor, revision, s.Identity)
+	if v.after > 0 {
+		base += fmt.Sprintf(":after:%d", v.after)
+	}
+	if v.backfill {
+		var stored string
+		if e = tx.QueryRowContext(ctx, `SELECT json_set(desired_target,'$.desired_after_task_id',?) FROM executor_desired_state WHERE executor_id=?`, v.after, executor).Scan(&stored); e != nil {
+			return 0, e
+		}
+		raw, e := desiredJSON(json.RawMessage(stored))
+		if e != nil {
+			return 0, e
+		}
+		if _, e = tx.ExecContext(ctx, `UPDATE executor_desired_state SET desired_target=?,desired_target_fingerprint=? WHERE executor_id=?`, raw, raw, executor); e != nil {
+			return 0, e
+		}
+	}
 	key := base
 	// Match literal keys: tracker names may include SQL LIKE wildcards.
 	var failures int
@@ -49,15 +65,6 @@ func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision st
 			return 0, &desiredRetryDue{time.Unix(int64(sec), int64(math.Round(frac*1e6))*1000)}
 		}
 	}
-	// An intervening deployment invalidates an old terminal receipt as evidence of the current runtime.
-	var ambiguous bool
-	e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM task_triggers g JOIN tasks old ON old.id=g.task_id WHERE g.trigger_key=? AND old.state IN ('succeeded','no_change','skipped','failed','cancelled','needs_attention') AND EXISTS(SELECT 1 FROM tasks newer WHERE newer.id>old.id AND newer.kind IN ('deploy','recover') AND json_extract(newer.payload,'$.executor_id')=? AND (newer.state IN ('succeeded','no_change') OR coalesce(json_extract(newer.result,'$.mutation_started'),newer.attempts>0)=1)))`, key, executor).Scan(&ambiguous)
-	if e != nil {
-		return 0, e
-	}
-	if ambiguous {
-		return 0, errReturningDesired
-	}
 	var health any = s.Health
 	var frozen string
 	e = tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,'$.health_check') FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=? AND t.kind='deploy' AND t.state!='superseded' AND json_type(t.payload,'$.health_check')='object'`, key).Scan(&frozen)
@@ -66,7 +73,11 @@ func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision st
 	} else if !errors.Is(e, sql.ErrNoRows) {
 		return 0, e
 	}
-	body, e := json.Marshal(fields{"executor_id": executor, "manual": false, "auto_update_policy": v.policy, "config_identity": s.Identity, "selection_revision": selectionRulesVersion, "desired_revision": revision, "targets": v.targets, "policy_bindings": v.bindings, "health_check": health})
+	payload := fields{"executor_id": executor, "manual": false, "auto_update_policy": v.policy, "config_identity": s.Identity, "selection_revision": selectionRulesVersion, "desired_revision": revision, "targets": v.targets, "policy_bindings": v.bindings, "health_check": health}
+	if v.after > 0 {
+		payload["desired_after_task_id"] = v.after
+	}
+	body, e := json.Marshal(payload)
 	if e != nil {
 		return 0, e
 	}
@@ -75,7 +86,6 @@ func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision st
 }
 
 var errDesiredRetryLimit = errors.New("pre_mutation_retry_budget_exhausted")
-var errReturningDesired = errors.New("returning_deployment_target_requires_reconciliation")
 
 type desiredRetryDue struct{ at time.Time }
 
@@ -104,7 +114,7 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 		complete := false
 		var retry *desiredRetryDue
 		switch {
-		case errors.Is(e, errSnapshotUnsupported), errors.Is(e, errStaleDesired), errors.Is(e, errReturningDesired):
+		case errors.Is(e, errSnapshotUnsupported), errors.Is(e, errStaleDesired):
 			held = e
 			next = now.Add(time.Minute)
 		case errors.As(e, &retry):
