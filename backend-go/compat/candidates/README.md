@@ -74,7 +74,7 @@ The replay includes source replacements with the actual inputs from the released
 
 ### When a checked tracker publishes
 
-`tracker-history` now covers 27 source replacements, 33 canonical rebuilds, nine calls to the released projection step and four partial-check checkpoints. Go starts before the **first** channel refresh. Eight projection calls match both `tracker_channel_selections` and `tracker_current_releases` column by column, including revisions, timestamps and decoded payloads. The ninth input has the known merge cycle and is rejected on open, not counted as a match. A separate Go test aborts the final projection insert and verifies the previous selection and projection both survive. A source with no evidence can bootstrap empty; an inventory missing from a populated legacy source cannot be replaced with an empty one.
+`tracker-history` covers 28 source replacements, 34 canonical rebuilds, ten projection calls and five partial-check checkpoints in 1.1.19. Go replays the inputs **before** the first selection refresh. For checked sources the complete channel rows must match the released output; for unchecked sources they must match the input. The known cyclic input is still rejected on open. A final-insert failure rolls back both selection and projection changes.
 
 The released queued-check scenario uses three Git sources of one tracker. “Target” is the bound-selection lookup, not a deployment or an executor write.
 
@@ -83,6 +83,7 @@ The released queued-check scenario uses three Git sources of one tracker. “Tar
 | A, B, C all return `1.0` | `1.0` | `1.0` | `1.0` | `1.0` |
 | A returns `2.0`, B fails; C not requested | `1.0` | none | `1.0` | `1.0` |
 | Only C is checked and still returns `1.0` | **`2.0`** | **`2.0`** | `1.0` | `1.0` |
+| Only A is checked and returns `2.0` | `2.0` | `2.0` | `1.0` | `1.0` |
 | A, B, C all return `2.0` | `2.0` | `2.0` | `2.0` | `2.0` |
 
-1.1.19 tests completion against the sources requested **this time**, then refreshes selections for **all enabled sources**. An unrelated successful check can release a previously withheld target. This records the compatibility baseline; it does not approve dispatch. Keep the preview disconnected from workers pending a decision on the scope of a successful check.
+**Approved Go difference:** a partial check publishes nothing. After a successful check only its requested sources may publish; all other channel rows remain unchanged. Thus after the C-only check the persisted version is `1.0`, A has no target and B and C still select `1.0`. A successful A-only check may then publish `2.0` without B. A superseded run cannot publish newer inventory. `TestScopedContainerPublication` follows these steps on one database across a restart and checks each container's own tag, digest and selection revision. No runtime write or deployment is involved.

@@ -132,6 +132,19 @@ async def run():
             directory.mkdir()
             shutil.copyfile(system_secrets_path(), directory / "system-secrets.json")
             # Unlike a second connection's online backup, serialization includes pending observations.
+            previous = []
+            if kind == "projection":
+                previous = [
+                    dict(r)
+                    for r in await (
+                        await db.execute(
+                            "SELECT * FROM tracker_channel_selections ORDER BY 1,2"
+                        )
+                    ).fetchall()
+                ]
+                for row in previous:
+                    if row["release_payload"] is not None:
+                        row["release_payload"] = json.loads(row["release_payload"])
             image = await db._execute(lambda: db._conn.serialize())
             (directory / "releases.db").write_bytes(image)
             with (
@@ -184,6 +197,7 @@ async def run():
                     for c in await store.get_correlated_release_candidates(selected)
                 ],
                 tables=tables,
+                previous=previous,
                 stamp=Clock.now().isoformat(),
             )
             return result
@@ -348,6 +362,7 @@ async def run():
             ("partial-baseline", {"left", "right", "third"}),
             ("partial-failure", {"left", "right"}),
             ("third-only", {"third"}),
+            ("left-only", {"left"}),
             ("partial-retry", {"left", "right", "third"}),
         ]:
             count = len([s for s in steps if s["kind"] == "projection"])
@@ -377,7 +392,11 @@ async def run():
                 assert initialized
                 bound[source.id] = dest.version if dest else None
             failed = phase == "partial-failure"
-            expect = "2.0" if phase in {"partial-retry", "third-only"} else "1.0"
+            expect = (
+                "2.0"
+                if phase in {"partial-retry", "third-only", "left-only"}
+                else "1.0"
+            )
             assert (
                 bool(res["source_failures"]) == failed
                 and res["latest_version"] == expect
@@ -390,7 +409,7 @@ async def run():
                 [None, "1.0", "1.0"]
                 if failed
                 else ["2.0", "1.0", "1.0"]
-                if phase == "third-only"
+                if phase in {"third-only", "left-only"}
                 else [expect] * 3
             ), (phase, bound)
             await record(
@@ -544,7 +563,7 @@ async def run():
         assert summary[-1]["operations"]["rebuild"] >= 6
         assert (
             summary[-1]["operations"]["observations"] >= 19
-            and summary[-1]["operations"]["projection"] == 9
+            and summary[-1]["operations"]["projection"] == 10
         )
         print(json.dumps(summary, indent=2))
     finally:

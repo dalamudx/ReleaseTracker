@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"testing"
 
@@ -84,6 +85,7 @@ func TestReleasedTrackerHistory(t *testing.T) {
 		Tracker    int64
 		Correlated []correlatedHistory
 		Tables     map[string][]map[string]any
+		Previous   []map[string]any
 		Result     []any
 	}
 	data, e := os.ReadFile(filepath.Join(dir, "steps.json"))
@@ -194,7 +196,47 @@ func TestReleasedTrackerHistory(t *testing.T) {
 					t.Fatal(s.Kind)
 				}
 				for table := range s.Tables {
-					compareAuditTable(t, tx, table, s.Tables[table])
+					want := s.Tables[table]
+					if s.Kind == "projection" && table == "tracker_channel_selections" {
+						// Requested sources match the released refresh; untouched ones must match the input.
+						scoped := make([]map[string]any, 0, len(want))
+						for _, row := range want {
+							if _, ok := s.Args.Runs[int64(row["tracker_source_id"].(float64))]; ok {
+								scoped = append(scoped, row)
+							}
+						}
+						for _, row := range s.Previous {
+							if _, ok := s.Args.Runs[int64(row["tracker_source_id"].(float64))]; !ok {
+								scoped = append(scoped, row)
+							}
+						}
+						sort.SliceStable(scoped, func(i, j int) bool {
+							a, b := scoped[i], scoped[j]
+							if a["aggregate_tracker_id"] != b["aggregate_tracker_id"] {
+								return a["aggregate_tracker_id"].(float64) < b["aggregate_tracker_id"].(float64)
+							}
+							return a["tracker_source_id"].(float64) < b["tracker_source_id"].(float64)
+						})
+						want = scoped
+					}
+					if s.Kind == "projection" && s.Phase == "third-only" && table == "tracker_current_releases" {
+						var current string
+						if e := tx.QueryRow(`SELECT group_concat(version) FROM tracker_current_releases WHERE aggregate_tracker_id=?`, s.Tracker).Scan(&current); e != nil || current != "1.0" {
+							t.Fatal("unrelated check published A", current, e)
+						}
+						for key, version := range map[string]string{"left": "", "right": "1.0", "third": "1.0"} {
+							var id int64
+							if e := tx.QueryRow(`SELECT id FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND source_key=?`, s.Tracker, key).Scan(&id); e != nil {
+								t.Fatal(e)
+							}
+							target, initialized, e := boundSelection(ctx, tx, id, "stable")
+							if e != nil || !initialized || str(target["version"]) != version {
+								t.Fatal(key, target, initialized, e)
+							}
+						}
+						continue
+					}
+					compareAuditTable(t, tx, table, want)
 				}
 				if before != retentionTaskState(t, ctx, tx) {
 					t.Fatal("changed protected work")

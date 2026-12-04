@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -10,6 +11,105 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 )
 
+func TestScopedContainerPublication(t *testing.T) {
+	q, dir := newTestQueue(t)
+	ctx := t.Context()
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'scope','now','now')`)
+	for _, s := range []int64{10, 11, 12} {
+		execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(?,71,?,'container','now','now')`, s, fmt.Sprint(s))
+	}
+	digest := func(s int64, v string) string { return fmt.Sprintf("sha256:%064x", s*10+int64(v[0])) }
+	observe := func(s, r int64, v string) {
+		t.Helper()
+		at := fmt.Sprintf("2026-01-01T00:00:%02d", r)
+		execQueue(t, q, `INSERT INTO source_fetch_runs(id,tracker_source_id,trigger_mode,started_at,status,created_at) VALUES(?,?,'manual',?,'running',?)`, r, s, at, at)
+		if v == "" {
+			execQueue(t, q, `UPDATE source_fetch_runs SET status='failed' WHERE id=?`, r)
+			return
+		}
+		sha := digest(s, v)
+		c := selection.Candidate{Kind: "container", Tracker: "scope", Digest: &sha, Release: discovery.Release{Tag: v, Version: v, Name: v, Commit: &sha}}
+		err := q.transaction(ctx, func(tx *sql.Tx) error {
+			items := []selection.Candidate{c}
+			ids, e := appendSourceHistory(ctx, tx, s, r, items, at)
+			if e != nil {
+				return e
+			}
+			if _, _, e = upsertTrackerHistory(ctx, tx, 71, c, ids[sha], nil, at); e != nil {
+				return e
+			}
+			if e = saveCandidates(ctx, tx, s, "container", []string{v}, items, at); e != nil {
+				return e
+			}
+			_, e = tx.Exec(`UPDATE source_fetch_runs SET status='success' WHERE id=?`, r)
+			return e
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish := func(runs map[int64]int64, want bool) {
+		t.Helper()
+		e := q.transaction(ctx, func(tx *sql.Tx) error {
+			ok, e := publishCheckedProjection(ctx, tx, 71, runs, "2026-01-02T00:00:00")
+			if ok != want {
+				t.Fatalf("published=%v runs=%v", ok, runs)
+			}
+			return e
+		})
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	check := func(a, b, c string) {
+		t.Helper()
+		err := q.transaction(ctx, func(tx *sql.Tx) error {
+			for i, v := range []string{a, b, c} {
+				s := 10 + int64(i)
+				p, init, e := boundSelection(ctx, tx, s, "stable")
+				if e != nil {
+					return e
+				}
+				if !init || v == "" && p != nil || v != "" && (p["tag_name"] != v || p["artifact_digest"] != digest(s, v) || str(p["selection_revision"]) == "") {
+					t.Fatalf("source %d want %q, got %v", s, v, p)
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	observe(10, 30, "1.0")
+	observe(11, 31, "1.0")
+	observe(12, 32, "1.0")
+	publish(map[int64]int64{10: 30, 11: 31, 12: 32}, true)
+	check("1.0", "1.0", "1.0")
+	observe(10, 33, "2.0")
+	observe(11, 34, "")
+	publish(map[int64]int64{10: 33, 11: 34}, false)
+	check("", "1.0", "1.0")
+	q.Close()
+	var e error
+	q, e = OpenQueue(ctx, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	observe(12, 35, "1.0")
+	publish(map[int64]int64{12: 35}, true)
+	check("", "1.0", "1.0")
+	e = q.transaction(ctx, func(tx *sql.Tx) error {
+		_, e := publishCheckedProjection(ctx, tx, 71, map[int64]int64{10: 30}, "now")
+		return e
+	})
+	if !errors.Is(e, sql.ErrNoRows) {
+		t.Fatal("superseded run", e)
+	}
+	observe(10, 36, "2.0")
+	publish(map[int64]int64{10: 36}, true)
+	check("2.0", "1.0", "1.0")
+}
 func TestProjectionPublication(t *testing.T) {
 	q, _ := newTestQueue(t)
 	ctx := t.Context()
