@@ -157,6 +157,11 @@ func (q *Queue) RecoverExpired(ctx context.Context, all bool) (int64, error) {
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
 		now := q.now()
 		stamp := epoch(now)
+		if all { // Only exclusive startup may retire runs left by the previous process.
+			if _, err := tx.ExecContext(ctx, `UPDATE source_fetch_runs SET status='failed',error_message='Source fetch interrupted by application restart',finished_at=? WHERE status='running'`, fetchStamp(now)); err != nil {
+				return err
+			}
+		}
 		const lost = `SELECT t.id FROM tasks t WHERE t.state='running' AND (? OR t.lease_until<=?) AND NOT EXISTS (SELECT 1 FROM deployment_observations o WHERE o.task_id=t.id AND o.state IN ('waiting','finalizing'))`
 		_, e := tx.ExecContext(ctx, `UPDATE executor_run_history SET status='failed',finished_at=?,message='Task worker interrupted; verification required' WHERE status IN ('queued','running') AND id IN (SELECT json_extract(result,'$.run_id') FROM tasks WHERE kind!='fetch' AND id IN (`+lost+`))`, now.Local().Format("2006-01-02T15:04:05.999999"), all, stamp)
 		if e != nil {

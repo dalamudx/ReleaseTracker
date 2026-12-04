@@ -123,20 +123,28 @@ func fetchScope(ctx context.Context, tx *sql.Tx, name string, want []int64) (int
 	return id, ids, hash, err
 }
 
-// Re-read the same models before starting work or committing any observations.
-func fetchContextCurrent(ctx context.Context, tx *sql.Tx, payload []byte) (bool, error) {
-	var p struct {
-		ID      int64   `json:"tracker_id"`
-		Name    string  `json:"tracker_name"`
-		Sources []int64 `json:"source_ids"`
-		Hash    string  `json:"config_identity"`
-	}
+type fetchPayload struct {
+	ID       int64    `json:"tracker_id"`
+	Name     string   `json:"tracker_name"`
+	Sources  []int64  `json:"source_ids"`
+	Hash     string   `json:"config_identity"`
+	Mode     string   `json:"trigger_mode"`
+	Requests []int64  `json:"request_ids"`
+	Priority []string `json:"priority_aliases"`
+}
+
+func decodeFetch(payload []byte) (fetchPayload, error) {
+	var p fetchPayload
 	if err := json.Unmarshal(payload, &p); err != nil {
-		return false, err
+		return p, err
 	}
-	if p.ID <= 0 || p.Name == "" || len(p.Sources) == 0 || len(p.Hash) != 64 {
-		return false, errors.New("invalid fetch scope")
+	if p.ID <= 0 || p.Name == "" || len(p.Sources) == 0 || len(p.Hash) != 64 || (p.Mode != "manual" && p.Mode != "webhook" && p.Mode != "scheduled") {
+		return p, errors.New("invalid fetch scope")
 	}
+	return p, nil
+}
+
+func (p fetchPayload) current(ctx context.Context, tx *sql.Tx) (bool, error) {
 	id, _, hash, err := fetchScope(ctx, tx, p.Name, p.Sources)
 	if errors.Is(err, sql.ErrNoRows) || errors.Is(err, errFetchDisabled) || errors.Is(err, errFetchSources) {
 		return false, nil

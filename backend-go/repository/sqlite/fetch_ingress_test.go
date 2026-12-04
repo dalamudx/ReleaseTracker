@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -10,6 +11,13 @@ import (
 	"time"
 )
 
+func fetchContextCurrent(ctx context.Context, tx *sql.Tx, raw []byte) (bool, error) {
+	p, e := decodeFetch(raw)
+	if e != nil {
+		return false, e
+	}
+	return p.current(ctx, tx)
+}
 func TestReleasedFetchIngress(t *testing.T) {
 	root := os.Getenv("RT_FETCH_DB")
 	if root == "" {

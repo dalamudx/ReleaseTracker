@@ -1,0 +1,208 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
+)
+
+var errFetchLease = errors.New("fetch_lease_lost")
+var errFetchChanged = errors.New("configuration_changed")
+
+// Trust the persisted payload, never a caller-supplied source list or retry count.
+func ownedFetch(ctx context.Context, tx *sql.Tx, c Claim, now time.Time) (fetchPayload, error) {
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT payload FROM tasks WHERE kind='fetch' AND `+owned, c.ID, c.Owner, epoch(now)).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = errFetchLease
+	}
+	if err != nil {
+		return fetchPayload{}, err
+	}
+	p, err := decodeFetch(raw)
+	if err != nil {
+		return p, err
+	}
+	ok, err := p.current(ctx, tx)
+	if err != nil {
+		return p, err
+	}
+	if !ok {
+		return p, errFetchChanged
+	}
+	if p.Mode == "webhook" {
+		err = checkFetchReceipts(ctx, tx, p)
+	}
+	return p, err
+}
+
+func checkFetchReceipts(ctx context.Context, tx *sql.Tx, p fetchPayload) error {
+	// A workflow receipt may target linked sources, not only the source on the hook itself.
+	covered := map[int64]bool{}
+	for _, request := range p.Requests {
+		var id, rank int64
+		var key, kind, raw, want string
+		var cred *string
+		err := tx.QueryRowContext(ctx, `SELECT s.id,s.source_rank,s.source_key,s.source_type,s.credential_name,s.source_config,r.source_identity FROM source_refresh_requests r JOIN webhook_deliveries d ON d.id=r.delivery_id JOIN repository_webhooks h ON h.id=d.webhook_id AND h.enabled=1 AND h.generation=r.webhook_generation JOIN aggregate_tracker_sources s ON s.id=r.tracker_source_id AND s.enabled=1 WHERE r.id=? AND s.aggregate_tracker_id=?`, request, p.ID).Scan(&id, &rank, &key, &kind, &cred, &raw, &want)
+		if errors.Is(err, sql.ErrNoRows) {
+			return errFetchChanged
+		}
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(p.Sources, id) {
+			return errFetchChanged
+		}
+		m, err := sourceModel(id, p.ID, rank, key, kind, true, cred, raw)
+		if err != nil {
+			return err
+		}
+		got, err := selection.Hash(fields{"type": kind, "config": m["source_config"], "credential": m["credential_name"]})
+		if err != nil {
+			return err
+		}
+		if got != want {
+			return errFetchChanged
+		}
+		covered[id] = true
+	}
+	if len(covered) != len(p.Sources) {
+		return errFetchChanged
+	}
+	return nil
+}
+
+// PrepareFetch is retry-neutral: lease loss makes no change and the worker settles a decision via Finish.
+func (q *Queue) PrepareFetch(ctx context.Context, c Claim) (*Completion, error) {
+	var decision *Completion
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		p, e := ownedFetch(ctx, tx, c, now)
+		if errors.Is(e, errFetchChanged) {
+			code := "configuration_changed"
+			decision = &Completion{State: "superseded", Code: &code}
+			return nil
+		}
+		if e != nil {
+			return e
+		}
+		ids, e := json.Marshal(p.Sources)
+		if e != nil {
+			return e
+		}
+		var last *string
+		if e = tx.QueryRowContext(ctx, `SELECT max(started_at) FROM source_fetch_runs WHERE tracker_source_id IN (SELECT value FROM json_each(?))`, string(ids)).Scan(&last); e != nil || last == nil {
+			return e
+		}
+		at, _, e := legacyTime(*last)
+		if e != nil {
+			return e
+		}
+		due := at.Add(30 * time.Second)
+		if now.Before(due) {
+			code := "source_cooldown"
+			decision = &Completion{State: "queued", Code: &code, DueAt: &due, Result: c.Result}
+		}
+		return nil
+	})
+	return decision, err
+}
+
+func fetchStamp(t time.Time) string {
+	t = t.Local().Truncate(time.Microsecond)
+	if t.Nanosecond() == 0 {
+		return t.Format("2006-01-02T15:04:05")
+	}
+	return t.Format("2006-01-02T15:04:05.000000")
+}
+
+type sourceRun struct {
+	claim      Claim
+	source, id int64
+}
+
+// Open the run only after a durable attempt has started. No network call holds a DB transaction.
+func (q *Queue) beginSourceRun(ctx context.Context, c Claim, source int64) (sourceRun, error) {
+	var run sourceRun
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		p, e := ownedFetch(ctx, tx, c, now)
+		if e != nil {
+			return e
+		}
+		if !slices.Contains(p.Sources, source) {
+			return errFetchChanged
+		}
+		stamp := fetchStamp(now)
+		run = sourceRun{claim: c, source: source}
+		return tx.QueryRowContext(ctx, `INSERT INTO source_fetch_runs(tracker_source_id,trigger_mode,started_at,status,created_at) SELECT ?,?,?,'running',? WHERE EXISTS(SELECT 1 FROM task_attempts WHERE task_id=? AND owner=? AND state='running' AND finished_at IS NULL) RETURNING id`, source, p.Mode, stamp, stamp, c.ID, c.Owner).Scan(&run.id)
+	})
+	if err != nil {
+		return sourceRun{}, err
+	}
+	return run, nil
+}
+
+// The projection includes retained eligible history, whereas inventory and audit reflect only this fetch.
+type sourceFetchResult struct {
+	Items, Observed []selection.Candidate
+	Listed          []string
+	Filtered        int
+}
+
+func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceFetchResult) error {
+	if result.Filtered < 0 || result.Filtered > len(result.Items) {
+		return errors.New("invalid_source_counts")
+	}
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		stamp := fetchStamp(now)
+		p, err := ownedFetch(ctx, tx, r.claim, now)
+		if err != nil {
+			return err
+		}
+		if !slices.Contains(p.Sources, r.source) {
+			return errFetchChanged
+		}
+		var kind string
+		var scanned bool
+		if err = tx.QueryRowContext(ctx, `SELECT s.source_type,EXISTS(SELECT 1 FROM source_inventory_scans WHERE tracker_source_id=s.id) FROM source_fetch_runs f JOIN aggregate_tracker_sources s ON s.id=f.tracker_source_id WHERE f.id=? AND s.id=? AND s.aggregate_tracker_id=? AND f.status='running' AND NOT EXISTS(SELECT 1 FROM source_fetch_runs n WHERE n.tracker_source_id=s.id AND n.id>f.id)`, r.id, r.source, p.ID).Scan(&kind, &scanned); err != nil {
+			return err
+		}
+		if !scanned {
+			if err = bootstrapInventory(ctx, tx, r.source, kind, stamp); err != nil {
+				return err
+			}
+		}
+		audit, err := auditChanges(ctx, tx, r.source, kind, result.Items)
+		if err != nil {
+			return err
+		}
+		if err = saveCandidates(ctx, tx, r.source, kind, result.Listed, result.Items, stamp); err != nil {
+			return err
+		}
+		if _, err = appendSourceHistory(ctx, tx, r.source, r.id, audit, stamp); err != nil {
+			return err
+		}
+		if _, err = replaceSourceObservations(ctx, tx, p.ID, r.source, result.Observed, stamp, stamp); err != nil {
+			return err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE source_fetch_runs SET status='success',fetched_count=?,filtered_in_count=?,finished_at=? WHERE id=?`, len(result.Items), result.Filtered, stamp, r.id); err != nil {
+			return err
+		}
+		// BEGIN IMMEDIATE fences other owners/config edits, but not the passage of time.
+		var valid bool
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+owned+`)`, r.claim.ID, r.claim.Owner, epoch(q.now())).Scan(&valid); err != nil {
+			return err
+		}
+		if !valid {
+			return errFetchLease
+		}
+		return nil
+	})
+}

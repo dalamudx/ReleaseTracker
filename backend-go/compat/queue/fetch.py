@@ -5,6 +5,12 @@ import json
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
+from releasetracker.services.repository_webhooks import (
+    RepositoryWebhookInput,
+    RepositoryEvent,
+)
+from releasetracker.webhook_scheduler import RepositoryWebhookScheduler
 from releasetracker.models import (
     AggregateTracker,
     TrackerSource,
@@ -150,6 +156,73 @@ async def run():
         print(
             f"{len(steps)} released fetch ingress cases; {count} triggers; drift supersedes the old context"
         )
+        # A real persisted delivery, including its linked container source, then ordinary admin edits.
+        pair = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name="hook-check",
+                sources=[
+                    TrackerSource(
+                        source_key="repo",
+                        source_type="github",
+                        source_config={"repo": "org/check"},
+                    ),
+                    TrackerSource(
+                        source_key="image",
+                        source_type="container",
+                        source_config={
+                            "registry": "registry.invalid",
+                            "image": "nginx",
+                        },
+                    ),
+                ],
+            )
+        )
+        repo, image = pair.sources
+        data = RepositoryWebhookInput(
+            tracker_source_id=repo.id,
+            provider="github",
+            enabled=True,
+            secret="synthetic-receipt-proof",
+            linked_source_ids=[image.id],
+        )
+        hook = await store.webhooks.save(data)
+        event = RepositoryEvent(
+            kind="workflow", action="success", repository={"full_name": "org/check"}
+        )
+        await store.webhooks.receive(
+            hook, "fixture-workflow", "fixture-body", event, "", now=1
+        )
+        scheduler = RepositoryWebhookScheduler(store, None, None)
+        scheduler.fetch_tasks = FetchTasks(
+            store, SimpleNamespace(_manual_checks_in_progress=set())
+        )
+        await scheduler.tick()
+        task = await store.tasks.claim("fetch")
+        assert (
+            task["payload"]["tracker_name"] == "hook-check"
+            and len(task["payload"]["request_ids"]) == 2
+        )
+
+        async def snapshot(label, expected):
+            receipts = await scheduler.fetch_tasks.requests(task)
+            assert len(receipts) == (0 if label == "hook-deleted" else 2)
+            persisted = await store.tasks.get(task["id"])
+            assert persisted["state"] == "running" and persisted["attempts"] == 0
+            decision = await scheduler.fetch_tasks.prepare(task)
+            assert (decision.code if decision else None) == expected
+            dest = root / label
+            dest.mkdir()
+            await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+            shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+            print(f"released {label}: {expected or 'eligible'}")
+
+        await snapshot("hook-active", None)
+        await store.webhooks.save(
+            data.model_copy(update={"enabled": False}), hook["id"]
+        )
+        await snapshot("hook-disabled", "configuration_changed")
+        await store.webhooks.delete(hook["id"])
+        await snapshot("hook-deleted", None)
     finally:
         await store.close()
 

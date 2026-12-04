@@ -7,3 +7,9 @@ At fixed timestamps, replay a duplicate keyed trigger and an unkeyed coalesced t
 ## Version-check ingress
 
 `bash backend-go/compat/run-oracle.sh fetch-ingress` starts with a migrated database from the pinned release. It records 11 manual, scheduled and webhook enqueue calls (including a claimed task, repeated source IDs, invalid subsets and a configuration edit) and replays them against the same pre-enqueue database in Go. Task IDs, sorted payload bytes, trigger count, retry budget and resource keys must match. No webhook HTTP request is authenticated here and neither implementation runs an upstream check.
+
+### Outstanding webhook deletion decision
+
+The same command uses the released webhook store and dispatcher to queue one workflow check for a Git source and its linked image. It claims the task, then probes `prepare` without starting the attempt or finalizing the decision. With the hook active, the released worker would proceed. After the admin disables it, it returns `superseded/configuration_changed`. Deleting it removes its delivery and both refresh requests, **but not the task**. At that point 1.1.19 would again proceed: its receipt query now yields no rows. This does not resurrect tasks already settled as superseded. There are no upstream calls or deployments in this experiment.
+
+The isolated Go candidate instead requires current receipt evidence for every requested source. Active and disabled match 1.1.19; deleted stays superseded. This last behavior is a proposed upgrade exception, not an accepted production contract. A manual check has no webhook dependency. Separately, `TestFetchAttemptFences` exercises the 30-second source cooldown, durable attempt, mid-fetch configuration edit, rollback at final settlement, lease expiry during commit and exclusive-startup cleanup. A successful source commit by itself does not publish a tracker target.
