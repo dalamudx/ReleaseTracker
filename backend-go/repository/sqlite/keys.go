@@ -44,6 +44,18 @@ const keyInventory = `SELECT 'legacy',token FROM credentials
  UNION ALL SELECT 'metrics',value FROM settings WHERE key='system.metrics_token_digest'
  UNION ALL SELECT 'snapshot',snapshot_data FROM executor_snapshots`
 
+// The library accepts partial base64. Require a complete token and valid plaintext.
+func decryptFernet(token string, key *fernet.Key) ([]byte, error) {
+	b, err := base64.URLEncoding.DecodeString(token)
+	if err != nil || len(b) < 73 || (len(b)-57)%16 != 0 {
+		return nil, errPair
+	}
+	plain := fernet.VerifyAndDecrypt([]byte(token), 0, []*fernet.Key{key})
+	if plain == nil || !utf8.Valid(plain) {
+		return nil, errPair
+	}
+	return plain, nil
+}
 func checkPair(ctx context.Context, db *sql.DB, key *fernet.Key) error {
 	rows, err := db.QueryContext(ctx, keyInventory)
 	if err != nil {
@@ -85,14 +97,9 @@ func checkPair(ctx context.Context, db *sql.DB, key *fernet.Key) error {
 				return errPair
 			}
 		}
-		// The library accepts partial base64. Require a complete token with at least one cipher block.
-		b, err := base64.URLEncoding.DecodeString(token)
-		if err != nil || len(b) < 73 || (len(b)-57)%16 != 0 {
-			return errPair
-		}
-		plain := fernet.VerifyAndDecrypt([]byte(token), 0, []*fernet.Key{key})
-		if plain == nil || !utf8.Valid(plain) {
-			return errPair
+		plain, err := decryptFernet(token, key)
+		if err != nil {
+			return err
 		}
 		if kind == "snapshot" {
 			obj := bytes.TrimSpace(plain)

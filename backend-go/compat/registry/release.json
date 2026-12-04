@@ -1,0 +1,894 @@
+[
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://auth.docker.io/token?scope=repository%3Afixture%2Fapp%3Apull&service=registry.docker.io"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "none",
+        "body": {
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "v1.0.0",
+          "tag_last_pushed": "2024-05-06T07:08:09Z"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://hub.docker.com/v2/namespaces/fixture/repositories/app/tags/v1.0.0"
+      }
+    ],
+    "error": null,
+    "host": "registry-1.docker.io",
+    "image": "fixture/app",
+    "provider": "hub",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": "2024-05-06T07:08:09Z",
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "match"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://auth.docker.io/token?scope=repository%3Afixture%2Fapp%3Apull&service=registry.docker.io"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "none",
+        "body": {
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "v1.0.0",
+          "tag_last_pushed": "2024-05-06T07:08:09Z"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://hub.docker.com/v2/namespaces/fixture/repositories/app/tags/v1.0.0"
+      }
+    ],
+    "error": null,
+    "host": "registry-1.docker.io",
+    "image": "fixture/app",
+    "provider": "hub",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "mismatch"
+  },
+  {
+    "calls": [
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/token?scope=repository%3Afixture%2Fapp%3Apull&service=ghcr.io"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "github",
+        "body": {
+          "login": "fixture",
+          "type": "Organization"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://api.github.com/users/fixture"
+      },
+      {
+        "auth": "github",
+        "body": [
+          {
+            "created_at": "2024-05-06T07:08:09Z",
+            "metadata": {
+              "container": {
+                "tags": [
+                  "v1.0.0"
+                ]
+              }
+            },
+            "name": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "updated_at": "2025-01-01T00:00:00Z"
+          }
+        ],
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://api.github.com/orgs/fixture/packages/container/app/versions?per_page=100&page=1"
+      }
+    ],
+    "error": null,
+    "host": "ghcr.io",
+    "image": "fixture/app",
+    "provider": "github",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": "2024-05-06T07:08:09Z",
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "match"
+  },
+  {
+    "calls": [
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/token?scope=repository%3Afixture%2Fapp%3Apull&service=ghcr.io"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://ghcr.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "github",
+        "body": {
+          "login": "fixture",
+          "type": "Organization"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://api.github.com/users/fixture"
+      },
+      {
+        "auth": "github",
+        "body": [
+          {
+            "created_at": "2024-05-06T07:08:09Z",
+            "metadata": {
+              "container": {
+                "tags": [
+                  "v1.0.0"
+                ]
+              }
+            },
+            "name": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "updated_at": "2025-01-01T00:00:00Z"
+          }
+        ],
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://api.github.com/orgs/fixture/packages/container/app/versions?per_page=100&page=1"
+      }
+    ],
+    "error": null,
+    "host": "ghcr.io",
+    "image": "fixture/app",
+    "provider": "github",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "mismatch"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {},
+        "headers": {
+          "WWW-Authenticate": "Bearer realm=\"https://quay.io/service/token\",service=\"test\""
+        },
+        "method": "GET",
+        "status": 401,
+        "url": "https://quay.io/v2/"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/service/token?scope=repository%3Afixture%2Fapp%3Apull&service=test"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "tags": [
+            {
+              "last_modified": "2024-05-06T07:08:09Z",
+              "manifest_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "name": "v1.0.0",
+              "start_ts": 100
+            }
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/api/v1/repository/fixture/app/tag/?onlyActiveTags=true&specificTag=v1.0.0"
+      }
+    ],
+    "error": null,
+    "host": "quay.io",
+    "image": "fixture/app",
+    "provider": "quay",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": "1970-01-01T00:01:40Z",
+      "registry_modified_at": "2024-05-06T07:08:09Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "match"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {},
+        "headers": {
+          "WWW-Authenticate": "Bearer realm=\"https://quay.io/service/token\",service=\"test\""
+        },
+        "method": "GET",
+        "status": 401,
+        "url": "https://quay.io/v2/"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/service/token?scope=repository%3Afixture%2Fapp%3Apull&service=test"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "tags": [
+            {
+              "last_modified": "2024-05-06T07:08:09Z",
+              "manifest_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "name": "v1.0.0",
+              "start_ts": 100
+            }
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://quay.io/api/v1/repository/fixture/app/tag/?onlyActiveTags=true&specificTag=v1.0.0"
+      }
+    ],
+    "error": null,
+    "host": "quay.io",
+    "image": "fixture/app",
+    "provider": "quay",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "mismatch"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {},
+        "headers": {
+          "WWW-Authenticate": "Bearer realm=\"https://registry.example/service/token\",service=\"test\""
+        },
+        "method": "GET",
+        "status": 401,
+        "url": "https://registry.example/v2/"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/service/token?scope=repository%3Afixture%2Fsmall%2Fapp%3Apull&service=test"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "push_time": "2024-05-06T07:08:09Z",
+          "tags": [
+            {
+              "name": "v1.0.0"
+            }
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/api/v2.0/projects/fixture/repositories/small%252Fapp/artifacts/sha256%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?with_tag=true"
+      }
+    ],
+    "error": null,
+    "host": "registry.example",
+    "image": "fixture/small/app",
+    "provider": "harbor",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": "2024-05-06T07:08:09Z",
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "match"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {},
+        "headers": {
+          "WWW-Authenticate": "Bearer realm=\"https://registry.example/service/token\",service=\"test\""
+        },
+        "method": "GET",
+        "status": 401,
+        "url": "https://registry.example/v2/"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/service/token?scope=repository%3Afixture%2Fsmall%2Fapp%3Apull&service=test"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/v2/fixture/small/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "push_time": "2024-05-06T07:08:09Z",
+          "tags": [
+            {
+              "name": "v1.0.0"
+            }
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/api/v2.0/projects/fixture/repositories/small%252Fapp/artifacts/sha256%3Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa?with_tag=true"
+      }
+    ],
+    "error": null,
+    "host": "registry.example",
+    "image": "fixture/small/app",
+    "provider": "harbor",
+    "row": {
+      "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "mismatch"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://auth.docker.io/token?scope=repository%3Afixture%2Fapp%3Apull&service=registry.docker.io"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": []
+        },
+        "headers": {
+          "Link": "<?last=empty>; rel=\"next\""
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?n=1000"
+      },
+      {
+        "auth": "exchanged",
+        "body": {
+          "tags": [
+            "v1.0.0"
+          ]
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/tags/list?last=empty"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Last-Modified": "Tue, 02 Jan 2024 00:00:00 GMT"
+        },
+        "method": "HEAD",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {
+          "Docker-Content-Digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "Last-Modified": "Mon, 01 Jan 2024 00:00:00 GMT"
+        },
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry-1.docker.io/v2/fixture/app/manifests/v1.0.0"
+      },
+      {
+        "auth": "none",
+        "body": {
+          "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "v1.0.0",
+          "tag_last_pushed": "2024-05-06T07:08:09Z"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://hub.docker.com/v2/namespaces/fixture/repositories/app/tags/v1.0.0"
+      }
+    ],
+    "error": null,
+    "host": "registry-1.docker.io",
+    "image": "fixture/app",
+    "provider": "hub",
+    "row": {
+      "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "published_at": null,
+      "registry_created_at": null,
+      "registry_modified_at": "2024-01-01T00:00:00Z",
+      "registry_pushed_at": null,
+      "tag_name": "v1.0.0"
+    },
+    "scenario": "moved"
+  },
+  {
+    "calls": [
+      {
+        "auth": "none",
+        "body": {},
+        "headers": {
+          "WWW-Authenticate": "Bearer realm=\"https://registry.example/service/token\",service=\"test\""
+        },
+        "method": "GET",
+        "status": 401,
+        "url": "https://registry.example/v2/"
+      },
+      {
+        "auth": "configured",
+        "body": {
+          "access_token": "exchanged"
+        },
+        "headers": {},
+        "method": "GET",
+        "status": 200,
+        "url": "https://registry.example/service/token?scope=repository%3Afixture%2Fsmall%2Fapp%3Apull&service=test"
+      },
+      {
+        "auth": "exchanged",
+        "body": {},
+        "headers": {},
+        "method": "GET",
+        "status": 403,
+        "url": "https://registry.example/v2/fixture/small/app/tags/list?n=1000"
+      }
+    ],
+    "error": "registry_access_denied",
+    "host": "registry.example",
+    "image": "fixture/small/app",
+    "provider": "harbor",
+    "row": null,
+    "scenario": "denied"
+  }
+]

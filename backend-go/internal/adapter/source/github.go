@@ -90,7 +90,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	return nil
 }
 
-func githubDate(s string) *time.Time {
+func sourceDate(s string) *time.Time {
 	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02"} {
 		if t, err := time.Parse(layout, s); err == nil {
 			t = t.UTC()
@@ -110,17 +110,17 @@ func release(tag, name, link string, pre bool, body *string, published string) G
 		name = tag
 	}
 	source := "upstream_release"
-	return GitHubRelease{Name: name, Tag: tag, URL: link, Prerelease: pre, Body: body, Published: githubDate(published), PublishedSource: &source}
+	return GitHubRelease{Name: name, Tag: tag, URL: link, Prerelease: pre, Body: body, Published: sourceDate(published), PublishedSource: &source}
 }
 func (g GitHub) tag(tag string, sha *string, body, date string) GitHubRelease {
-	return GitHubRelease{Name: tag, Tag: tag, URL: "https://github.com/" + g.Repo + "/releases/tag/" + tag, Body: &body, Commit: sha, SourceCreated: githubDate(date)}
+	return GitHubRelease{Name: tag, Tag: tag, URL: "https://github.com/" + g.Repo + "/releases/tag/" + tag, Body: &body, Commit: sha, SourceCreated: sourceDate(date)}
 }
 
 // Fetch applies the caller's channel predicate before deciding whether tags are needed.
 // As in 1.1.19, modes are explicit: a failed API is not retried via a different API.
 func (g GitHub) Fetch(ctx context.Context, limit int, fallback bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
 	owner, name, ok := strings.Cut(g.Repo, "/")
-	if !ok || !githubRepoPart(owner) || !githubRepoPart(name) || limit <= 0 {
+	if !ok || !repoPart(owner) || !repoPart(name) || limit <= 0 {
 		return nil, errors.New("invalid_github_source")
 	}
 	if include == nil {
@@ -138,7 +138,7 @@ func (g GitHub) Fetch(ctx context.Context, limit int, fallback bool, include fun
 		return nil, errors.New("unsupported_github_fetch_mode")
 	}
 }
-func githubRepoPart(s string) bool {
+func repoPart(s string) bool {
 	return s != "" && s != "." && s != ".." && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") == ""
 }
 

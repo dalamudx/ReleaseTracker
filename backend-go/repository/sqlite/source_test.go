@@ -1,0 +1,106 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
+	"github.com/fernet/fernet-go"
+)
+
+type discoveryTransport func(*http.Request) (*http.Response, error)
+
+func (f discoveryTransport) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
+
+func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
+	q, _ := newTestQueue(t)
+	ctx := t.Context()
+	seal := func(v string) string {
+		b, err := fernet.EncryptAndSign([]byte(v), q.key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	execQueue(t, q, `INSERT INTO trackers(name,type,credential_name,created_at,updated_at,fetch_limit,fetch_timeout,fallback_tags,github_fetch_mode) VALUES('tracker','github','synthetic','now','now',4,9,1,'graphql_first')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now')`)
+	execQueue(t, q, `INSERT INTO credentials(name,type,token,secrets,created_at,updated_at) VALUES('pull','docker',?,json_object('username',?,'password',?),'now','now')`, seal("unused-pull-token"), seal("pull-user"), seal("pull-secret"))
+	execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,credential_name,source_config,created_at,updated_at) VALUES(10,71,'gh','github','synthetic','{"repo":"example/demo","fetch_mode":"rest_first"}','now','now'),(11,71,'oci','container','pull','{"registry":"registry.example","image":"example/demo"}','now','now')`)
+	gh, err := q.DiscoverySource(ctx, 10)
+	if err != nil || gh.Limit != 4 || gh.Timeout != 9*time.Second || !gh.FallbackTags || gh.Mode != "rest_first" {
+		t.Fatal("GitHub source policy mismatch", err)
+	}
+	okResponse := func(body string) *http.Response {
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+	}
+	count := 0
+	_, err = source.FetchGitHub(ctx, gh, discoveryTransport(func(r *http.Request) (*http.Response, error) {
+		count++
+		if r.URL.Host != "api.github.com" || r.Header.Get("Authorization") != "Bearer synthetic credential" || r.URL.Query().Get("per_page") != "4" {
+			t.Fatal("wrong GitHub route")
+		}
+		return okResponse("[]"), nil
+	}), func(source.GitHubRelease) bool { return true })
+	if err != nil || count != 2 {
+		t.Fatal(count, err)
+	}
+	oci, err := q.DiscoverySource(ctx, 11)
+	if err != nil || oci.AllowRedirects {
+		t.Fatal(err)
+	}
+	wire, err := json.Marshal(oci)
+	if err != nil || strings.Contains(string(wire), "pull-secret") || strings.Contains(string(wire), "unused-pull-token") {
+		t.Fatal("unexpected credential serialization")
+	}
+	scan, err := source.OpenRegistry(oci, discoveryTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Host != "registry.example" {
+			t.Fatal("wrong registry")
+		}
+		if r.URL.Path == "/v2/" {
+			if r.Header.Get("Authorization") != "" {
+				t.Fatal("probe unexpectedly authenticated")
+			}
+			return okResponse("{}"), nil
+		}
+		user, password, ok := r.BasicAuth()
+		if !ok || user != "pull-user" || password != "pull-secret" {
+			t.Fatal("wrong registry credential")
+		}
+		return okResponse(`{"tags":["stable"]}`), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags, err := scan.Tags(ctx)
+	if err != nil || len(tags) != 1 || tags[0] != "stable" {
+		t.Fatal(tags, err)
+	}
+	execQueue(t, q, `INSERT INTO settings(key,value,updated_at) VALUES('system.oci_registry_redirects_enabled','true','now') ON CONFLICT(key) DO UPDATE SET value='true'`)
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET credential_name='missing' WHERE id IN (10,11)`)
+	oci, err = q.DiscoverySource(ctx, 11)
+	if err != nil || !oci.AllowRedirects || oci.Credential != nil {
+		t.Fatal("unexpected missing credential fallback")
+	}
+	if _, err = source.OpenRegistry(oci, nil); err == nil {
+		t.Fatal("accepted missing named registry credential")
+	}
+	gh, err = q.DiscoverySource(ctx, 10)
+	if err != nil || gh.Credential != nil {
+		t.Fatal("borrowed tracker-level credential")
+	}
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET credential_name='pull' WHERE id=11`)
+	execQueue(t, q, `UPDATE credentials SET secrets=json_object('password','gAAAAA-invalid') WHERE name='pull'`)
+	if _, err = q.DiscoverySource(ctx, 11); !errors.Is(err, errPair) {
+		t.Fatal("broken ciphertext did not fail closed")
+	}
+	execQueue(t, q, `UPDATE aggregate_trackers SET enabled=0 WHERE id=71`)
+	if _, err = q.DiscoverySource(ctx, 11); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("disabled tracker returned source input")
+	}
+}
