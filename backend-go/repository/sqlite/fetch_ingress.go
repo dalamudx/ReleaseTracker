@@ -69,8 +69,8 @@ func fetchScope(ctx context.Context, tx *sql.Tx, name string, want []int64) (int
 	if !enabled {
 		return 0, nil, "", errFetchDisabled
 	}
-	notes := fields{"source": "release_notes", "changelog_source_key": nil, "path_template": "CHANGELOG.md", "ref_strategy": "default_branch", "ref": nil, "extraction_mode": "version_section", "version_heading_template": nil, "subheading_prefix": nil}
-	if err = json.Unmarshal([]byte(rawNotes), &notes); err != nil {
+	notes, err := releaseNotesModel(rawNotes)
+	if err != nil {
 		return 0, nil, "", err
 	}
 	tracker := fields{"id": id, "name": name, "enabled": true, "description": stringValueOrNil(desc), "changelog_policy": policy, "primary_changelog_source_key": stringValueOrNil(primary), "release_notes": notes}

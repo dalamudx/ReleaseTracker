@@ -57,7 +57,7 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == tracker-management ]]; then
-        (cd backend-go && RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTrackerPages$' -count=1)
+        (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTrackerPages$' -count=1)
     elif [[ $1 == source-history ]]; then
         (cd backend-go && RT_SOURCE_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(SourceHistory|InventoryBootstrap)$' -count=1)
     elif [[ $1 == fetch-ingress ]]; then

@@ -277,6 +277,7 @@ func (g displayGroup) matrixRow(cols []channelColumn) fields {
 }
 
 type projection struct {
+	snapshots        []snapshotRow
 	legacy           []displayGroup
 	cols             []channelColumn
 	obs              []observation
@@ -303,6 +304,7 @@ func (p projectionReader) projection(ctx context.Context, name string) (projecti
 	if e != nil {
 		return proj, e
 	}
+	proj.snapshots = ss
 	proj.selections = []fields{}
 	for _, s := range ss {
 		proj.selections = append(proj.selections, fields{"tracker_source_id": s.SourceID, "channel_key": s.Key, "channel_name": s.Name, "state": s.State, "reason": s.Reason, "revision": s.Revision})
