@@ -160,6 +160,22 @@ func (q *Queue) beginSourceRun(ctx context.Context, c Claim, source int64) (sour
 	return run, nil
 }
 
+// A failed upstream request records no inventory and publishes no target. Raw errors can contain credentials.
+func (q *Queue) failSourceFetch(ctx context.Context, r sourceRun) error {
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		p, e := ownedFetch(ctx, tx, r.claim, now)
+		if e != nil {
+			return e
+		}
+		if !slices.Contains(p.Sources, r.source) {
+			return errFetchChanged
+		}
+		var id int64
+		return tx.QueryRowContext(ctx, `UPDATE source_fetch_runs SET status='failed',fetched_count=0,filtered_in_count=0,error_message='Source fetch failed',finished_at=? WHERE id=? AND tracker_source_id=? AND status='running' AND NOT EXISTS(SELECT 1 FROM source_fetch_runs n WHERE n.tracker_source_id=? AND n.id>?) AND EXISTS(SELECT 1 FROM tasks WHERE `+owned+`) RETURNING id`, fetchStamp(now), r.id, r.source, r.source, r.id, r.claim.ID, r.claim.Owner, epoch(q.now())).Scan(&id)
+	})
+}
+
 // The projection includes retained eligible history, whereas inventory and audit reflect only this fetch.
 type sourceFetchResult struct {
 	Items, Observed []selection.Candidate

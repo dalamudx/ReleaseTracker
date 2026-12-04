@@ -69,7 +69,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return errors.New("upstream_http_" + strconv.Itoa(resp.StatusCode))
+		return httpFailure(resp, time.Now())
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
 	if err != nil || len(raw) > sourceBodyLimit || json.Unmarshal(raw, out) != nil {

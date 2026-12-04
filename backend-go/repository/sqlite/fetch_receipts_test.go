@@ -123,6 +123,9 @@ func TestReleasedFetchReceipts(t *testing.T) {
 				}
 				eqQuery(t, q, "superseded:configuration_changed", `SELECT state||':'||error_code FROM tasks WHERE id=?`, c.ID)
 				eqQuery(t, q, "2", `SELECT count(*) FROM tasks WHERE target_label='two-hooks'`)
+				if name == "pair-disabled" {
+					eqQuery(t, q, "1", `SELECT count(*) FROM source_refresh_requests WHERE task_id=? AND state='ignored' AND reason='configuration_changed'`, c.ID)
+				}
 				eqQuery(t, q, "webhook-requests:"+strconv.FormatInt(receipt, 10), `SELECT trigger_key FROM task_triggers WHERE task_id=?`, replacement)
 				fresh := take(t, q, "fetch", 1, replacement)
 				p, e := decodeFetch(fresh.Payload)
@@ -131,6 +134,11 @@ func TestReleasedFetchReceipts(t *testing.T) {
 				}
 				if d, e = q.PrepareFetch(ctx, *fresh); d != nil || e != nil {
 					t.Fatal(d, e)
+				}
+				if name == "pair-deleted" {
+					exerciseReplacementFetch(t, q, *fresh, b)
+					eqQuery(t, q, "0", `SELECT count(*) FROM tasks WHERE kind='deploy'`)
+					return
 				}
 			}
 			eqQuery(t, q, "0", `SELECT count(*) FROM source_fetch_runs`)

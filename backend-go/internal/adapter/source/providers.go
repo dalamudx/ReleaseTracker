@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -18,9 +19,37 @@ var errProviderPayload = errors.New("invalid_provider_response")
 var errProviderURL = errors.New("invalid_provider_url")
 var errProviderRequest = errors.New("provider_request_failed")
 
-type upstreamStatus int
+// HTTPFailure carries a bounded diagnostic, never the response body or URL.
+type HTTPFailure struct {
+	Status     int
+	RetryAfter time.Duration
+}
 
-func (s upstreamStatus) Error() string { return "upstream_http_" + strconv.Itoa(int(s)) }
+func (s *HTTPFailure) Error() string { return "upstream_http_" + strconv.Itoa(s.Status) }
+func (s *HTTPFailure) Retryable() bool {
+	switch s.Status {
+	case 408, 425, 429, 500, 502, 503, 504:
+		return true
+	}
+	return false
+}
+func httpFailure(r *http.Response, now time.Time) *HTTPFailure {
+	f := &HTTPFailure{Status: r.StatusCode}
+	if !f.Retryable() {
+		return f
+	}
+	v := strings.TrimSpace(r.Header.Get("Retry-After"))
+	if n, e := strconv.ParseFloat(v, 64); e == nil {
+		if n > 0 && n < float64(math.MaxInt64)/float64(time.Second) {
+			f.RetryAfter = time.Duration(n * float64(time.Second))
+		} else if n >= float64(math.MaxInt64)/float64(time.Second) {
+			f.RetryAfter = time.Duration(math.MaxInt64)
+		}
+	} else if at, e := http.ParseTime(v); e == nil {
+		f.RetryAfter = max(0, at.Sub(now))
+	}
+	return f
+}
 
 // FetchReleases returns evidence only. A caller may select targets only from returned rows.
 func FetchReleases(ctx context.Context, s discovery.Source, wire http.RoundTripper, include func(discovery.Release) bool) ([]discovery.Release, error) {
@@ -126,7 +155,7 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 			return nil, errProviderURL
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, upstreamStatus(resp.StatusCode)
+			return nil, httpFailure(resp, time.Now())
 		}
 		data, e := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
 		if ctx.Err() != nil {
@@ -172,7 +201,7 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 		return list, nil
 	}
 	list, e := fetchList(api + "/releases" + page)
-	var status upstreamStatus
+	var status *HTTPFailure
 	if e != nil && !(lab && s.FallbackTags && (errors.As(e, &status) || errors.Is(e, errProviderRequest))) {
 		return nil, e
 	}

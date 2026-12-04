@@ -23,6 +23,117 @@ from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
+async def started_fetch(root, store, db):
+    """Pause a real released GitHub fetch at its mock transport, after durable start_attempt."""
+    import httpx, time
+    from unittest.mock import patch
+    from releasetracker.scheduler import ReleaseScheduler
+    from releasetracker.services.task_queue import TaskQueue
+
+    sched = ReleaseScheduler(store)
+    service = FetchTasks(store, sched)
+    dispatcher = RepositoryWebhookScheduler(store, None, None)
+    dispatcher.fetch_tasks = service
+    for label in ("upstream-503", "delete-in-flight"):
+        t = await store.create_aggregate_tracker(
+            AggregateTracker(
+                name=label,
+                sources=[
+                    TrackerSource(
+                        source_key="git",
+                        source_type="github",
+                        source_config={"repo": "org/" + label},
+                    )
+                ],
+            )
+        )
+        sid = t.sources[0].id
+        h = await store.webhooks.save(
+            RepositoryWebhookInput(
+                tracker_source_id=sid,
+                provider="github",
+                enabled=True,
+                secret="synthetic-during-fetch",
+            )
+        )
+        await store.webhooks.receive(
+            h,
+            "event-" + label,
+            "body-" + label,
+            RepositoryEvent(
+                kind="release",
+                action="published",
+                repository={"full_name": "org/" + label},
+            ),
+            "",
+            now=1,
+        )
+        await dispatcher.tick()
+        c = await store.tasks.claim("fetch")
+        assert c["payload"]["source_ids"] == [sid] and await service.prepare(c) is None
+        assert await store.tasks.start_attempt(c)
+        calls = []
+
+        async def reply(req):
+            calls.append(req.url.path)
+            assert req.url.path.startswith("/repos/org/" + label + "/")
+            if req.url.path.endswith("/releases"):
+                if label == "upstream-503":
+                    return httpx.Response(503, headers={"Retry-After": "90"})
+                assert (
+                    await (
+                        await db.execute(
+                            "SELECT count(*) FROM source_fetch_runs WHERE tracker_source_id=? AND status='running'",
+                            (sid,),
+                        )
+                    ).fetchone()
+                )[0] == 1
+                await store.webhooks.delete(h["id"])
+                dest = root / label
+                dest.mkdir()
+                await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
+                shutil.copyfile(system_secrets_path(), dest / "system-secrets.json")
+                return httpx.Response(
+                    200,
+                    json=[
+                        {
+                            "tag_name": "v2.0",
+                            "html_url": "https://github.com/org/"
+                            + label
+                            + "/releases/v2.0",
+                        }
+                    ],
+                )
+            return httpx.Response(200, json={"sha": "1234"})
+
+        client = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+        before = time.time()
+        with patch("httpx.AsyncClient", return_value=client):
+            out = await service.execute(c)
+        tq = TaskQueue(store.tasks, None)
+        await tq._finish(c, out)
+        saved = await store.tasks.get(c["id"])
+        assert saved["attempts"] == 1
+        if label == "upstream-503":
+            assert (
+                out.code == "upstream_http_503"
+                and out.retryable
+                and out.retry_after == 90
+                and saved["state"] == "retry_wait"
+                and before + 90 <= saved["due_at"] <= time.time() + 90
+            )
+            assert not await store.get_tracker_current_releases(t.id)
+            await store.webhooks.delete(h["id"])
+        else:
+            assert not await service.requests(c) and saved["state"] == "succeeded"
+            rows = await store.get_tracker_current_releases(t.id)
+            assert [r.tag_name for r in rows] == ["v2.0"]
+            assert len(calls) == 2
+        print(
+            f"released {label}: {saved['state']}, {len(calls)} mock upstream requests, {saved['attempts']} attempt"
+        )
+
+
 async def http_receipts(root, store, db):
     import base64, hashlib, hmac, time
     import httpx
@@ -519,6 +630,7 @@ async def run():
             "released two-hook fetch: A deleted, B receipt survives, A+B payload remains eligible"
         )
         await store.webhooks.delete(hs[1]["id"])
+        await started_fetch(root, store, db)
         await http_receipts(root, store, db)
     finally:
         await store.close()
