@@ -12,11 +12,12 @@ case ${1:-} in
     registry) entry=backend-go/compat/registry/oracle.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
+    retained-history|retained-readback) entry=backend-go/compat/candidates/retained_history.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -42,6 +43,14 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
+elif [[ $1 == retained-history || $1 == retained-readback ]]; then
+    mkdir "$work/data"
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py > "$work/retained.json"
+    if [[ $1 == retained-readback ]]; then
+        diff backend-go/compat/candidates/retained_history.json "$work/retained.json"
+        (cd backend-go && RT_RETAINED_TEST_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedRetainedHistory$' -count=1) >&2
+    fi
+    cat "$work/retained.json"
 elif [[ $1 == candidate-readback ]]; then
     (cd backend-go && RT_CANDIDATE_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedCandidateLedger$' -count=1) >&2
     mkdir "$work/data"

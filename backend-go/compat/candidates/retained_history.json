@@ -1,0 +1,163 @@
+{
+  "cases": [
+    {
+      "admitted": [
+        "3.0"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "1.0",
+          "tag_name": "1.0",
+          "version": "1.0"
+        },
+        {
+          "body": null,
+          "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "2.0",
+          "tag_name": "2.0",
+          "version": "2.0"
+        },
+        {
+          "body": null,
+          "commit_sha": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "3.0",
+          "tag_name": "3.0",
+          "version": "3.0"
+        }
+      ],
+      "name": "same-pages",
+      "quota": 1,
+      "unconfirmed": false
+    },
+    {
+      "admitted": [],
+      "items": [
+        {
+          "body": "edited",
+          "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "1.0",
+          "tag_name": "1.0",
+          "version": "1.0"
+        }
+      ],
+      "name": "non-identity-metadata",
+      "quota": 1,
+      "unconfirmed": false
+    },
+    {
+      "admitted": [
+        "1.0"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "name": "1.0",
+          "tag_name": "1.0",
+          "version": "1.0"
+        }
+      ],
+      "name": "moved-digest",
+      "quota": 1,
+      "unconfirmed": false
+    },
+    {
+      "admitted": [
+        "1.0"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "1.0",
+          "tag_name": "1.0",
+          "version": "1.0.1"
+        }
+      ],
+      "name": "new-version",
+      "quota": 1,
+      "unconfirmed": false
+    },
+    {
+      "admitted": [
+        "0.9"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "1.0",
+          "tag_name": "0.9",
+          "version": "0.9"
+        }
+      ],
+      "name": "new-tag",
+      "quota": 1,
+      "unconfirmed": false
+    },
+    {
+      "admitted": [
+        "2.0"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "2.0",
+          "tag_name": "2.0",
+          "version": "2.0"
+        }
+      ],
+      "name": "unconfirmed-pointer",
+      "quota": 1,
+      "unconfirmed": true
+    },
+    {
+      "admitted": [
+        "1.0",
+        "2.0",
+        "3.0"
+      ],
+      "items": [
+        {
+          "body": null,
+          "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "name": "1.0",
+          "tag_name": "1.0",
+          "version": "1.0"
+        },
+        {
+          "body": null,
+          "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "name": "2.0",
+          "tag_name": "2.0",
+          "version": "2.0"
+        },
+        {
+          "body": null,
+          "commit_sha": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "name": "3.0",
+          "tag_name": "3.0",
+          "version": "3.0"
+        }
+      ],
+      "name": "different-quota",
+      "quota": 3,
+      "unconfirmed": false
+    }
+  ],
+  "summary": {
+    "deleted": 2,
+    "kept": [
+      "3.0"
+    ],
+    "page": {
+      "digest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "version": "3.0"
+    },
+    "source_id": 1,
+    "target": "3.0"
+  }
+}
