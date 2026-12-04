@@ -13,11 +13,12 @@ case ${1:-} in
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
     retained-history|retained-readback) entry=backend-go/compat/candidates/retained_history.py ;;
+    channel-patterns) entry=backend-go/compat/candidates/channel_patterns.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|retained-history|retained-readback|channel-patterns|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -55,7 +56,7 @@ elif [[ $1 == candidate-readback ]]; then
     (cd backend-go && RT_CANDIDATE_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedCandidateLedger$' -count=1) >&2
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" -v "$PWD/backend-go/compat/candidates/release.json:/expected.json:ro" "$image" python /oracle.py --verify-go
-elif [[ $1 == current-view || $1 == queue || $1 == candidates ]]; then
+elif [[ $1 == current-view || $1 == queue || $1 == candidates || $1 == channel-patterns ]]; then
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
 elif [[ $1 == taskpage ]]; then

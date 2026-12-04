@@ -1,0 +1,101 @@
+[
+  {
+    "bound": "1.0",
+    "evidence": [
+      "1.0"
+    ],
+    "exclude": "^2\\.00$",
+    "name": "ordinary",
+    "page": "1.0",
+    "preview": "1.0",
+    "preview_status": 200,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  },
+  {
+    "bound": "1.0",
+    "evidence": [
+      "1.0"
+    ],
+    "exclude": "^2\\.(\\d)\\1$",
+    "name": "backreference",
+    "page": "1.0",
+    "preview": "1.0",
+    "preview_status": 200,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  },
+  {
+    "bound": "1.0",
+    "evidence": [
+      "1.0"
+    ],
+    "exclude": "^2\\.(?=00)\\d+$",
+    "name": "assertion",
+    "page": "1.0",
+    "preview": "1.0",
+    "preview_status": 200,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  },
+  {
+    "bound": "2.00",
+    "evidence": [],
+    "exclude": "[",
+    "name": "invalid-bracket",
+    "page": "2.00",
+    "preview": null,
+    "preview_status": 422,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  },
+  {
+    "bound": "2.00",
+    "evidence": [],
+    "exclude": "a{300}",
+    "name": "excess-repeat",
+    "page": "2.00",
+    "preview": null,
+    "preview_status": 422,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  },
+  {
+    "bound": "2.00",
+    "evidence": [
+      "1.0",
+      "2.00"
+    ],
+    "exclude": "^stable$",
+    "name": "nonmatching",
+    "page": "2.00",
+    "preview": "2.00",
+    "preview_status": 200,
+    "saved": true,
+    "state": "ready",
+    "tags": [
+      "1.0",
+      "2.00"
+    ]
+  }
+]

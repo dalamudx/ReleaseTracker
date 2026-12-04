@@ -19,3 +19,17 @@ These tests do not exercise audit retention, the pre-inventory history bootstrap
 `bash backend-go/compat/run-oracle.sh retained-readback` creates a paired instance, records three real registry history rows, selects the current release, and calls the released history cleanup with a retention count of one. It compares the recorded report to `retained_history.json`, then passes that exact database to Go. Both readers must see the same retained tag, displayed version/digest and bound tag. Seven subsequent fetch batches check that unchanged pruned observations stay pruned, while changes to version, digest, tag, quota or confirmation can legitimately create history again. Each Go case rolls back; no task is enqueued. `retained-history` records just the Python side.
 
 The pruning in this rehearsal is done by 1.1.19, **not** by Go. It tests Go's pre-fetch audit admission against a real pruned database, not the Go pruning implementation.
+
+## Channel pattern compatibility gate
+
+```sh
+bash backend-go/compat/run-oracle.sh channel-patterns | diff - backend-go/compat/candidates/channel_patterns.json
+```
+
+The released save route runs against a migrated synthetic DB; only the scheduler refresh is mocked. The preview route, snapshot refresh, current page, bound target and `deployment_version_evidence.channel_accepts` use 1.1.19 code. There are no remote operations. With `1.0` and `2.00` in inventory:
+
+- A literal exclusion, a valid backreference and a valid lookahead all exclude `2.00`: preview, page and binding return `1.0`. The latter two are valid **legacy configurations**, not invalid patterns to disable simply because Go's standard regexp cannot compile them.
+- The save route also persists `[` (invalid syntax) and `a{300}` (above the release's bound of 256). Preview returns 422; the stored channel still publishes a `ready` snapshot for `2.00`, but the evidence predicate accepts neither tag. This is not evidence that any deployment was or would be executed.
+- A valid exclusion that matches nothing leaves both tags eligible and selects `2.00`. Do not confuse this with an invalid exclusion.
+
+Open decision for genuinely invalid legacy patterns: preserve the `ready` display/binding inconsistency, or mark just that channel invalid, show the previous observation separately, and withhold its bound target until corrected. The latter is recommended. Do not rewrite source configuration on upgrade, substitute a different pattern dialect, or enable writes on the strength of a saved `ready` row.
