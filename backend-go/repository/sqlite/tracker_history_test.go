@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -75,8 +76,10 @@ func TestReleasedTrackerHistory(t *testing.T) {
 			Sources    []int64 `json:"source_history_ids"`
 			Digest     *string `json:"artifact_digest"`
 		}
-		Tables map[string][]map[string]any
-		Result []any
+		Tracker    int64
+		Correlated []correlatedHistory
+		Tables     map[string][]map[string]any
+		Result     []any
 	}
 	data, e := os.ReadFile(filepath.Join(dir, "steps.json"))
 	if e != nil {
@@ -94,9 +97,25 @@ func TestReleasedTrackerHistory(t *testing.T) {
 			}
 			defer q.Close()
 			err := q.transaction(ctx, func(tx *sql.Tx) error {
+				got, e := correlatedHistoryCandidates(ctx, tx, s.Tracker)
+				if e != nil {
+					return e
+				}
+				actual, err := json.Marshal(got)
+				if err != nil {
+					return err
+				}
+				expected, err := json.Marshal(s.Correlated)
+				if err != nil {
+					return err
+				}
+				if !bytes.Equal(actual, expected) {
+					t.Fatalf("correlations: got %s; released %s", actual, expected)
+				}
 				before := retentionTaskState(t, ctx, tx)
 				a := s.Args
 				switch s.Kind {
+				case "correlations": // Read-only source-scoping and conflicting-digest fixtures.
 				case "upsert":
 					a.Item.Kind = a.SourceType
 					id, fresh, e := upsertTrackerHistory(ctx, tx, a.Parent, a.Item, a.Primary, a.Supporting, s.Stamp)

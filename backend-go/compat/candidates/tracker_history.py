@@ -107,7 +107,7 @@ async def run():
         upsert = store.upsert_tracker_release_history
         merge = store.merge_tracker_release_history_sources
 
-        async def record(kind, args, call):
+        async def record(kind, args, call=None, *, selected=tracker.id):
             i = len(steps)
             directory = root / str(i)
             directory.mkdir()
@@ -118,7 +118,7 @@ async def run():
             ):
                 reader.backup(writer)
             with patch("releasetracker.storage.sqlite_release_history.datetime", Clock):
-                result = await call()
+                result = await call() if call is not None else None
             tables = {
                 t: [
                     dict(r)
@@ -134,6 +134,17 @@ async def run():
                     kind=kind,
                     args=args,
                     result=result,
+                    tracker=selected,
+                    correlated=[
+                        # A fresh Release model stamps created_at on every read, not an upstream observation.
+                        c
+                        | {
+                            "release": c["release"].model_dump(
+                                mode="json", exclude={"created_at"}
+                            )
+                        }
+                        for c in await store.get_correlated_release_candidates(selected)
+                    ],
                     tables=tables,
                     stamp=Clock.now().isoformat(),
                 )
@@ -152,6 +163,86 @@ async def run():
 
         store.upsert_tracker_release_history = observe_upsert
         store.merge_tracker_release_history_sources = observe_merge
+        # Exercise the digest and tag-key lookups against newer unrelated rows with identical keys.
+        selected = None
+        for name in ("read-selected", "read-unrelated"):
+            fixtures = await store.create_aggregate_tracker(
+                AggregateTracker(
+                    name=name,
+                    sources=[
+                        TrackerSource(
+                            source_key=k,
+                            source_type="container",
+                            source_rank=i,
+                            source_config={
+                                "image": f"example/{k}",
+                                "registry": "example.invalid",
+                            },
+                        )
+                        for i, k in enumerate(("first", "second"))
+                    ]
+                    + [
+                        TrackerSource(
+                            source_key="repo",
+                            source_rank=2,
+                            source_type="github",
+                            source_config={"repo": "org/example"},
+                        )
+                    ],
+                )
+            )
+            first = fixtures.sources[0]
+            if selected is None:
+                selected = fixtures
+            for digest in (a, b):
+                release = Fixture("container", "same-tag", digest).rows[0]
+                await store.save_source_observations(
+                    fixtures.id, first, [release], observed_at=Clock.now(timezone.utc)
+                )
+        first, second, repo = selected.sources
+        for phase, observed, expected in [
+            ("exact-older", a, a),
+            ("tag-fallback", None, b),
+            ("conflicting-digests", b, None),
+            ("git-with-conflicting-digests", b, None),
+        ]:
+            if phase == "git-with-conflicting-digests":
+                await store.save_source_observations(
+                    selected.id,
+                    repo,
+                    Fixture("github", "org/example", "git").rows,
+                    observed_at=Clock.now(timezone.utc),
+                )
+            if phase == "conflicting-digests":
+                await store.save_source_observations(
+                    selected.id,
+                    second,
+                    Fixture("container", "same-tag", a).rows,
+                    observed_at=Clock.now(timezone.utc),
+                )
+            await store.save_source_observations(
+                selected.id,
+                first,
+                Fixture("container", "same-tag", observed).rows,
+                observed_at=Clock.now(timezone.utc),
+                append_truth=False,
+            )
+            await record("correlations", {}, selected=selected.id)
+            items = steps[-1]["correlated"]
+            if phase == "conflicting-digests":
+                assert {
+                    (tuple(r["tracker_source_ids"]), r["release"]["artifact_digest"])
+                    for r in items
+                } == {((first.id,), b), ((second.id,), a)}
+            else:
+                (item,) = items
+                assert item["release"]["artifact_digest"] == expected and set(
+                    item["tracker_source_ids"]
+                ) == (
+                    {first.id, second.id, repo.id}
+                    if phase == "git-with-conflicting-digests"
+                    else {first.id}
+                )
         summary = []
         for phase, active in [
             ("image-alone", {"image"}),
