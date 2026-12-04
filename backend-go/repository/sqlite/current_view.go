@@ -327,8 +327,6 @@ func (g projection) col(key string) *channelColumn {
 	return nil
 }
 
-var pinnedPattern = regexp.MustCompile(`^\^((?:[A-Za-z0-9_:/-]|\\[.+])+)\$$`)
-
 func bestObservation(obs []observation, col *channelColumn, matchedAliases bool) (*observation, error) {
 	var include, exclude *regexp.Regexp
 	var pin string
@@ -339,9 +337,7 @@ func bestObservation(obs []observation, col *channelColumn, matchedAliases bool)
 			if err != nil {
 				return nil, err
 			}
-			if m := pinnedPattern.FindStringSubmatch(col.Include); m != nil {
-				pin = strings.NewReplacer(`\.`, ".", `\+`, "+").Replace(m[1])
-			}
+			pin = version.PinnedAlias(col.Include)
 		}
 		if col.Exclude != "" {
 			exclude, err = regexp.Compile(col.Exclude)

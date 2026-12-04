@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -18,6 +19,7 @@ type snapshotRow struct {
 	SourceKey, SourceType               string
 	Enabled                             bool
 	Payload                             map[string]any
+	InventoryStale                      bool
 }
 
 var namedGroup = regexp.MustCompile(`\(\?<([A-Za-z_][\pL\pN_]*)>`)
@@ -77,7 +79,11 @@ func sourceHash(id, tracker, rank int64, key, kind string, enabled bool, credent
 
 // readSelections does not discard an observation when its write evidence has expired.
 func (p *Preview) readSelections(ctx context.Context, trackerID int64) ([]snapshotRow, error) {
-	rows, err := p.db.QueryContext(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config FROM tracker_channel_selections c JOIN aggregate_tracker_sources s ON s.id=c.tracker_source_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=c.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.tracker_source_id,c.channel_key`, trackerID)
+	return loadSelections(ctx, trackerID, p.db.QueryContext)
+}
+
+func loadSelections(ctx context.Context, trackerID int64, query func(context.Context, string, ...any) (*sql.Rows, error)) ([]snapshotRow, error) {
+	rows, err := query(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config FROM tracker_channel_selections c JOIN aggregate_tracker_sources s ON s.id=c.tracker_source_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=c.tracker_source_id WHERE c.aggregate_tracker_id=? ORDER BY c.tracker_source_id,c.channel_key`, trackerID)
 	if err != nil {
 		return nil, err
 	}
@@ -115,6 +121,7 @@ func (p *Preview) readSelections(ctx context.Context, trackerID int64) ([]snapsh
 		if origin != nil {
 			generation = *origin
 		}
+		r.InventoryStale = inventory == nil || evidence.Inventory != *inventory
 		r.State, r.Reason, err = evidence.Status(hash, inventory, generation, r.Payload)
 		if err != nil {
 			return nil, err

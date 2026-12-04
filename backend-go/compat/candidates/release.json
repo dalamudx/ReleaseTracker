@@ -1,0 +1,670 @@
+[
+  {
+    "aliases": [],
+    "bound": null,
+    "inventory": [],
+    "items": [],
+    "kind": "container",
+    "listed": [],
+    "logical": null,
+    "name": "empty-list",
+    "reason": "no_eligible_version",
+    "shown": null,
+    "state": "empty"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": true,
+        "registry_pushed_at": null,
+        "tag": "2.0-rc1",
+        "version": "2.0-rc1"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "stable",
+        "version": "stable"
+      }
+    ],
+    "items": [],
+    "kind": "container",
+    "listed": [
+      "1.0",
+      "stable",
+      "2.0-rc1"
+    ],
+    "logical": null,
+    "name": "list-without-probes",
+    "reason": "manifest_unconfirmed",
+    "shown": "1.0",
+    "state": "pending"
+  },
+  {
+    "aliases": [
+      "1.0",
+      "stable"
+    ],
+    "bound": "1.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": true,
+        "registry_pushed_at": null,
+        "tag": "2.0-rc1",
+        "version": "2.0-rc1"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag": "stable",
+        "version": "stable"
+      }
+    ],
+    "items": [
+      {
+        "aliases": [
+          "stable"
+        ],
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag_name": "1.0"
+      }
+    ],
+    "kind": "container",
+    "listed": null,
+    "logical": null,
+    "name": "alias-proof",
+    "reason": null,
+    "shown": "1.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "1.0",
+      "stable"
+    ],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": false,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": true,
+        "registry_pushed_at": null,
+        "tag": "2.0-rc1",
+        "version": "2.0-rc1"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag": "stable",
+        "version": "stable"
+      }
+    ],
+    "items": [
+      {
+        "candidate_confirmed": false,
+        "tag_name": "1.0"
+      }
+    ],
+    "kind": "container",
+    "listed": null,
+    "logical": null,
+    "name": "failed-lookup",
+    "reason": "manifest_unconfirmed",
+    "shown": "1.0",
+    "state": "pending"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": "1.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": true,
+        "registry_pushed_at": null,
+        "tag": "2.0-rc1",
+        "version": "2.0-rc1"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": "2025-01-02T00:00:00Z",
+        "tag": "stable",
+        "version": "stable"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tag_name": "1.0"
+      }
+    ],
+    "kind": "container",
+    "listed": null,
+    "logical": null,
+    "name": "moved-tag",
+    "reason": null,
+    "shown": "1.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "8.0",
+        "version": "8.0"
+      }
+    ],
+    "items": [],
+    "kind": "container",
+    "listed": [
+      "1.0",
+      "8.0"
+    ],
+    "logical": null,
+    "name": "keep-last-display-not-target",
+    "reason": "manifest_unconfirmed",
+    "shown": "1.0",
+    "state": "pending"
+  },
+  {
+    "aliases": [],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0.0",
+        "version": "1.0.0"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tag_name": "1.0.0"
+      }
+    ],
+    "kind": "container",
+    "listed": [
+      "1.0",
+      "1.0.0"
+    ],
+    "logical": null,
+    "name": "same-version-conflict",
+    "reason": "artifact_conflict",
+    "shown": null,
+    "state": "conflict"
+  },
+  {
+    "aliases": [
+      "9.0"
+    ],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": null,
+        "confirmed": false,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "9.0",
+        "version": "9.0"
+      }
+    ],
+    "items": [],
+    "kind": "container",
+    "listed": [
+      "1.0",
+      "9.0"
+    ],
+    "logical": null,
+    "name": "new-highest-unprobed",
+    "reason": "manifest_unconfirmed",
+    "shown": "9.0",
+    "state": "pending"
+  },
+  {
+    "aliases": [],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "latest",
+        "version": "latest"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tag_name": "latest"
+      }
+    ],
+    "kind": "container",
+    "listed": [
+      "latest"
+    ],
+    "logical": null,
+    "name": "unorderable",
+    "reason": "unorderable_version",
+    "shown": null,
+    "state": "empty"
+  },
+  {
+    "aliases": [],
+    "bound": null,
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "chart_version": null,
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "image-2",
+        "version": "image-2"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "chart_version": null,
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "svc-1",
+        "version": "svc-1"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "tag_name": "svc-1"
+      },
+      {
+        "commit_sha": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "tag_name": "image-2"
+      }
+    ],
+    "kind": "container",
+    "listed": [
+      "svc-1",
+      "image-2"
+    ],
+    "logical": null,
+    "name": "mixed-families",
+    "reason": "incomparable_versions",
+    "shown": null,
+    "state": "empty"
+  },
+  {
+    "aliases": [],
+    "bound": null,
+    "inventory": [],
+    "items": [],
+    "kind": "container",
+    "listed": [],
+    "logical": null,
+    "name": "removed-from-inventory",
+    "reason": "no_eligible_version",
+    "shown": null,
+    "state": "empty"
+  },
+  {
+    "aliases": [
+      "2.0.0"
+    ],
+    "bound": "2.0.0",
+    "inventory": [
+      {
+        "app_version": "9.0",
+        "artifact_digest": null,
+        "chart_version": "1.0.0",
+        "commit_sha": null,
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0.0",
+        "version": "9.0"
+      },
+      {
+        "app_version": "1.0",
+        "artifact_digest": "abc",
+        "chart_version": "2.0.0",
+        "commit_sha": "ABC",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "2.0.0",
+        "version": "1.0"
+      }
+    ],
+    "items": [
+      {
+        "app_version": "1.0",
+        "chart_version": "2.0.0",
+        "commit_sha": "ABC",
+        "tag_name": "2.0.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": "9.0",
+        "chart_version": "1.0.0",
+        "tag_name": "1.0.0",
+        "version": "9.0"
+      }
+    ],
+    "kind": "helm",
+    "listed": null,
+    "logical": null,
+    "name": "chart-ledger",
+    "reason": null,
+    "shown": "2.0.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": "1.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "abc",
+        "logical_version": "1.0.3",
+        "tag_name": "1.0"
+      }
+    ],
+    "kind": "gitlab",
+    "listed": null,
+    "logical": "1.0.3",
+    "name": "release-ledger",
+    "reason": null,
+    "shown": "1.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": "1.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "abc",
+        "tag_name": "1.0"
+      }
+    ],
+    "kind": "gitlab",
+    "listed": null,
+    "logical": "1.0.3",
+    "name": "same-artifact-display-label",
+    "reason": null,
+    "shown": "1.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "1.0"
+    ],
+    "bound": "1.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      }
+    ],
+    "items": [],
+    "kind": "gitlab",
+    "listed": null,
+    "logical": "1.0.3",
+    "name": "empty-release-page",
+    "reason": null,
+    "shown": "1.0",
+    "state": "ready"
+  },
+  {
+    "aliases": [
+      "2.0"
+    ],
+    "bound": "2.0",
+    "inventory": [
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": "abc",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "1.0",
+        "version": "1.0"
+      },
+      {
+        "app_version": null,
+        "artifact_digest": null,
+        "chart_version": null,
+        "commit_sha": "def",
+        "confirmed": true,
+        "listed": true,
+        "prerelease": false,
+        "registry_pushed_at": null,
+        "tag": "2.0",
+        "version": "2.0"
+      }
+    ],
+    "items": [
+      {
+        "commit_sha": "def",
+        "tag_name": "2.0"
+      }
+    ],
+    "kind": "gitlab",
+    "listed": null,
+    "logical": null,
+    "name": "new-release-page",
+    "reason": null,
+    "shown": "2.0",
+    "state": "ready"
+  }
+]

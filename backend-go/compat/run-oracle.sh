@@ -11,11 +11,12 @@ case ${1:-} in
     github) entry=backend-go/compat/github/oracle.py ;;
     registry) entry=backend-go/compat/registry/oracle.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
+    candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
     templates) entry=backend-go/compat/templates/oracle.py ;;
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|schedule|github|registry|providers|candidates|candidate-readback|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -41,7 +42,11 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
-elif [[ $1 == current-view || $1 == queue ]]; then
+elif [[ $1 == candidate-readback ]]; then
+    (cd backend-go && RT_CANDIDATE_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedCandidateLedger$' -count=1) >&2
+    mkdir "$work/data"
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" -v "$PWD/backend-go/compat/candidates/release.json:/expected.json:ro" "$image" python /oracle.py --verify-go
+elif [[ $1 == current-view || $1 == queue || $1 == candidates ]]; then
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
 elif [[ $1 == taskpage ]]; then

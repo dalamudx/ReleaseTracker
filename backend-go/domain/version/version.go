@@ -53,6 +53,8 @@ type Version struct {
 	post    string
 }
 
+func (v Version) Prerelease() bool { return len(v.pre) != 0 }
+
 // Parse follows the release's SemVer-first rule; an invalid numeric prerelease does not fall through to PEP 440.
 func Parse(s string) (Version, bool) {
 	s = strings.TrimSpace(s)

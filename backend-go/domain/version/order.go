@@ -145,6 +145,12 @@ func (c Candidate) before(b Candidate) bool {
 
 // Select returns an index, never a cross-family guess or an ambiguous source identity.
 func Select(cs []Candidate, pattern *regexp.Regexp, exact string) int {
+	i, _ := Rank(cs, pattern, exact)
+	return i
+}
+
+// Rank also distinguishes ambiguous artifacts from missing or incomparable ordering keys.
+func Rank(cs []Candidate, pattern *regexp.Regexp, exact string) (int, string) {
 	keys := make([]order, len(cs))
 	hasVersion := false
 	for i, c := range cs {
@@ -168,7 +174,7 @@ func Select(cs []Candidate, pattern *regexp.Regexp, exact string) int {
 			continue
 		}
 		if best >= 0 && k.family != keys[best].family {
-			return -1
+			return -1, "incomparable_versions"
 		}
 		cmp := 1
 		if best >= 0 {
@@ -198,7 +204,10 @@ func Select(cs []Candidate, pattern *regexp.Regexp, exact string) int {
 		}
 	}
 	if ambiguous {
-		return -1
+		return -1, "artifact_conflict"
 	}
-	return best
+	if best < 0 {
+		return -1, "unorderable_version"
+	}
+	return best, ""
 }
