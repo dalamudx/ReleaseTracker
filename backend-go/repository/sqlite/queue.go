@@ -18,9 +18,10 @@ import (
 
 // Queue is a writer for an existing, paired instance. The read-only service never constructs it.
 type Queue struct {
-	db  *sql.DB
-	now func() time.Time
-	key *fernet.Key
+	db        *sql.DB
+	now       func() time.Time
+	key       *fernet.Key
+	jwtSecret string
 }
 
 func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
@@ -31,7 +32,7 @@ func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
 			return nil, errFiles
 		}
 	}
-	key, _, err := readKey(filepath.Join(dir, "system-secrets.json"))
+	key, jwt, err := readKey(filepath.Join(dir, "system-secrets.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
 		db.Close()
 		return nil, e
 	}
-	return &Queue{db: db, now: time.Now, key: key}, nil
+	return &Queue{db: db, now: time.Now, key: key, jwtSecret: jwt}, nil
 }
 func (q *Queue) Close() error { return q.db.Close() }
 func (q *Queue) transaction(ctx context.Context, do func(*sql.Tx) error) error {

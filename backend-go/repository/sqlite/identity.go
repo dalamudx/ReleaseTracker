@@ -17,6 +17,16 @@ func (p *Preview) PasswordResetRequired(ctx context.Context) (bool, error) {
 	if err := p.checkFiles(); err != nil {
 		return false, err
 	}
+	return sessionQueries{p.db}.PasswordResetRequired(ctx)
+}
+
+type sessionQueries struct {
+	db interface {
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	}
+}
+
+func (p sessionQueries) PasswordResetRequired(ctx context.Context) (bool, error) {
 	var reset bool
 	err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings WHERE key='system.admin_password_reset_required')`).Scan(&reset)
 	return reset, err
@@ -44,6 +54,9 @@ func legacyTime(s string) (time.Time, string, error) {
 }
 
 func (p *Preview) Session(ctx context.Context, hash string) (*identity.Session, error) {
+	return sessionQueries{p.db}.Session(ctx, hash)
+}
+func (p sessionQueries) Session(ctx context.Context, hash string) (*identity.Session, error) {
 	var s identity.Session
 	var expires string
 	var admin sql.NullString

@@ -19,19 +19,8 @@ func sessionAccess(a identity.Access, admin, preview bool) gin.HandlerFunc {
 			c.AbortWithStatus(http.StatusMethodNotAllowed)
 			return
 		}
-		raw := c.GetHeader("Authorization")
-		scheme, token, _ := strings.Cut(raw, " ")
-		bearer := strings.EqualFold(scheme, "Bearer")
-		if !bearer {
-			token = sessionCookie(c.Request, "access")
-			if preview && token != "" && !validCSRF(c.Request) {
-				c.AbortWithStatusJSON(403, gin.H{"detail": "CSRF validation failed"})
-				return
-			}
-		}
-		if token == "" && !bearer {
-			c.Header("WWW-Authenticate", "Bearer")
-			c.AbortWithStatusJSON(401, gin.H{"detail": "Not authenticated"})
+		token, ok := sessionToken(c, preview)
+		if !ok {
 			return
 		}
 		u, err := a.Read(c.Request.Context(), token, admin)
@@ -53,4 +42,23 @@ func sessionAccess(a identity.Access, admin, preview bool) gin.HandlerFunc {
 	}
 }
 
+// Explicit bearer authentication never falls back to a browser cookie.
+func sessionToken(c *gin.Context, unsafe bool) (string, bool) {
+	raw := c.GetHeader("Authorization")
+	scheme, token, _ := strings.Cut(raw, " ")
+	bearer := strings.EqualFold(scheme, "Bearer")
+	if !bearer {
+		token = sessionCookie(c.Request, "access")
+		if token != "" && unsafe && !validCSRF(c.Request) {
+			c.AbortWithStatusJSON(403, gin.H{"detail": "CSRF validation failed"})
+			return "", false
+		}
+	}
+	if token == "" && !bearer {
+		c.Header("WWW-Authenticate", "Bearer")
+		c.AbortWithStatusJSON(401, gin.H{"detail": "Not authenticated"})
+		return "", false
+	}
+	return token, true
+}
 func Me(c *gin.Context) { c.JSON(http.StatusOK, c.MustGet("current_user")) }

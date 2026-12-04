@@ -198,6 +198,12 @@ async def main():
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         app = FastAPI()
+        from releasetracker.scheduler import ReleaseScheduler
+        from releasetracker.services.fetch_tasks import FetchTasks
+
+        scheduler = ReleaseScheduler(store)
+        scheduler.fetch_tasks = FetchTasks(store, scheduler)
+        app.state.scheduler = scheduler
         app.include_router(trackers.router)
         app.dependency_overrides[trackers.get_storage] = lambda: store
         app.state.system_key_manager = keys
@@ -294,12 +300,135 @@ async def main():
             )
             missing = await client.get("/api/trackers/missing/config")
             assert missing.status_code == 404
+            # These edits remove no source that has an executor binding. Keep that separate policy gate isolated.
+            edits = []
+            url = "/api/trackers"
+            name = "editable"
+            path = url + "/" + name
+            src = dict(
+                source_key="image",
+                source_type="container",
+                source_config=dict(registry="registry.invalid", image="nginx"),
+                release_channels=[
+                    dict(
+                        release_channel_key="stable",
+                        name="stable",
+                        include_pattern=r"^1\.",
+                    )
+                ],
+            )
+            body = dict(name=name, primary_changelog_source_key="image", sources=[src])
+            good = body | dict(
+                interval=62,
+                fetch_limit=3,
+                description="edited",
+                sources=[
+                    src
+                    | dict(
+                        release_channels=[
+                            dict(
+                                release_channel_key="stable",
+                                name="stable",
+                                include_pattern=r"^(?=2)2\.",
+                            )
+                        ]
+                    )
+                ],
+            )
+            bad = body | dict(
+                sources=[
+                    src
+                    | dict(
+                        release_channels=[
+                            dict(
+                                release_channel_key="stable",
+                                name="stable",
+                                exclude_pattern="[",
+                            )
+                        ]
+                    )
+                ]
+            )
+            for label, method, endpoint, data, code in [
+                ("create", "POST", url, body, 200),
+                ("duplicate", "POST", url, body, 400),
+                ("edit-rules", "PUT", path, good, 200),
+                ("rename", "PUT", path, body | {"name": "different"}, 400),
+                ("config", "GET", path + "/config", None, 200),
+                # Released 1.1.19 saves this; Go intentionally rejects it before mutation.
+                ("invalid-pattern", "PUT", path, bad, 200),
+                ("delete-unbound", "DELETE", path, None, 200),
+                ("deleted", "GET", path, None, 404),
+            ]:
+                response = (
+                    await client.request(method, endpoint, json=data)
+                    if data is not None
+                    else await client.request(method, endpoint)
+                )
+                assert response.status_code == code, (
+                    label,
+                    response.status_code,
+                    response.text,
+                )
+                edits.append(
+                    dict(
+                        label=label,
+                        method=method,
+                        path=endpoint,
+                        input=data,
+                        code=code,
+                        body=response.json(),
+                    )
+                )
+            first, edited, after = edits[0]["body"], edits[2]["body"], edits[4]["body"]
+            assert (
+                first["sources"][0]["id"] == edited["sources"][0]["id"]
+                and after == edited
+                and after["fetch_limit"] == 3
+                and after["sources"][0]["release_channels"][0]["include_pattern"]
+                == r"^(?=2)2\."
+            )
+            checks = []
+            for i, (name, mode) in enumerate(
+                [
+                    ("Alpha", "bearer"),
+                    ("Alpha", "bearer"),
+                    ("missing", "bearer"),
+                    ("版本跟踪", "bearer"),
+                    ("Alpha", "no-csrf"),
+                    ("Alpha", "running"),
+                    ("Alpha", "revoked"),
+                ]
+            ):
+                if mode == "running":
+                    assert (await store.tasks.claim("fetch"))["kind"] == "fetch"
+                if mode == "revoked":
+                    await db.execute("DELETE FROM sessions")
+                    await db.commit()
+                path = "/api/trackers/" + name + "/check"
+                req = client.build_request("POST", path)
+                if mode == "no-csrf":
+                    del req.headers["authorization"]
+                    req.headers["cookie"] = "releasetracker-access=" + pair.access_token
+                res = await client.send(req)
+                checks.append(
+                    dict(name=name, mode=mode, code=res.status_code, body=res.json())
+                )
+                assert res.status_code == [202, 202, 400, 400, 403, 202, 401][i]
+            assert (
+                checks[0]["body"]["task_id"]
+                == checks[1]["body"]["task_id"]
+                == checks[5]["body"]["task_id"]
+                and checks[5]["body"]["status"] == "running"
+            )
         (root / "admin.json").write_text(
             json.dumps(
                 dict(
                     cases=cases,
                     details=details,
                     history=history,
+                    checks=checks,
+                    edits=edits,
                     diagnostics=diagnostics,
                     missing=missing.json(),
                 )

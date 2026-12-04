@@ -23,6 +23,7 @@ type FetchRequest struct {
 	MaxRetries            *int
 }
 
+var errFetchNotFound = errors.New("Tracker not found")
 var errFetchDisabled = errors.New("Tracker is disabled")
 var errFetchSources = errors.New("Tracker source is missing or disabled")
 
@@ -37,7 +38,7 @@ func buildFetch(ctx context.Context, tx *sql.Tx, r FetchRequest) (EnqueueRequest
 	}
 	id, ids, hash, err := fetchScope(ctx, tx, r.Tracker, r.SourceIDs)
 	if errors.Is(err, sql.ErrNoRows) {
-		return in, errors.New("Tracker not found")
+		return in, errFetchNotFound
 	}
 	if err != nil {
 		return in, err
