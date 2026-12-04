@@ -156,6 +156,11 @@ func TestScopedContainerPublication(t *testing.T) {
 	observe(12, 37, "1.0")
 	publish(map[int64]int64{12: 37}, true)
 	eqQuery(t, q, "b,c", `SELECT group_concat(json_extract(j.value,'$.service')) FROM executor_desired_state d,json_each(d.desired_target,'$.binding_targets') j WHERE d.executor_id=1`)
+	// A's only evidence is now a historical observation, not an initialized selection.
+	execQueue(t, q, `INSERT INTO source_release_observations(tracker_source_id,source_release_key,name,tag_name,version,url,prerelease,observed_at,created_at,updated_at) VALUES(90,'9.0','9.0','9.0','9.0','',0,'now','now','now')`)
+	publish(map[int64]int64{12: 37}, true)
+	eqQuery(t, q, "0", `SELECT count(*) FROM source_inventory_scans WHERE tracker_source_id=90`)
+	eqQuery(t, q, "b,c", `SELECT group_concat(json_extract(j.value,'$.service')) FROM executor_desired_state d,json_each(d.desired_target,'$.binding_targets') j WHERE d.executor_id=1`)
 	observe(90, 38, "3.0")
 	publish(map[int64]int64{90: 38}, true)
 	eqQuery(t, q, digest(90, "3.0"), `SELECT json_extract(desired_target,'$.binding_targets[0].digest') FROM executor_desired_state WHERE executor_id=1 AND json_extract(desired_target,'$.binding_targets[0].tracker_source_id')=90`)

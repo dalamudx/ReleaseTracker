@@ -23,6 +23,7 @@ type Candidate struct {
 	RegistryPushed   *time.Time `json:"registry_pushed_at"`
 	RegistryCreated  *time.Time `json:"registry_created_at"`
 	RegistryModified *time.Time `json:"registry_modified_at"`
+	FirstObserved    *string    `json:"first_observed_at,omitempty"`
 	Created          string     `json:"created_at"`
 }
 

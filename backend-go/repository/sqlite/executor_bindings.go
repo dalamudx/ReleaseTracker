@@ -77,20 +77,9 @@ func executorBindings(ctx context.Context, tx *sql.Tx, executor int64) ([]execut
 		if b.kind != requiredKind {
 			return nil, errors.New("invalid_executor_source_type")
 		}
-		p, handled, err := boundSelection(ctx, tx, b.source, b.channel)
+		p, _, err := boundSelection(ctx, tx, b.source, b.channel)
 		if err != nil {
 			return nil, err
-		}
-		if !handled {
-			// A new source with no evidence cannot borrow another source's aggregate image.
-			var history bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM source_release_history WHERE tracker_source_id=?) OR EXISTS(SELECT 1 FROM source_release_observations WHERE tracker_source_id=?)`, b.source, b.source).Scan(&history); err != nil {
-				return nil, err
-			}
-			if !history {
-				continue
-			}
-			return nil, errInventoryBackfill
 		}
 		if p != nil {
 			b.target, err = b.selectedTarget(p)

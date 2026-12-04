@@ -54,7 +54,7 @@ elif [[ $1 == source-history || $1 == tracker-history ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == source-history ]]; then
-        (cd backend-go && RT_SOURCE_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSourceHistory$' -count=1)
+        (cd backend-go && RT_SOURCE_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(SourceHistory|InventoryBootstrap)$' -count=1)
     else
         (cd backend-go && RT_TRACKER_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTrackerHistory$' -count=1) >&2
     fi

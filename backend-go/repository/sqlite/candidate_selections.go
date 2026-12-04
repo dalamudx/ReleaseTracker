@@ -12,14 +12,25 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/version"
 )
 
-// Re-evaluate one initialized source. Uninitialized legacy sources need a history bootstrap first.
+// Refresh only the source selected by the caller, within its publication transaction.
 func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64, selectedAt string) error {
 	var parent, rank int64
 	var name, key, kind, raw, stamp, origin string
 	var cred *string
-	err := tx.QueryRowContext(ctx, `SELECT a.id,a.name,s.source_key,s.source_type,s.source_rank,s.credential_name,s.source_config,i.updated_at,i.origin FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id JOIN source_inventory_scans i ON i.tracker_source_id=s.id WHERE s.id=? AND a.enabled=1 AND s.enabled=1`, id).Scan(&parent, &name, &key, &kind, &rank, &cred, &raw, &stamp, &origin)
+	err := tx.QueryRowContext(ctx, `SELECT a.id,a.name,s.source_key,s.source_type,s.source_rank,s.credential_name,s.source_config,coalesce(i.updated_at,''),coalesce(i.origin,'') FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id LEFT JOIN source_inventory_scans i ON i.tracker_source_id=s.id WHERE s.id=? AND a.enabled=1 AND s.enabled=1`, id).Scan(&parent, &name, &key, &kind, &rank, &cred, &raw, &stamp, &origin)
 	if err != nil {
 		return err
+	}
+	if origin == "" {
+		if err := bootstrapInventory(ctx, tx, id, kind, selectedAt); err != nil {
+			return err
+		}
+		origin, stamp = "bootstrap", selectedAt
+	}
+	if origin == "bootstrap" && kind == "container" {
+		if err := confirmBootstrapPointers(ctx, tx, id); err != nil {
+			return err
+		}
 	}
 	hash, err := sourceHash(id, parent, rank, key, kind, true, cred, raw)
 	if err != nil {

@@ -12,6 +12,7 @@ import subprocess
 from releasetracker.models import AggregateTracker, Credential, Release, TrackerSource
 from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage import sqlite_selection
 from releasetracker.storage.sqlite import SQLiteStorage
 
 TABLES = (
@@ -20,6 +21,114 @@ TABLES = (
     "source_release_run_observations",
     "source_release_alias_run_observations",
 )
+
+
+async def record_bootstrap(root, store, tracker):
+    db = await store._get_connection()
+    source = next(s for s in tracker.sources if s.source_type == "container")
+    # A valid pre-inventory installation can also have observations but no audit rows.
+    extra = await store.create_aggregate_tracker(
+        AggregateTracker(
+            name="observation-only",
+            sources=[
+                TrackerSource(
+                    source_key="image",
+                    source_type="container",
+                    source_config={"image": "nginx", "registry": "registry.invalid"},
+                ),
+                TrackerSource(
+                    source_key="empty",
+                    source_type="github",
+                    source_config={"repo": "org/empty"},
+                ),
+            ],
+        )
+    )
+    await db.execute(
+        "INSERT INTO source_release_observations(tracker_source_id,source_release_key,name,tag_name,version,url,prerelease,commit_sha,observed_at,created_at,updated_at) VALUES(?,'9.0','9.0','9.0','9.0','',0,?,'2026-01-01','2026-01-01','2026-01-01')",
+        (extra.sources[0].id, "sha256:" + "9" * 64),
+    )
+    for table in (
+        "tracker_channel_selections",
+        "source_inventory_scans",
+        "source_current_candidates",
+    ):
+        await db.execute("DELETE FROM " + table)
+    await db.commit()
+    out = root / "bootstrap"
+    out.mkdir()
+    shutil.copyfile(system_secrets_path(), out / "system-secrets.json")
+    await db.execute("VACUUM INTO ?", (str(out / "releases.db"),))
+    phases = []
+    for phase in ("initial", "recheck"):
+        if phase == "recheck":
+            # Remove all pointer evidence from the bootstrap container, without a new upstream scan.
+            await db.execute(
+                "DELETE FROM source_release_alias_run_observations WHERE source_release_alias_id IN (SELECT id FROM source_release_aliases WHERE tracker_source_id=?)",
+                (source.id,),
+            )
+            await db.execute(
+                "DELETE FROM source_release_aliases WHERE tracker_source_id=?",
+                (source.id,),
+            )
+        result = []
+        for tr in (tracker, extra):
+            await sqlite_selection.refresh_selections(store, tr)
+            for s in tr.sources:
+                candidates = []
+                for tag, listed, confirmed, payload in await (
+                    await db.execute(
+                        "SELECT tag_name,listed,confirmed,payload FROM source_current_candidates WHERE tracker_source_id=? ORDER BY tag_name",
+                        (s.id,),
+                    )
+                ).fetchall():
+                    p = json.loads(payload)
+                    candidates.append(
+                        dict(
+                            tag=tag,
+                            listed=bool(listed),
+                            confirmed=bool(confirmed),
+                            **{
+                                k: p.get(k)
+                                for k in (
+                                    "version",
+                                    "app_version",
+                                    "chart_version",
+                                    "artifact_digest",
+                                    "commit_sha",
+                                    "registry_pushed_at",
+                                    "prerelease",
+                                )
+                            },
+                        )
+                    )
+                row = await (
+                    await db.execute(
+                        "SELECT state,reason,revision,release_payload FROM tracker_channel_selections WHERE tracker_source_id=?",
+                        (s.id,),
+                    )
+                ).fetchone()
+                p = json.loads(row[3]) if row[3] else {}
+                target, handled = await sqlite_selection.bound_selection(
+                    store, s, "stable"
+                )
+                assert handled
+                result.append(
+                    dict(
+                        source=s.id,
+                        kind=s.source_type,
+                        inventory=candidates,
+                        state=row[0],
+                        reason=row[1],
+                        revision=row[2],
+                        shown=p.get("tag_name"),
+                        bound=target.artifact_digest if target else None,
+                    )
+                )
+        phases.append(result)
+    (root / "bootstrap.json").write_text(
+        json.dumps({"container": source.id, "phases": phases})
+    )
 
 
 async def run():
@@ -214,6 +323,7 @@ async def run():
             )
         assert steps[-2]["ids"] == {} and steps[-1]["ids"]
         (root / "steps.json").write_text(json.dumps(steps))
+        await record_bootstrap(root, store, tracker)
         print(f"{len(steps)} released source history transactions")
     finally:
         await store.close()
