@@ -79,13 +79,21 @@ const owned = `id=? AND owner=? AND state='running' AND lease_until>?`
 func (q *Queue) StartAttempt(ctx context.Context, c Claim) (int, error) {
 	var n int
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		now := epoch(q.now())
-		e := tx.QueryRowContext(ctx, `UPDATE tasks SET attempts=attempts+1,updated_at=? WHERE `+owned+` AND attempts<=max_retries AND NOT EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.owner=tasks.owner) RETURNING attempts`, now, c.ID, c.Owner, now).Scan(&n)
+		at := q.now()
+		now := epoch(at)
+		var webhook bool
+		e := tx.QueryRowContext(ctx, `UPDATE tasks SET attempts=attempts+1,updated_at=? WHERE `+owned+` AND attempts<=max_retries AND NOT EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.owner=tasks.owner) RETURNING attempts,kind='fetch' AND coalesce(json_extract(payload,'$.trigger_mode'),'')='webhook'`, now, c.ID, c.Owner, now).Scan(&n, &webhook)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
 		if e != nil {
 			return e
+		}
+		// The receipt check and the durable attempt marker must serialize with hook deletion.
+		if webhook {
+			if _, e = ownedFetch(ctx, tx, c, at); e != nil {
+				return e
+			}
 		}
 		_, e = tx.ExecContext(ctx, `INSERT INTO task_attempts(task_id,attempt,owner,started_at,state) VALUES(?,?,?,?,'running')`, c.ID, n, c.Owner, now)
 		return e

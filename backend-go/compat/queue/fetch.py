@@ -34,7 +34,7 @@ async def started_fetch(root, store, db):
     service = FetchTasks(store, sched)
     dispatcher = RepositoryWebhookScheduler(store, None, None)
     dispatcher.fetch_tasks = service
-    for label in ("upstream-503", "delete-in-flight"):
+    for label in ("upstream-503", "delete-in-flight", "disable-in-flight"):
         t = await store.create_aggregate_tracker(
             AggregateTracker(
                 name=label,
@@ -88,7 +88,18 @@ async def started_fetch(root, store, db):
                         )
                     ).fetchone()
                 )[0] == 1
-                await store.webhooks.delete(h["id"])
+                if label == "delete-in-flight":
+                    await store.webhooks.delete(h["id"])
+                else:
+                    await store.webhooks.save(
+                        RepositoryWebhookInput(
+                            tracker_source_id=sid,
+                            provider="github",
+                            enabled=False,
+                            secret="synthetic-during-fetch",
+                        ),
+                        h["id"],
+                    )
                 dest = root / label
                 dest.mkdir()
                 await db.execute("VACUUM INTO ?", (str(dest / "releases.db"),))
@@ -125,10 +136,15 @@ async def started_fetch(root, store, db):
             assert not await store.get_tracker_current_releases(t.id)
             await store.webhooks.delete(h["id"])
         else:
-            assert not await service.requests(c) and saved["state"] == "succeeded"
+            assert saved["state"] == "succeeded"
+            assert bool(await service.requests(c)) == (label == "disable-in-flight")
             rows = await store.get_tracker_current_releases(t.id)
             assert [r.tag_name for r in rows] == ["v2.0"]
             assert len(calls) == 2
+            if label == "disable-in-flight":
+                await store.webhooks.delete(
+                    h["id"]
+                )  # Isolate the subsequent HTTP receipt suite.
         print(
             f"released {label}: {saved['state']}, {len(calls)} mock upstream requests, {saved['attempts']} attempt"
         )
@@ -601,6 +617,10 @@ async def run():
         assert combined["payload"]["tracker_name"] == "two-hooks" and combined[
             "payload"
         ]["source_ids"] == sorted(s.id for s in multi.sources)
+        both = root / "pair-active"
+        both.mkdir()
+        await db.execute("VACUUM INTO ?", (str(both / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), both / "system-secrets.json")
         await store.webhooks.save(
             RepositoryWebhookInput(
                 tracker_source_id=multi.sources[0].id,

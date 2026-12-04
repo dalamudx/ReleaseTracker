@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,7 +15,7 @@ func TestReleasedFetchReceipts(t *testing.T) {
 	if base == "" {
 		t.Skip("requires released receipt snapshots")
 	}
-	for _, name := range []string{"hook-active", "hook-disabled", "hook-deleted", "pair-disabled", "pair-deleted"} {
+	for _, name := range []string{"hook-active", "hook-disabled", "hook-deleted", "pair-active", "pair-disabled", "pair-deleted"} {
 		t.Run(name, func(t *testing.T) {
 			ctx := t.Context()
 			q, e := OpenQueue(ctx, filepath.Join(base, name))
@@ -25,7 +26,7 @@ func TestReleasedFetchReceipts(t *testing.T) {
 			var c Claim
 			var stamp float64
 			tracker := "hook-check"
-			if name == "pair-deleted" || name == "pair-disabled" {
+			if name == "pair-active" || name == "pair-deleted" || name == "pair-disabled" {
 				tracker = "two-hooks"
 			}
 			if e = q.db.QueryRow(`SELECT id,owner,updated_at FROM tasks WHERE kind='fetch' AND target_label=? AND state='running'`, tracker).Scan(&c.ID, &c.Owner, &stamp); e != nil {
@@ -35,6 +36,61 @@ func TestReleasedFetchReceipts(t *testing.T) {
 			d, e := q.PrepareFetch(ctx, c)
 			if e != nil {
 				t.Fatal(e)
+			}
+			if name == "pair-active" {
+				if d != nil {
+					t.Fatal(d)
+				}
+				var a, b int64
+				if e = q.db.QueryRow(`SELECT min(id),max(id) FROM aggregate_tracker_sources WHERE aggregate_tracker_id=(SELECT id FROM aggregate_trackers WHERE name='two-hooks')`).Scan(&a, &b); e != nil {
+					t.Fatal(e)
+				}
+				// Both orderings use the same admitted snapshot and the same administrator action.
+				revoke := func(v *Queue) { execQueue(t, v, `DELETE FROM repository_webhooks WHERE tracker_source_id=?`, a) }
+				v, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, filepath.Join(base, name)))
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer v.Close()
+				v.now = q.now
+				revoke(v)
+				if n, e := v.StartAttempt(ctx, c); n != 0 || !errors.Is(e, errFetchChanged) {
+					t.Fatal(n, e)
+				}
+				if n, e := q.StartAttempt(ctx, c); n != 1 || e != nil {
+					t.Fatal(n, e)
+				}
+				ra, e := q.beginSourceRun(ctx, c, a)
+				if e != nil {
+					t.Fatal(e)
+				}
+				revoke(q)
+				if e = q.saveSourceFetch(ctx, ra, sourceFetchResult{}); e != nil {
+					t.Fatal(e)
+				}
+				rb, e := q.beginSourceRun(ctx, c, b)
+				if e != nil {
+					t.Fatal(e)
+				}
+				if e = q.failSourceFetch(ctx, rb); e != nil {
+					t.Fatal(e)
+				}
+				if ok, e := q.publishFetch(ctx, c, []sourceRun{ra, rb}); e != nil || ok {
+					t.Fatal("partial check published", ok, e)
+				}
+				execQueue(t, q, `UPDATE aggregate_tracker_sources SET enabled=0 WHERE id=?`, a)
+				if ok, e := q.publishFetch(ctx, c, []sourceRun{ra, rb}); !errors.Is(e, errFetchChanged) || ok {
+					t.Fatal(ok, e)
+				}
+				code := "configuration_changed"
+				if ok, e := q.Finish(ctx, c, Completion{State: "superseded", Code: &code}); !ok || e != nil {
+					t.Fatal(ok, e)
+				}
+				if id, e := q.DispatchWebhookFetch(ctx, q.now()); id != 0 || e != nil {
+					t.Fatal(id, e)
+				}
+				eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE target_label='two-hooks'`)
+				return
 			}
 			if name == "hook-active" {
 				if d != nil {
@@ -49,7 +105,7 @@ func TestReleasedFetchReceipts(t *testing.T) {
 					t.Fatal(e)
 				}
 				if name == "pair-deleted" {
-					for _, which := range []string{"disabled", "generation", "identity", "receipt", "attempt"} {
+					for _, which := range []string{"disabled", "generation", "identity", "receipt"} {
 						t.Run(which, func(t *testing.T) {
 							tmp := t.TempDir()
 							execQueue(t, q, `VACUUM INTO ?`, filepath.Join(tmp, "releases.db"))
@@ -75,10 +131,6 @@ func TestReleasedFetchReceipts(t *testing.T) {
 								execQueue(t, v, `UPDATE aggregate_tracker_sources SET source_config='{"repo":"different/repo"}' WHERE id=?`, b)
 							case "receipt":
 								execQueue(t, v, `UPDATE source_refresh_requests SET state='ignored' WHERE id=?`, receipt)
-							case "attempt":
-								if n, e := v.StartAttempt(ctx, c); e != nil || n != 1 {
-									t.Fatal(n, e)
-								}
 							}
 							if ok, e := v.Finish(ctx, c, *d); e != nil || !ok {
 								t.Fatal(ok, e)
@@ -90,6 +142,12 @@ func TestReleasedFetchReceipts(t *testing.T) {
 						})
 					}
 				}
+				// Even a successful earlier preview would not authorize starting with a revoked receipt.
+				if n, e := q.StartAttempt(ctx, c); n != 0 || !errors.Is(e, errFetchChanged) {
+					t.Fatal(n, e)
+				}
+				eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, c.ID)
+				eqQuery(t, q, "0", `SELECT count(*) FROM task_attempts WHERE task_id=?`, c.ID)
 				// A failed replacement must not settle the old task or lose the surviving receipt.
 				execQueue(t, q, `CREATE TRIGGER break_relink BEFORE UPDATE OF task_id ON source_refresh_requests BEGIN SELECT raise(ABORT,'test'); END`)
 				if ok, e := q.Finish(ctx, c, *d); ok || e == nil {

@@ -9,6 +9,7 @@ import (
 )
 
 type fetchStub struct {
+	startErr                             error
 	prep                                 *task.Completion
 	attempt, started, prepared, finished int
 	end                                  task.Completion
@@ -20,12 +21,22 @@ func (s *fetchStub) PrepareFetch(context.Context, task.Claim) (*task.Completion,
 }
 func (s *fetchStub) StartAttempt(context.Context, task.Claim) (int, error) {
 	s.started++
-	return s.attempt, nil
+	return s.attempt, s.startErr
 }
 func (s *fetchStub) Finish(_ context.Context, _ task.Claim, end task.Completion) (bool, error) {
 	s.finished++
 	s.end = end
 	return true, nil
+}
+func TestFetchRevokedBetweenPrepareAndStart(t *testing.T) {
+	s := &fetchStub{startErr: task.ErrFetchChanged}
+	e := FetchHandler(s, func(context.Context, task.Claim) (FetchOutcome, error) {
+		t.Fatal("unauthorized upstream request")
+		return FetchOutcome{}, nil
+	})(t.Context(), task.Claim{Kind: "fetch"})
+	if e != nil || s.started != 1 || s.finished != 1 || s.end.State != "superseded" || s.end.Code == nil || *s.end.Code != "configuration_changed" {
+		t.Fatal(s, e)
+	}
 }
 func TestFetchWorker(t *testing.T) {
 	c := task.Claim{Kind: "fetch", MaxRetries: 1, Result: []byte(`{"previous":true}`)}

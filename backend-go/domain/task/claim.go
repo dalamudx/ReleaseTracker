@@ -3,8 +3,11 @@ package task
 
 import (
 	"encoding/json"
+	"errors"
 	"time"
 )
+
+var ErrFetchChanged = errors.New("configuration_changed")
 
 type Claim struct {
 	ID                       int64

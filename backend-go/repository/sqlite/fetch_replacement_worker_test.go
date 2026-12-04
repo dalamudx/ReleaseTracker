@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,32 +20,137 @@ import (
 	"time"
 )
 
+func cloneFetchSnapshot(t *testing.T, q *Queue, dir string) string {
+	t.Helper()
+	tmp := t.TempDir()
+	execQueue(t, q, `VACUUM INTO ?`, filepath.Join(tmp, "releases.db"))
+	key, e := os.ReadFile(filepath.Join(dir, "system-secrets.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(tmp, "system-secrets.json"), key, 0600); e != nil {
+		t.Fatal(e)
+	}
+	return tmp
+}
 func TestReleasedFetchStarted(t *testing.T) {
 	base := os.Getenv("RT_FETCH_DB")
 	if base == "" {
 		t.Skip("requires released in-flight fetch")
 	}
-	ctx := t.Context()
-	q, e := OpenQueue(ctx, filepath.Join(base, "delete-in-flight"))
-	if e != nil {
-		t.Fatal(e)
+	for _, label := range []string{"delete-in-flight", "disable-in-flight"} {
+		t.Run(label, func(t *testing.T) {
+			ctx := t.Context()
+			q, e := OpenQueue(ctx, filepath.Join(base, label))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer q.Close()
+			var r sourceRun
+			var lease float64
+			var parent int64
+			e = q.db.QueryRow(`SELECT t.id,t.owner,t.lease_until,f.id,s.id,a.id FROM tasks t JOIN aggregate_trackers a ON a.name=t.target_label JOIN aggregate_tracker_sources s ON s.aggregate_tracker_id=a.id JOIN source_fetch_runs f ON f.tracker_source_id=s.id WHERE t.state='running' AND a.name=? AND f.status='running'`, label).Scan(&r.claim.ID, &r.claim.Owner, &lease, &r.id, &r.source, &parent)
+			if e != nil {
+				t.Fatal(e)
+			}
+			r.claim.Kind = "fetch"
+			clock := time.Unix(int64(lease)-1, 0)
+			q.now = func() time.Time { return clock }
+			eqQuery(t, q, "0", `SELECT count(*) FROM repository_webhooks WHERE tracker_source_id=? AND enabled`, r.source)
+			dir := filepath.Join(base, label)
+			t.Run("retry_requires_new_admission", func(t *testing.T) {
+				copy, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, dir))
+				if e != nil {
+					t.Fatal(e)
+				}
+				defer copy.Close()
+				copy.now = q.now
+				if e = copy.failSourceFetch(ctx, r); e != nil {
+					t.Fatal(e)
+				}
+				if ok, e := copy.Finish(ctx, r.claim, Completion{State: "retry_wait"}); !ok || e != nil {
+					t.Fatal(ok, e)
+				}
+				execQueue(t, copy, `UPDATE tasks SET due_at=? WHERE id<>? AND state IN ('queued','retry_wait')`, epoch(clock.Add(time.Hour)), r.claim.ID)
+				retry := take(t, copy, "fetch", 1, r.claim.ID)
+				if retry.Owner == r.claim.Owner {
+					t.Fatal("owner was reused")
+				}
+				d, e := copy.PrepareFetch(ctx, *retry)
+				if e != nil || d == nil || d.State != "superseded" {
+					t.Fatal(d, e)
+				}
+				if n, e := copy.StartAttempt(ctx, *retry); n != 0 || !errors.Is(e, errFetchChanged) {
+					t.Fatal(n, e)
+				}
+				eqQuery(t, copy, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, r.claim.ID)
+			})
+			item := selection.Candidate{Kind: "github", Tracker: label, Release: discovery.Release{Tag: "v2.0", Version: "v2.0", Name: "v2.0", URL: "https://github.com/org/" + label + "/releases/v2.0", Commit: point("1234")}}
+			if e = q.saveSourceFetch(ctx, r, sourceFetchResult{Items: []selection.Candidate{item}, Observed: []selection.Candidate{item}, Filtered: 1}); e != nil {
+				t.Fatal(e)
+			}
+			eqQuery(t, q, "success", `SELECT status FROM source_fetch_runs WHERE id=?`, r.id)
+			e = q.transaction(ctx, func(tx *sql.Tx) error {
+				var h int64
+				if e := tx.QueryRowContext(ctx, `SELECT id FROM source_release_history WHERE tracker_source_id=? AND commit_sha=?`, r.source, *item.Commit).Scan(&h); e != nil {
+					return e
+				}
+				_, _, e := upsertTrackerHistory(ctx, tx, parent, item, h, nil, fetchStamp(clock))
+				return e
+			})
+			if e != nil {
+				t.Fatal(e)
+			}
+			runs := []sourceRun{r}
+			if ok, e := q.publishFetch(ctx, r.claim, nil); ok || e == nil {
+				t.Fatal("missing run", ok, e)
+			}
+			execQueue(t, q, `UPDATE aggregate_trackers SET enabled=0 WHERE id=?`, parent)
+			if ok, e := q.publishFetch(ctx, r.claim, runs); ok || !errors.Is(e, errFetchChanged) {
+				t.Fatal("disabled tracker", ok, e)
+			}
+			execQueue(t, q, `UPDATE aggregate_trackers SET enabled=1 WHERE id=?`, parent)
+			calls := 0
+			q.now = func() time.Time {
+				calls++
+				if calls == 1 {
+					return clock
+				}
+				return clock.Add(time.Minute)
+			}
+			if ok, e := q.publishFetch(ctx, r.claim, runs); ok || !errors.Is(e, errFetchLease) {
+				t.Fatal("lease expired at commit", ok, e)
+			}
+			eqQuery(t, q, "0", `SELECT count(*) FROM tracker_current_releases WHERE aggregate_tracker_id=?`, parent)
+			q.now = func() time.Time { return clock }
+			if ok, e := q.publishFetch(ctx, r.claim, runs); !ok || e != nil {
+				t.Fatal(ok, e)
+			}
+			eqQuery(t, q, "v2.0", `SELECT tag_name FROM tracker_current_releases WHERE aggregate_tracker_id=?`, parent)
+			preview, e := OpenPreview(ctx, cloneFetchSnapshot(t, q, dir))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer preview.Close()
+			view, e := preview.Current(ctx, label, nil)
+			if e != nil {
+				t.Fatal(e)
+			}
+			latest, ok := view["latest_release"].(fields)
+			if !ok || latest["tag_name"] != "v2.0" {
+				t.Fatalf("published release not visible: %v", view)
+			}
+			result, _ := json.Marshal(fields{"source_fetch_run_ids": map[int64]int64{r.source: r.id}, "latest_version": "v2.0"})
+			if ok, e := q.Finish(ctx, r.claim, Completion{State: "succeeded", Result: result}); !ok || e != nil {
+				t.Fatal(ok, e)
+			}
+			eqQuery(t, q, "succeeded", `SELECT state FROM task_attempts WHERE task_id=? AND owner=?`, r.claim.ID, r.claim.Owner)
+			if label == "delete-in-flight" {
+				eqQuery(t, q, "0", `SELECT count(*) FROM source_refresh_requests WHERE task_id=?`, r.claim.ID)
+			}
+			eqQuery(t, q, "0", `SELECT count(*) FROM tasks WHERE kind='deploy'`)
+		})
 	}
-	defer q.Close()
-	var r sourceRun
-	var lease float64
-	e = q.db.QueryRow(`SELECT t.id,t.owner,t.lease_until,f.id,s.id FROM tasks t JOIN aggregate_trackers a ON a.name=t.target_label JOIN aggregate_tracker_sources s ON s.aggregate_tracker_id=a.id JOIN source_fetch_runs f ON f.tracker_source_id=s.id WHERE t.state='running' AND a.name='delete-in-flight' AND f.status='running'`).Scan(&r.claim.ID, &r.claim.Owner, &lease, &r.id, &r.source)
-	if e != nil {
-		t.Fatal(e)
-	}
-	q.now = func() time.Time { return time.Unix(int64(lease)-1, 0) }
-	eqQuery(t, q, "0", `SELECT count(*) FROM source_refresh_requests WHERE task_id=?`, r.claim.ID)
-	item := selection.Candidate{Kind: "github", Tracker: "delete-in-flight", Release: discovery.Release{Tag: "v2.0", Version: "v2.0", Name: "v2.0", Commit: point("1234")}}
-	if e = q.saveSourceFetch(ctx, r, sourceFetchResult{Items: []selection.Candidate{item}, Observed: []selection.Candidate{item}, Filtered: 1}); !errors.Is(e, errFetchChanged) {
-		t.Fatal(e)
-	}
-	eqQuery(t, q, "0", `SELECT count(*) FROM source_release_history WHERE tracker_source_id=?`, r.source)
-	eqQuery(t, q, "0", `SELECT count(*) FROM tracker_current_releases WHERE aggregate_tracker_id=(SELECT aggregate_tracker_id FROM aggregate_tracker_sources WHERE id=?)`, r.source)
-	eqQuery(t, q, "0", `SELECT count(*) FROM tasks WHERE kind='deploy'`)
 }
 
 // Drive the rebuilt task through the real GitHub adapter without a live network or a deployment worker.

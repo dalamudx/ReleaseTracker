@@ -44,6 +44,11 @@ func FetchHandler(store FetchStore, execute func(context.Context, task.Claim) (F
 				end = *d
 			} else {
 				n, e := store.StartAttempt(ctx, c)
+				if errors.Is(e, task.ErrFetchChanged) {
+					code := task.ErrFetchChanged.Error()
+					_, e = store.Finish(ctx, c, task.Completion{State: "superseded", Code: &code, Result: c.Result})
+					return e
+				}
 				if e != nil || n == 0 {
 					return e
 				}

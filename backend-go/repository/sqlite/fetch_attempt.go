@@ -9,15 +9,17 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
 )
 
 var errFetchLease = errors.New("fetch_lease_lost")
-var errFetchChanged = errors.New("configuration_changed")
+var errFetchChanged = task.ErrFetchChanged
 
 // Trust the persisted payload, never a caller-supplied source list or retry count.
 func ownedFetch(ctx context.Context, tx *sql.Tx, c Claim, now time.Time) (fetchPayload, error) {
 	var raw []byte
-	err := tx.QueryRowContext(ctx, `SELECT payload FROM tasks WHERE kind='fetch' AND `+owned, c.ID, c.Owner, epoch(now)).Scan(&raw)
+	var started bool
+	err := tx.QueryRowContext(ctx, `SELECT payload,EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.owner=tasks.owner AND a.state='running' AND a.finished_at IS NULL) FROM tasks WHERE kind='fetch' AND `+owned, c.ID, c.Owner, epoch(now)).Scan(&raw, &started)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = errFetchLease
 	}
@@ -35,7 +37,8 @@ func ownedFetch(ctx context.Context, tx *sql.Tx, c Claim, now time.Time) (fetchP
 	if !ok {
 		return p, errFetchChanged
 	}
-	if p.Mode == "webhook" {
+	// Receipts authorize admission, not publication. A new owner must qualify again.
+	if p.Mode == "webhook" && !started {
 		err = checkFetchReceipts(ctx, tx, p, c.ID)
 	}
 	return p, err
@@ -223,14 +226,47 @@ func (q *Queue) saveSourceFetch(ctx context.Context, r sourceRun, result sourceF
 		if _, err = tx.ExecContext(ctx, `UPDATE source_fetch_runs SET status='success',fetched_count=?,filtered_in_count=?,finished_at=? WHERE id=?`, len(result.Items), result.Filtered, stamp, r.id); err != nil {
 			return err
 		}
-		// BEGIN IMMEDIATE fences other owners/config edits, but not the passage of time.
-		var valid bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+owned+`)`, r.claim.ID, r.claim.Owner, epoch(q.now())).Scan(&valid); err != nil {
-			return err
-		}
-		if !valid {
-			return errFetchLease
-		}
-		return nil
+		return q.checkFetchCommit(ctx, tx, r.claim)
 	})
+}
+
+// A write transaction excludes other owners but not the passage of time.
+func (q *Queue) checkFetchCommit(ctx context.Context, tx *sql.Tx, c Claim) error {
+	var valid bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+owned+` AND EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.owner=tasks.owner AND a.state='running' AND a.finished_at IS NULL))`, c.ID, c.Owner, epoch(q.now())).Scan(&valid)
+	if err != nil {
+		return err
+	}
+	if !valid {
+		return errFetchLease
+	}
+	return nil
+}
+
+// Publish after tracker history has been reconciled, using exactly the runs of this attempt.
+func (q *Queue) publishFetch(ctx context.Context, c Claim, runs []sourceRun) (bool, error) {
+	var published bool
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		now := q.now()
+		p, e := ownedFetch(ctx, tx, c, now)
+		if e != nil {
+			return e
+		}
+		ids := map[int64]int64{}
+		for _, r := range runs {
+			if r.claim.ID != c.ID || r.claim.Owner != c.Owner || !slices.Contains(p.Sources, r.source) || ids[r.source] != 0 || r.id <= 0 {
+				return errors.New("invalid_fetch_run_set")
+			}
+			ids[r.source] = r.id
+		}
+		if len(ids) != len(p.Sources) {
+			return errors.New("incomplete_fetch_run_set")
+		}
+		published, e = publishCheckedProjection(ctx, tx, p.ID, ids, fetchStamp(now))
+		if e != nil {
+			return e
+		}
+		return q.checkFetchCommit(ctx, tx, c)
+	})
+	return published && err == nil, err
 }
