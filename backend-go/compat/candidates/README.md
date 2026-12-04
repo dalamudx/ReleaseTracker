@@ -87,3 +87,18 @@ The released queued-check scenario uses three Git sources of one tracker. “Tar
 | A, B, C all return `2.0` | `2.0` | `2.0` | `2.0` | `2.0` |
 
 **Approved Go difference:** a partial check publishes nothing. After a successful check only its requested sources may publish; all other channel rows remain unchanged. Thus after the C-only check the persisted version is `1.0`, A has no target and B and C still select `1.0`. A successful A-only check may then publish `2.0` without B. A superseded run cannot publish newer inventory. `TestScopedContainerPublication` follows these steps on one database across a restart and checks each container's own tag, digest and selection revision. No runtime write or deployment is involved.
+
+### Executor binding readback
+
+`bash backend-go/compat/run-oracle.sh binding-readback` exports four Go snapshots, lets 1.1.19 save and resolve actual executor configurations, then has Go read the same databases. Seven cases cover single image, Helm (chart `2.0.0`, app `1.0`, chart digest `abc` but no image digest), cross-tracker grouped services, and four phases of the scoped retry. Manual resolution retains the configured service order and unavailable bindings; the automatic vector sorts by tracker first. The comparison checks the full ready target payloads and compact ASCII JSON revision, not just visible versions. Rechecking either tracker in the cross-tracker group leaves its revision unchanged. Older configurations without an explicit binding or a backfilled selection are not covered by this reader.
+
+A projection is **not** write authorization. In the following readback the released desired-state publisher consumes Go selections under the approved scoped rule. `A1`, `B1`, `C1` are different image digests for the same tag `1.0`; `A2` is A's newly observed `2.0`.
+
+| Input stage | Freshly resolvable bindings | 1.1.19 stored desired targets | Isolated automatic request |
+| --- | --- | --- | --- |
+| All three succeed | A1, B1, C1 | A1, B1, C1 | Not dispatched |
+| A changes, B fails | B1, C1 | Prior A1, B1, C1 still pending | Old revision queues A1, B1, C1 |
+| Only C succeeds, C unchanged | B1, C1 | **New revision** for B1, C1 | Queues B1, C1 with policy still configured for A/B/C |
+| Only A succeeds | A2, B1, C1 | A2, B1, C1 | Not dispatched |
+
+The two requests use the released `DeployTasks.enqueue`, in disposable copies with a disabled synthetic connection. Each duplicate joins the same queued task. No task is claimed and no runtime is mounted. This proves queue payload contents, **not** that either request could pass review or perform a write. The Go reader calculates coordinates only. Do not dispatch stale evidence. Whether a grouped executor should automatically dispatch the remaining services when one binding is unavailable is a separate product decision: an entire Compose/Stack submission does not necessarily have the same scope as the subset of images in its plan.

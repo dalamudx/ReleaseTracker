@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,9 +16,9 @@ import (
 func TestScopedContainerPublication(t *testing.T) {
 	q, dir := newTestQueue(t)
 	ctx := t.Context()
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'scope','now','now')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'scope','2026-01-01','2026-01-01')`)
 	for _, s := range []int64{10, 11, 12} {
-		execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(?,71,?,'container','now','now')`, s, fmt.Sprint(s))
+		execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(?,71,?,'container',json_object('registry','registry.example','image',?), '2026-01-01','2026-01-01')`, s, fmt.Sprint(s), fmt.Sprintf("scope/app%d", s))
 	}
 	digest := func(s int64, v string) string { return fmt.Sprintf("sha256:%064x", s*10+int64(v[0])) }
 	observe := func(s, r int64, v string) {
@@ -61,6 +63,17 @@ func TestScopedContainerPublication(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	export := os.Getenv("RT_BINDING_TEST_EXPORT")
+	stage := 0
+	if export != "" {
+		key, err := os.ReadFile(filepath.Join(dir, "system-secrets.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(export, "system-secrets.json"), key, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	check := func(a, b, c string) {
 		t.Helper()
 		err := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -78,6 +91,10 @@ func TestScopedContainerPublication(t *testing.T) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if export != "" {
+			execQueue(t, q, `VACUUM INTO ?`, filepath.Join(export, fmt.Sprintf("%d.db", stage)))
+			stage++
 		}
 	}
 	observe(10, 30, "1.0")
