@@ -122,7 +122,14 @@ func TestReleasedQuota(t *testing.T) {
 				if got.Deleted != 0 || got.Protected != 2 || auditRows(t, tx, quotaTables["history"]) != `[[1,"1.0",null],[2,"2.0",1],[3,"3.0",null]]` || auditRows(t, tx, quotaTables["fk"]) != "[]" {
 					t.Fatal("lost protected canonical endpoint", got)
 				}
-				if p, e := OpenPreview(ctx, filepath.Join(dir, "broken")); !errors.Is(e, errRelations) {
+				for _, copy := range []string{"repaired-frozen", "restored-frozen"} {
+					p, e := OpenPreview(ctx, filepath.Join(dir, copy))
+					if e != nil {
+						t.Fatalf("%s after released repair: %v", copy, e)
+					}
+					p.Close()
+				}
+				if p, e := OpenPreview(ctx, filepath.Join(dir, "broken-frozen")); !errors.Is(e, errRelations) {
 					if p != nil {
 						p.Close()
 					}

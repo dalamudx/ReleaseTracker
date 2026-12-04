@@ -362,6 +362,73 @@ async def quota_cases(keys, tracker_id, source_id):
                 broken.mkdir()
                 backup(path, broken / "releases.db")
                 shutil.copyfile(system_secrets_path(), broken / "system-secrets.json")
+                from releasetracker.services.database_orphans import prune_orphans
+                from releasetracker.services.database_integrity import (
+                    validate_relations,
+                )
+                from releasetracker.services.instance_backup import (
+                    _create_archive,
+                    restore_to_new_directory,
+                )
+
+                def probe(file):
+                    with closing(
+                        sqlite3.connect(file.as_uri() + "?mode=ro", uri=True)
+                    ) as conn:
+                        return dict(
+                            violations=len(
+                                conn.execute("PRAGMA foreign_key_check").fetchall()
+                            ),
+                            parent=conn.execute(
+                                "SELECT merged_into_tracker_release_history_id FROM tracker_release_history WHERE id=2"
+                            ).fetchone()[0],
+                            recovery=conn.execute(
+                                "SELECT state FROM tasks WHERE kind='recover' AND target_label='fixture'"
+                            ).fetchone()[0],
+                        )
+
+                repaired = directory / "repaired"
+                repaired.mkdir()
+                backup(path, repaired / "releases.db")
+                shutil.copyfile(system_secrets_path(), repaired / "system-secrets.json")
+                with closing(sqlite3.connect(repaired / "releases.db")) as conn:
+                    affected = prune_orphans(conn)
+                    validate_relations(conn)
+                    conn.commit()
+                archive = _create_archive(
+                    broken / "releases.db",
+                    (broken / "system-secrets.json").read_bytes(),
+                    directory / "archives",
+                )
+                restored = directory / "restored"
+                manifest = await asyncio.to_thread(
+                    restore_to_new_directory, archive, restored
+                )
+                summary[case]["recovery_paths"] = dict(
+                    raw=probe(broken / "releases.db"),
+                    offline=probe(repaired / "releases.db"),
+                    restored=probe(restored / "releases.db"),
+                    affected=affected,
+                    archived=manifest["pruned_orphans"],
+                )
+                paths = summary[case]["recovery_paths"]
+                assert paths["raw"] == dict(
+                    violations=1, parent=1, recovery="needs_attention"
+                )
+                assert paths["offline"] == dict(
+                    violations=0, parent=None, recovery="needs_attention"
+                )
+                assert paths["restored"] == dict(
+                    violations=0, parent=None, recovery="cancelled"
+                )
+                assert affected and affected == manifest["pruned_orphans"]
+                for source in (broken, repaired, restored):
+                    frozen = directory / (source.name + "-frozen")
+                    frozen.mkdir()
+                    backup(source / "releases.db", frozen / "releases.db")
+                    shutil.copyfile(
+                        source / "system-secrets.json", frozen / "system-secrets.json"
+                    )
         finally:
             await other.close()
     print(json.dumps(summary, sort_keys=True, indent=2))
