@@ -3,7 +3,10 @@
 import asyncio
 import hashlib
 import json
-from contextlib import asynccontextmanager
+import os
+from pathlib import Path
+from releasetracker.services import ssh_compose_deploy as deploy
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 import asyncssh
@@ -20,9 +23,23 @@ async def scope(value):
     yield value
 
 
-async def run(label, action):
+async def replay():
+    record = json.loads(Path("/reconcile.json").read_text())
+    assert len({record["historical"], record["checked"], record["local"]}) == 3
+    result = await run("unreverted", "verify_and_unlock", record)
+    assert (
+        result["result"]
+        == {"status": "verified", "lock_retained": False, "containers_restored": False}
+        and result["runtime_checked"]
+    )
+    print(
+        "1.1.19 explicitly verified and unlocked against current local image C; previous A and checked B both differ; no container restored"
+    )
+
+
+async def run(label, action, record=None):
     target = SSHComposeTarget(
-        project="rt",
+        project=record["project"] if record else "rt",
         write_strategy="override" if label.startswith("override-") else "source",
         working_dir="/owned",
         config_files=["compose.yml"],
@@ -45,12 +62,19 @@ async def run(label, action):
     token = "a" * 32
     lock = (
         "/owned/.releasetracker-"
-        + hashlib.sha256(b"/owned\0rt").hexdigest()[:20]
+        + hashlib.sha256(
+            (target.working_dir + "\0" + target.project).encode()
+        ).hexdigest()[:20]
         + ".lock"
     )
     saved = {path: fingerprint(old), env: None}
     files = {path: new, env: None}
     changes = [dict(path=path, before=old, after_sha256=fingerprint(new))]
+    if record:
+        old = new = record["compose"]
+        saved[path] = fingerprint(old)
+        files[path] = old
+        changes = []
     if target.write_strategy == "override":
         saved[target.override_file] = None
         files[path] = old
@@ -130,6 +154,25 @@ async def run(label, action):
         "services": {"b": {"image": "fixture:2" if files[path] == new else "fixture:1"}}
     }
     verify = AsyncMock(return_value=native)
+    if record:
+        # Read responses are from the dedicated DinD, not the release container's host. Use the actual release verification function.
+        rendered = {"services": {"selected": {"image": record["alias"]}}}
+        payload["previous_images"] = {"selected": record["alias"]}
+
+        async def command(session, argv, target):
+            if argv[1:3] == ["image", "inspect"]:
+                assert argv[3:] == [record["alias"]]
+                return json.dumps([{"Id": record["local"]}])
+            if argv[1] == "ps":
+                assert "label=com.docker.compose.service=selected" in argv
+                for label, reply in record["listings"].items():
+                    if "label=" + label + "=" + record["project"] in argv:
+                        return reply
+                raise AssertionError("unexpected project filter")
+            assert argv[1:] == ["inspect", record["container"]["Id"]]
+            return json.dumps([record["container"]])
+
+        verify = AsyncMock(wraps=deploy.verify_running)
     result = None
     reason = None
     with (
@@ -141,8 +184,13 @@ async def run(label, action):
         patch.object(
             mod, "read_state", AsyncMock(return_value=({}, [], rendered, {}, None))
         ),
-        patch.object(mod, "_image_id", AsyncMock(return_value="fixture-id")),
+        patch.object(
+            mod,
+            "_image_id",
+            deploy._image_id if record else AsyncMock(return_value="fixture-id"),
+        ),
         patch.object(mod, "verify_running", verify),
+        patch.object(deploy, "_command", command) if record else nullcontext(),
     ):
         try:
             result = await mod.recover_project(store, executor, 7, action)
@@ -196,4 +244,4 @@ async def main():
     print(json.dumps(rows))
 
 
-asyncio.run(main())
+asyncio.run(replay() if os.getenv("RT_SSH_RECONCILE_REPLAY") == "1" else main())

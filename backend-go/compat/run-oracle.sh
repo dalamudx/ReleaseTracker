@@ -111,6 +111,10 @@ elif [[ $1 == workload-rollout ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/rollout.json"
     (cd backend-go && RT_ROLLOUT_ORACLE="$work/rollout.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedRolloutConditions$ -count=1)
 elif [[ $1 == ssh-recovery ]]; then
+    if [[ -n ${RT_SSH_RECONCILE_RECORD:-} ]]; then
+        [[ $RT_SSH_RECONCILE_RECORD =~ ^/data/temp/pi-task\.[a-zA-Z0-9_\-]+/reconcile\.json$ && -f $RT_SSH_RECONCILE_RECORD && ! -L $RT_SSH_RECONCILE_RECORD ]] || exit 2
+        "${run[@]}" --rm -e RT_SSH_RECONCILE_REPLAY=1 -v "$RT_SSH_RECONCILE_RECORD:/reconcile.json:ro,Z" "$image" python /oracle.py
+    fi
     "${run[@]}" --rm "$image" python /oracle.py > "$work/ssh-recovery.json"
     (cd backend-go && RT_SSH_RECOVERY="$work/ssh-recovery.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedRecoveryFiles$ -count=1)
 elif [[ $1 == ssh-image-plan ]]; then

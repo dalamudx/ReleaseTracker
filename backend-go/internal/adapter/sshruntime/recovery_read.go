@@ -55,7 +55,7 @@ func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump 
 		if e != nil || key != want.RuntimeKey {
 			return errIdentity
 		}
-		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, NativeVerified: verified}
+		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, RunningMatchesConfiguration: verified}
 		return nil
 	})
 	if e != nil {

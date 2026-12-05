@@ -220,6 +220,80 @@ async def scoped_compose(owned, adapter, endpoint):
             env={**os.environ, "RT_NATIVE_REPLICAS": str(evidence)},
         )
         assert await proc.wait() == 0
+        if os.environ.get("RT_SSH_RECONCILE_DRIFT") == "1":
+            # Simulate an operator deliberately selecting an independent third image on the owned project.
+            stopped = await docker("create", fixture.NEW_IMAGE)
+            third = await docker(
+                "commit",
+                "--change",
+                "LABEL org.release-tracker.fixture=manual-reconcile",
+                stopped,
+            )
+            await docker("rm", stopped)
+            await docker("tag", third, alias)
+            await docker(
+                *args,
+                "up",
+                "-d",
+                "--pull",
+                "never",
+                "--no-build",
+                "--no-deps",
+                "--force-recreate",
+                "selected",
+            )
+            actual = await service_identity(adapter, ref, "selected")
+            local = await docker("image", "inspect", "--format", "{{.Id}}", alias)
+            assert actual[1] == local and len({held[1], new[1], local}) == 3
+            assert await service_identity(adapter, ref, "held") == held
+            record = Path(sub, "reconcile.json")
+            obj = json.loads(await docker("inspect", actual[0]))[0]
+            record.write_text(
+                json.dumps(
+                    {
+                        "project": project,
+                        "listings": {
+                            label: await docker(
+                                "ps",
+                                "--all",
+                                "--no-trunc",
+                                "--filter",
+                                f"label={label}={project}",
+                                "--filter",
+                                "label=com.docker.compose.service=selected",
+                                "--format",
+                                "{{.ID}}",
+                            )
+                            for label in (
+                                "com.docker.compose.project",
+                                "io.podman.compose.project",
+                            )
+                        },
+                        "compose": raw,
+                        "historical": held[1],
+                        "checked": new[1],
+                        "local": local,
+                        "alias": alias,
+                        "container": {k: obj[k] for k in ("Id", "Image", "State")},
+                    }
+                )
+            )
+            proc = await asyncio.create_subprocess_exec(
+                "bash",
+                "backend-go/compat/run-oracle.sh",
+                "ssh-recovery",
+                cwd=ROOT,
+                env={
+                    **os.environ,
+                    "RT_SSH_RECONCILE_RECORD": str(record),
+                    "PATH": os.pathsep.join(
+                        p
+                        for p in os.environ["PATH"].split(os.pathsep)
+                        if p != os.environ["RT_GRAPH"]
+                    ),
+                },
+            )
+            assert await proc.wait() == 0
     saved = await fixture.podman("exec", owned.engine_name, "cat", "/rt-scoped.yml")
     assert saved.stdout == raw
     print(

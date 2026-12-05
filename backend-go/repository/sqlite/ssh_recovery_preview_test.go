@@ -31,7 +31,7 @@ func TestLiveReleasedSSHRecoveryPreflight(t *testing.T) {
 	ctx := t.Context()
 	for action, id := range v.Tasks {
 		d, e := q.PreviewSSHRecoveryTask(ctx, id, sshruntime.ReviewOwnedRecovery)
-		if e != nil || d.FileChange != (action == "restore_files") || d.NativeVerified != (action == "verify_and_unlock") {
+		if e != nil || d.FileChange != (action == "restore_files") || d.RunningMatchesConfiguration != (action == "verify_and_unlock") {
 			t.Fatal(action, e, d)
 		}
 		var n int

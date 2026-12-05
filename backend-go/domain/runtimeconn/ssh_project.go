@@ -9,7 +9,7 @@ type SSHProjectOwner struct{ RuntimeKey, Project, Directory string }
 type SSHProjectRead func(context.Context, Material, *Material, map[string]any) (SSHProjectOwner, error)
 
 // SSHRecoveryReview is a preflight result, not evidence that a file or container was restored.
-type SSHRecoveryReview struct{ FileChange, NativeVerified bool }
+type SSHRecoveryReview struct{ FileChange, RunningMatchesConfiguration bool }
 type SSHRecoveryRead func(context.Context, Material, *Material, map[string]any, SSHProjectOwner, map[string]any, string) (SSHRecoveryReview, error)
 type SSHSourceEvidence struct{ State, Current, Desired string }
 type SSHSourceReview struct {
