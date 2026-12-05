@@ -23,11 +23,12 @@ var ErrAuth = errors.New("ssh_authentication_or_connection_failed")
 var ErrProxy = errors.New("invalid_ssh_proxy_binding")
 
 type Peer struct {
-	address   string
-	cfg       ssh.ClientConfig
-	timeout   time.Duration
-	id, proxy int64
-	allow     bool
+	address      string
+	cfg          ssh.ClientConfig
+	timeout      time.Duration
+	writeTimeout time.Duration
+	id, proxy    int64
+	allow        bool
 }
 
 func (Peer) String() string     { return "SSH peer (private configuration omitted)" }
@@ -139,7 +140,15 @@ func prepare(m runtimeconn.Material) (Peer, error) {
 	}
 	p.address = net.JoinHostPort(host, strconv.FormatInt(port, 10))
 	p.timeout = 20 * time.Second
+	p.writeTimeout = 90 * time.Second
 	if policy, ok := m.Config["operation_policy"].(map[string]any); ok {
+		if v, ok := policy["write_timeout_seconds"]; ok {
+			sec, valid := number(v)
+			if !valid || sec < 1 || sec > 600 {
+				return Peer{}, ErrConfig
+			}
+			p.writeTimeout = time.Duration(sec) * time.Second
+		}
 		if v, ok := policy["read_timeout_seconds"]; ok {
 			sec, valid := number(v)
 			if !valid || sec < 1 || sec > 600 {
@@ -161,6 +170,7 @@ func prepare(m runtimeconn.Material) (Peer, error) {
 type Connection struct {
 	target, jump *ssh.Client
 	readTimeout  time.Duration
+	writeTimeout time.Duration
 }
 
 func (*Connection) String() string { return "bound SSH connection" }
@@ -227,5 +237,5 @@ func Connect(ctx context.Context, target runtimeconn.Material, proxy *runtimecon
 		}
 		return nil, e
 	}
-	return &Connection{client, jump, t.timeout}, nil
+	return &Connection{target: client, jump: jump, readTimeout: t.timeout, writeTimeout: t.writeTimeout}, nil
 }

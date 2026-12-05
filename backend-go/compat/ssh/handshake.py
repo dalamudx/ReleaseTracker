@@ -67,6 +67,24 @@ async def fixture_render(root, project):
 
 
 async def readonly_probe(process, root):
+    if process.command.startswith("cd '/mutation-fixture' && "):
+        args = shlex.split(process.command.split(" && ", 1)[1])
+        assert len(args) == 2 and args[0] == "fixture-write"
+        mode = args[1]
+        assert mode in ("ok", "failed", "uncertain", "timeout")
+        counts_path = root / "write-counts.json"
+        counts = json.loads(counts_path.read_text()) if counts_path.exists() else {}
+        counts[mode] = counts.get(mode, 0) + 1
+        counts_path.write_text(json.dumps(counts))
+        if mode == "timeout":
+            await asyncio.sleep(5)
+        elif mode == "uncertain":
+            process.channel.get_connection().abort()
+            return
+        process.stdout.write("fixture-private-stdout\n")
+        process.stderr.write("fixture-private-stderr\n")
+        process.exit(7 if mode == "failed" else 0)
+        return
     prefix = "cd '/fileonly' && "
     if process.command.startswith(prefix):
         argv = shlex.split(process.command[len(prefix) :])
@@ -362,7 +380,7 @@ async def main():
                     "./internal/adapter/sshruntime",
                     "./repository/sqlite",
                     "-run",
-                    "^Test(IsolatedHandshake|LiveSSHProjectOwner|OwnedFileRestore)$",
+                    "^Test(IsolatedHandshake|IsolatedWriteCommand|LiveSSHProjectOwner|OwnedFileRestore)$",
                     "-v",
                     "-count=1",
                     cwd=ROOT,
@@ -375,6 +393,12 @@ async def main():
                     },
                 )
                 assert await proc.wait() == 0
+                assert json.loads((root / "write-counts.json").read_text()) == {
+                    "ok": 1,
+                    "failed": 1,
+                    "uncertain": 1,
+                    "timeout": 1,
+                }
                 if os.environ.get("RT_SSH_TASK_LIVE") == "1":
                     owned = root / "owned"
                     owned.mkdir()
