@@ -1,0 +1,241 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	fetch "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
+	"github.com/fernet/fernet-go"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Synthetic configuration and registry metadata; SSH, files, engine, deployment and observation are real.
+func TestIsolatedSSHNativeDeployment(t *testing.T) {
+	dir := os.Getenv("RT_SSH_NATIVE_DIR")
+	if dir == "" {
+		t.Skip("requires compat/ssh/native.py")
+	}
+	if filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
+		t.Fatal("invalid fixture directory")
+	}
+	var access struct {
+		Port                            int
+		Pin, Password, Old, New, Digest string
+		Cases                           []struct{ Strategy, Action, Directory, Project string }
+	}
+	b, e := os.ReadFile(filepath.Join(dir, "native.json"))
+	if e != nil || json.Unmarshal(b, &access) != nil {
+		t.Fatal("missing fixture access")
+	}
+	if access.Old != "docker.m.daocloud.io/library/alpine:3.20" || access.New != "docker.m.daocloud.io/library/alpine:3.21" || !imageSHA256.MatchString(access.Digest) || len(access.Cases) != 4 {
+		t.Fatal("unexpected fixture images")
+	}
+	for _, c := range access.Cases {
+		t.Run(c.Project, func(t *testing.T) {
+			name := c.Strategy
+			if c.Action != "" {
+				if c.Action != "restore_files" && c.Action != "verify_and_unlock" {
+					t.Fatal("unexpected recovery action")
+				}
+				name += "-" + c.Action
+			}
+			if (c.Strategy != "source" && c.Strategy != "override") || c.Directory != "/owned-"+name || c.Project != "rt-"+name {
+				t.Fatal("invalid fixture project")
+			}
+			q, dbDir := newTestQueue(t)
+			ctx := t.Context()
+			secret, e := fernet.EncryptAndSign([]byte(access.Password), q.key)
+			if e != nil {
+				t.Fatal(e)
+			}
+			secrets, _ := json.Marshal(fields{"auth_method": "password", "password": string(secret)})
+			cfg, _ := json.Marshal(fields{"host": "127.0.0.1", "port": access.Port, "username": "fixture", "host_key": access.Pin})
+			execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'fixture','ssh','',?,'2026-01-01','2026-01-01')`, string(secrets))
+			execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','ssh',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
+			execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.m.daocloud.io","image":"library/alpine","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
+			wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
+				body := ""
+				h := http.Header{}
+				switch r.Method + " " + r.URL.Path {
+				case "GET /v2/library/alpine/tags/list":
+					body = `{"tags":["3.21"]}`
+				case "HEAD /v2/library/alpine/manifests/3.21":
+					h.Set("Docker-Content-Digest", access.Digest)
+				default:
+					return nil, errors.New("unexpected fixture registry query")
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: h}, nil
+			})
+			fetchID, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "fixture", Mode: "manual"}, time.Now())
+			if e != nil {
+				t.Fatal(e)
+			}
+			fc := take(t, q, "fetch", 1, fetchID)
+			if e = worker.FetchHandler(q, fetch.Execute(q, source.ReleaseReader(wire)))(ctx, *fc); e != nil {
+				t.Fatal(e)
+			}
+			ref := fields{"mode": "ssh_compose", "project": c.Project, "working_dir": c.Directory, "config_files": []any{"compose.yml"}, "tool": "docker_compose", "write_strategy": c.Strategy}
+			refJSON, _ := json.Marshal(ref)
+			execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,image_reference_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','ssh',1,'fixture',1,'immediate','tag',?,'{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":60,"readiness_interval_seconds":1,"readiness_stable_seconds":1}','2026-01-01','2026-01-01')`, string(refJSON))
+			execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'b',10,'stable','2026-01-01','2026-01-01')`)
+			material, e := q.RuntimeMaterial(ctx, 1)
+			if e != nil {
+				t.Fatal(e)
+			}
+			owner, e := sshruntime.ReadProjectOwner(ctx, material, nil, ref)
+			if e != nil {
+				t.Fatal("owner", e)
+			}
+			execQueue(t, q, `INSERT INTO ssh_compose_ownership(executor_id,runtime_key,project,working_dir) VALUES(1,?,?,?)`, owner.RuntimeKey, owner.Project, owner.Directory)
+			var payload []byte
+			var scope string
+			if e = q.transaction(ctx, func(tx *sql.Tx) error {
+				s, e := readExecutorSnapshot(ctx, tx, 1, true, true)
+				if e != nil {
+					return e
+				}
+				bindings, e := executorBindings(ctx, tx, 1)
+				if e != nil {
+					return e
+				}
+				if len(bindings) != 1 || bindings[0].target == nil {
+					return errNoManualTarget
+				}
+				scope = s.ResourceKey
+				payload, e = json.Marshal(fields{"executor_id": 1, "manual": true, "auto_update_policy": s.Executor["auto_update_policy"], "config_identity": s.Identity, "selection_revision": selectionRulesVersion, "targets": []fields{queueBindingTarget(bindings[0].target)}, "policy_bindings": servicePolicy(bindings), "health_check": s.Health})
+				return e
+			}); e != nil {
+				t.Fatal(e)
+			}
+			cid, e := q.Enqueue(ctx, EnqueueRequest{Kind: "deploy", ResourceKey: scope, DedupeKey: "native-ssh", TriggerMode: "manual", Payload: payload}, time.Now())
+			if e != nil {
+				t.Fatal("enqueue", e)
+			}
+			ev, e := q.ReviewSSHDeploymentTask(ctx, 1, cid, sshruntime.ReadOwnedAdmission)
+			if e != nil {
+				t.Fatal("review", e)
+			}
+			raw := string(payload)
+			p, e := materialJSON(&raw)
+			if e != nil {
+				t.Fatal(e)
+			}
+			review, e := deployplan.ReviewTask(cid, p, ev)
+			if e != nil {
+				t.Fatal(e)
+			}
+			execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, cid, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
+			execQueue(t, q, `UPDATE tasks SET approval_pending=1 WHERE id=?`, cid)
+			var plan int64
+			if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&plan); e != nil {
+				t.Fatal(e)
+			}
+			if e = q.ApproveReviewedDeployment(ctx, fixtureApprover(t, q), cid, plan, review.Fingerprint, ev); e != nil {
+				t.Fatal("approve", e)
+			}
+			claim := take(t, q, "deploy", 1, cid)
+			if n, e := q.StartAttempt(ctx, *claim); n != 1 || e != nil {
+				t.Fatal(n, e)
+			}
+			run, e := q.PrepareDeploymentRun(ctx, *claim, ev)
+			if e != nil {
+				t.Fatal(e)
+			}
+			written, result, e := q.SubmitSSHDeployment(ctx, *claim, run, sshruntime.ApplyOwnedDeployment)
+			if c.Action == "" {
+				if e != nil || result.Skipped {
+					t.Fatal("submit", result.Skipped, e)
+				}
+				from, to := "3.20", "3.21"
+				diagnostics := fields{"services": []any{fields{"service": "b", "status": "updated", "from_version": access.Old, "to_version": access.New}}, "readiness_context": result.ReadinessContext}
+				if e = q.HandoffReadiness(ctx, written, Submission{FromVersion: &from, ToVersion: &to, Diagnostics: diagnostics}); e != nil {
+					t.Fatal("handoff", e)
+				}
+			} else if e == nil {
+				t.Fatal("missing remote acknowledgement accepted")
+			}
+			if e = q.Close(); e != nil {
+				t.Fatal(e)
+			}
+			q, e = OpenQueue(ctx, dbDir)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer q.Close()
+			if _, e = q.RecoverExpired(ctx, true); e != nil {
+				t.Fatal(e)
+			}
+			if replay, e := q.Claim(ctx, "deploy", time.Minute, 1); e != nil || replay != nil {
+				t.Fatal("deployment replay", e)
+			}
+			if c.Action != "" {
+				eqQuery(t, q, "needs_attention", `SELECT state FROM tasks WHERE id=?`, cid)
+				eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
+				var snapshot int64
+				if e = q.db.QueryRow(`SELECT id FROM executor_snapshots WHERE executor_run_id=? AND locked=1`, run).Scan(&snapshot); e != nil {
+					t.Fatal(e)
+				}
+				enqueueRecovery := func(action string) int64 {
+					body, _ := json.Marshal(fields{"executor_id": 1, "snapshot_id": snapshot, "action": action, "config_identity": p["config_identity"]})
+					id, e := q.Enqueue(ctx, EnqueueRequest{Kind: "recover", ResourceKey: scope, DedupeKey: "native-" + action, TriggerMode: "manual", Payload: body}, time.Now())
+					if e != nil {
+						t.Fatal(e)
+					}
+					return id
+				}
+				rid := enqueueRecovery(c.Action)
+				rc := take(t, q, "recover", 1, rid)
+				if e = q.ExecuteClaimedSSHRecovery(ctx, *rc, sshruntime.ApplyOwnedRecovery); e != nil {
+					t.Fatal("recover", e)
+				}
+				eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, rid)
+				eqQuery(t, q, "0", `SELECT json_extract(result,'$.containers_restored') FROM tasks WHERE id=?`, rid)
+				if c.Action == "restore_files" {
+					eqQuery(t, q, "1", `SELECT locked FROM executor_snapshots WHERE id=?`, snapshot)
+					verify := enqueueRecovery("verify_and_unlock")
+					if _, e = q.PreviewSSHRecoveryTask(ctx, verify, sshruntime.ReviewOwnedRecovery); e == nil {
+						t.Fatal("restored files falsely proved container rollback")
+					}
+					eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, verify)
+				} else {
+					eqQuery(t, q, "0", `SELECT locked FROM executor_snapshots WHERE id=?`, snapshot)
+					eqQuery(t, q, "failed:operator_reconciled", `SELECT state||':'||error_code FROM tasks WHERE id=?`, cid)
+				}
+				t.Log("lost SSH acknowledgement retained snapshot; explicit native recovery completed without deployment replay or claiming container restoration")
+				return
+			}
+			deadline := time.Now().Add(90 * time.Second)
+			settled := false
+			for time.Now().Before(deadline) {
+				if _, e = q.ObserveReadiness(ctx, q.SSHDeploymentReadiness(sshruntime.ReadOwnedNativeState)); e != nil {
+					t.Fatal("observe", e)
+				}
+				if settled, e = q.FinalizeReadiness(ctx); e != nil {
+					t.Fatal("finalize", e)
+				}
+				if settled {
+					break
+				}
+				time.Sleep(time.Second)
+			}
+			if !settled {
+				t.Fatal("native readiness did not settle")
+			}
+			eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)
+			eqQuery(t, q, "0", `SELECT locked FROM executor_snapshots WHERE executor_run_id=?`, run)
+			eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)
+			eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
+			t.Log("native SSH task settled after reopen; only B selected; one deployment attempt")
+		})
+	}
+}
