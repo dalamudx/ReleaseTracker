@@ -47,6 +47,9 @@ func TestOwnershipMarkers(t *testing.T) {
 		{[]Object{{prefix + "managed-by": "foreign", prefix + "schema": "2"}}, "foreign_owner"},
 		{[]Object{{prefix + "target-id": "different", prefix + "schema": "2"}}, "target_marker_conflict"},
 		{[]Object{{prefix + "schema": "2"}}, "marker_schema_unsupported"},
+		{[]Object{{prefix + "managed-by": false}}, "foreign_owner"},
+		{[]Object{{prefix + "target-id": Object{}}}, "target_marker_conflict"},
+		{[]Object{{prefix + "schema": []any{}}}, "marker_schema_unsupported"},
 	} {
 		if got := (Evidence{Markers: c.markers}).OwnershipReason("installation", "target"); got != c.want {
 			t.Fatalf("got %s want %s", got, c.want)

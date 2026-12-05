@@ -100,35 +100,12 @@ func verifyDeploymentApproval(ctx context.Context, tx *sql.Tx, c Claim, ev deplo
 	if e != nil {
 		return 0, e
 	}
-	for _, m := range ev.Markers {
-		get := func(k string) string {
-			s, ok := m["releasetracker.io/"+k].(string)
-			if !ok && m["releasetracker.io/"+k] != nil {
-				return "invalid"
-			}
-			return s
-		}
-		owner, tid, schema := get("managed-by"), get("target-id"), get("schema")
-		if owner != "" && owner != installation {
-			return 0, errors.New("foreign_owner")
-		}
-		if schema != "" && schema != "1" {
-			return 0, errors.New("marker_schema_unsupported")
-		}
-		if tid == "" || tid == target {
-			continue
-		}
-		if owner != installation || schema != "1" {
-			return 0, errors.New("target_marker_conflict")
-		}
-		var proof bool
-		e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM deployment_plans p JOIN tasks t ON t.id=p.task_id WHERE p.target_id=? AND p.identity_key=? AND p.approved_at IS NOT NULL AND json_extract(t.result,'$.mutation_started')=1 AND (? IS NULL OR CAST(p.task_id AS TEXT)=?) AND NOT EXISTS(SELECT 1 FROM executors e WHERE e.id=p.executor_id))`, tid, r.IdentityKey, m["releasetracker.io/deployment-id"], m["releasetracker.io/deployment-id"]).Scan(&proof)
-		if e != nil {
-			return 0, e
-		}
-		if !proof {
-			return 0, errors.New("target_marker_conflict")
-		}
+	reason, e := deploymentOwnershipReason(ctx, tx, ev, installation, target, r.IdentityKey)
+	if e != nil {
+		return 0, e
+	}
+	if reason != "" && reason != "marker_missing" {
+		return 0, errors.New(reason)
 	}
 	return id, nil
 }

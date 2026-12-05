@@ -4,17 +4,19 @@ package deployplan
 func (ev Evidence) OwnershipReason(installation, target string) string {
 	missing := len(ev.Markers) == 0
 	for _, m := range ev.Markers {
-		owner, tid, schema := m[prefix+"managed-by"], m[prefix+"target-id"], m[prefix+"schema"]
-		if !empty(owner) && owner != installation {
+		owner, ownerOK := m[prefix+"managed-by"].(string)
+		tid, targetOK := m[prefix+"target-id"].(string)
+		schema, schemaOK := m[prefix+"schema"].(string)
+		if (!ownerOK && m[prefix+"managed-by"] != nil) || (owner != "" && owner != installation) {
 			return "foreign_owner"
 		}
-		if !empty(tid) && tid != target {
+		if (!targetOK && m[prefix+"target-id"] != nil) || (tid != "" && tid != target) {
 			return "target_marker_conflict"
 		}
-		if !empty(schema) && schema != "1" {
+		if (!schemaOK && m[prefix+"schema"] != nil) || (schema != "" && schema != "1") {
 			return "marker_schema_unsupported"
 		}
-		missing = missing || empty(owner) || empty(tid) || empty(schema)
+		missing = missing || owner == "" || tid == "" || schema == ""
 	}
 	if missing {
 		return "marker_missing"

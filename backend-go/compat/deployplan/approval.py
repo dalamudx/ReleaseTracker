@@ -111,10 +111,59 @@ async def main():
                     result=result,
                 )
             )
+        installation = await admission.installation_id()
+        prefix = "releasetracker.io/"
+        for task_id, executor_id, target_id in [
+            (10010, 9001, "archived-a"),
+            (10020, 9002, "archived-b"),
+        ]:
+            await db.execute(
+                "INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,result,max_retries,attempts,due_at,created_at,updated_at) VALUES(?,'deploy',?,?,'fixture','succeeded','{}','{\"mutation_started\":true}',0,1,0,0,0)",
+                (task_id, target_id, target_id),
+            )
+            await db.execute(
+                "INSERT INTO deployment_plans(id,task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at,approved_at,approved_by) VALUES(?,?,?,?, 'fixture',?,'fixture','{}','applied','unmanaged',0,50,1,'admin')",
+                (task_id, task_id, executor_id, target_id, ev.identity_key),
+            )
+
+        def marker(target, task_id):
+            return {
+                prefix + "managed-by": installation,
+                prefix + "target-id": target,
+                prefix + "schema": "1",
+                prefix + "deployment-id": str(task_id),
+            }
+
+        a, b = marker("archived-a", 10010), marker("archived-b", 10020)
+        current = marker(plan["target_id"], c["id"])
+        ownership = []
+        for label, markers in [
+            ("missing", []),
+            ("current", [current]),
+            ("archived-single", [a]),
+            ("archived-same", [a, a]),
+            ("archived-mixed", [a, b]),
+            ("archived-current", [a, current]),
+            ("foreign", [a, dict(b, **{prefix + "managed-by": "foreign"})]),
+            ("wrong-task", [dict(a, **{prefix + "deployment-id": "10020"})]),
+            ("no-owner", [dict(a, **{prefix + "managed-by": None})]),
+            ("wrong-schema", [dict(a, **{prefix + "schema": "2"})]),
+            ("unproven", [marker("no-proof", 10010)]),
+        ]:
+            observed = replace(ev, markers=markers)
+            reason = await admission._ownership_reason(
+                db, observed, installation, plan["target_id"]
+            )
+            ownership.append(
+                dict(label=label, evidence=asdict(observed), reason=reason or "")
+            )
+        await db.commit()
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         (root / "checks.json").write_text(
-            json.dumps(dict(task=c["id"], plan=plan["id"], checks=out))
+            json.dumps(
+                dict(task=c["id"], plan=plan["id"], checks=out, ownership=ownership)
+            )
         )
         print(
             f"{len(out)} released checks against an explicitly approved and reclaimed deployment; zero mutations"

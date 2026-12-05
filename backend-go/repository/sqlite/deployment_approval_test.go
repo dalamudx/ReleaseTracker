@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"database/sql"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"os"
@@ -21,7 +22,11 @@ func TestReleasedApprovalCheck(t *testing.T) {
 	defer f.Close()
 	var v struct {
 		Task, Plan int64
-		Checks     []struct {
+		Ownership  []struct {
+			Label, Reason string
+			Evidence      deployplan.Evidence
+		}
+		Checks []struct {
 			Label, Owner, Result string
 			Now                  float64
 			Payload              json.RawMessage
@@ -47,6 +52,31 @@ func TestReleasedApprovalCheck(t *testing.T) {
 		}
 		if got != s.Result || e == nil && id != v.Plan || e != nil && id != 0 {
 			t.Fatalf("%s: got %s expected %s", s.Label, got, s.Result)
+		}
+	}
+	var installation, target string
+	if e = q.db.QueryRow(`SELECT installation_id FROM managed_deployment_identity WHERE singleton=1`).Scan(&installation); e != nil {
+		t.Fatal(e)
+	}
+	if e = q.db.QueryRow(`SELECT target_id FROM deployment_plans WHERE id=?`, v.Plan).Scan(&target); e != nil {
+		t.Fatal(e)
+	}
+	if len(v.Ownership) != 11 {
+		t.Fatal("missing ownership vectors")
+	}
+	for _, s := range v.Ownership {
+		review, e := deployplan.ReviewTask(v.Task, fields{"config_identity": "fixture"}, s.Evidence)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var reason string
+		e = q.transaction(t.Context(), func(tx *sql.Tx) error {
+			var err error
+			reason, err = deploymentOwnershipReason(t.Context(), tx, s.Evidence, installation, target, review.IdentityKey)
+			return err
+		})
+		if e != nil || reason != s.Reason {
+			t.Fatalf("%s: got %s want %s: %v", s.Label, reason, s.Reason, e)
 		}
 	}
 	s := v.Checks[0]
