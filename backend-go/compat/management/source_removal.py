@@ -3,14 +3,16 @@
 import asyncio
 import json
 import secrets
+import shutil
+from pathlib import Path
 import subprocess
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 import httpx
 from fastapi import FastAPI
-from releasetracker.models import LoginRequest, Release
+from releasetracker.models import Credential, LoginRequest, Release
 from releasetracker.paths import database_path, system_secrets_path
-from releasetracker.routers import trackers, executors
+from releasetracker.routers import trackers, executors, credentials
 from releasetracker.scheduler import ReleaseScheduler
 from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.deploy_tasks import DeployTasks
@@ -31,6 +33,11 @@ async def main():
     store = SQLiteStorage(str(database_path()), keys)
     try:
         await store.initialize()
+        await store.create_credential(
+            Credential(
+                name="fixture-proof", type="github", token="synthetic-pair-proof"
+            )
+        )
         db = await store._get_connection()
         auth = AuthService(store, keys)
         await auth.ensure_admin_user()
@@ -41,6 +48,7 @@ async def main():
         app = FastAPI()
         app.include_router(trackers.router)
         app.include_router(executors.router)
+        app.include_router(credentials.router)
         app.state.storage = store
         app.state.system_key_manager = keys
         app.state.scheduler = ReleaseScheduler(store)
@@ -119,6 +127,18 @@ async def main():
                 source_type="container",
             )
             await sqlite_selection.refresh_selections(store, track)
+            root = Path("/replay")
+            picker = await client.get("/api/credentials?limit=1000")
+            assert picker.status_code == 200 and "synthetic-pair-proof" not in picker.text
+            (root / "picker.json").write_text(picker.text)
+            await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
+            shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
+            (root / "access").write_text(token.access_token)
+            (root / "edit.json").write_text(
+                json.dumps(
+                    cfg | dict(primary_changelog_source_key="b", sources=[sources[1]])
+                )
+            )
             r = await client.put(
                 "/api/trackers/removal",
                 json=cfg | dict(primary_changelog_source_key="b", sources=[sources[1]]),

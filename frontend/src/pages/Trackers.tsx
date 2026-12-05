@@ -13,6 +13,7 @@ import {
 import { TrackerDetail } from "@/components/trackers/TrackerDetail"
 import { TrackerList } from "@/components/trackers/TrackerList"
 import { TrackerDialog } from "@/components/trackers/TrackerDialog"
+import { boundExecutorLabels } from "@/components/trackers/trackerDialogHelpers"
 import { toast } from "sonner"
 import {
     AlertDialog,
@@ -132,7 +133,8 @@ export default function TrackersPage() {
             toast.success(t("common.deleted"))
         } catch (error) {
             console.error("Failed to delete tracker", error)
-            toast.error(t("common.deleteFailed"))
+            const executors = boundExecutorLabels(error)
+            toast.error(executors ? t("tracker.errors.boundSources", { executors }) : t("common.deleteFailed"))
         } finally {
             setDeleteName(null)
         }

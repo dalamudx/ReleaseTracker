@@ -17,6 +17,8 @@ var ErrSources = errors.New("Tracker source is missing or disabled")
 
 type Commands interface {
 	Check(context.Context, string) (Receipt, error)
+	Save(context.Context, *string, Config) (map[string]any, error)
+	Delete(context.Context, string) (map[string]any, error)
 }
 type Store interface {
 	AdminTransaction(context.Context, func(identity.Access, Commands) error) error

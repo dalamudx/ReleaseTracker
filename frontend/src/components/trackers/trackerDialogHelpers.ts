@@ -341,6 +341,13 @@ function formatApiErrorDetail(detail: unknown): string | null {
     return String(detail)
 }
 
+export function boundExecutorLabels(error: unknown): string | null {
+    const response = (error as { response?: { status?: number; data?: { executors?: unknown } } })?.response
+    const executors = response?.data?.executors
+    if (response?.status !== 409 || !Array.isArray(executors) || executors.length === 0) return null
+    if (!executors.every(ref => typeof ref?.name === "string" && Number.isInteger(ref.id))) return null
+    return executors.map(ref => `${ref.name} (#${ref.id})`).join(", ")
+}
 export function getApiErrorDetailMessage(error: unknown): string | null {
     const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
     return formatApiErrorDetail(detail)

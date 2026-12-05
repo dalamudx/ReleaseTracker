@@ -30,6 +30,7 @@ import {
     createDefaultSource,
     createDefaultReleaseChannel,
     createDefaultValues,
+    boundExecutorLabels,
     getApiErrorDetailMessage,
     getEffectiveCustomChangelogSourceKey,
     getEffectivePrimarySourceKey,
@@ -401,6 +402,11 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
             onOpenChange(false)
         } catch (error: unknown) {
             console.error("Failed to save tracker", error)
+            const executors = boundExecutorLabels(error)
+            if (executors) {
+                toast.error(t("tracker.errors.boundSources", { executors }))
+                return
+            }
             const detailMessage = getApiErrorDetailMessage(error)
             const normalizedDetailMessage = detailMessage?.toLowerCase() ?? ""
 

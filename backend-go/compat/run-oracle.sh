@@ -54,11 +54,17 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == source-removal ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == tracker-management ]]; then
-        (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands)$' -count=1)
+        (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands|Edits)$' -count=1)
+    elif [[ $1 == source-removal ]]; then
+        if [[ ${RT_REMOVAL_UI:-0} == 1 ]]; then
+            "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+            (cd backend-go && TZ=UTC RT_REMOVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedManagementSPA$' -count=1)
+        fi
+        (cd backend-go && TZ=UTC RT_REMOVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run TestReleasedRemovalConflict -count=1)
     elif [[ $1 == source-history ]]; then
         (cd backend-go && RT_SOURCE_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleased(SourceHistory|InventoryBootstrap)$' -count=1)
     elif [[ $1 == fetch-ingress ]]; then
@@ -105,7 +111,7 @@ elif [[ $1 == candidate-readback ]]; then
     (cd backend-go && RT_CANDIDATE_TEST_EXPORT="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedCandidateLedger$' -count=1) >&2
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:ro" -v "$PWD/backend-go/compat/candidates/release.json:/expected.json:ro" "$image" python /oracle.py --verify-go
-elif [[ $1 == current-view || $1 == queue || $1 == candidates || $1 == channel-patterns || $1 == source-removal ]]; then
+elif [[ $1 == current-view || $1 == queue || $1 == candidates || $1 == channel-patterns ]]; then
     mkdir "$work/data"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
 elif [[ $1 == taskpage ]]; then

@@ -6,7 +6,8 @@ import type { AggregateTracker } from "@/api/types"
 import { buildTrackerFormValues, buildTrackerPayload, createDefaultValues, supportsReleaseTypeFilter } from "@/components/trackers/trackerDialogHelpers"
 import { formatChannelSummary, getTrackerLastCheck, getTrackerLastVersion } from "@/components/trackers/trackerListHelpers"
 
-const { checkTrackerMock, toastErrorMock, toastInfoMock, toastLoadingMock, toastSuccessMock, toastWarningMock } = vi.hoisted(() => ({
+const { deleteTrackerMock, checkTrackerMock, toastErrorMock, toastInfoMock, toastLoadingMock, toastSuccessMock, toastWarningMock } = vi.hoisted(() => ({
+  deleteTrackerMock: vi.fn(),
   checkTrackerMock: vi.fn(),
   toastErrorMock: vi.fn(),
   toastInfoMock: vi.fn(),
@@ -29,7 +30,7 @@ vi.mock("sonner", () => ({
 
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
-    t: (key: string, options?: { name?: string; operation?: string }) => key === "tasks.submitted" ? `${key}:${options?.name}:${options?.operation}` : key,
+    t: (key: string, options?: { name?: string; operation?: string; executors?: string }) => key === "tasks.submitted" ? `${key}:${options?.name}:${options?.operation}` : options?.executors ? `${key}:${options.executors}` : key,
   }),
 }))
 
@@ -40,8 +41,9 @@ vi.mock("@/components/trackers/TrackerDetail", () => ({
 }))
 
 vi.mock("@/components/trackers/TrackerList", () => ({
-  TrackerList: ({ onCheck }: { onCheck: (name: string) => void }) => (
-    <button type="button" onClick={() => onCheck("qa-tracker")}>check tracker</button>
+  TrackerList: ({ onCheck, onDelete }: { onCheck: (name: string) => void; onDelete: (name: string) => void }) => (
+    <><button type="button" onClick={() => onCheck("qa-tracker")}>check tracker</button>
+    <button type="button" onClick={() => onDelete("qa-tracker")}>delete tracker</button></>
   ),
 }))
 
@@ -54,7 +56,7 @@ vi.mock("@/hooks/queries", () => ({
     isLoading: false,
   }),
   useDeleteTracker: () => ({
-    mutateAsync: vi.fn(),
+    mutateAsync: deleteTrackerMock,
   }),
   useCheckTracker: () => ({
     mutateAsync: checkTrackerMock,
@@ -73,6 +75,17 @@ vi.mock("@/components/trackers/TrackerDialog", () => ({
 import TrackersPage from "@/pages/Trackers"
 
 describe("TrackersPage tracker invalidation", () => {
+  it("identifies every blocking executor instead of reporting a deletion", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      deleteTrackerMock.mockRejectedValueOnce({ response: { status: 409, data: { executors: [{ id: 2, name: "chart" }, { id: 4, name: "web" }] } } })
+      render(<QueryClientProvider client={new QueryClient()}><TrackersPage /></QueryClientProvider>)
+      fireEvent.click(screen.getByRole("button", { name: "delete tracker" }))
+      fireEvent.click(screen.getByRole("button", { name: "common.confirm" }))
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith("tracker.errors.boundSources:chart (#2), web (#4)"))
+      expect(toastSuccessMock).not.toHaveBeenCalled()
+    } finally { warn.mockRestore() }
+  })
   it("identifies the tracker and fetch operation in queued feedback", async () => {
     checkTrackerMock.mockResolvedValue({task_id: 7, status: "queued"})
     render(<QueryClientProvider client={new QueryClient()}><TrackersPage /></QueryClientProvider>)

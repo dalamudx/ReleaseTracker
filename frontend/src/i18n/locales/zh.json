@@ -1352,6 +1352,7 @@
       "fallbackTagsDesc": "未返回 Release 时，回退为拉取原始 Git Tag"
     },
     "errors": {
+      "boundSources": "无法删除仍被执行器引用的来源。请先修改或移除这些绑定：{{executors}}。",
       "nameExists": "追踪器名称已存在"
     },
     "save": "保存追踪器"

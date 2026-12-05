@@ -1352,6 +1352,7 @@
       "fallbackTagsDesc": "Retry with raw Git tags when no releases are returned"
     },
     "errors": {
+      "boundSources": "Cannot delete a source that is still in use. Rebind or remove these executor bindings first: {{executors}}.",
       "nameExists": "Tracker name already exists"
     },
     "save": "Save Tracker"

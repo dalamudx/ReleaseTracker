@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 
 import {
+    boundExecutorLabels,
     buildTrackerPayload,
     createDefaultValues,
     getEffectiveCustomChangelogSourceKey,
@@ -8,6 +9,15 @@ import {
 } from "@/components/trackers/trackerDialogHelpers"
 import type { TrackerFormValues } from "@/components/trackers/trackerDialogHelpers"
 
+describe("bound tracker source conflicts", () => {
+    it("lists blocking executors only for the structured conflict", () => {
+        const data = { executors: [{ id: 7, name: "web" }, { id: 9, name: "chart" }] }
+        expect(boundExecutorLabels({ response: { status: 409, data } })).toBe("web (#7), chart (#9)")
+        for (const error of [null, { response: { status: 500, data } }, { response: { status: 409, data: { detail: "history in use" } } }]) {
+            expect(boundExecutorLabels(error)).toBeNull()
+        }
+    })
+})
 describe("tracker dialog payload serialization", () => {
     it("drops the retired registry API credential from container payloads", () => {
         const values = createDefaultValues()
