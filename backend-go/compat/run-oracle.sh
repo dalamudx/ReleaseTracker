@@ -15,6 +15,7 @@ case ${1:-} in
     tracker-management) entry=backend-go/compat/management/oracle.py ;;
     source-removal) entry=backend-go/compat/management/source_removal.py ;;
     runtime-material) entry=backend-go/compat/runtime/material.py ;;
+    runtime-portainer) entry=backend-go/compat/runtime/portainer.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
     retained-history|retained-readback|retention-protection|retention-quota) entry=backend-go/compat/candidates/retained_history.py ;;
@@ -29,7 +30,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -55,11 +56,13 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == source-removal || $1 == runtime-material ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == tracker-management ]]; then
         (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands|Edits)$' -count=1)
+    elif [[ $1 == runtime-portainer ]]; then
+        (cd backend-go && RT_PORTAINER_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedPortainer$ -count=1)
     elif [[ $1 == runtime-material ]]; then
         (cd backend-go && RT_MATERIAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRuntimeMaterial$ -count=1)
     elif [[ $1 == source-removal ]]; then
