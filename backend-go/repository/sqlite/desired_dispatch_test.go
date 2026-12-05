@@ -38,7 +38,7 @@ func checkReleasedHandoff(t *testing.T, original *Queue, path string, executor i
 	}
 	q := open()
 	execQueue(t, q, `DELETE FROM task_triggers;DELETE FROM tasks`)
-	wantSnapshot := deploymentSnapshot{f.Inputs.Identity, f.Inputs.Scope, f.Inputs.Health}
+	wantSnapshot := deploymentSnapshot{Identity: f.Inputs.Identity, ResourceKey: f.Inputs.Scope, Health: f.Inputs.Health}
 	now := time.Unix(200, 0)
 	run := func(q *Queue) (id int64, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {

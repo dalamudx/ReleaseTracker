@@ -144,6 +144,17 @@ func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, erro
 		if end.DueAt != nil {
 			due = epoch(*end.DueAt)
 		}
+		// A generic settlement cannot discard a durable write receipt or make it replayable. Readiness owns positive confirmation.
+		var receipt string
+		err := tx.QueryRowContext(ctx, `SELECT result FROM tasks WHERE `+owned+` AND kind IN ('deploy','recover') AND json_extract(result,'$.mutation_started')=1`, c.ID, c.Owner, now).Scan(&receipt)
+		if err == nil {
+			if end.State != "needs_attention" {
+				return errAlreadyStarted
+			}
+			result = receipt
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
 		r, e := tx.ExecContext(ctx, `UPDATE tasks SET state=?,error_code=?,message=?,result=?,due_at=?,updated_at=?,owner=NULL,lease_until=NULL WHERE `+owned, end.State, end.Code, end.Message, result, due, now, c.ID, c.Owner, now)
 		if e != nil {
 			return e

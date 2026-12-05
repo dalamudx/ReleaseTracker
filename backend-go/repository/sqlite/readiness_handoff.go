@@ -1,0 +1,148 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// DeploymentWrite is opaque to adapters. Possessing a receipt is not proof that the remote operation succeeded.
+type DeploymentWrite struct {
+	task, run, executor int64
+	owner, config       string
+}
+
+func (DeploymentWrite) String() string     { return "private deployment write receipt" }
+func (w DeploymentWrite) GoString() string { return w.String() }
+
+// Submission is supplied after the adapter confirms submission, never for an ambiguous timeout. It is not a health verdict.
+type Submission struct {
+	Target                 map[string]any
+	Diagnostics            map[string]any
+	FromVersion, ToVersion *string
+}
+
+func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Submission) error {
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		var payload, startedAt string
+		now := q.now()
+		stamp := epoch(now)
+		e := tx.QueryRowContext(ctx, `SELECT t.payload,r.started_at FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') JOIN task_attempts a ON a.task_id=t.id AND a.attempt=t.attempts AND a.owner=t.owner WHERE t.id=? AND t.kind='deploy' AND t.state='running' AND t.owner=? AND t.lease_until>? AND json_type(t.result,'$.mutation_started')='true' AND r.id=? AND r.executor_id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND a.state='running' AND a.finished_at IS NULL`, w.task, w.owner, stamp, w.run, w.executor).Scan(&payload, &startedAt)
+		if errors.Is(e, sql.ErrNoRows) {
+			return errLeaseLost
+		}
+		if e != nil {
+			return e
+		}
+		p, e := materialJSON(&payload)
+		if e != nil {
+			return e
+		}
+		baseline, ok := p["readiness_baseline"].(fields)
+		if !ok || len(baseline) == 0 {
+			return errWriteBlocked
+		}
+		conf, e := materialJSON(&w.config)
+		if e != nil {
+			return e
+		}
+		profile, _ := conf["health_check"].(fields)
+		timeout, _ := profile["readiness_timeout_seconds"].(json.Number)
+		seconds, e := timeout.Int64()
+		if e != nil || seconds < 1 || seconds > 86400 || profile["readiness_enabled"] != true {
+			return errWriteBlocked
+		}
+		var value string
+		e = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='system.readiness_pull_grace_seconds'`).Scan(&value)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		grace := 1800
+		value = strings.TrimSpace(value)
+		if value != "" && strings.Trim(value, "0123456789") == "" {
+			if v, e := strconv.Atoi(value); e == nil && v <= 3600 {
+				grace = v
+			}
+		}
+		start, _, e := legacyTime(startedAt)
+		if e != nil {
+			return errRunActive
+		}
+		target := sub.Target
+		if len(target) == 0 {
+			target = fields{"capture_error": true}
+		}
+		diagnostics := fields{}
+		for k, v := range sub.Diagnostics {
+			diagnostics[k] = v
+		}
+		pending := fields{"outcome": "pending", "services": []any{}, "elapsed_seconds": 0, "strategy": "runtime_native", "performed": true}
+		diagnostics["health_check"] = pending
+		services := diagnostics["services"]
+		if services == nil {
+			services = []any{}
+		}
+		readCtx := diagnostics["readiness_context"]
+		if readCtx == nil {
+			readCtx = fields{}
+		}
+		verified := fields{"baseline": baseline, "pull_grace_seconds": grace, "submitted_at": stamp, "observe_pod_stability": true, "target": target, "run_id": w.run, "diagnostics": diagnostics, "services": services, "from_version": sub.FromVersion, "to_version": sub.ToVersion, "readiness_context": readCtx, "update_duration_seconds": math.Max(0, math.RoundToEven(now.Sub(start).Seconds()*10)/10), "target_digests": readinessDigests(p)}
+		verification, e := json.Marshal(verified)
+		if e != nil {
+			return e
+		}
+		final, e := json.Marshal(fields{"status": "success", "from_version": sub.FromVersion, "to_version": sub.ToVersion, "diagnostics": diagnostics})
+		if e != nil {
+			return e
+		}
+		diag, _ := json.Marshal(diagnostics)
+		health, _ := json.Marshal(pending)
+		_, e = tx.ExecContext(ctx, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(?,?,?,'*',?,?,?,?,?,?)`, w.task, w.run, w.executor, w.config, string(verification), string(final), stamp, stamp+float64(seconds), stamp)
+		if e != nil {
+			return e
+		}
+		date := now.Local().Format("2006-01-02T15:04:05.999999")
+		if _, e = tx.ExecContext(ctx, `INSERT INTO executor_status(executor_id,last_result,last_run_at,updated_at) VALUES(?,'health_checking',?,?) ON CONFLICT(executor_id) DO UPDATE SET last_result='health_checking',last_error=NULL,updated_at=excluded.updated_at`, w.executor, date, date); e != nil {
+			return e
+		}
+		if _, e = tx.ExecContext(ctx, `UPDATE executor_run_history SET status='health_checking',from_version=?,to_version=?,message='Update submitted; waiting for readiness',diagnostics=? WHERE id=?`, sub.FromVersion, sub.ToVersion, string(diag), w.run); e != nil {
+			return e
+		}
+		r, e := tx.ExecContext(ctx, `UPDATE tasks SET owner=NULL,lease_until=NULL,resource_key=?,result=json_set(result,'$.phase','health_checking','$.health_check',json(?),'$.mutation_complete',json('true')),updated_at=? WHERE `+owned, "readiness:"+strconv.FormatInt(w.task, 10), string(health), stamp, w.task, w.owner, epoch(q.now()))
+		if e != nil {
+			return e
+		}
+		n, e := r.RowsAffected()
+		if e == nil && n != 1 {
+			return errLeaseLost
+		}
+		return e
+	})
+}
+func readinessDigests(p fields) map[string]string {
+	out := map[string]string{}
+	bindings, _ := p["policy_bindings"].([]any)
+	targets, _ := p["targets"].([]any)
+	for _, raw := range bindings {
+		b, _ := raw.(fields)
+		service, _ := b["service"].(string)
+		if service == "" {
+			continue
+		}
+		for _, r := range targets {
+			t, _ := r.(fields)
+			v, _ := t["target"].([]any)
+			if len(v) != 2 || b["tracker_source_id"] != t["source_id"] || b["channel_name"] != t["channel"] || b["deploy_alias"] != t["deploy_alias"] {
+				continue
+			}
+			if d, ok := v[1].(string); ok && imageSHA256.MatchString(d) {
+				out[service] = d
+			}
+		}
+	}
+	return out
+}

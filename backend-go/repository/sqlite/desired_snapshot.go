@@ -243,6 +243,7 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 	}
 	sum := sha256.Sum256([]byte(raw))
 	s.Identity = hex.EncodeToString(sum[:])
+	s.Executor = e // Normalized before the write; do not reread mutable executor settings at handoff.
 	s.ResourceKey = "deployment-mutations"
 	return s, nil
 }

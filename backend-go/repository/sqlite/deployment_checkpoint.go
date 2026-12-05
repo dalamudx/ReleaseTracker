@@ -1,0 +1,104 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"strconv"
+)
+
+var errWriteBlocked = errors.New("deployment_write_blocked")
+
+// CheckpointDeploymentWrite records the point of no safe replay, not remote success. Only immediate executors covered by storedDeploymentSnapshot are supported. Until an adapter proves a narrower domain, retain the global mutation fence.
+func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage) (DeploymentWrite, error) {
+	var receipt DeploymentWrite
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		if run <= 0 {
+			return errRunActive
+		}
+		plan, e := verifyDeploymentApproval(ctx, tx, c, ev, epoch(q.now()))
+		if e != nil {
+			return e
+		}
+		raw := string(c.Payload)
+		p, e := materialJSON(&raw)
+		if e != nil {
+			return e
+		}
+		num, ok := p["executor_id"].(json.Number)
+		if !ok {
+			return errWriteBlocked
+		}
+		id, e := num.Int64()
+		if e != nil {
+			return errWriteBlocked
+		}
+		s, e := storedDeploymentSnapshot(ctx, tx, id)
+		if e != nil {
+			return e
+		}
+		if p["config_identity"] != s.Identity {
+			return errPayloadChanged
+		}
+		switch p["manual"] {
+		case false:
+			e = verifyAutomaticTargets(ctx, tx, p)
+		case true:
+			if p["selection_revision"] != json.Number(strconv.Itoa(selectionRulesVersion)) {
+				return errStaleDesired
+			}
+			e = verifyLegacyManual(ctx, tx, p)
+		default:
+			return errWriteBlocked
+		}
+		if e != nil {
+			return e
+		}
+		health, ok := p["health_check"].(fields)
+		if !ok {
+			return errWriteBlocked
+		}
+		enabled, ok := health["readiness_enabled"].(bool)
+		if !ok {
+			return errWriteBlocked
+		}
+		if enabled || len(baseline) > 0 {
+			var b fields
+			if json.Unmarshal(baseline, &b) != nil || len(b) == 0 || b["error"] != nil {
+				return errWriteBlocked
+			}
+		}
+		var private any
+		if len(baseline) > 0 {
+			private = string(baseline)
+		}
+		s.Executor["health_check"] = health
+		conf, e := json.Marshal(s.Executor)
+		if e != nil {
+			return e
+		}
+		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf)}
+		now := epoch(q.now())
+		r, e := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.mutation_started',json('true')),resource_key='deployment-mutations',payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.readiness_baseline',json(?)) END,updated_at=?
+WHERE `+owned+` AND kind='deploy' AND approval_pending=0 AND json_type(result,'$.mutation_started')='false' AND json_extract(result,'$.run_id')=? AND json_type(payload,'$.readiness_baseline') IS NULL
+AND EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.attempt=tasks.attempts AND a.owner=tasks.owner AND a.state='running' AND a.finished_at IS NULL)
+AND EXISTS(SELECT 1 FROM executor_run_history r JOIN deployment_plans p ON p.executor_id=r.executor_id JOIN executors e ON e.id=r.executor_id JOIN runtime_connections rc ON rc.id=e.runtime_connection_id WHERE r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND p.id=? AND p.state='approved' AND p.expires_at>? AND e.enabled=1 AND rc.enabled=1)
+AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required')
+AND NOT EXISTS(SELECT 1 FROM tasks a WHERE a.id!=tasks.id AND a.kind IN ('deploy','recover') AND ((a.state='running' AND a.owner IS NOT NULL) OR (a.state='needs_attention' AND COALESCE(json_extract(a.result,'$.mutation_started'),a.attempts>0)=1)))
+AND NOT EXISTS(SELECT 1 FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.state IN ('waiting','finalizing') OR (o.state='blocked' AND t.state='needs_attention'))`, private, private, now, c.ID, c.Owner, now, run, run, plan, now)
+		if e != nil {
+			return e
+		}
+		n, e := r.RowsAffected()
+		if e == nil && n != 1 {
+			return errWriteBlocked
+		}
+		return e
+	})
+	if err != nil {
+		return DeploymentWrite{}, err
+	}
+	return receipt, nil
+}
