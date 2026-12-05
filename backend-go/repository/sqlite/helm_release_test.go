@@ -55,6 +55,12 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
+	takeover := os.Getenv("RT_HELM_RECREATED") == "1"
+	initialRevision := 3
+	if takeover {
+		initialRevision = 2
+		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version','1.1.0','$.chart_revision',2,'$.chart_digest',?) WHERE id=1`, "sha256:"+sum)
+	}
 	index := `{"apiVersion":"v1","entries":{"rt-chart":[{"name":"rt-chart","version":"1.1.0","appVersion":"2.3.0","digest":"` + sum + `"}]}}`
 	fid, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "fixture", Mode: "manual"}, time.Now())
 	if e != nil {
@@ -93,7 +99,7 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	before, e := r.Snapshot(ctx)
-	if e != nil || before.Facts.Revision != 3 {
+	if e != nil || before.Facts.Revision != initialRevision {
 		t.Fatal("previous verified rollback missing", e)
 	}
 	ev := deployplan.Evidence{Runtime: "isolated-helm:" + ns, Target: "fixture", Recovery: "helm_revision", Configuration: fields{"chart_name": before.Facts.Chart, "chart_version": before.Facts.Version, "revision": before.Facts.Revision, "helm_configuration": fields{"schema": 1, "values": before.Values, "manifest": before.Manifest}}}
@@ -104,11 +110,15 @@ func TestHelmReleaseQueue(t *testing.T) {
 	}
 	execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, id, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
 	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, id)
+	token := fixtureApprover(t, q)
 	var plan int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, id).Scan(&plan); e != nil {
 		t.Fatal(e)
 	}
-	if e = q.ApproveReviewedDeployment(ctx, fixtureApprover(t, q), id, plan, review.Fingerprint, ev); e != nil {
+	if takeover {
+		checkHelmTakeoverHTTP(t, q, token, id, "sha256:"+sum)
+	}
+	if e = q.ApproveReviewedDeployment(ctx, token, id, plan, review.Fingerprint, ev); e != nil {
 		t.Fatal(e)
 	}
 	cl = take(t, q, "deploy", 1, id)
@@ -120,13 +130,36 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	var receipt DeploymentWrite
-	after, sent, e := r.Upgrade(ctx, before, helmrelease.Artifact{Version: "1.1.0", Digest: "sha256:" + sum}, archive, helmrelease.Artifact{}, func(ctx context.Context, _ helmrelease.Snapshot) error {
+	apply := r.Upgrade
+	old := helmrelease.Artifact{}
+	if takeover {
+		apply = r.ReapplyConfirmed
+		old, e = q.InstalledHelmArtifact(ctx, 1)
+		if e != nil {
+			t.Fatal(e)
+		}
+	}
+	after, sent, e := apply(ctx, before, helmrelease.Artifact{Version: "1.1.0", Digest: "sha256:" + sum}, archive, old, func(ctx context.Context, fresh helmrelease.Snapshot) error {
+		if takeover {
+			l := fresh.TakeoverLive()
+			drift := l
+			drift.RecordUID += "-replaced"
+			if _, e := q.CheckpointHelmTakeover(ctx, *cl, run, ev, drift); e != errHelmReview {
+				t.Fatal("changed UID accepted", e)
+			}
+			if _, e := q.CheckpointDeploymentWrite(ctx, *cl, run, ev, json.RawMessage(`{"kind":"helm_release","release":{"version":2}}`)); e != errHelmReview {
+				t.Fatal("generic approval authorized reapply", e)
+			}
+			var err error
+			receipt, err = q.CheckpointHelmTakeover(ctx, *cl, run, ev, l)
+			return err
+		}
 		base, _ := json.Marshal(fields{"kind": "helm_release", "release": fields{"version": before.Facts.Revision}})
 		var e error
 		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, base)
 		return e
 	})
-	if !sent || e != nil || after.Facts.Revision != 4 {
+	if !sent || e != nil || after.Facts.Revision != initialRevision+1 {
 		t.Fatal("checkpointed upgrade", e)
 	}
 	targetReceipt := fields{"kind": "helm_release", "release": fields{"version": after.Facts.Revision}, "chart_version": after.Facts.Version, "chart_digest": "sha256:" + sum, "revision_uid": after.Facts.RecordUID}
@@ -148,7 +181,7 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer q.Close()
-	eqQuery(t, q, "1.1.0:4:sha256:"+sum, `SELECT json_extract(target_ref,'$.chart_version')||':'||json_extract(target_ref,'$.chart_revision')||':'||json_extract(target_ref,'$.chart_digest') FROM executors WHERE id=1`)
+	eqQuery(t, q, fmt.Sprintf("1.1.0:%d:sha256:%s", initialRevision+1, sum), `SELECT json_extract(target_ref,'$.chart_version')||':'||json_extract(target_ref,'$.chart_revision')||':'||json_extract(target_ref,'$.chart_digest') FROM executors WHERE id=1`)
 	saved, e := q.InstalledHelmArtifact(ctx, 1)
 	if e != nil || !after.At(after.Facts.Version, "sha256:"+sum, saved) {
 		t.Fatal("restart lost accepted archive/revision proof", e)
@@ -162,6 +195,10 @@ func TestHelmReleaseQueue(t *testing.T) {
 	again, e := q.Claim(ctx, "deploy", time.Minute, 1)
 	if e != nil || again != nil {
 		t.Fatal("unready Helm deployment replayed", e)
+	}
+	if takeover {
+		t.Log("same revision and version after reinstall: only a newly confirmed package wrote revision 3, no replay after reopen")
+		return
 	}
 	if _, e = r.Rollback(ctx, after, before, func(context.Context, helmrelease.Snapshot) error { return nil }); e != nil {
 		t.Fatal(e)

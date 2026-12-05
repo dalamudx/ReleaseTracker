@@ -53,4 +53,7 @@ replacement=sha256:$(sha256sum "$work/repacked/rt-chart-1.1.0.tgz" | cut -d' ' -
 "${h[@]}" get metadata fixture -o json | jq '{name,namespace,revision,chart,version,status,appVersion}' > "$work/metadata.json"
 jq -n --arg new "$replacement" --slurpfile old "$work/accepted-artifact.json" --slurpfile status "$work/status.json" --slurpfile metadata "$work/metadata.json" '{previous:$old[0],replacement:$new,status:$status[0],metadata:$metadata[0]}' > "$work/release-facts.json"
 RT_HELM_NS=$ns RT_HELM_DIR=$work go test -mod=readonly ./internal/adapter/helmrelease -run '^TestRecreatedRelease$' -count=1 -v
+RT_HELM_RECREATED=1 RT_HELM_NS=$ns RT_HELM_DIR=$work go test -mod=readonly ./repository/sqlite -run '^TestHelmReleaseQueue$' -count=1 -v
+"${h[@]}" history fixture -o json | jq -e '[.[].revision]==[1,2,3]' >/dev/null
+"${k[@]}" -n "$ns" get configmap fixture -o json | jq -e '.data=={"version":"1.1.0","setting":"operator"}' >/dev/null
 cd ..; RT_HELM_FACTS="$work/release-facts.json" bash backend-go/compat/run-oracle.sh helm-recreated

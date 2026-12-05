@@ -196,6 +196,14 @@ func (s Snapshot) At(version, digest string, installed Artifact) bool {
 
 // Upgrade uses only the checked local archive. The caller must implement durable review/lease/marker admission in checkpoint. Never install a missing release or retry the CLI write.
 func (r *Release) Upgrade(ctx context.Context, before Snapshot, target Artifact, archive []byte, installed Artifact, checkpoint Checkpoint) (Snapshot, bool, error) {
+	return r.upgrade(ctx, before, target, archive, installed, checkpoint, false)
+}
+
+// ReapplyConfirmed is exclusively for a current legacy takeover review. The required checkpoint must validate and consume explicit administrator confirmation in the write-marker transaction.
+func (r *Release) ReapplyConfirmed(ctx context.Context, before Snapshot, target Artifact, archive []byte, installed Artifact, checkpoint Checkpoint) (Snapshot, bool, error) {
+	return r.upgrade(ctx, before, target, archive, installed, checkpoint, true)
+}
+func (r *Release) upgrade(ctx context.Context, before Snapshot, target Artifact, archive []byte, installed Artifact, checkpoint Checkpoint, reapply bool) (Snapshot, bool, error) {
 	if before.Target != r.target || before.Facts.Status != "deployed" || target.Version == "" || !sha.MatchString(target.Digest) || checkpoint == nil {
 		return Snapshot{}, false, errIdentity
 	}
@@ -203,7 +211,11 @@ func (r *Release) Upgrade(ctx context.Context, before Snapshot, target Artifact,
 	if e != nil || !reflect.DeepEqual(live, before) {
 		return Snapshot{}, false, errChanged
 	}
-	if live.Facts.Version == target.Version && installed.Version == target.Version && installed.Revision == live.Facts.Revision && installed.Digest == target.Digest && installed.RecordUID == "" {
+	legacy := live.legacyMatch(target, installed)
+	if reapply && !legacy {
+		return Snapshot{}, false, errChanged
+	}
+	if legacy && !reapply {
 		return Snapshot{}, false, ErrLegacyArtifact
 	}
 	if live.At(target.Version, target.Digest, installed) {

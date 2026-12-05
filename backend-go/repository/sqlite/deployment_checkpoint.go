@@ -13,6 +13,9 @@ var errWriteBlocked = errors.New("deployment_write_blocked")
 
 // CheckpointDeploymentWrite records the point of no safe replay, not remote success. Only immediate executors covered by storedDeploymentSnapshot are supported. Until an adapter proves a narrower domain, retain the global mutation fence.
 func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage) (DeploymentWrite, error) {
+	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil)
+}
+func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive) (DeploymentWrite, error) {
 	var receipt DeploymentWrite
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		if run <= 0 {
@@ -69,6 +72,9 @@ func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int6
 			if json.Unmarshal(baseline, &b) != nil || len(b) == 0 || b["error"] != nil {
 				return errWriteBlocked
 			}
+		}
+		if e = q.verifyHelmTakeover(ctx, tx, c.ID, id, plan, p, s, baseline, live); e != nil {
+			return e
 		}
 		var private any
 		if len(baseline) > 0 {

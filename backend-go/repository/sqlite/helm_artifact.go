@@ -47,9 +47,12 @@ func validateHelmReceipt(payload, baseline, target fields) error {
 
 // InstalledHelmArtifact reads the newest submission receipt for this binding. It deliberately does not fill a 1.1.19 receipt with the UID of whatever happens to be live now.
 func (q *Queue) InstalledHelmArtifact(ctx context.Context, executor int64) (deployplan.HelmArtifact, error) {
+	return installedHelmArtifact(ctx, q.db.QueryRowContext, executor)
+}
+func installedHelmArtifact(ctx context.Context, query rowQuery, executor int64) (deployplan.HelmArtifact, error) {
 	var out deployplan.HelmArtifact
 	var raw string
-	e := q.db.QueryRowContext(ctx, `SELECT coalesce((SELECT json_extract(o.verification,'$.target') FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=e.id AND t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1 AND json_extract(o.executor_config,'$.runtime_connection_id')=e.runtime_connection_id AND json_extract(o.executor_config,'$.target_ref.mode')='helm_release' AND json_extract(o.executor_config,'$.target_ref.namespace')=json_extract(e.target_ref,'$.namespace') AND json_extract(o.executor_config,'$.target_ref.release_name')=json_extract(e.target_ref,'$.release_name') ORDER BY o.task_id DESC LIMIT 1),json_object('chart_version',json_extract(e.target_ref,'$.chart_version'),'chart_digest',json_extract(e.target_ref,'$.chart_digest'),'release',json_object('version',json_extract(e.target_ref,'$.chart_revision')))) FROM executors e WHERE e.id=? AND json_extract(e.target_ref,'$.mode')='helm_release'`, executor).Scan(&raw)
+	e := query(ctx, `SELECT coalesce((SELECT json_extract(o.verification,'$.target') FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=e.id AND t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1 AND json_extract(o.executor_config,'$.runtime_connection_id')=e.runtime_connection_id AND json_extract(o.executor_config,'$.target_ref.mode')='helm_release' AND json_extract(o.executor_config,'$.target_ref.namespace')=json_extract(e.target_ref,'$.namespace') AND json_extract(o.executor_config,'$.target_ref.release_name')=json_extract(e.target_ref,'$.release_name') ORDER BY o.task_id DESC LIMIT 1),json_object('chart_version',json_extract(e.target_ref,'$.chart_version'),'chart_digest',json_extract(e.target_ref,'$.chart_digest'),'release',json_object('version',json_extract(e.target_ref,'$.chart_revision')))) FROM executors e WHERE e.id=? AND json_extract(e.target_ref,'$.mode')='helm_release'`, executor).Scan(&raw)
 	if errors.Is(e, sql.ErrNoRows) {
 		return out, errSnapshotUnsupported
 	}
