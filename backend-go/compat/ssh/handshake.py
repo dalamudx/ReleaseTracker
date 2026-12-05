@@ -66,6 +66,7 @@ async def main():
         0,
         server_factory=lambda: Server("target-only", public),
         server_host_keys=[target],
+        sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
         process_factory=readonly_probe,
         config=None,
     ) as t:
@@ -79,6 +80,11 @@ async def main():
             with tempfile.TemporaryDirectory(
                 prefix="pi-task.", dir="/data/temp"
             ) as tmp:
+                root = Path(tmp, "sftp")
+                root.mkdir()
+                (root / "real").mkdir()
+                (root / "linked").symlink_to("real", target_is_directory=True)
+                (root / "ordinary").write_text("fixture")
                 fixture = {
                     "target": t.get_port(),
                     "jump": j.get_port(),
@@ -95,8 +101,9 @@ async def main():
                     "test",
                     "-mod=readonly",
                     "./internal/adapter/sshruntime",
+                    "./repository/sqlite",
                     "-run",
-                    "^TestIsolatedHandshake$",
+                    "^Test(IsolatedHandshake|LiveSSHProjectOwner)$",
                     "-v",
                     "-count=1",
                     cwd=ROOT,
