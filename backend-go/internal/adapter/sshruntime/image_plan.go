@@ -73,6 +73,9 @@ func sourceServices(raw string) (*yaml.Node, error) {
 	}
 	root := doc.Content[0]
 	sv := child(root, "services")
+	if root.Kind == yaml.MappingNode && child(root, "include") == nil && sv == nil {
+		return &yaml.Node{Kind: yaml.MappingNode}, nil
+	}
 	if child(root, "include") != nil || sv == nil || sv.Kind != yaml.MappingNode {
 		return nil, errImagePlan
 	}
@@ -86,16 +89,46 @@ func sourceServices(raw string) (*yaml.Node, error) {
 
 // PlanLiteralImages does not decide service eligibility. Call with the already resolved current bindings, never with request-supplied image names. Interpolation, overrides and markers need their own provenance checks.
 func PlanLiteralImages(raw string, rendered map[string]any, targets map[string]string) (LiteralImagePlan, error) {
-	return planSourceImages(raw, "", rendered, targets, nil, nil)
+	return planSourceImages([]envInput{{"", raw}}, rendered, targets, nil, nil)
 }
-func planSourceImages(raw, src string, rendered map[string]any, targets map[string]string, env []envInput, process map[string]string) (LiteralImagePlan, error) {
+func planSourceImages(files []envInput, rendered map[string]any, targets map[string]string, env []envInput, process map[string]string) (LiteralImagePlan, error) {
 	var bad LiteralImagePlan
-	if len(raw) > 1<<20 || !utf8.ValidString(raw) || len(targets) == 0 || len(targets) > 64 {
+	if len(files) == 0 || len(targets) == 0 || len(targets) > 64 {
 		return bad, errImagePlan
 	}
-	sv, e := sourceServices(raw)
-	if e != nil {
-		return bad, e
+	type origin struct {
+		file   envInput
+		node   *yaml.Node
+		starts []int
+	}
+	origins := map[string]origin{}
+	uses := map[string]int{}
+	for _, f := range files {
+		if len(f.text) > 1<<20 || !utf8.ValidString(f.text) {
+			return bad, errImagePlan
+		}
+		sv, e := sourceServices(f.text)
+		if e != nil {
+			return bad, e
+		}
+		starts := []int{0}
+		for i, c := range f.text {
+			if c == '\n' {
+				starts = append(starts, i+1)
+			}
+		}
+		for i := 0; i < len(sv.Content); i += 2 {
+			if n := child(sv.Content[i+1], "image"); n != nil {
+				origins[sv.Content[i].Value] = origin{f, n, starts}
+			}
+		}
+		for _, v := range imageVariable.FindAllStringSubmatch(f.text, -1) {
+			key := v[1]
+			if key == "" {
+				key = v[4]
+			}
+			uses[key]++
+		}
 	}
 	actual, ok := rendered["services"].(map[string]any)
 	if !ok {
@@ -110,16 +143,10 @@ func planSourceImages(raw, src string, rendered map[string]any, targets map[stri
 		text    string
 	}
 	var edits []edit
-	destination := src
-	stageRaw := raw
-	starts := []int{0}
-	for i, c := range raw {
-		if c == '\n' {
-			starts = append(starts, i+1)
-		}
-	}
+	destination, stageRaw := files[0].path, files[0].text
 	for name, image := range targets {
-		node := child(child(sv, name), "image")
+		o := origins[name]
+		node, src, raw, starts := o.node, o.file.path, o.file.text, o.starts
 		svc, _ := actual[name].(map[string]any)
 		current, ok := svc["image"].(string)
 		if !serviceName.MatchString(name) || !validImage(image) || !ok || !validImage(current) || node == nil || node.Kind != yaml.ScalarNode || node.ShortTag() != "!!str" {
@@ -129,7 +156,7 @@ func planSourceImages(raw, src string, rendered map[string]any, targets map[stri
 		s["image"] = image
 		services[name] = s
 		if strings.Contains(node.Value, "$") {
-			file, at, end, replacement, e := dotenvReplacement(raw, node.Value, current, image, env, process)
+			file, at, end, replacement, e := dotenvReplacement(uses, node.Value, current, image, env, process)
 			if e != nil {
 				return bad, e
 			}
@@ -150,9 +177,10 @@ func planSourceImages(raw, src string, rendered map[string]any, targets map[stri
 		if node.Value == image {
 			continue
 		}
-		if destination != src {
+		if len(edits) > 0 && destination != src {
 			return bad, errImagePlan
 		}
+		destination, stageRaw = src, raw
 		if node.Line < 1 || node.Line > len(starts) || node.Column < 1 {
 			return bad, errImagePlan
 		}
@@ -179,7 +207,7 @@ func planSourceImages(raw, src string, rendered map[string]any, targets map[stri
 		}
 		edits = append(edits, edit{start, start + len(old), `"` + image + `"`})
 	}
-	raw = stageRaw
+	raw := stageRaw
 	slices.SortFunc(edits, func(a, b edit) int { return a.at - b.at })
 	var out bytes.Buffer
 	last := 0

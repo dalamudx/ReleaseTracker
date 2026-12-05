@@ -22,13 +22,13 @@ func list(v []string) []any {
 	return r
 }
 
-// SourcePreview reviews a single Compose file plus ordered dotenv inputs. A missing implicit .env is evidence too; the public review contains only hashes and selected images.
+// SourcePreview reviews ordered Compose files and dotenv inputs. A missing implicit .env is evidence too; the public review contains only hashes and selected images.
 func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[string]any, targets map[string]string, process map[string]string) (LiteralImagePlan, map[string]any, error) {
 	if p.Strategy == "override" {
 		return p.overridePreview(inputs, rendered, targets)
 	}
 	var bad LiteralImagePlan
-	if _, e := p.ProjectArgs(false); e != nil || len(p.Config) != 1 || p.Strategy != "source" {
+	if _, e := p.ProjectArgs(false); e != nil || p.Strategy != "source" {
 		return bad, nil, errImagePlan
 	}
 	abs := func(s string) string {
@@ -45,7 +45,7 @@ func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[st
 		}
 		env = []string{".env"}
 	}
-	if len(inputs) != 1+len(env) {
+	if len(inputs) != len(p.Config)+len(env) {
 		return bad, nil, errImagePlan
 	}
 	for _, k := range []string{"COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE"} {
@@ -53,12 +53,12 @@ func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[st
 			return bad, nil, errImagePlan
 		}
 	}
-	var observed []envInput
+	var sources, observed []envInput
 	hashes := map[string]any{}
-	for i, name := range append([]string{src}, env...) {
+	for i, name := range append(projectPaths(p.Dir, p.Config), env...) {
 		f := abs(name)
 		value, ok := inputs[f]
-		if !ok || value == nil && (i == 0 || len(p.Env) != 0) {
+		if !ok || value == nil && (i < len(p.Config) || len(p.Env) != 0) {
 			return bad, nil, errImagePlan
 		}
 		if value == nil {
@@ -68,12 +68,14 @@ func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[st
 				return bad, nil, errImagePlan
 			}
 			hashes[f] = fileHash(*value)
-			if i > 0 {
+			if i < len(p.Config) {
+				sources = append(sources, envInput{f, *value})
+			} else {
 				observed = append(observed, envInput{f, *value})
 			}
 		}
 	}
-	plan, e := planSourceImages(*inputs[src], src, rendered, targets, observed, process)
+	plan, e := planSourceImages(sources, rendered, targets, observed, process)
 	if e != nil {
 		return bad, nil, e
 	}

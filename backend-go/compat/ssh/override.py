@@ -70,4 +70,81 @@ for name, prior, targets in [
             actual=actual,
         )
     )
+for name, base, site, targets in [
+    (
+        "source-overlay-image",
+        "services: {s2: {image: nginx:0}}",
+        "services: {s2: {image: nginx:1}}",
+        {"s2": "nginx:2"},
+    ),
+    (
+        "source-base-image",
+        files["/srv/base.yml"],
+        files["/srv/site.yml"],
+        {"s2": "nginx:2"},
+    ),
+    (
+        "source-top-level-only",
+        files["/srv/base.yml"],
+        "volumes: {cache: {}}",
+        {"s2": "nginx:2"},
+    ),
+    (
+        "source-nochange",
+        files["/srv/base.yml"],
+        files["/srv/site.yml"],
+        {"s2": "nginx:1"},
+    ),
+    (
+        "source-split",
+        files["/srv/base.yml"],
+        "services: {s2: {image: nginx:1}}",
+        {"s2": "nginx:2", "s10": "nginx:10"},
+    ),
+    (
+        "source-dotenv-two",
+        'services: {s2: {image: "nginx:${TWO}"}}',
+        'services: {s10: {image: "nginx:${TEN}"}}',
+        {"s2": "nginx:2", "s10": "nginx:10"},
+    ),
+    (
+        "source-shared-env",
+        'services: {s2: {image: "nginx:${TWO}"}}',
+        'services: {s10: {environment: {X: "${TWO}"}}}',
+        {"s2": "nginx:2"},
+    ),
+    (
+        "source-shadowed-variable",
+        'services: {s2: {image: "nginx:${TWO}"}}',
+        'services: {s2: {image: "nginx:${TWO}"}}',
+        {"s2": "nginx:2"},
+    ),
+]:
+    project = p.model_copy(update={"write_strategy": "source"})
+    inputs = {"/srv/base.yml": base, "/srv/site.yml": site}
+    env = {"/srv/.env": "TWO=1\r\nTEN=1\r\n"}
+    summary = None
+    staged = ""
+    actual = copy.deepcopy(rendered)
+    try:
+        plan = build_plan(project, inputs, rendered, env, {}, targets)
+        summary = plan.public_summary()
+        staged = plan.changes[0].after if plan.changes else base
+        for s, img in targets.items():
+            actual["services"][s]["image"] = img
+        plan.validate_rendered(actual)
+    except SSHOperationError:
+        pass
+    rows.append(
+        dict(
+            name=name,
+            target=project.model_dump(),
+            inputs=inputs | env,
+            rendered=rendered,
+            targets=targets,
+            summary=summary,
+            staged=staged,
+            actual=actual,
+        )
+    )
 print(json.dumps(rows))

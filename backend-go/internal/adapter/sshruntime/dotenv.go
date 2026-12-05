@@ -15,7 +15,7 @@ var safeTag = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
 func validImage(v string) bool { return len(v) <= 2048 && imageName.MatchString(v) }
 
 // Return offsets in the last defining env file. An externally supplied or shared variable has no single authorized edit location.
-func dotenvReplacement(raw, expression, current, target string, files []envInput, process map[string]string) (envInput, int, int, string, error) {
+func dotenvReplacement(uses map[string]int, expression, current, target string, files []envInput, process map[string]string) (envInput, int, int, string, error) {
 	var bad envInput
 	fail := func() (envInput, int, int, string, error) { return bad, 0, 0, "", errImagePlan }
 	m := imageVariable.FindAllStringSubmatchIndex(expression, 2)
@@ -35,13 +35,7 @@ func dotenvReplacement(raw, expression, current, target string, files []envInput
 	if _, found := process[key]; found {
 		return fail()
 	}
-	uses := 0
-	for _, v := range imageVariable.FindAllStringSubmatch(raw, -1) {
-		if v[1] == key || v[4] == key {
-			uses++
-		}
-	}
-	if uses != 1 {
+	if uses[key] != 1 {
 		return fail()
 	}
 	var file envInput

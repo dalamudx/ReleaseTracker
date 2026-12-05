@@ -20,12 +20,12 @@ func TestReleasedOverride(t *testing.T) {
 		Targets                   map[string]string
 	}
 	b, e := os.ReadFile(f)
-	if e != nil || json.Unmarshal(b, &cases) != nil || len(cases) != 10 {
+	if e != nil || json.Unmarshal(b, &cases) != nil || len(cases) != 18 {
 		t.Fatal("missing override oracle")
 	}
 	for _, v := range cases {
 		t.Run(v.Name, func(t *testing.T) {
-			p, sum, e := v.Target.SourcePreview(v.Inputs, v.Rendered, v.Targets, nil)
+			p, sum, e := v.Target.SourcePreview(v.Inputs, v.Rendered, v.Targets, map[string]string{})
 			if v.Summary == nil {
 				if e == nil {
 					t.Fatal("unauthorized override accepted")
