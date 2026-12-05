@@ -15,6 +15,7 @@ func TestReleasedComposeImagePlan(t *testing.T) {
 	data, e := os.ReadFile(p)
 	var rows []struct {
 		Name, Raw, Staged string
+		Proof             SourceEvidence
 		Variable          bool
 		Inputs            map[string]*string
 		EnvFiles          []string
@@ -30,6 +31,17 @@ func TestReleasedComposeImagePlan(t *testing.T) {
 	}
 	for _, r := range rows {
 		t.Run(r.Name, func(t *testing.T) {
+			if r.Plan {
+				p := ComposeProject{Project: "fixture", Dir: "/owned", Config: []string{"compose.yml"}, Tool: "docker_compose", Strategy: "source", Env: r.EnvFiles}
+				inputs := r.Inputs
+				if inputs == nil {
+					inputs = map[string]*string{"/owned/compose.yml": &r.Raw, "/owned/.env": r.Dotenv}
+				}
+				_, _, proof, e := p.ReviewSource([]byte("fixture-state-only"), SourceInputs{inputs}, r.Rendered, r.Targets, r.Process)
+				if e != nil || proof != r.Proof {
+					t.Fatal("private release evidence differs", e)
+				}
+			}
 			if r.Variable {
 				project := ComposeProject{Project: "fixture", Dir: "/owned", Config: []string{"compose.yml"}, Tool: "docker_compose", Strategy: "source", Env: r.EnvFiles}
 				v, summary, e := project.SourcePreview(r.Inputs, r.Rendered, r.Targets, r.Process)

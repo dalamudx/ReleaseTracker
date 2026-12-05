@@ -33,6 +33,7 @@ func TestOwnedComposeRender(t *testing.T) {
 	}
 	write(src, raw)
 	write(env, dotenv)
+	ambient := "original-fixture"
 	render := func(file string) map[string]any {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
@@ -40,6 +41,7 @@ func TestOwnedComposeRender(t *testing.T) {
 		cmd := exec.CommandContext(ctx, "docker-compose", "--project-name", p.Project, "--project-directory", dir, "--env-file", env, "-f", file, "config", "--format", "json")
 		cmd.Dir = dir
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "DOCKER_HOST=unix://" + filepath.Join(dir, "absent.sock"), "TMPDIR=" + tmp}
+		cmd.Env = append(cmd.Env, "RT_AMBIENT="+ambient)
 		b, e := cmd.Output()
 		var cfg map[string]any
 		if e != nil || json.Unmarshal(b, &cfg) != nil {
@@ -88,5 +90,23 @@ func TestOwnedComposeRender(t *testing.T) {
 	write(env, dotenv)
 	if _, _, e = p.SourcePreview(map[string]*string{src: &raw, env: &dotenv}, render(src), map[string]string{"b": "nginx:2"}, map[string]string{}); e == nil {
 		t.Fatal("shared runtime variable allowed for B-only deployment")
+	}
+	// Identical source bytes and image edits can render different non-image configuration. Public plan_id is not the approval fingerprint.
+	raw = "services:\n  a: {image: 'nginx:1'}\n  b:\n    image: nginx:1\n    environment: {SETTING: '${RT_AMBIENT}'}\n"
+	write(src, raw)
+	inputs := SourceInputs{map[string]*string{src: &raw, env: &dotenv}}
+	read := func() (map[string]any, SourceEvidence) {
+		t.Helper()
+		_, s, h, e := p.ReviewSource([]byte("fixture-only-key"), inputs, render(src), map[string]string{"b": "nginx:2"}, map[string]string{"RT_AMBIENT": ambient})
+		if e != nil {
+			t.Fatal(e)
+		}
+		return s, h
+	}
+	s1, h1 := read()
+	ambient = "rotated-fixture"
+	s2, h2 := read()
+	if s1["plan_id"] != s2["plan_id"] || h1.State == h2.State || h1.Current == h2.Current || h1.Desired == h2.Desired {
+		t.Fatal("ambient non-image change not distinguished from a file edit")
 	}
 }

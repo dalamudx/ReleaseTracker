@@ -65,6 +65,25 @@ func literalTree(n *yaml.Node, depth int) bool {
 	return true
 }
 
+func sourceServices(raw string) (*yaml.Node, error) {
+	var doc yaml.Node
+	d := yaml.NewDecoder(strings.NewReader(raw))
+	if d.Decode(&doc) != nil || len(doc.Content) != 1 || d.Decode(new(yaml.Node)) != io.EOF || !literalTree(&doc, 0) {
+		return nil, errImagePlan
+	}
+	root := doc.Content[0]
+	sv := child(root, "services")
+	if child(root, "include") != nil || sv == nil || sv.Kind != yaml.MappingNode {
+		return nil, errImagePlan
+	}
+	for i := 1; i < len(sv.Content); i += 2 {
+		if child(sv.Content[i], "extends") != nil {
+			return nil, errImagePlan
+		}
+	}
+	return sv, nil
+}
+
 // PlanLiteralImages does not decide service eligibility. Call with the already resolved current bindings, never with request-supplied image names. Interpolation, overrides and markers need their own provenance checks.
 func PlanLiteralImages(raw string, rendered map[string]any, targets map[string]string) (LiteralImagePlan, error) {
 	return planSourceImages(raw, "", rendered, targets, nil, nil)
@@ -74,20 +93,9 @@ func planSourceImages(raw, src string, rendered map[string]any, targets map[stri
 	if len(raw) > 1<<20 || !utf8.ValidString(raw) || len(targets) == 0 || len(targets) > 64 {
 		return bad, errImagePlan
 	}
-	var doc yaml.Node
-	d := yaml.NewDecoder(strings.NewReader(raw))
-	if d.Decode(&doc) != nil || len(doc.Content) != 1 || d.Decode(new(yaml.Node)) != io.EOF || !literalTree(&doc, 0) {
-		return bad, errImagePlan
-	}
-	root := doc.Content[0]
-	sv := child(root, "services")
-	if child(root, "include") != nil || sv == nil || sv.Kind != yaml.MappingNode {
-		return bad, errImagePlan
-	}
-	for i := 1; i < len(sv.Content); i += 2 {
-		if child(sv.Content[i], "extends") != nil {
-			return bad, errImagePlan
-		}
+	sv, e := sourceServices(raw)
+	if e != nil {
+		return bad, e
 	}
 	actual, ok := rendered["services"].(map[string]any)
 	if !ok {

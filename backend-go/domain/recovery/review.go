@@ -30,6 +30,9 @@ func NewComparison(uid string, current, desired Object) Comparison {
 }
 func (Comparison) String() string     { return "private recovery comparison" }
 func (c Comparison) GoString() string { return c.String() }
+
+// NormalizeConfiguration follows the release diff representation without retaining input map references.
+func NormalizeConfiguration(v Object) Object { return normalize(v, "").(Object) }
 func normalize(v any, key string) any {
 	switch v := v.(type) {
 	case Object:

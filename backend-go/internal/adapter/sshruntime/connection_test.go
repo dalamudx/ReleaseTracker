@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"maps"
 	"net"
@@ -95,6 +96,41 @@ func TestIsolatedHandshake(t *testing.T) {
 					t.Fatal("sensitive diagnostic")
 				}
 				if mode == "jump" || mode == "direct" {
+					ref := map[string]any{"mode": "ssh_compose", "working_dir": "/linked", "project": "bound", "config_files": []string{"compose.yml"}, "tool": "docker_compose", "write_strategy": "source"}
+					key, e := c.RuntimeIdentity(t.Context(), "docker")
+					if e != nil {
+						t.Fatal(e)
+					}
+					owner := runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: "bound", Directory: "/real"}
+					v, e := ReadSourceInputs(t.Context(), m, p, ref, owner)
+					if e != nil || len(v.files) != 2 || v.files["/linked/.env"] != nil || *v.files["/linked/compose.yml"] != "services: {}\r\n" {
+						t.Fatal("owned source input read", e)
+					}
+					for _, name := range []string{"missing.env", "bad.env", "large.env", "bad-utf8.env", "subdir/peer"} {
+						ref["env_files"] = []string{name}
+						if v, e = ReadSourceInputs(t.Context(), m, p, ref, owner); e == nil || v.files != nil {
+							t.Fatal("unsafe input returned", name)
+						}
+					}
+					ref["env_files"] = []string{"private.env"}
+					v, e = ReadSourceInputs(t.Context(), m, p, ref, owner)
+					if e != nil || *v.files["/linked/private.env"] != "fixture-only" {
+						t.Fatal("explicit env not read", e)
+					}
+					ref["config_files"] = []string{"bound.yml"}
+					delete(ref, "env_files")
+					preview, e := PreviewOwnedSource(t.Context(), m, p, ref, owner, []byte("private-key-fixture"), deployplan.BoundServices{"b": {Tag: "2", Selection: "replace_tag_on_current_image", Reference: "tag"}})
+					if e != nil || len(preview.Evidence.State) != 64 || len(preview.Evidence.Desired) != 64 {
+						t.Fatal("owned live preview", e)
+					}
+					wire, _ := json.Marshal(preview)
+					if strings.Contains(string(wire), "private-synthetic-value") {
+						t.Fatal("private render disclosed")
+					}
+					owner.Project = "another"
+					if v, e = ReadSourceInputs(t.Context(), m, p, ref, owner); e == nil || v.files != nil {
+						t.Fatal("wrong project read")
+					}
 					for _, engine := range []string{"docker", "podman"} {
 						key, e := c.RuntimeIdentity(t.Context(), engine)
 						if e != nil || len(key) != 64 {

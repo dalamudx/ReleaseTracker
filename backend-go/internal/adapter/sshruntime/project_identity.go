@@ -11,6 +11,10 @@ import (
 
 // ReadProjectOwner inspects an explicitly configured project. Resolve directory symlinks on the target SFTP server, not relative to the ReleaseTracker process or the jump host.
 func ReadProjectOwner(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any) (runtimeconn.SSHProjectOwner, error) {
+	return inspectProject(ctx, target, jump, ref, nil)
+}
+
+func inspectProject(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, inspect func(ComposeProject, runtimeconn.SSHProjectOwner, *sftp.Client, *Connection) error) (runtimeconn.SSHProjectOwner, error) {
 	var zero runtimeconn.SSHProjectOwner
 	var p ComposeProject
 	raw, e := json.Marshal(ref)
@@ -53,5 +57,14 @@ func ReadProjectOwner(ctx context.Context, target runtimeconn.Material, jump *ru
 	if e = ctx.Err(); e != nil {
 		return zero, e
 	}
-	return runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: p.Project, Directory: dir}, nil
+	owner := runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: p.Project, Directory: dir}
+	if inspect != nil {
+		if e := inspect(p, owner, fs, c); e != nil {
+			return zero, e
+		}
+	}
+	if e := ctx.Err(); e != nil {
+		return zero, e
+	}
+	return owner, nil
 }

@@ -1,5 +1,8 @@
 import copy
 import json
+from releasetracker.services.deployment_diff import protected_state, configuration_state
+from releasetracker.services.recovery_diff import _normalize
+from types import SimpleNamespace
 from releasetracker.services.ssh_compose_plan import SSHComposeTarget, build_plan
 from releasetracker.services.ssh_transport import SSHOperationError
 
@@ -193,5 +196,30 @@ for label in (
             valid=ok,
             summary=summary,
         )
+    )
+
+storage = SimpleNamespace(
+    system_key_manager=SimpleNamespace(jwt_secret="fixture-state-only")
+)
+for row in rows:
+    if not row["plan"]:
+        continue
+    inputs = row.get("inputs", {path: row["raw"], "/owned/.env": row.get("dotenv")})
+    target = project.model_copy(update={"env_files": row.get("envfiles", [])})
+    before = _normalize({"compose": row["rendered"]})
+    after = copy.deepcopy(before)
+    for name, image in row["targets"].items():
+        after["compose"]["services"][name]["image"] = image
+    row["proof"] = dict(
+        state=protected_state(
+            storage,
+            dict(
+                files=inputs,
+                configuration=before,
+                target=target.model_dump(mode="json"),
+            ),
+        ),
+        current=configuration_state(storage, before),
+        desired=configuration_state(storage, after),
     )
 print(json.dumps(rows))

@@ -47,6 +47,8 @@ async def readonly_probe(process):
             }
         ),
         "cat /etc/machine-id": "d" * 32,
+        "cd '/real' && env -0": "KEEP=private-synthetic-value\0",
+        "cd '/real' && 'docker' 'compose' '--project-name' 'bound' '-f' '/linked/bound.yml' 'config'": "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1', environment: {KEEP: 'private-synthetic-value'}}}\n",
     }
     if process.command not in replies:
         process.exit(1)
@@ -85,6 +87,19 @@ async def main():
                 (root / "real").mkdir()
                 (root / "linked").symlink_to("real", target_is_directory=True)
                 (root / "ordinary").write_text("fixture")
+                (root / "real" / "compose.yml").write_bytes(b"services: {}\r\n")
+                (root / "real" / "bound.yml").write_text(
+                    "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1'}}\n"
+                )
+                (root / "real" / "private.env").write_text("fixture-only")
+                (root / "real" / "bad.env").symlink_to("private.env")
+                (root / "real" / "large.env").write_bytes(b"x" * (1024 * 1024 + 1))
+                (root / "real" / "bad-utf8.env").write_bytes(b"\xff")
+                (root / "real" / "subdir").symlink_to(
+                    "/fixture-elsewhere", target_is_directory=True
+                )
+                (root / "fixture-elsewhere").mkdir()
+                (root / "fixture-elsewhere" / "peer").write_text("unrelated")
                 fixture = {
                     "target": t.get_port(),
                     "jump": j.get_port(),

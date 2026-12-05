@@ -84,11 +84,7 @@ func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[st
 	}
 	summary := map[string]any{"tool": p.Tool, "write_strategy": p.Strategy, "services": services, "files": files}
 	identity := maps.Clone(summary)
-	var id any
-	if p.Discovery != "" {
-		id = p.Discovery
-	}
-	identity["target"] = map[string]any{"working_dir": path.Clean(p.Dir), "project": p.Project, "config_files": list(p.Config), "env_files": list(p.Env), "profiles": list(p.Profiles), "tool": p.Tool, "mode": "ssh_compose", "discovery_id": id, "write_strategy": p.Strategy}
+	identity["target"] = p.model()
 	identity["inputs"] = hashes
 	raw, e := legacyjson.Sorted(identity, false)
 	if e != nil {

@@ -112,6 +112,14 @@ func ConfigurationHash(key []byte, conf Object) (string, error) {
 		}
 		value = declaration(m, "")
 	}
+	return ProtectedState(key, value)
+}
+
+// ProtectedState binds private deployment evidence, including unmasked file contents, without disclosing it.
+func ProtectedState(key []byte, value any) (string, error) {
+	if len(key) == 0 {
+		return "", ErrEvidence
+	}
 	s, e := legacyjson.Compact(value)
 	if e != nil {
 		return "", ErrEvidence

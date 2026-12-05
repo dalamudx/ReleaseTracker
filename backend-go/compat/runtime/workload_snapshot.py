@@ -177,6 +177,10 @@ async def main():
             ex = ExecutorConfig(
                 name=name,
                 runtime_connection_id=sshconn,
+                image_selection_mode="use_tracker_image_and_tag"
+                if n
+                else "replace_tag_on_current_image",
+                image_reference_mode="tag" if n else "digest",
                 runtime_type="ssh",
                 tracker_name="edge",
                 update_mode="immediate",
@@ -194,9 +198,34 @@ async def main():
             eid = await store.create_executor_config(ex)
             ex = await store.get_executor_config(eid)
             receipt = await d.enqueue(eid, manual=True)
+            from releasetracker.executor_scheduler_target_resolution import (
+                _build_target_image_value,
+            )
+
+            current = {
+                "web": "registry.test:5443/team/web:v0",
+                "proxy": "edge.test/proxy@sha256:" + "0" * 64,
+                "unbound": "edge.test/proxy:peer",
+            }
+            images = {}
+            source = await store.get_tracker_source(10)
+            resolved = await resolve_deployment_targets(store, ex, manual=True)
+            for b, v in zip(ex.service_bindings, resolved, strict=True):
+                images[b.service] = _build_target_image_value(
+                    current_image=current[b.service],
+                    target_version=v["target"][0],
+                    target_digest=v["target"][1],
+                    executor_config=ex,
+                    tracker_source=source,
+                    tracker_source_type="container",
+                )
             queue_rows.append(
                 dict(
-                    executor=eid, task=receipt["task_id"], identity=await d.identity(ex)
+                    executor=eid,
+                    task=receipt["task_id"],
+                    identity=await d.identity(ex),
+                    current=current,
+                    images=images,
                 )
             )
         database_path().with_name("ssh-queue.json").write_text(json.dumps(queue_rows))

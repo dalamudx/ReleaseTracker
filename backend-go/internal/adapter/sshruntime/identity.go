@@ -16,25 +16,28 @@ import (
 var errIdentity = errors.New("runtime_identity_unavailable")
 var machineID = regexp.MustCompile(`^[a-fA-F0-9]{32}$`)
 
+// Only call with internally constructed read-only commands on a deadline-bound connection. Never return remote stderr.
+func (c *Connection) readCommand(cmd string) (string, error) {
+	s, e := c.target.NewSession()
+	if e != nil {
+		return "", errIdentity
+	}
+	defer s.Close()
+	var out boundedIdentity
+	s.Stdout = &out
+	if e = s.Run(cmd); e != nil || out.over || !utf8.Valid(out.buf.Bytes()) {
+		return "", errIdentity
+	}
+	return out.buf.String(), nil
+}
+
 // RuntimeIdentity reads the daemon identity, not an SSH address or a Compose project name. Cancellation closes this operation's dedicated connection, including a stalled channel open.
 func (c *Connection) RuntimeIdentity(ctx context.Context, engine string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.readTimeout)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	key, e := runtimeIdentity(engine, func(cmd string) (string, error) {
-		s, e := c.target.NewSession()
-		if e != nil {
-			return "", errIdentity
-		}
-		defer s.Close()
-		var out boundedIdentity
-		s.Stdout = &out
-		if e = s.Run(cmd); e != nil || out.over || !utf8.Valid(out.buf.Bytes()) {
-			return "", errIdentity
-		}
-		return out.buf.String(), nil
-	})
+	key, e := runtimeIdentity(engine, c.readCommand)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
