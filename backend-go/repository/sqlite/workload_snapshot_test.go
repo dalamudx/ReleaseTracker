@@ -32,7 +32,7 @@ func replayReleasedStackTask(t *testing.T, q *Queue, id, executor int64) {
 		if _, e = tx.ExecContext(t.Context(), `UPDATE executor_service_bindings SET service='unbound-peer' WHERE executor_id=? AND service=?`, executor, first["service"]); e != nil {
 			return e
 		}
-		if e = verifyLegacyManual(t.Context(), tx, p); e != errNoManualTarget {
+		if e = verifyLegacyManual(t.Context(), tx, p, req.ResourceKey); e != errNoManualTarget {
 			t.Fatal("renamed service admitted under old task", e)
 		}
 		return errPayloadChanged

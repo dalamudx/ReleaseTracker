@@ -121,7 +121,7 @@ func enqueueTx(ctx context.Context, tx *sql.Tx, in EnqueueRequest, now time.Time
 		if in.TriggerMode != "manual" {
 			return 0, errors.New("invalid deployment trigger")
 		}
-		if err := verifyLegacyManual(ctx, tx, fields); err != nil {
+		if err := verifyLegacyManual(ctx, tx, fields, in.ResourceKey); err != nil {
 			return 0, err
 		}
 	}

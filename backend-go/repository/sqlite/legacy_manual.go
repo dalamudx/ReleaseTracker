@@ -15,7 +15,7 @@ var ErrImageSourceRequired = errors.New("bind an enabled container image source 
 var ErrChooseImageSource = errors.New("multiple images match the selected tag; choose an explicit tracker source")
 var errNoManualTarget = errors.New("no current confirmed image for the manual deployment")
 
-func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields) error {
+func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields, resourceKey string) error {
 	id, ok := p["executor_id"].(json.Number)
 	if !ok || p["manual"] != true {
 		return errNoManualTarget
@@ -30,6 +30,15 @@ func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields) error {
 	err = tx.QueryRowContext(ctx, `SELECT tracker_name,json_extract(target_ref,'$.mode'),tracker_source_id,channel_name FROM executors WHERE id=? AND enabled`, executor).Scan(&name, &mode, &source, &channel)
 	if err != nil {
 		return err
+	}
+	if mode == "ssh_compose" {
+		s, e := readExecutorSnapshot(ctx, tx, executor, true, true)
+		if e != nil {
+			return e
+		}
+		if s.Identity != p["config_identity"] || s.ResourceKey != resourceKey {
+			return errPayloadChanged
+		}
 	}
 	var targets []fields
 	if mode == "container" && !source.Valid && !channel.Valid {

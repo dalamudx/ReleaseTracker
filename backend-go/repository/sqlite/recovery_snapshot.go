@@ -16,11 +16,33 @@ const maxSnapshotBytes = 2 << 20
 var errSnapshotIntegrity = errors.New("snapshot_integrity_invalid")
 var errLegacySnapshot = errors.New("legacy_unverified")
 
+func (q *Queue) decryptSnapshotObject(envelope fields) (fields, error) {
+	token, ok := envelope["secret"].(string)
+	if !ok {
+		return nil, errSnapshotIntegrity
+	}
+	plain, e := decryptFernet(token, q.key)
+	if e != nil || len(bytes.TrimSpace(plain)) == 0 || !utf8.Valid(plain) {
+		return nil, errSnapshotIntegrity
+	}
+	raw := string(plain)
+	v, e := materialJSON(&raw)
+	if e != nil {
+		return nil, errSnapshotIntegrity
+	}
+	return v, nil
+}
+
 // readRecoverySnapshot is private. Select by both IDs; neither a verified checksum nor a snapshot lock authorizes a remote write. SSH has its own logical envelope.
 func (q *Queue) readRecoverySnapshot(ctx context.Context, executor, id int64) (fields, error) {
 	return q.recoverySnapshot(ctx, q.db.QueryRowContext, executor, id)
 }
 func (q *Queue) recoverySnapshot(ctx context.Context, query rowQuery, executor, id int64) (fields, error) {
+	return q.verifiedSnapshot(ctx, query, executor, id, false)
+}
+
+// SSH checksums cover the stored ciphertext envelope; generic snapshot checksums cover the decrypted object.
+func (q *Queue) verifiedSnapshot(ctx context.Context, query rowQuery, executor, id int64, sshEnvelope bool) (fields, error) {
 	var raw *string
 	var version, size *int64
 	var digest *string
@@ -42,22 +64,13 @@ func (q *Queue) recoverySnapshot(ctx context.Context, query rowQuery, executor, 
 	if e != nil {
 		return nil, errSnapshotIntegrity
 	}
+	if sshEnvelope != (data["kind"] == "ssh_compose_encrypted_v1") {
+		return nil, errSnapshotIntegrity
+	}
 	if data["kind"] == "executor_encrypted_v1" {
-		token, ok := data["secret"].(string)
-		if !ok {
-			return nil, errSnapshotIntegrity
-		}
-		plain, e := decryptFernet(token, q.key)
+		data, e = q.decryptSnapshotObject(data)
 		if e != nil {
-			return nil, errSnapshotIntegrity
-		}
-		if len(bytes.TrimSpace(plain)) == 0 {
-			return nil, errSnapshotIntegrity
-		}
-		s := string(plain)
-		data, e = materialJSON(&s)
-		if e != nil {
-			return nil, errSnapshotIntegrity
+			return nil, e
 		}
 	}
 	canonical, e := legacyjson.SnapshotBytes(data)
@@ -67,6 +80,9 @@ func (q *Queue) recoverySnapshot(ctx context.Context, query rowQuery, executor, 
 	hash := sha256.Sum256(canonical)
 	if hex.EncodeToString(hash[:]) != *digest {
 		return nil, errSnapshotIntegrity
+	}
+	if sshEnvelope {
+		return q.decryptSnapshotObject(data)
 	}
 	return data, nil
 }

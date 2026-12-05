@@ -19,6 +19,7 @@ case ${1:-} in
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
+    ssh-image-plan) entry=backend-go/compat/ssh/image_plan.py ;;
     ssh-project) entry=backend-go/compat/ssh/project.py ;;
     ssh-identity) entry=backend-go/compat/ssh/identity.py ;;
     portainer-identity) entry=backend-go/compat/runtime/stack_identity.py ;;
@@ -46,7 +47,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-image-plan|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -85,11 +86,14 @@ elif [[ $1 == recovery-snapshot ]]; then
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && RT_RECOVERY_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRecoverySnapshot$ -count=1)
+    (cd backend-go && RT_RECOVERY_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHEnvelope$ -count=1)
+    "${run[@]}" --rm -e RT_READ_GO_SSH_SNAPSHOT=1 -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
 elif [[ $1 == workload-snapshot ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedWorkloadSnapshot$ -count=1)
+    (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
 elif [[ $1 == readiness-handoff ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
@@ -99,6 +103,9 @@ elif [[ $1 == readiness-handoff ]]; then
 elif [[ $1 == workload-rollout ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/rollout.json"
     (cd backend-go && RT_ROLLOUT_ORACLE="$work/rollout.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedRolloutConditions$ -count=1)
+elif [[ $1 == ssh-image-plan ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
+    (cd backend-go && RT_SSH_IMAGE_PLAN="$work/plan.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeImagePlan$ -count=1)
 elif [[ $1 == ssh-project ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/project.json"
     (cd backend-go && RT_SSH_PROJECT="$work/project.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeProject$ -count=1)

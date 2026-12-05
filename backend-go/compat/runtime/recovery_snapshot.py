@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from releasetracker.models import ExecutorSnapshot
 from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.services.system_keys import SystemKeyManager
@@ -19,6 +20,18 @@ async def main():
     try:
         await store.initialize()
         db = await store._get_connection()
+        if os.getenv("RT_READ_GO_SSH_SNAPSHOT") == "1":
+            from releasetracker.services.ssh_compose_snapshot import load_snapshot
+
+            fixture = json.loads(
+                database_path().with_name("ssh-snapshot.json").read_text()
+            )
+            expected = fixture["payload"] | {"origin": "Go fixture"}
+            assert await load_snapshot(store, 1, fixture["id"]) == expected
+            print(
+                "Released SSH loader verified and decrypted the Go envelope, including original file bytes."
+            )
+            return
         out = []
         for label in (
             "encrypted",
@@ -105,6 +118,27 @@ async def main():
                     (raw, sid),
                 )
                 await db.commit()
+        from releasetracker.services.ssh_compose_snapshot import (
+            save_snapshot,
+            load_snapshot,
+        )
+
+        private = {
+            "target": {"project": "owned"},
+            "changes": [
+                {
+                    "path": "/owned/.env",
+                    "before": "TAG=1\r\n# privé\r\n",
+                    "after_sha256": "a" * 64,
+                }
+            ],
+            "previous_images": {"b": "fixture:1"},
+        }
+        sid = await save_snapshot(store, 1, None, private)
+        assert await load_snapshot(store, 1, sid) == private
+        database_path().with_name("ssh-snapshot.json").write_text(
+            json.dumps({"id": sid, "payload": private})
+        )
         database_path().with_name("snapshots.json").write_text(json.dumps(out))
         print(
             "9 released snapshot reads: encrypted/legacy/plaintext/foreign and invalid metadata or ciphertext"

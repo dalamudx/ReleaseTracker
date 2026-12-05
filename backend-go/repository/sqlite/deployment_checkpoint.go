@@ -52,7 +52,7 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 			if p["selection_revision"] != json.Number(strconv.Itoa(selectionRulesVersion)) {
 				return errStaleDesired
 			}
-			e = verifyLegacyManual(ctx, tx, p)
+			e = verifyLegacyManual(ctx, tx, p, c.ResourceKey)
 		default:
 			return errWriteBlocked
 		}

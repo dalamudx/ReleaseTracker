@@ -137,6 +137,69 @@ async def main():
             )
             receipt = await d.enqueue(eid, manual=True)
             cases[-1]["task"] = receipt["task_id"]
+        # The release queue consumes a persisted verified reservation; SSH I/O is separately tested with the pinned loopback pair.
+        import asyncssh
+        from releasetracker.services.ssh_compose_ownership import _key
+
+        sshkey = await store.create_credential(
+            Credential(
+                name="ssh-owned",
+                type="ssh",
+                secrets={"auth_method": "password", "password": "fixture only"},
+            )
+        )
+        sshconn = await store.create_runtime_connection(
+            RuntimeConnectionConfig(
+                name="ssh-owned",
+                type="ssh",
+                credential_id=sshkey,
+                config={
+                    "host": "127.0.0.1",
+                    "username": "fixture",
+                    "host_key": asyncssh.generate_private_key("ssh-ed25519")
+                    .export_public_key()
+                    .decode()
+                    .strip(),
+                },
+            )
+        )
+        queue_rows = []
+        for n, strategy in enumerate(("source", "override")):
+            name = f"rt-owned-{n}"
+            ref = {
+                "mode": "ssh_compose",
+                "project": name,
+                "working_dir": "/owned",
+                "config_files": ["compose.yml"],
+                "tool": "docker_compose",
+                "write_strategy": strategy,
+            }
+            ex = ExecutorConfig(
+                name=name,
+                runtime_connection_id=sshconn,
+                runtime_type="ssh",
+                tracker_name="edge",
+                update_mode="immediate",
+                target_ref=ref,
+                service_bindings=[
+                    {"service": s, "tracker_source_id": 10, "channel_name": "stable"}
+                    for s in ("web", "proxy")
+                ],
+            )
+            ex._ssh_ownership = {
+                "runtime_key": _key(["docker", "fixture-daemon"]),
+                "project": name,
+                "working_dir": "/owned",
+            }
+            eid = await store.create_executor_config(ex)
+            ex = await store.get_executor_config(eid)
+            receipt = await d.enqueue(eid, manual=True)
+            queue_rows.append(
+                dict(
+                    executor=eid, task=receipt["task_id"], identity=await d.identity(ex)
+                )
+            )
+        database_path().with_name("ssh-queue.json").write_text(json.dumps(queue_rows))
         (database_path().parent / "workload-snapshot.json").write_text(
             json.dumps(cases)
         )

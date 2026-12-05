@@ -72,6 +72,11 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 	return storedExecutorSnapshot(ctx, tx, id, false)
 }
 func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback bool) (deploymentSnapshot, error) {
+	return readExecutorSnapshot(ctx, tx, id, rollback, false)
+}
+
+// SSH queue inspection does not enable the generic deployment writer. An SSH mutation also requires a pinned live project, reviewed files, lock and recovery snapshot.
+func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, sshRead bool) (deploymentSnapshot, error) {
 	var s deploymentSnapshot
 	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
 	if err != nil {
@@ -105,6 +110,14 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 		allowed = "mode container_id container_name"
 		if str(ref["container_name"]) != "" {
 			delete(ref, "container_id")
+		}
+	case "ssh_compose":
+		if !sshRead || kind != "ssh" {
+			return s, errSnapshotUnsupported
+		}
+		allowed = "mode project working_dir config_files env_files profiles tool discovery_id write_strategy"
+		if str(ref["project"]) == "" || str(ref["working_dir"]) == "" || !slices.Contains([]string{"source", "override"}, str(ref["write_strategy"])) {
+			return s, errSnapshotUnsupported
 		}
 	case "portainer_stack":
 		if kind != "portainer" || strings.ToLower(strings.TrimSpace(str(ref["stack_type"]))) != "standalone" || strings.TrimSpace(str(ref["stack_name"])) == "" {
@@ -191,7 +204,7 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 		return s, errSnapshotUnsupported
 	}
 	for _, key := range strings.Fields("namespace release_name chart_name working_dir container_id container_name") {
-		if v := ref[key]; v != nil {
+		if v := ref[key]; v != nil && kind != "ssh" {
 			a, ok := v.(string)
 			if !ok || strings.TrimSpace(a) == "" {
 				return s, errSnapshotUnsupported
@@ -222,7 +235,9 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 					if !ok || strings.TrimSpace(a) == "" {
 						return s, errSnapshotUnsupported
 					}
-					items[i] = strings.TrimSpace(a)
+					if kind != "ssh" {
+						items[i] = strings.TrimSpace(a)
+					}
 				} else if _, ok := it.(map[string]any); !ok {
 					return s, errSnapshotUnsupported
 				}
@@ -234,7 +249,7 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 		if !slices.Contains(keys, k) {
 			return s, errSnapshotUnsupported
 		}
-		if v == nil {
+		if v == nil && kind != "ssh" {
 			delete(ref, k)
 		}
 	}
@@ -266,6 +281,18 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 	}
 	if native {
 		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
+			return s, errSnapshotUnsupported
+		}
+	} else if kind == "ssh" {
+		cid, ok := conn["credential_id"].(int64)
+		if !ok || conn["enabled"] != true {
+			return s, errSnapshotUnsupported
+		}
+		var typ string
+		if e := tx.QueryRowContext(ctx, `SELECT type FROM credentials WHERE id=?`, cid).Scan(&typ); e != nil {
+			return s, e
+		}
+		if typ != "ssh" {
 			return s, errSnapshotUnsupported
 		}
 	} else if kind == "portainer" {
@@ -341,6 +368,13 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 	s.Connection = conn
 	s.Executor = e // Normalized before the write; do not reread mutable executor settings at handoff.
 	s.ResourceKey = "deployment-mutations"
+	if kind == "ssh" {
+		var key string
+		if e := tx.QueryRowContext(ctx, `SELECT runtime_key FROM ssh_compose_ownership WHERE executor_id=? AND project=? AND runtime_key IS NOT NULL`, id, ref["project"]).Scan(&key); e != nil || !configDigest.MatchString(key) {
+			return s, errSSHOwner
+		}
+		s.ResourceKey += ":engine:" + key
+	}
 	return s, nil
 }
 

@@ -30,6 +30,11 @@ func TestReleasedRecoverySnapshot(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Label, func(t *testing.T) {
 			if c.Label == "ciphertext" {
+				var original string
+				if e := q.db.QueryRowContext(t.Context(), `SELECT snapshot_data FROM executor_snapshots WHERE id=?`, c.ID).Scan(&original); e != nil {
+					t.Fatal(e)
+				}
+				defer execQueue(t, q, `UPDATE executor_snapshots SET snapshot_data=? WHERE id=?`, original, c.ID)
 				execQueue(t, q, `UPDATE executor_snapshots SET snapshot_data='{"kind":"executor_encrypted_v1","secret":"broken"}' WHERE id=?`, c.ID)
 			}
 			data, e := q.readRecoverySnapshot(t.Context(), c.Executor, c.ID)
