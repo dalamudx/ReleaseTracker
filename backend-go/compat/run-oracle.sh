@@ -91,8 +91,14 @@ elif [[ $1 == recovery-snapshot ]]; then
 elif [[ $1 == workload-snapshot ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
+    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then
+        [[ $RT_SSH_QUEUE_PEER =~ ^/data/temp/pi-task\.[a-zA-Z0-9_\-]+/ssh-peer\.json$ && -f $RT_SSH_QUEUE_PEER && ! -L $RT_SSH_QUEUE_PEER ]] || exit 2
+        cp -- "$RT_SSH_QUEUE_PEER" "$work/data/ssh-peer.json"
+        run+=(-e RT_SSH_QUEUE_ORACLE=1)
+    fi
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedWorkloadSnapshot$ -count=1)
+    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then (cd backend-go && RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestLiveReleasedSSHTaskPreview$ -count=1 -v); fi
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
 elif [[ $1 == readiness-handoff ]]; then
     mkdir -m 700 "$work/data"

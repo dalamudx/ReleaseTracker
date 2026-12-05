@@ -37,7 +37,7 @@ class Server(asyncssh.SSHServer):
         )
 
 
-async def readonly_probe(process):
+async def readonly_probe(process, root):
     replies = {
         "docker info --format '{{json .}}'": json.dumps({"ID": "isolated-daemon"}),
         "podman info --format '{{json .}}'": json.dumps(
@@ -50,6 +50,39 @@ async def readonly_probe(process):
         "cd '/real' && env -0": "KEEP=private-synthetic-value\0",
         "cd '/real' && 'docker' 'compose' '--project-name' 'bound' '-f' '/linked/bound.yml' 'config'": "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1', environment: {KEEP: 'private-synthetic-value'}}}\n",
     }
+    if process.command == "cd '/owned' && env -0":
+        process.stdout.write("RT_LABEL=private-render-value\0")
+        process.exit(0)
+        return
+    if (
+        process.command
+        == "cd '/owned' && 'docker' 'compose' '--project-name' 'rt-owned-0' '-f' '/owned/compose.yml' 'config'"
+    ):
+        # Fixed read-only CLI invocation, never execute the incoming SSH text.
+        proc = await asyncio.create_subprocess_exec(
+            "docker-compose",
+            "--project-name",
+            "rt-owned-0",
+            "-f",
+            str(root / "owned" / "compose.yml"),
+            "config",
+            "--format",
+            "json",
+            cwd=root / "owned",
+            env={
+                "PATH": os.environ["PATH"],
+                "HOME": str(root),
+                "TMPDIR": str(root),
+                "RT_LABEL": "private-render-value",
+                "DOCKER_HOST": "unix://" + str(root / "absent.sock"),
+            },
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        out, _ = await proc.communicate()
+        process.stdout.write(out.decode())
+        process.exit(proc.returncode)
+        return
     if process.command not in replies:
         process.exit(1)
         return
@@ -69,7 +102,7 @@ async def main():
         server_factory=lambda: Server("target-only", public),
         server_host_keys=[target],
         sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
-        process_factory=readonly_probe,
+        process_factory=lambda process: readonly_probe(process, root),
         config=None,
     ) as t:
         async with asyncssh.listen(
@@ -131,6 +164,35 @@ async def main():
                     },
                 )
                 assert await proc.wait() == 0
+                if os.environ.get("RT_SSH_TASK_LIVE") == "1":
+                    owned = root / "owned"
+                    owned.mkdir()
+                    doc = (
+                        "services:\n  web: {image: registry.test:5443/team/web:v0}\n  proxy: {image: edge.test/proxy@sha256:"
+                        + ("0" * 64)
+                        + '}\n  unbound: {image: edge.test/proxy:peer, environment: {MARK: "${RT_LABEL}"}}\n'
+                    )
+                    (owned / "compose.yml").write_text(doc)
+                    peer = Path(tmp, "ssh-peer.json")
+                    peer.write_text(
+                        json.dumps(
+                            {
+                                "port": t.get_port(),
+                                "pin": target.export_public_key().decode().strip(),
+                            }
+                        )
+                    )
+                    proc = await asyncio.create_subprocess_exec(
+                        "bash",
+                        "backend-go/compat/run-oracle.sh",
+                        "workload-snapshot",
+                        cwd=ROOT.parent,
+                        env={**os.environ, "RT_SSH_QUEUE_PEER": str(peer)},
+                    )
+                    assert await proc.wait() == 0
+                    assert (owned / "compose.yml").read_text() == doc and list(
+                        owned.iterdir()
+                    ) == [owned / "compose.yml"]
 
 
 asyncio.run(main())

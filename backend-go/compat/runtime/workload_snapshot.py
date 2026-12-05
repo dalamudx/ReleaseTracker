@@ -141,11 +141,25 @@ async def main():
         import asyncssh
         from releasetracker.services.ssh_compose_ownership import _key
 
+        import os
+
+        pin = (
+            asyncssh.generate_private_key("ssh-ed25519")
+            .export_public_key()
+            .decode()
+            .strip()
+        )
+        port = 22
+        if os.environ.get("RT_SSH_QUEUE_ORACLE") == "1":
+            peer = json.loads(database_path().with_name("ssh-peer.json").read_text())
+            pin = peer["pin"]
+            port = peer["port"]
+            assert type(port) is int and 0 < port <= 65535
         sshkey = await store.create_credential(
             Credential(
                 name="ssh-owned",
                 type="ssh",
-                secrets={"auth_method": "password", "password": "fixture only"},
+                secrets={"auth_method": "password", "password": "target-only"},
             )
         )
         sshconn = await store.create_runtime_connection(
@@ -156,10 +170,8 @@ async def main():
                 config={
                     "host": "127.0.0.1",
                     "username": "fixture",
-                    "host_key": asyncssh.generate_private_key("ssh-ed25519")
-                    .export_public_key()
-                    .decode()
-                    .strip(),
+                    "host_key": pin,
+                    "port": port,
                 },
             )
         )
@@ -191,7 +203,7 @@ async def main():
                 ],
             )
             ex._ssh_ownership = {
-                "runtime_key": _key(["docker", "fixture-daemon"]),
+                "runtime_key": _key(["docker", "isolated-daemon"]),
                 "project": name,
                 "working_dir": "/owned",
             }
