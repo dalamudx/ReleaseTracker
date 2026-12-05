@@ -83,6 +83,9 @@ func testSSHSubmission(t *testing.T, source *Queue, dir string, c Claim, ev depl
 				want = "1:1"
 			}
 			eqQuery(t, q, want, `SELECT json_extract(result,'$.mutation_started')||':'||(SELECT count(*) FROM executor_snapshots WHERE executor_run_id=?) FROM tasks WHERE id=?`, run, c.ID)
+			if mode == "submitted" {
+				testSSHReadinessSettlement(t, q, dir, w)
+			}
 			if written {
 				if _, _, e = q.SubmitSSHDeployment(ctx, c, run, apply); e == nil || calls != 1 {
 					t.Fatal("write reached adapter again", calls, e)

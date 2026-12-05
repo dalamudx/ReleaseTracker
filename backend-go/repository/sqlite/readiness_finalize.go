@@ -11,13 +11,13 @@ import (
 	"time"
 )
 
-// FinalizeReadiness settles an original deployment and its sanitized notification intent together. Rechecks and SSH snapshot unlocking require their own verified ownership paths.
+// FinalizeReadiness settles an original deployment and its sanitized notification intent together. SSH releases only the verified run's own snapshot; rechecks remain separate.
 func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 	done := false
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
 		var id, run, executor int64
 		var conf, final, res, start, outcome string
-		e := tx.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.finalization,o.result,r.started_at,o.outcome FROM deployment_observations o JOIN tasks t ON t.id=o.task_id JOIN executor_run_history r ON r.id=o.run_id WHERE o.state='finalizing' AND t.kind='deploy' AND t.state='running' AND t.owner IS NULL AND t.lease_until IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=r.id AND json_extract(t.result,'$.mutation_complete')=1 AND json_type(t.payload,'$.observation_task_id') IS NULL AND json_type(o.finalization,'$.recheck_of') IS NULL AND json_extract(o.executor_config,'$.target_ref.mode')!='ssh_compose' AND json_extract(t.payload,'$.executor_id')=o.executor_id AND r.executor_id=o.executor_id AND r.status='health_checking' ORDER BY o.due_at,o.task_id LIMIT 1`).Scan(&id, &run, &executor, &conf, &final, &res, &start, &outcome)
+		e := tx.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.finalization,o.result,r.started_at,o.outcome FROM deployment_observations o JOIN tasks t ON t.id=o.task_id JOIN executor_run_history r ON r.id=o.run_id WHERE o.state='finalizing' AND t.kind='deploy' AND t.state='running' AND t.owner IS NULL AND t.lease_until IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=r.id AND json_extract(t.result,'$.mutation_complete')=1 AND json_type(t.payload,'$.observation_task_id') IS NULL AND json_type(o.finalization,'$.recheck_of') IS NULL AND json_extract(t.payload,'$.executor_id')=o.executor_id AND r.executor_id=o.executor_id AND r.status='health_checking' ORDER BY o.due_at,o.task_id LIMIT 1`).Scan(&id, &run, &executor, &conf, &final, &res, &start, &outcome)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
@@ -75,6 +75,18 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		diagnostics, _ := f["diagnostics"].(fields)
 		if diagnostics == nil {
 			diagnostics = fields{}
+		}
+		if ref["mode"] == "ssh_compose" && status == "success" {
+			snapshot, e := q.sshSubmittedSnapshot(ctx, tx, id, run, executor)
+			if e != nil {
+				return e
+			}
+			if !sameBindingJSON(diagnostics["snapshot_id"], snapshot) {
+				return errWriteBlocked
+			}
+			if _, e = tx.ExecContext(ctx, `UPDATE executor_snapshots SET locked=0,updated_at=? WHERE id=? AND executor_id=? AND executor_run_id=? AND locked=1`, date, snapshot, executor, run); e != nil {
+				return e
+			}
 		}
 		diagnostics["health_check"] = h
 		dg, e := json.Marshal(diagnostics)

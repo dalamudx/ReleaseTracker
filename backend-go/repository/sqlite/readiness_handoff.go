@@ -97,6 +97,19 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		for k, v := range sub.Diagnostics {
 			diagnostics[k] = v
 		}
+		if ref, _ := conf["target_ref"].(fields); ref["mode"] == "ssh_compose" {
+			snapshot, e := q.sshSubmittedSnapshot(ctx, tx, w.task, w.run, w.executor)
+			if e != nil {
+				return e
+			}
+			if baseline["kind"] != "ssh_compose" || diagnostics["readiness_context"] == nil {
+				return errWriteBlocked
+			}
+			diagnostics["snapshot_id"] = snapshot
+			if len(sub.Target) == 0 {
+				target = baseline
+			}
+		}
 		pending := fields{"outcome": "pending", "services": []any{}, "elapsed_seconds": 0, "strategy": "runtime_native", "performed": true}
 		diagnostics["health_check"] = pending
 		services := diagnostics["services"]
