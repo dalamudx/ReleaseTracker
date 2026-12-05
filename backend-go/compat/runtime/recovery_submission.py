@@ -1,0 +1,197 @@
+"""Compare reviewed and historical default rollback submissions on the released admin API. Never claim the resulting recovery tasks."""
+
+import asyncio
+import json
+import secrets
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+import httpx
+from fastapi import FastAPI
+from releasetracker.config import ExecutorConfig, RuntimeConnectionConfig
+from releasetracker.models import ExecutorSnapshot, LoginRequest
+from releasetracker.paths import database_path, system_secrets_path
+from releasetracker.routers import executors
+from releasetracker.executors.kubernetes import KubernetesRuntimeAdapter
+from releasetracker.services.auth import AuthService, pwd_context
+from releasetracker.services.recovery_tasks import RecoveryTasks
+from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage.sqlite import SQLiteStorage
+
+
+async def main():
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        auth = AuthService(store, keys)
+        await auth.ensure_admin_user()
+        user = await store.get_user_by_username("admin")
+        password = secrets.token_urlsafe(32)
+        await store.update_user_password(user.id, pwd_context.hash(password))
+        _, token = await auth.login(LoginRequest(username="admin", password=password))
+        conn = RuntimeConnectionConfig(
+            name="fixture rollback",
+            type="kubernetes",
+            config={"namespace": "fixture", "in_cluster": True},
+        )
+        cid = await store.create_runtime_connection(conn)
+        ref = {
+            "mode": "kubernetes_workload",
+            "name": "fixture",
+            "namespace": "fixture",
+            "kind": "Deployment",
+        }
+        eid = await store.create_executor_config(
+            ExecutorConfig(
+                name="fixture rollback",
+                tracker_name="edge",
+                runtime_type="kubernetes",
+                runtime_connection_id=cid,
+                target_ref=ref,
+                service_bindings=[
+                    {
+                        "service": "web",
+                        "tracker_source_id": 10,
+                        "channel_name": "stable",
+                    }
+                ],
+            )
+        )
+        adapter = KubernetesRuntimeAdapter(conn, apps_api=SimpleNamespace())
+        sched = SimpleNamespace(snapshot_service=None)
+        sched.recovery_tasks = RecoveryTasks(store, sched)
+        app = FastAPI()
+        app.include_router(executors.router)
+        app.state.storage = store
+        app.state.executor_scheduler = sched
+        app.state.system_key_manager = keys
+
+        def snap(char, replicas):
+            image = "nginx@sha256:" + char * 64
+            spec = {
+                "replicas": replicas,
+                "selector": {"matchLabels": {"app": "fixture"}},
+                "template": {"spec": {"containers": [{"name": "web", "image": image}]}},
+            }
+            return {
+                **ref,
+                "runtime_type": "kubernetes",
+                "recovery_scope": "workload_spec",
+                "containers": {"web": image},
+                "workload": {
+                    "kind": "Deployment",
+                    "metadata": {
+                        "uid": "one",
+                        "generation": 4,
+                        "resourceVersion": "12",
+                    },
+                    "spec": spec,
+                    "api_spec": spec,
+                },
+            }
+
+        async def save(data):
+            return await store.create_executor_snapshot(
+                ExecutorSnapshot(
+                    executor_id=eid, snapshot_data=data, trigger="pre_update"
+                )
+            )
+
+        A = await save(snap("a", 1))
+        live = snap("c", 3)
+        path = f"/api/executors/{eid}/rollback"
+        db = await store._get_connection()
+        with (
+            patch.object(executors, "_get_runtime_adapter", return_value=adapter),
+            patch.object(
+                adapter, "capture_snapshot", AsyncMock(side_effect=lambda *a, **k: live)
+            ),
+            patch(
+                "releasetracker.services.recovery_diff.capture_current",
+                AsyncMock(side_effect=lambda *a, **k: live),
+            ),
+        ):
+            async with httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app),
+                base_url="http://fixture.invalid",
+                headers={"Authorization": "Bearer " + token.access_token},
+            ) as client:
+                resp = await client.post(
+                    path + "/preview", json={"snapshot_id": A, "include_diff": True}
+                )
+                assert resp.status_code == 200, resp.status_code
+                preview = resp.json()
+                assert preview["snapshot_valid"] and not preview["mutation_performed"]
+                finger = preview["configuration_diff"]["review_fingerprint"]
+                assert finger
+                B = await save(snap("b", 2))
+                unchanged = await client.post(
+                    path + "/preview", json={"snapshot_id": A, "include_diff": True}
+                )
+                assert (
+                    unchanged.status_code == 200
+                    and unchanged.json()["configuration_diff"]["review_fingerprint"]
+                    == finger
+                )
+                live = snap("c", 4)
+
+                async def count():
+                    return (
+                        await (
+                            await db.execute(
+                                "SELECT count(*) FROM tasks WHERE kind='recover'"
+                            )
+                        ).fetchone()
+                    )[0]
+
+                before = await count()
+                resp = await client.post(
+                    path, json={"snapshot_id": A, "review_fingerprint": finger}
+                )
+                assert resp.status_code == 409 and await count() == before, (
+                    resp.status_code,
+                    resp.text,
+                )
+                for label, payload, expected in [
+                    ("id-only", {"snapshot_id": A}, A),
+                    ("no-body", None, B),
+                ]:
+                    resp = await client.post(
+                        path, **({"json": payload} if payload is not None else {})
+                    )
+                    assert resp.status_code == 202, resp.status_code
+                    tid = resp.json()["task_id"]
+                    row = await (
+                        await db.execute(
+                            "SELECT payload,state,attempts FROM tasks WHERE id=? AND kind='recover'",
+                            (tid,),
+                        )
+                    ).fetchone()
+                    p = json.loads(row[0])
+                    assert (
+                        p["snapshot_id"] == expected
+                        and p.get("review_fingerprint") is None
+                        and row[1:] == ("queued", 0)
+                    )
+                    print(
+                        label,
+                        "202; selected",
+                        "A" if expected == A else "B",
+                        "; no recovery attempted",
+                    )
+                resp = await client.post(
+                    path + "/preview", json={"snapshot_id": A, "include_diff": True}
+                )
+                current = resp.json()["configuration_diff"]["review_fingerprint"]
+                assert current != finger
+                resp = await client.post(
+                    path, json={"snapshot_id": A, "review_fingerprint": current}
+                )
+                assert resp.status_code == 202
+                print("stale review: 409, no task; refreshed review: 202")
+    finally:
+        await store.close()
+
+
+asyncio.run(main())

@@ -23,6 +23,9 @@ case ${1:-} in
     workload-rollout) entry=backend-go/compat/runtime/workload_rollout.py ;;
     workload-plan) entry=backend-go/compat/runtime/workload.py ;;
     workload-snapshot) entry=backend-go/compat/runtime/workload_snapshot.py ;;
+    recovery-snapshot) entry=backend-go/compat/runtime/recovery_snapshot.py ;;
+    recovery-workload) entry=backend-go/compat/runtime/recovery_workload.py ;;
+    recovery-submission) entry=backend-go/compat/runtime/recovery_submission.py ;;
     runtime-kube) entry=backend-go/compat/runtime/kube.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
@@ -38,7 +41,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|workload-digest|workload-rollout|workload-plan|workload-snapshot|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -64,6 +67,18 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
+elif [[ $1 == recovery-submission ]]; then
+    mkdir -m 700 "$work/data"
+    (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+elif [[ $1 == recovery-workload ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/recovery-workload.json"
+    (cd backend-go && RT_RECOVERY_WORKLOAD="$work/recovery-workload.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedRecoveryWorkload$ -count=1)
+elif [[ $1 == recovery-snapshot ]]; then
+    mkdir -m 700 "$work/data"
+    (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
+    "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+    (cd backend-go && RT_RECOVERY_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRecoverySnapshot$ -count=1)
 elif [[ $1 == workload-snapshot ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)

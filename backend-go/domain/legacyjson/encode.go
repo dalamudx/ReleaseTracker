@@ -1,4 +1,4 @@
-// Package legacyjson reproduces Python's sorted, ASCII-only representation used by 1.1.19.
+// Package legacyjson reproduces Python's sorted JSON representations used by 1.1.19.
 package legacyjson
 
 import (
@@ -14,13 +14,13 @@ import (
 // Sorted accepts decoded JSON values. Selection fingerprints exclude floating-point inputs.
 func Sorted(v any, allowFloat bool) (string, error) {
 	var w strings.Builder
-	if err := encode(&w, v, allowFloat); err != nil {
+	if err := encode(&w, v, allowFloat, true); err != nil {
 		return "", err
 	}
 	return w.String(), nil
 }
 
-func quote(w *strings.Builder, s string) {
+func quote(w *strings.Builder, s string, ascii bool) {
 	w.WriteByte('"')
 	for _, r := range s {
 		switch r {
@@ -40,6 +40,8 @@ func quote(w *strings.Builder, s string) {
 		default:
 			if r >= 32 && r < 127 {
 				w.WriteByte(byte(r))
+			} else if !ascii && r >= 32 {
+				w.WriteRune(r)
 			} else if r <= 0xffff {
 				fmt.Fprintf(w, `\u%04x`, r)
 			} else {
@@ -50,12 +52,12 @@ func quote(w *strings.Builder, s string) {
 	}
 	w.WriteByte('"')
 }
-func encode(w *strings.Builder, v any, allowFloat bool) error {
+func encode(w *strings.Builder, v any, allowFloat, ascii bool) error {
 	switch x := v.(type) {
 	case nil:
 		w.WriteString("null")
 	case string:
-		quote(w, x)
+		quote(w, x, ascii)
 	case bool:
 		w.WriteString(strconv.FormatBool(x))
 	case int:
@@ -80,6 +82,14 @@ func encode(w *strings.Builder, v any, allowFloat bool) error {
 			w.WriteString(s)
 			break
 		}
+		if !ascii && json.Valid([]byte(x)) && !strings.ContainsAny(string(x), ".eE") {
+			if x == "-0" {
+				w.WriteByte('0')
+			} else {
+				w.WriteString(string(x))
+			}
+			break
+		}
 		n, err := x.Int64()
 		if err != nil {
 			return fmt.Errorf("invalid selection integer")
@@ -91,7 +101,7 @@ func encode(w *strings.Builder, v any, allowFloat bool) error {
 			if i > 0 {
 				w.WriteString(", ")
 			}
-			if err := encode(w, a, allowFloat); err != nil {
+			if err := encode(w, a, allowFloat, ascii); err != nil {
 				return err
 			}
 		}
@@ -107,9 +117,9 @@ func encode(w *strings.Builder, v any, allowFloat bool) error {
 			if i > 0 {
 				w.WriteString(", ")
 			}
-			quote(w, k)
+			quote(w, k, ascii)
 			w.WriteString(": ")
-			if err := encode(w, x[k], allowFloat); err != nil {
+			if err := encode(w, x[k], allowFloat, ascii); err != nil {
 				return err
 			}
 		}
