@@ -78,6 +78,27 @@ func (p ComposeProject) ProjectArgs(overrideExists bool) ([]string, error) {
 	return args, nil
 }
 
+// A staged primary Compose file is inside the private lock directory. Keep relative binds and build contexts rooted at the original primary file, not at the lock.
+func (p ComposeProject) stagedArgs(inputs SourceInputs, plan LiteralImagePlan, tmp string, lock string) ([]string, error) {
+	if _, ok := inputs.files[plan.file]; !ok || path.Dir(tmp) != lock || !strings.HasPrefix(path.Base(tmp), ".stage-") || !lockToken.MatchString(strings.TrimPrefix(path.Base(tmp), ".stage-")) {
+		return nil, errProject
+	}
+	args, e := p.withObservedEnv(inputs).ProjectArgs(p.Strategy == "override" && (inputs.files[p.overridePath()] != nil || plan.file == p.overridePath()))
+	if e != nil {
+		return nil, e
+	}
+	for i := 1; i < len(args); i++ {
+		if args[i] == plan.file && (args[i-1] == "-f" || args[i-1] == "--env-file") {
+			args[i] = tmp
+			if first := projectPaths(p.Dir, p.Config)[0]; first == plan.file {
+				args = append(args, "--project-directory", path.Dir(first))
+			}
+			return args, nil
+		}
+	}
+	return nil, errProject
+}
+
 // RecreateArgs rejects an empty scope: Compose interprets `up` without service arguments as the entire project.
 func (p ComposeProject) RecreateArgs(overrideExists bool, services []string) ([]string, error) {
 	if len(services) == 0 {

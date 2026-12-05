@@ -2,12 +2,9 @@ package sshruntime
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/pkg/sftp"
-	"io"
 	"os"
 	"path"
 	"strings"
@@ -40,18 +37,9 @@ func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, ow
 	}
 	var tmp string
 	if ch.Before != nil {
-		lock, e := fs.Lstat(snap.LockPath)
-		if e != nil || !lock.IsDir() || lock.Mode().Perm()&0077 != 0 {
-			return errRecoveryFiles
-		}
-		var token [16]byte
-		if _, e = rand.Read(token[:]); e != nil {
-			return e
-		}
-		tmp = path.Join(snap.LockPath, ".restore-"+hex.EncodeToString(token[:]))
-		f, e := fs.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL)
+		tmp, e = stageFile(fs, snap.LockPath, snap.Token, *ch.Before, old)
 		if e != nil {
-			return errRecoveryFiles
+			return e
 		}
 		defer func() {
 			if tmp != "" {
@@ -60,33 +48,6 @@ func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, ow
 				}
 			}
 		}()
-		defer f.Close()
-		if e = f.Chmod(0600); e != nil {
-			return errRecoveryFiles
-		}
-		n, e := io.WriteString(f, *ch.Before)
-		if e != nil || n != len(*ch.Before) {
-			return errRecoveryFiles
-		}
-		st, e := f.Stat()
-		if e != nil {
-			return errRecoveryFiles
-		}
-		created, ok := st.Sys().(*sftp.FileStat)
-		if !ok {
-			return errRecoveryFiles
-		}
-		if created.UID != original.UID || created.GID != original.GID {
-			if e = f.Chown(int(original.UID), int(original.GID)); e != nil {
-				return errRecoveryFiles
-			}
-		}
-		if e = f.Chmod(old.Mode().Perm()); e != nil {
-			return errRecoveryFiles
-		}
-		if e = f.Close(); e != nil {
-			return errRecoveryFiles
-		}
 	}
 	if e = ctx.Err(); e != nil {
 		return e

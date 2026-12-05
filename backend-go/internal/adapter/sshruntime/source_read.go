@@ -37,10 +37,13 @@ func ReadSourceInputs(ctx context.Context, target runtimeconn.Material, jump *ru
 
 // Pin an observed implicit .env in the Compose argv, just like the release. Empty is present; nil means missing.
 func (p ComposeProject) renderArgs(in SourceInputs) ([]string, error) {
+	return p.withObservedEnv(in).ProjectArgs(in.files[p.overridePath()] != nil)
+}
+func (p ComposeProject) withObservedEnv(in SourceInputs) ComposeProject {
 	if len(p.Env) == 0 && in.files[path.Join(p.Dir, ".env")] != nil {
 		p.Env = []string{".env"}
 	}
-	return p.ProjectArgs(in.files[p.overridePath()] != nil)
+	return p
 }
 func readProjectInputs(p ComposeProject, owner, want runtimeconn.SSHProjectOwner, fs *sftp.Client) (SourceInputs, error) {
 	if owner != want {

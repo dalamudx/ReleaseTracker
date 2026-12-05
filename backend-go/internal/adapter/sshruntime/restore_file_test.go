@@ -53,6 +53,27 @@ func TestOwnedFileRestore(t *testing.T) {
 		if e = releaseProjectLock(fs, lock, strings.Repeat("0", 32)); e == nil {
 			t.Fatal("stale owner unlocked project")
 		}
+		if _, e := stageFile(fs, lock, strings.Repeat("0", 32), "not authorized", nil); e == nil {
+			t.Fatal("stale owner staged a file")
+		}
+		tmp, e := stageFile(fs, lock, key, "new override\r\n", nil)
+		if e != nil {
+			t.Fatal("stage", e)
+		}
+		staged, e := readInput(fs, tmp, false)
+		if e != nil || *staged != "new override\r\n" {
+			t.Fatal("partial stage", e)
+		}
+		st, e := fs.Stat(tmp)
+		if e != nil || st.Mode().Perm() != 0600 {
+			t.Fatal("new stage not private", e)
+		}
+		if e = releaseProjectLock(fs, lock, key); e == nil {
+			t.Fatal("released a lock with private staging files")
+		}
+		if e = fs.Remove(tmp); e != nil {
+			t.Fatal(e)
+		}
 		if e = releaseProjectLock(fs, lock, key); e != nil {
 			t.Fatal("release owned lock", e)
 		}
@@ -105,7 +126,7 @@ func TestOwnedFileRestore(t *testing.T) {
 		if e != nil || *text != old || calls != 1 {
 			t.Fatal("not restored exactly once")
 		}
-		st, e := fs.Stat(f)
+		st, e = fs.Stat(f)
 		if e != nil || st.Mode().Perm() != 0640 {
 			t.Fatal("mode changed")
 		}
