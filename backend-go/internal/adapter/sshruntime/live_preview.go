@@ -66,7 +66,7 @@ func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *
 		if e != nil {
 			return e
 		}
-		args, e := p.ProjectArgs(before.files[p.overridePath()] != nil)
+		args, e := p.renderArgs(before)
 		if e != nil {
 			return e
 		}

@@ -16,6 +16,7 @@ func TestReleasedComposeProject(t *testing.T) {
 	var rows []struct {
 		Target ComposeProject
 		Exists bool
+		Inputs map[string]*string
 		Args   []string
 	}
 	if e != nil || json.Unmarshal(raw, &rows) != nil || len(rows) < 10 {
@@ -23,6 +24,9 @@ func TestReleasedComposeProject(t *testing.T) {
 	}
 	for i, r := range rows {
 		got, e := r.Target.ProjectArgs(r.Exists)
+		if r.Inputs != nil {
+			got, e = r.Target.renderArgs(SourceInputs{r.Inputs})
+		}
 		if (e != nil) != (r.Args == nil) || !reflect.DeepEqual(got, r.Args) {
 			t.Fatal("argv or refusal differs", i, e)
 		}

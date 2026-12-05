@@ -46,4 +46,17 @@ for ext in (
         except ValueError:
             args = None
         rows.append(dict(target=val, exists=exists, args=args))
+for env in (None, "", "TAG=1"):
+    for exists in (False, True):
+        target = SSHComposeTarget(
+            **(base | {"write_strategy": "override", "profiles": ["web"]})
+        )
+        dotenv = target.path(".env")
+        inputs = {dotenv: env, target.override_file: "" if exists else None}
+        args = compose_args(
+            target, [dotenv] if env is not None else [], override_exists=exists
+        )
+        rows.append(
+            dict(target=target.model_dump(), exists=exists, inputs=inputs, args=args)
+        )
 print(json.dumps(rows))

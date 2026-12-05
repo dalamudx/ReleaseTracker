@@ -45,7 +45,7 @@ func checkRecoveryNative(c *Connection, fs *sftp.Client, p ComposeProject, owner
 			return e
 		}
 	}
-	args, e := p.ProjectArgs(inputs.files[override] != nil)
+	args, e := p.renderArgs(inputs)
 	if e != nil {
 		return e
 	}
