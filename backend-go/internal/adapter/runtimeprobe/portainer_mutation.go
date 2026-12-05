@@ -8,11 +8,14 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 )
 
 var errConverging = errors.New("native_stack_converging")
+
+var ErrUnselectedStackPull = errors.New("stack_pull_could_update_unselected_service")
 
 // SubmitImages performs one reviewed standalone Stack PUT. HTTP success is submission only.
 func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, checkpoint func(context.Context) error) error {
@@ -21,6 +24,20 @@ func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, che
 	}
 	if len(s.changed) == 0 {
 		return nil
+	}
+	// Portainer pulls the whole Stack, even when only one Compose image changed.
+	declared, e := stackServiceSpec(s.original)
+	if e != nil {
+		return e
+	}
+	for name, service := range declared {
+		if slices.Contains(s.changed, name) {
+			continue
+		}
+		repo, digest, ok := strings.Cut(service.Image, "@")
+		if !ok || repo == "" || !pinnedDigest.MatchString(digest) {
+			return ErrUnselectedStackPull
+		}
 	}
 	return s.put(ctx, s.original, s.patched, s.env, s.env, before, true, checkpoint)
 }
