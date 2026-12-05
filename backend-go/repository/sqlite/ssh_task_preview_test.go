@@ -161,6 +161,7 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		}
 		eqQuery(t, copy, "0", `SELECT attempts FROM tasks WHERE id=?`, c.Task)
 		ev.VersionEvidence[0]["image_ids"] = oldIDs
+		testSSHSubmission(t, copy, dir, *cl, ev, w.Point)
 		testSSHPoint(t, copy, *cl, c.Executor, ev, w.Point)
 		var state string
 		var attempts int

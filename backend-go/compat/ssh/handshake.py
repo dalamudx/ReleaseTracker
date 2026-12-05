@@ -9,6 +9,7 @@ import re
 import shlex
 import tempfile
 import asyncssh
+from apply_probe import probe as deployment_probe, setup as setup_deployment_probe
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -67,6 +68,8 @@ async def fixture_render(root, project):
 
 
 async def readonly_probe(process, root):
+    if await deployment_probe(process, root):
+        return
     if process.command.startswith("cd '/mutation-fixture' && "):
         args = shlex.split(process.command.split(" && ", 1)[1])
         assert len(args) == 2 and args[0] == "fixture-write"
@@ -317,6 +320,7 @@ async def main():
             ) as tmp:
                 root = Path(tmp, "sftp")
                 root.mkdir()
+                setup_deployment_probe(root)
                 (root / "real").mkdir()
                 (root / "linked").symlink_to("real", target_is_directory=True)
                 (root / "ordinary").write_text("fixture")
@@ -382,7 +386,7 @@ async def main():
                     "./internal/adapter/sshruntime",
                     "./repository/sqlite",
                     "-run",
-                    "^Test(IsolatedHandshake|IsolatedWriteCommand|LiveSSHProjectOwner|OwnedFileRestore)$",
+                    "^Test(IsolatedHandshake|IsolatedWriteCommand|IsolatedDeploymentApply|LiveSSHProjectOwner|OwnedFileRestore)$",
                     "-v",
                     "-count=1",
                     cwd=ROOT,
