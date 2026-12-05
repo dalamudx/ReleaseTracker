@@ -63,6 +63,19 @@ async def readonly_probe(process, root):
         replies[
             prefix + "'docker' 'image' 'inspect' '--format' '{{.Id}}' 'nginx:2'"
         ] = image
+        replies[
+            prefix
+            + "'docker' 'compose' '--project-name' 'reconcile' '-f' '/reconcile/compose.yml' 'config'"
+        ] = (
+            (root / "reconcile" / "compose.yml").read_text()
+            if (root / "reconcile").is_dir()
+            else ""
+        )
+        replies[
+            prefix + "'docker' 'image' 'inspect' '--format' '{{.Id}}' 'nginx:1'"
+        ] = "sha256:" + "1" * 64
+        if (root.parent / "operator-reconciled").exists():
+            image = "sha256:" + "1" * 64
         for label in ("com.docker.compose.project", "io.podman.compose.project"):
             replies[
                 prefix
@@ -282,7 +295,7 @@ async def main():
                     assert (owned / "compose.yml").read_text() == doc and list(
                         owned.iterdir()
                     ) == [owned / "compose.yml"]
-                    assert state() == original
+                    assert state() == {"compose.yml": original["compose.yml"]}
 
 
 asyncio.run(main())

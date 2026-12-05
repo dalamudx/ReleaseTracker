@@ -470,6 +470,8 @@ async def managed_pull_policy(store, ex, resolved):
         next_plan["state"] == "approved"
         and next_plan["approved_by"] == "managed_baseline"
     ), (next_plan["state"], next_plan["reason"])
+    # This case verifies approval only; release its lease before testing SSH recovery.
+    await store.tasks.finish(c, "skipped", now=107)
     print(
         "1.1.19 managed-baseline approval accepted a Never-to-Always workload diff with a republished tag; synthetic evidence, no write"
     )

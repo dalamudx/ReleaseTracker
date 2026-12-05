@@ -13,6 +13,16 @@ import (
 )
 
 func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string) (runtimeconn.SSHRecoveryReview, error) {
+	return ownedRecovery(ctx, target, jump, ref, want, payload, action, nil)
+}
+func ApplyOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) error {
+	if checkpoint == nil {
+		return errRecoveryFiles
+	}
+	_, e := ownedRecovery(ctx, target, jump, ref, want, payload, action, checkpoint)
+	return e
+}
+func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) (runtimeconn.SSHRecoveryReview, error) {
 	var result runtimeconn.SSHRecoveryReview
 	var p ComposeProject
 	raw, e := json.Marshal(ref)
@@ -56,6 +66,48 @@ func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump 
 			return errIdentity
 		}
 		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, RunningMatchesConfiguration: verified}
+		if checkpoint == nil {
+			return nil
+		}
+		if action == "restore_files" && d.change != nil {
+			return restoreOwnedFile(ctx, fs, p, owner, saved, checkpoint)
+		}
+		if e := checkpoint(ctx); e != nil {
+			return e
+		}
+		after, e := inspectRecoveryFiles(fs, p, owner, want, saved, action)
+		if e != nil {
+			return e
+		}
+		if after.change != nil {
+			return errRecoveryFiles
+		}
+		if verified {
+			// The checkpoint can take time; verify the running replicas again before releasing their lock.
+			names, _ := payload["previous_images"].(map[string]any)
+			if e := checkRecoveryNative(c, fs, p, owner, want, engine, names); e != nil {
+				return e
+			}
+			if _, e := inspectRecoveryFiles(fs, p, owner, want, saved, action); e != nil {
+				return e
+			}
+			if _, e = fs.Lstat(saved.LockPath); errors.Is(e, os.ErrNotExist) {
+				return nil
+			}
+			if e != nil {
+				return errRecoveryFiles
+			}
+			entries, e := fs.ReadDir(saved.LockPath)
+			if e != nil || len(entries) != 1 || entries[0].Name() != "owner" {
+				return errRecoveryFiles
+			}
+			if e = fs.Remove(path.Join(saved.LockPath, "owner")); e != nil {
+				return errRecoveryFiles
+			}
+			if e = fs.RemoveDirectory(saved.LockPath); e != nil {
+				return errRecoveryFiles
+			}
+		}
 		return nil
 	})
 	if e != nil {
