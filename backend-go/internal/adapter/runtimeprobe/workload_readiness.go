@@ -45,7 +45,7 @@ func result(outcome, msg string) readiness.Object {
 	return readiness.Object{"outcome": outcome, "message": msg, "services": []any{}}
 }
 
-// DeploymentReadiness verifies bounded, controller-owned ready replicas for digest-pinned bindings. Unknown or incomplete evidence is never treated as success or as write permission.
+// DeploymentReadiness verifies controller convergence, owned ready Pods, and actual manifest identity. It cannot submit changes.
 func (k *Kubernetes) DeploymentReadiness(verify func(context.Context, int64, string, string, string) string) readiness.Probe {
 	return func(ctx context.Context, cfg, v readiness.Object) (readiness.Object, error) {
 		return k.deploymentReadiness(ctx, cfg, v, verify)
@@ -60,9 +60,6 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	path, e := k.workloadPath(r)
 	if e != nil {
 		return nil, e
-	}
-	if kind != "Deployment" {
-		return result("unsupported", "Controller proof not available"), nil
 	}
 	target, _ := v["target"].(map[string]any)
 	workloads, _ := target["workloads"].(map[string]any)
@@ -135,22 +132,9 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 			return result("unknown", readiness.ImageUnverified), nil
 		}
 	}
-	n := 1
-	if doc.Spec.Replicas != nil {
-		n = *doc.Spec.Replicas
-	}
-	if n <= 0 || n > 100 {
-		return result("unknown", "Replica evidence unavailable"), nil
-	}
-	st := doc.Status
-	condition := false
-	for _, c := range st.Conditions {
-		if c.Type == "Progressing" && (c.Status == "True" && c.Reason == "NewReplicaSetAvailable" || c.Status == "False" && c.Reason == "ProgressDeadlineExceeded") {
-			condition = true
-		}
-	}
-	if st.ObservedGeneration < gen || st.Replicas != n || st.UpdatedReplicas != n || st.ReadyReplicas != n || st.AvailableReplicas != n || st.UnavailableReplicas != 0 || !condition {
-		return result("pending", "Waiting for controller rollout"), nil
+	n, outcome, reason := doc.rollout(gen)
+	if outcome != "healthy" {
+		return result(outcome, reason), nil
 	}
 	if len(doc.Spec.Selector.MatchExpressions) != 0 || len(doc.Spec.Selector.MatchLabels) == 0 {
 		return result("unknown", "Workload selector evidence unavailable"), nil
@@ -161,21 +145,26 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	}
 	slices.Sort(labels)
 	query := "?" + url.Values{"limit": {"101"}, "labelSelector": {strings.Join(labels, ",")}}.Encode()
-	var sets struct {
-		Metadata listMeta
-		Items    []struct{ Metadata podMeta }
-	}
-	if e = k.getJSON(ctx, "/apis/apps/v1/namespaces/"+ns+"/replicasets"+query, &sets); e != nil {
-		return nil, e
-	}
-	if sets.Items == nil || len(sets.Items) > 100 || sets.Metadata.Continue != "" {
-		return result("unknown", "ReplicaSet list incomplete"), nil
-	}
-	owned := map[string]bool{}
-	for _, s := range sets.Items {
-		m := s.Metadata
-		if m.Namespace == ns && m.UID != "" && m.DeletionTimestamp == nil && m.owner(kind) == uid {
-			owned[m.UID] = true
+	parent := kind
+	owned := map[string]bool{uid: true}
+	if kind == "Deployment" {
+		parent = "ReplicaSet"
+		owned = map[string]bool{}
+		var sets struct {
+			Metadata listMeta
+			Items    []struct{ Metadata podMeta }
+		}
+		if e = k.getJSON(ctx, "/apis/apps/v1/namespaces/"+ns+"/replicasets"+query, &sets); e != nil {
+			return nil, e
+		}
+		if sets.Items == nil || len(sets.Items) > 100 || sets.Metadata.Continue != "" {
+			return result("unknown", "ReplicaSet list incomplete"), nil
+		}
+		for _, s := range sets.Items {
+			m := s.Metadata
+			if m.Namespace == ns && m.UID != "" && m.DeletionTimestamp == nil && m.owner(kind) == uid {
+				owned[m.UID] = true
+			}
 		}
 	}
 	var pods struct {
@@ -215,7 +204,7 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	proof := map[string]map[string]int{}
 	for _, pod := range pods.Items {
 		m := pod.Metadata
-		if m.Namespace != ns || m.DeletionTimestamp != nil || !owned[m.owner("ReplicaSet")] {
+		if m.Namespace != ns || m.DeletionTimestamp != nil || !owned[m.owner(parent)] {
 			continue
 		}
 		if m.UID == "" || proof[m.UID] != nil || m.CreationTimestamp.IsZero() || float64(m.CreationTimestamp.Unix()) < submitted-30 || len(pod.Spec.Containers) != len(expected) || pod.Status.Phase != "Running" {

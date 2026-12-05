@@ -26,6 +26,10 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if phase == "" {
 		t.Skip("requires isolated K3s fixture")
 	}
+	kind := os.Getenv("RT_K3S_KIND")
+	if kind != "Deployment" && kind != "StatefulSet" && kind != "DaemonSet" {
+		t.Fatal("invalid fixture kind")
+	}
 	ns := os.Getenv("RT_K3S_NS")
 	if os.Getenv("RT_RUN_K3S_ACCEPTANCE") != "1" || !regexp.MustCompile(`^rt-go-check-[a-f0-9]{24}$`).MatchString(ns) || (phase != "forward" && phase != "restore") {
 		t.Fatal("invalid fixture scope")
@@ -60,8 +64,8 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'fixture','kubernetes_runtime','',?,'2026-01-01','2026-01-01')`, string(sec))
 	cfg, _ := json.Marshal(fields{"namespace": ns})
 	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
-	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: "Deployment"}
-	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": "Deployment", "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
+	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: kind}
+	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": kind, "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx"}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(refJSON))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',10,'stable','2026-01-01','2026-01-01')`)

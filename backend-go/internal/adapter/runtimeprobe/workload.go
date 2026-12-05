@@ -69,9 +69,11 @@ func (k *Kubernetes) Workload(ctx context.Context, ref WorkloadRef) (Workload, e
 
 type workloadDocument struct {
 	Status struct {
-		ObservedGeneration                                                               int64
-		Replicas, ReadyReplicas, UpdatedReplicas, AvailableReplicas, UnavailableReplicas int
-		Conditions                                                                       []struct{ Type, Status, Reason string }
+		CurrentRevision, UpdateRevision                                                                                     string
+		DesiredNumberScheduled, UpdatedNumberScheduled, NumberReady, NumberAvailable, NumberUnavailable, NumberMisscheduled int
+		ObservedGeneration                                                                                                  int64
+		Replicas, ReadyReplicas, UpdatedReplicas, AvailableReplicas, UnavailableReplicas                                    int
+		Conditions                                                                                                          []struct{ Type, Status, Reason string }
 	}
 	APIVersion, Kind string
 	Metadata         struct {
@@ -79,7 +81,11 @@ type workloadDocument struct {
 		Generation                            int64
 	}
 	Spec struct {
-		Replicas *int
+		Replicas       *int
+		UpdateStrategy struct {
+			Type          string
+			RollingUpdate struct{ Partition int }
+		}
 		Selector struct {
 			MatchLabels      map[string]string
 			MatchExpressions []json.RawMessage

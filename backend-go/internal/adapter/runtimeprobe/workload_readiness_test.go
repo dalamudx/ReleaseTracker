@@ -15,8 +15,15 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 	type obj = map[string]any
 	dig := "sha256:" + strings.Repeat("1", 64)
 	image := "nginx@" + dig
-	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
+	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"stateful-owned", "healthy"}, {"stateful-foreign", "pending"}, {"daemon-owned", "healthy"}, {"daemon-foreign", "pending"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
 		t.Run(v.mode, func(t *testing.T) {
+			kind, path := "Deployment", "deployments"
+			if strings.HasPrefix(v.mode, "stateful-") {
+				kind, path = "StatefulSet", "statefulsets"
+			}
+			if strings.HasPrefix(v.mode, "daemon-") {
+				kind, path = "DaemonSet", "daemonsets"
+			}
 			image := image
 			if strings.HasPrefix(v.mode, "tag-") {
 				image = "nginx:stable"
@@ -30,7 +37,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 				container := obj{"name": "web", "image": image}
 				var out any
 				switch {
-				case strings.HasSuffix(r.URL.Path, "/deployments/fixture"):
+				case strings.HasSuffix(r.URL.Path, "/"+path+"/fixture"):
 					uid, gen := "target", 2
 					if v.mode == "uid" {
 						uid = "replacement"
@@ -38,8 +45,17 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					if v.mode == "later-generation" {
 						gen++
 					}
-					out = obj{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": obj{"name": "fixture", "namespace": "test", "uid": uid, "generation": gen, "resourceVersion": "12"}, "spec": obj{"replicas": 1, "selector": obj{"matchLabels": obj{"app": "fixture"}}, "template": obj{"spec": obj{"containers": []obj{container}}}}, "status": obj{"observedGeneration": 2, "replicas": 1, "readyReplicas": 1, "updatedReplicas": 1, "availableReplicas": 1, "conditions": []obj{{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"}}}}
+					out = obj{"apiVersion": "apps/v1", "kind": kind, "metadata": obj{"name": "fixture", "namespace": "test", "uid": uid, "generation": gen, "resourceVersion": "12"}, "spec": obj{"replicas": 1, "selector": obj{"matchLabels": obj{"app": "fixture"}}, "template": obj{"spec": obj{"containers": []obj{container}}}}, "status": obj{"observedGeneration": 2, "replicas": 1, "readyReplicas": 1, "updatedReplicas": 1, "availableReplicas": 1, "conditions": []obj{{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"}}}}
+					status := out.(obj)["status"].(obj)
+					status["currentRevision"] = "r2"
+					status["updateRevision"] = "r2"
+					for _, key := range []string{"desiredNumberScheduled", "updatedNumberScheduled", "numberReady", "numberAvailable"} {
+						status[key] = 1
+					}
 				case strings.HasSuffix(r.URL.Path, "/replicasets"):
+					if kind != "Deployment" {
+						t.Error("unexpected ReplicaSet request")
+					}
 					id := "target"
 					if v.mode == "foreign-rs" {
 						id = "foreign"
@@ -49,6 +65,14 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					rs := "rs"
 					if v.mode == "foreign-pod" {
 						rs = "different"
+					}
+					parent := "ReplicaSet"
+					if kind != "Deployment" {
+						parent = kind
+						rs = "target"
+						if strings.HasSuffix(v.mode, "foreign") {
+							rs = "other"
+						}
 					}
 					created := now
 					if v.mode == "old-pod" {
@@ -72,7 +96,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					if v.mode == "ambiguous-list" {
 						meta["continue"] = "more"
 					}
-					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner("ReplicaSet", rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "containerStatuses": []obj{status}}}}}
+					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner(parent, rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "containerStatuses": []obj{status}}}}}
 				default:
 					t.Error("unexpected path")
 					w.WriteHeader(404)
@@ -92,12 +116,12 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 			}
 			defer k.Close()
 			gen := json.Number("2")
-			target := obj{"kind": "kubernetes_workload", "submitted_images": obj{"web": image}, "workloads": obj{"Deployment/fixture": obj{"metadata": obj{"uid": "target", "generation": gen}}}}
+			target := obj{"kind": "kubernetes_workload", "submitted_images": obj{"web": image}, "workloads": obj{kind + "/fixture": obj{"metadata": obj{"uid": "target", "generation": gen}}}}
 			digests := obj{"web": dig}
 			if v.mode == "no-proof" {
 				delete(digests, "web")
 			}
-			base := obj{"workloads": obj{"Deployment/fixture": obj{"metadata": obj{"uid": "target", "generation": json.Number("1")}}}}
+			base := obj{"workloads": obj{kind + "/fixture": obj{"metadata": obj{"uid": "target", "generation": json.Number("1")}}}}
 			serviceImage := image
 			if v.mode == "other-target" {
 				serviceImage = "different"
@@ -121,7 +145,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					return ""
 				}
 			}
-			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": "Deployment", "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
+			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": kind, "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
 			if e != nil || res["outcome"] != v.outcome {
 				t.Fatal(e, res)
 			}

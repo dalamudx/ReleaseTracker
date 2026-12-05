@@ -22,6 +22,16 @@ cleanup() {
 }
 trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
+kind=${RT_K3S_KIND:-Deployment}; export RT_K3S_KIND=$kind
+case $kind in
+    Deployment) resource=deployments; controller_spec='  replicas: 1' ;;
+    StatefulSet) resource=statefulsets; controller_spec=$'  serviceName: fixture\n  replicas: 1' ;;
+    DaemonSet) resource=daemonsets; controller_spec='' ;;
+    *) echo 'Unsupported fixture controller' >&2; exit 2 ;;
+esac
+# Especially for DaemonSets: never schedule the acceptance workload across the cluster.
+node=$("${k[@]}" get nodes -l kubernetes.io/arch=amd64,kubernetes.io/os=linux -o json | jq -er 'first(.items[]|select((.spec.unschedulable!=true) and any(.status.conditions[]?;.type=="Ready" and .status=="True") and all(.spec.taints[]?;.effect!="NoSchedule" and .effect!="NoExecute"))).metadata.name')
+[[ $node =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]]
 repo=docker.io/library/nginx
 image() {
     local tag=$1
@@ -58,7 +68,7 @@ kind: Role
 metadata: {name: fixture-only}
 rules:
 - apiGroups: [apps]
-  resources: [deployments]
+  resources: [$resource]
   resourceNames: [fixture]
   verbs: [get, patch]
 - apiGroups: [apps]
@@ -75,10 +85,10 @@ subjects: [{kind: ServiceAccount, name: rt-probe, namespace: $ns}]
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: fixture-only}
 ---
 apiVersion: apps/v1
-kind: Deployment
+kind: $kind
 metadata: {name: fixture}
 spec:
-  replicas: 1
+$controller_spec
   selector: {matchLabels: {app: fixture}}
   template:
     metadata: {labels: {app: fixture}}
@@ -86,6 +96,11 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 1
       nodeSelector: {kubernetes.io/arch: amd64}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchFields: [{key: metadata.name, operator: In, values: ["$node"]}]
       securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
       containers:
       - name: web
@@ -97,7 +112,7 @@ spec:
 EOF
 verify_pod(){
     local ref=$1 tag=$2 config got
-    kubectl --cache-dir="$work/cache" -n "$ns" rollout status deployment/fixture --timeout=150s
+    kubectl --cache-dir="$work/cache" -n "$ns" rollout status "$resource/fixture" --timeout=150s
     local platform index
     platform=sha256:$(sha256sum "$work/$tag-manifest" | cut -d' ' -f1)
     index=sha256:$(sha256sum "$work/$tag-index" | cut -d' ' -f1)
