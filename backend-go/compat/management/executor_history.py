@@ -155,6 +155,52 @@ async def main():
                     auth=False,
                 )
             )
+            writes = []
+            for path, mode in [
+                ("/api/executors/1/history", "unauthenticated"),
+                ("/api/executors/1/history", "no-csrf"),
+                ("/api/executors/999/history", "bearer"),
+                ("/api/executors/bad/history", "bearer"),
+                ("/api/executors/1/history", "bearer"),
+                ("/api/executors/1/history", "bearer"),
+                ("/api/executors/1/history", "revoked"),
+            ]:
+                if mode == "revoked":
+                    await db.execute("DELETE FROM sessions")
+                    await db.commit()
+                request = client.build_request("DELETE", path)
+                if mode in {"unauthenticated", "no-csrf"}:
+                    del request.headers["Authorization"]
+                if mode == "no-csrf":
+                    request.headers["Cookie"] = (
+                        "releasetracker-access=" + token.access_token
+                    )
+                response = await client.send(request)
+                rows = await (
+                    await db.execute("SELECT id FROM executor_run_history ORDER BY id")
+                ).fetchall()
+                writes.append(
+                    dict(
+                        url=path,
+                        mode=mode,
+                        code=response.status_code,
+                        body=response.json(),
+                        remaining=[r[0] for r in rows],
+                    )
+                )
+            assert [case["code"] for case in writes] == [
+                401,
+                403,
+                404,
+                422,
+                200,
+                200,
+                401,
+            ]
+            assert (
+                writes[4]["body"]["deleted"] == 11 and writes[5]["body"]["deleted"] == 0
+            )
+            (root / "executor-history-clear.json").write_text(json.dumps(writes))
         assert (
             cases[0]["code"] == 200
             and cases[0]["body"]["total"] == 24
