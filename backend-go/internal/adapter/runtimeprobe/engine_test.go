@@ -47,15 +47,27 @@ func TestEngineStrictTLS(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+func TestEngineRejectsPlaintextIP(t *testing.T) {
+	for _, kind := range []string{"docker", "podman"} {
+		for _, host := range []string{"127.0.0.1", "[::1]", "[fe80::1%25eth0]"} {
+			for _, cfg := range []map[string]any{{"socket": "tcp://" + host + ":2375"}, {"socket": "tcp://" + host + ":2375", "tls_verify": false}} {
+				if c, e := NewEngine(domain.Material{Kind: kind, Config: cfg}); e != ErrAuth || c != nil {
+					t.Fatalf("%s %s: accepted an unverified IP endpoint", kind, host)
+				}
+			}
+		}
+	}
+}
 func TestEngineNativeRouteRequired(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v4.0.0/libpod/version" {
 			t.Error("compatibility fallback", r.URL.Path)
 		}
 		http.NotFound(w, r)
 	}))
 	defer s.Close()
-	c, e := NewEngine(domain.Material{Kind: "podman", Config: map[string]any{"socket": "tcp://" + s.Listener.Addr().String()}})
+	ca := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})
+	c, e := NewEngine(domain.Material{Kind: "podman", Config: map[string]any{"socket": "tcp://" + s.Listener.Addr().String(), "tls_verify": true}, Secrets: map[string]any{"ca_cert": string(ca)}})
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -28,7 +28,8 @@ title: 凭证与运行时连接
 - ReleaseTracker 在容器内运行时，需把 Socket 挂载进容器，例如在 Compose 的 `volumes` 中追加 `- /var/run/docker.sock:/var/run/docker.sock`。
 - 远程连接使用 `tcp://host:2376` 并启用 TLS 验证；API 版本一般留空。
 - **Podman 模式需要原生 `/libpod/` API**。只提供 Docker 兼容接口的 Socket Proxy 请选择 **Docker** 类型；需要 Pod 和原生 Podman 更新、恢复能力时改用原生 Podman service/socket。
-- TLS 的 CA、客户端证书和私钥填入凭证的 PEM 字段，而不是容器外的文件路径。用 IP 连接时允许证书不含 IP SAN，但仍验证 CA 链；用域名连接时校验主机名。
+- TLS 的 CA、客户端证书和私钥填入凭证的 PEM 字段，而不是容器外的文件路径。Python 1.1.19 用 IP 连接时允许证书不含 IP SAN，但仍验证 CA 链；用域名连接时校验主机名。
+- **升级到 Go 后端**：Docker/Podman 的 TCP IP 直连必须启用 TLS，且服务端证书的 IP SAN 必须包含连接地址；不沿用 1.1.19 的 IP 例外。只有域名证书时，请改用证书匹配的域名，或补签含该 IP 的证书。
 
 !!! warning "运行时连接具有高权限"
     Docker Socket 通常等价于宿主机管理权限，只读挂载也不能让 Docker API 变成只读。不要开放未认证的明文 Docker TCP 端口。

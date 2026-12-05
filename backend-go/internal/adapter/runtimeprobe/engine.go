@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -60,6 +61,9 @@ func NewEngine(m domain.Material) (*Engine, error) {
 	case "tcp":
 		if u.Hostname() == "" || u.Port() == "" || u.Path != "" && u.Path != "/" {
 			return nil, domain.ErrMaterial
+		}
+		if _, err := netip.ParseAddr(u.Hostname()); err == nil && !verify {
+			return nil, ErrAuth
 		}
 		base = "http://" + u.Host
 		if verify {

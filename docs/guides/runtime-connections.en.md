@@ -28,7 +28,8 @@ Credentialed GitLab, Gitea, Helm and custom changelog requests require HTTPS and
 - When ReleaseTracker runs in a container, mount the Socket into it, for example append `- /var/run/docker.sock:/var/run/docker.sock` to the Compose `volumes`.
 - For remote access use `tcp://host:2376` with TLS verification; normally leave the API version blank.
 - **Podman mode requires the native `/libpod/` API.** For a Docker-API-only Socket Proxy select **Docker**; use a native Podman service/socket for Pods and native Podman update/recovery.
-- Enter the CA, client certificate and private key as PEM credential fields, not paths outside the container. Direct IP endpoints accept certificates without IP SANs while still verifying the CA chain; DNS endpoints require hostname verification.
+- Enter the CA, client certificate and private key as PEM credential fields, not paths outside the container. In Python 1.1.19, direct IP endpoints accept certificates without IP SANs while still verifying the CA chain; DNS endpoints require hostname verification.
+- **Upgrading to the Go backend:** direct Docker/Podman TCP connections to an IP require TLS and a server certificate with that IP in its IP SANs. The 1.1.19 IP exception does not apply. Use a matching DNS endpoint or reissue the certificate with the IP SAN.
 
 !!! warning "Runtime access is privileged"
     Docker Socket access is usually equivalent to host administration, and a read-only bind mount does not make the API read-only. Never expose an unauthenticated plaintext Docker TCP endpoint.
