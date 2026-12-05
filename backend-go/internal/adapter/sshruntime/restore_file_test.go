@@ -145,6 +145,7 @@ func TestOwnedFileRestore(t *testing.T) {
 		if e != nil || *text != old {
 			t.Fatal("override restore changed base file")
 		}
+		testForwardFiles(t, fs, c, p, actual, s.Token)
 		ls, e := fs.ReadDir(s.LockPath)
 		if e != nil || len(ls) != 1 || ls[0].Name() != "owner" {
 			t.Fatal("lock or staging cleanup")

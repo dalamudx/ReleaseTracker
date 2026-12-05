@@ -5,6 +5,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
+import shlex
 import tempfile
 import asyncssh
 
@@ -65,6 +67,60 @@ async def fixture_render(root, project):
 
 
 async def readonly_probe(process, root):
+    prefix = "cd '/fileonly' && "
+    if process.command.startswith(prefix):
+        argv = shlex.split(process.command[len(prefix) :])
+        if argv[:4] == ["docker", "compose", "--project-name", "fileonly"] and argv[
+            -1:
+        ] == ["config"]:
+            directory = root / "fileonly"
+            cmd = [
+                "docker-compose",
+                "--project-name",
+                "fileonly",
+                "--project-directory",
+                str(directory),
+            ]
+            lock = (
+                ".releasetracker-"
+                + hashlib.sha256(b"/fileonly\0fileonly").hexdigest()[:20]
+                + ".lock"
+            )
+            allowed = {
+                "/fileonly/forward.yml",
+                "/fileonly/.releasetracker-fileonly.override.yml",
+            }
+            flags = argv[4:-1]
+            assert len(flags) % 2 == 0 and len(flags) <= 6
+            for flag, name in zip(flags[::2], flags[1::2], strict=True):
+                if flag == "--project-directory" and name == "/fileonly":
+                    continue
+                assert flag == "-f" and (
+                    name in allowed
+                    or re.fullmatch(
+                        "/fileonly/" + re.escape(lock) + r"/\.stage-[a-f0-9]{32}", name
+                    )
+                )
+                cmd.extend(["-f", str(root / name.lstrip("/"))])
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                "config",
+                "--format",
+                "json",
+                cwd=directory,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "TMPDIR": str(root),
+                    "HOME": str(root),
+                    "DOCKER_HOST": "unix://" + str(root / "absent.sock"),
+                },
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            out, _ = await proc.communicate()
+            process.stdout.write(out.decode())
+            process.exit(proc.returncode)
+            return
     lock_name = (
         ".releasetracker-"
         + hashlib.sha256(b"/fileonly\0fresh").hexdigest()[:20]
