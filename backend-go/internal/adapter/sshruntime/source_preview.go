@@ -3,7 +3,7 @@ package sshruntime
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"maps"
 	"path"
 	"slices"
@@ -92,14 +92,11 @@ func (p ComposeProject) publicImagePlan(inputs map[string]*string, rendered map[
 		files = append(files, map[string]any{"path": plan.file, "before_sha256": hashes[plan.file], "after_sha256": fileHash(plan.staged)})
 	}
 	summary := map[string]any{"tool": p.Tool, "write_strategy": p.Strategy, "services": services, "files": files}
-	identity := maps.Clone(summary)
-	identity["target"] = p.model()
-	identity["inputs"] = hashes
-	raw, e := legacyjson.Sorted(identity, false)
+	planID, e := deployplan.SSHFilePlanID(p.model(), hashes, services, files)
 	if e != nil {
 		return bad, nil, errImagePlan
 	}
-	summary["plan_id"] = fileHash(raw)
+	summary["plan_id"] = planID
 	summary["requires_recreate"] = true
 	return plan, summary, nil
 }

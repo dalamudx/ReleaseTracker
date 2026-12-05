@@ -24,6 +24,41 @@ rendered = {
 }
 old = "services:\n  s2:\n    image: nginx:1\n    labels:\n      releasetracker.io/schema: '1'\n"
 rows = []
+
+
+def recovery(plan):
+    from hashlib import sha256
+    from releasetracker.services.ssh_compose_plan import fingerprint
+
+    connection = dict(
+        host="fixture.invalid",
+        port=22,
+        username="reader",
+        host_key="fixture-pin",
+        proxy_connection_id=None,
+    )
+    return dict(
+        target=plan.target.model_dump(),
+        connection_id=7,
+        host_key=connection["host_key"],
+        connection_identity=connection,
+        lock_token="a" * 32,
+        lock_path="/srv/.releasetracker-"
+        + sha256(b"/srv\x00sample").hexdigest()[:20]
+        + ".lock",
+        changes=[
+            dict(path=c.path, before=c.before, after_sha256=fingerprint(c.after))
+            for c in plan.changes
+        ],
+        inputs={k: fingerprint(v) for k, v in plan.files.items()},
+        previous_images={
+            k: plan.rendered["services"][k]["image"] for k in plan.targets
+        },
+        plan_id=plan.public_summary()["plan_id"],
+        managed_markers={},
+    )
+
+
 for name, prior, targets in [
     ("new", None, {"s2": "nginx:2"}),
     ("two", None, {"s2": "nginx:2", "s10": "nginx:10"}),
@@ -67,6 +102,7 @@ for name, prior, targets in [
             targets=targets,
             summary=summary,
             staged=staged,
+            recovery=recovery(plan) if summary else None,
             actual=actual,
         )
     )
@@ -144,6 +180,7 @@ for name, base, site, targets in [
             targets=targets,
             summary=summary,
             staged=staged,
+            recovery=recovery(plan) if summary else None,
             actual=actual,
         )
     )

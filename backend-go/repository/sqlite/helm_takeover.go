@@ -173,5 +173,5 @@ func (q *Queue) CheckpointHelmTakeover(ctx context.Context, c Claim, run int64, 
 	if e != nil {
 		return DeploymentWrite{}, e
 	}
-	return q.checkpointDeploymentWrite(ctx, c, run, ev, base, &live)
+	return q.checkpointDeploymentWrite(ctx, c, run, ev, base, &live, nil)
 }

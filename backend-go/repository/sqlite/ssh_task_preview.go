@@ -24,26 +24,28 @@ func (q *Queue) ReviewSSHDeploymentTask(ctx context.Context, executor, task int6
 	return result, nil
 }
 
+type sshTaskInputs struct {
+	host     sshOwnerInputs
+	bindings deployplan.BoundServices
+}
+
+func (q *Queue) sshTaskInputs(ctx context.Context, tx *sql.Tx, executor, task int64) (v sshTaskInputs, e error) {
+	v.host, e = q.sshOwnerInputs(ctx, tx, executor)
+	if e != nil {
+		return
+	}
+	v.bindings, e = q.sshQueueBindings(ctx, tx, executor, task)
+	return
+}
+
 // PreviewSSHSourceTask is worker-internal, not a remote write permit. It accepts only IDs, not caller-supplied service names or images. Never hold a database transaction over SSH.
 func (q *Queue) PreviewSSHSourceTask(ctx context.Context, executor, task int64, read deployplan.SSHSourceRead) (runtimeconn.SSHSourceReview, error) {
 	var zero runtimeconn.SSHSourceReview
 	if read == nil {
 		return zero, errSSHOwner
 	}
-	type inputs struct {
-		host     sshOwnerInputs
-		bindings deployplan.BoundServices
-	}
-	load := func() (v inputs, e error) {
-		e = q.transaction(ctx, func(tx *sql.Tx) error {
-			var err error
-			v.host, err = q.sshOwnerInputs(ctx, tx, executor)
-			if err != nil {
-				return err
-			}
-			v.bindings, err = q.sshQueueBindings(ctx, tx, executor, task)
-			return err
-		})
+	load := func() (v sshTaskInputs, e error) {
+		e = q.transaction(ctx, func(tx *sql.Tx) error { var err error; v, err = q.sshTaskInputs(ctx, tx, executor, task); return err })
 		return
 	}
 	before, e := load()

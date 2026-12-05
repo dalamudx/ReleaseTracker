@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLiveReleasedSSHTaskPreview(t *testing.T) {
@@ -22,6 +23,7 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 			Plan                                         int64
 			Runtime, Target, Identity, Hash, Fingerprint string
 			Proofs                                       []fields
+			Point                                        fields
 		}
 	}
 	b, e := os.ReadFile(filepath.Join(dir, "ssh-queue.json"))
@@ -77,16 +79,29 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		}
 		defer copy.Close()
 		execQueue(t, copy, `UPDATE tasks SET due_at=-1 WHERE id=?`, c.Task)
+		// The seed advances its clock while retrying fetches. Claim and observe on that same timeline.
+		var due float64
+		if e = copy.db.QueryRow(`SELECT due_at FROM deployment_observations WHERE state='waiting'`).Scan(&due); e != nil {
+			t.Fatal(e)
+		}
+		at := time.Now()
+		if epoch(at) < due {
+			at = time.Unix(int64(due)+1, 0)
+		}
+		copy.now = func() time.Time { return at }
 		cl := take(t, copy, "deploy", 1, c.Task)
 		id, e := copy.VerifyDeploymentApproval(t.Context(), *cl, ev)
 		if e != nil || id != w.Plan || len(ev.VersionEvidence) == 0 {
 			t.Fatal("release-approved plan not usable under current lease", id, e)
 		}
+		oldIDs := ev.VersionEvidence[0]["image_ids"]
 		ev.VersionEvidence[0]["image_ids"] = []any{"changed-fixture-image"}
 		if _, e = copy.VerifyDeploymentApproval(t.Context(), *cl, ev); e == nil {
 			t.Fatal("changed running artifact accepted under old approval")
 		}
 		eqQuery(t, copy, "0", `SELECT attempts FROM tasks WHERE id=?`, c.Task)
+		ev.VersionEvidence[0]["image_ids"] = oldIDs
+		testSSHPoint(t, copy, *cl, c.Executor, ev, w.Point)
 		var state string
 		var attempts int
 		if e = q.db.QueryRow(`SELECT state,attempts FROM tasks WHERE id=?`, c.Task).Scan(&state, &attempts); e != nil || state != "queued" || attempts != 0 {

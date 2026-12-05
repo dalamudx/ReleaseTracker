@@ -13,9 +13,9 @@ var errWriteBlocked = errors.New("deployment_write_blocked")
 
 // CheckpointDeploymentWrite records the point of no safe replay, not remote success. Only immediate executors covered by storedDeploymentSnapshot are supported. Until an adapter proves a narrower domain, retain the global mutation fence.
 func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage) (DeploymentWrite, error) {
-	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil)
+	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil, nil)
 }
-func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive) (DeploymentWrite, error) {
+func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint) (DeploymentWrite, error) {
 	var receipt DeploymentWrite
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		if run <= 0 {
@@ -38,7 +38,12 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		if e != nil {
 			return errWriteBlocked
 		}
-		s, e := storedDeploymentSnapshot(ctx, tx, id)
+		var s deploymentSnapshot
+		if ssh != nil {
+			s, e = q.verifySSHWritePoint(ctx, tx, id, c, ev, ssh)
+		} else {
+			s, e = storedDeploymentSnapshot(ctx, tx, id)
+		}
 		if e != nil {
 			return e
 		}
@@ -100,6 +105,9 @@ AND NOT EXISTS(SELECT 1 FROM deployment_observations o JOIN tasks t ON t.id=o.ta
 		n, e := r.RowsAffected()
 		if e == nil && n != 1 {
 			return errWriteBlocked
+		}
+		if e == nil && ssh != nil {
+			e = q.saveSSHWritePoint(ctx, tx, c, id, run, ssh.payload)
 		}
 		return e
 	})

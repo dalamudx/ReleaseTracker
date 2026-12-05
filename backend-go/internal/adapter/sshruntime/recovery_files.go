@@ -2,6 +2,7 @@ package sshruntime
 
 import (
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"path"
 	"regexp"
 	"slices"
@@ -32,7 +33,7 @@ func (fileDecision) String() string     { return "private SSH file review" }
 func (r fileDecision) GoString() string { return r.String() }
 
 func projectLockPath(directory, project string) string {
-	return path.Join(directory, ".releasetracker-"+fileHash(directory + "\x00" + project)[:20]+".lock")
+	return (runtimeconn.SSHProjectOwner{Directory: directory, Project: project}).LockPath()
 }
 
 // Evaluate before staging any bytes. Neither a matching file nor a matching lock proves the original containers were restored.

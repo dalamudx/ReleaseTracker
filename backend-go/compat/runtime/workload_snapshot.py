@@ -418,6 +418,7 @@ async def ssh_admission(store, ex, tid, images, peer):
     ):
         service = DeployTasks(store, SimpleNamespace(_resolve_ssh_update=resolve))
         e = await service._collect_admission_evidence(ex, task)
+        plan, _ = await runtime.make_plan(None, None, target, images)
     # Schedule just this fixture task ahead of unrelated synthetic queue entries. The claim and approval are made by the release itself.
     from releasetracker.storage.sqlite_deployment_admission import (
         DeploymentAdmissionStore,
@@ -438,8 +439,34 @@ async def ssh_admission(store, ex, tid, images, peer):
         tid, pending["id"], pending["fingerprint"], "isolated-admin"
     )
     assert approved["state"] == "approved"
+    from releasetracker.services.ssh_compose_plan import fingerprint
+    import hashlib
+
+    conn = await store.get_runtime_connection(ex.runtime_connection_id)
+    point = dict(
+        target=target.model_dump(),
+        connection_id=conn.id,
+        host_key=conn.config["host_key"],
+        connection_identity={
+            k: conn.config.get(k)
+            for k in ("host", "port", "username", "host_key", "proxy_connection_id")
+        },
+        lock_path="/owned/.releasetracker-"
+        + hashlib.sha256(("/owned\0" + target.project).encode()).hexdigest()[:20]
+        + ".lock",
+        lock_token="a" * 32,
+        changes=[
+            dict(path=c.path, before=c.before, after_sha256=fingerprint(c.after))
+            for c in plan.changes
+        ],
+        inputs={k: fingerprint(v) for k, v in plan.files.items()},
+        previous_images=e.configuration["current_services"],
+        managed_markers={},
+        plan_id=plan.public_summary()["plan_id"],
+    )
     return dict(
         plan=approved["id"],
+        point=point,
         runtime=e.runtime_identity,
         target=e.target_identity,
         identity=e.identity_key,

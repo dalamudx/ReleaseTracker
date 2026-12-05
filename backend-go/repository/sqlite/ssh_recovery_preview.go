@@ -62,11 +62,7 @@ func (q *Queue) loadSSHRecovery(ctx context.Context, tx *sql.Tx, task int64) (v 
 	if err != nil || n != v.host.target.ID {
 		return v, errSSHOwner
 	}
-	m := fields{}
-	for _, k := range []string{"host", "port", "username", "host_key", "proxy_connection_id"} {
-		m[k] = v.host.target.Config[k]
-	}
-	if !sameBindingJSON(m, v.payload["connection_identity"]) {
+	if !sameBindingJSON(v.host.target.SSHSnapshotIdentity(), v.payload["connection_identity"]) {
 		return v, errSSHOwner
 	}
 	return v, nil

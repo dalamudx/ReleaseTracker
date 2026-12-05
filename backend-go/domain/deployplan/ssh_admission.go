@@ -2,8 +2,21 @@ package deployplan
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
+
+// SSHFilePlanID uses the release's spaced JSON serialization, not the admission fingerprint's compact JSON.
+func SSHFilePlanID(target, inputs Object, services, files []any) (string, error) {
+	raw, e := legacyjson.Sorted(Object{"target": target, "inputs": inputs, "tool": target["tool"], "write_strategy": target["write_strategy"], "services": services, "files": files}, false)
+	if e != nil {
+		return "", e
+	}
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:]), nil
+}
 
 type SSHAdmissionRead func(context.Context, runtimeconn.Material, *runtimeconn.Material, Object, runtimeconn.SSHProjectOwner, []byte, BoundServices) (Evidence, error)
 
