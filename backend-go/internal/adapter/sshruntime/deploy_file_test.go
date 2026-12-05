@@ -8,11 +8,15 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func testForwardFiles(t *testing.T, fs *sftp.Client, c *Connection, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string) {
 	t.Helper()
 	ctx := t.Context()
+	oldRead, oldWrite := c.readTimeout, c.writeTimeout
+	c.readTimeout, c.writeTimeout = time.Second, time.Second
+	defer func() { c.readTimeout, c.writeTimeout = oldRead, oldWrite }()
 	p.Config = []string{"forward.yml"}
 	f := p.Dir + "/forward.yml"
 	body := "services:\n  a: {image: 'nginx:1'}\n  b: {image: 'nginx:1'}\n"
@@ -72,7 +76,15 @@ func testForwardFiles(t *testing.T, fs *sftp.Client, c *Connection, p ComposePro
 		}
 		check(f, body+"# external edit\n")
 		write(body)
-		if e = install(func(context.Context) error { return nil }); e != nil {
+		if e = install(func(ctx context.Context) error {
+			// Database admission and image pulls must not inherit a completed file-read deadline.
+			select {
+			case <-time.After(1200 * time.Millisecond):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}); e != nil {
 			t.Fatal(mode, e)
 		}
 		check(plan.file, plan.staged)

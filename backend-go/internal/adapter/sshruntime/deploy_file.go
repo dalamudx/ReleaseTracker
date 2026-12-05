@@ -3,13 +3,12 @@ package sshruntime
 import (
 	"context"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/pkg/sftp"
 	"os"
 	"path"
 	"reflect"
 	"strings"
-
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
-	"github.com/pkg/sftp"
 )
 
 // Install the reviewed file only. The caller owns the lock through subsequent service recreation and must retain it on an uncertain write.
@@ -19,30 +18,29 @@ func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p 
 	}
 	lock := owner.LockPath()
 	check := func() error {
-		if e := ctx.Err(); e != nil {
-			return e
-		}
-		dir, e := fs.RealPath(p.Dir)
-		if e != nil || dir != owner.Directory {
-			return errProject
-		}
-		real, e := fs.RealPath(lock)
-		if e != nil || real != lock {
-			return errProjectLock
-		}
-		st, e := fs.Lstat(lock)
-		if e != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
-			return errProjectLock
-		}
-		held, e := readInput(fs, path.Join(lock, "owner"), false)
-		if e != nil || held == nil || *held != token {
-			return errProjectLock
-		}
-		live, e := readProjectInputs(p, owner, owner, fs)
-		if e != nil || !reflect.DeepEqual(live.files, inputs.files) {
-			return errImagePlan
-		}
-		return nil
+		return c.readOperation(ctx, func() error {
+			dir, e := fs.RealPath(p.Dir)
+			if e != nil || dir != owner.Directory {
+				return errProject
+			}
+			real, e := fs.RealPath(lock)
+			if e != nil || real != lock {
+				return errProjectLock
+			}
+			st, e := fs.Lstat(lock)
+			if e != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
+				return errProjectLock
+			}
+			held, e := readInput(fs, path.Join(lock, "owner"), false)
+			if e != nil || held == nil || *held != token {
+				return errProjectLock
+			}
+			live, e := readProjectInputs(p, owner, owner, fs)
+			if e != nil || !reflect.DeepEqual(live.files, inputs.files) {
+				return errImagePlan
+			}
+			return nil
+		})
 	}
 	if e := check(); e != nil {
 		return e
@@ -62,34 +60,42 @@ func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p 
 	}
 	cwd := "cd " + quoteArg(owner.Directory) + " && "
 	validate := func(args []string) error {
-		render, e := readComposeRender(c, cwd, args)
-		if e != nil {
-			return e
-		}
-		return plan.ValidateRendered(render)
+		return c.readOperation(ctx, func() error {
+			render, e := readComposeRender(c, cwd, args)
+			if e != nil {
+				return e
+			}
+			return plan.ValidateRendered(render)
+		})
 	}
 	tmp := ""
 	var old os.FileInfo
+	defer func() {
+		if tmp != "" {
+			e := c.writeOperation(ctx, func() error { return fs.Remove(tmp) })
+			if e != nil && !errors.Is(e, os.ErrNotExist) {
+				err = errors.Join(err, errors.New("ssh_staging_cleanup_unconfirmed"))
+			}
+		}
+	}()
 	if before == nil || *before != plan.staged {
-		if before != nil {
-			old, e = fs.Lstat(dest)
-			if e != nil {
+		e = c.writeOperation(ctx, func() error {
+			if before != nil {
+				var e error
+				old, e = fs.Lstat(dest)
+				if e != nil {
+					return errImagePlan
+				}
+			} else if plan.file != p.overridePath() || p.Strategy != "override" {
 				return errImagePlan
 			}
-		} else if plan.file != p.overridePath() || p.Strategy != "override" {
-			return errImagePlan
-		}
-		tmp, e = stageFile(fs, lock, token, plan.staged, old)
+			var e error
+			tmp, e = stageFile(fs, lock, token, plan.staged, old)
+			return e
+		})
 		if e != nil {
 			return e
 		}
-		defer func() {
-			if tmp != "" {
-				if e := fs.Remove(tmp); e != nil && !errors.Is(e, os.ErrNotExist) {
-					err = errors.Join(err, errors.New("ssh_staging_cleanup_unconfirmed"))
-				}
-			}
-		}()
 		args, e := p.stagedArgs(inputs, plan, tmp, lock)
 		if e != nil {
 			return e
@@ -103,6 +109,7 @@ func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p 
 	if e = check(); e != nil {
 		return e
 	}
+	// The callback may pull images and commit a database checkpoint; each operation owns its deadline.
 	if e = checkpoint(ctx); e != nil {
 		return e
 	}
@@ -110,28 +117,33 @@ func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p 
 		return e
 	}
 	if tmp != "" {
-		staged, e := readInput(fs, tmp, false)
-		if e != nil || staged == nil || *staged != plan.staged {
-			return errImagePlan
+		e = c.writeOperation(ctx, func() error {
+			staged, e := readInput(fs, tmp, false)
+			if e != nil || staged == nil || *staged != plan.staged {
+				return errImagePlan
+			}
+			if old != nil {
+				now, e := fs.Lstat(dest)
+				if e != nil || now.Mode() != old.Mode() {
+					return errImagePlan
+				}
+				a, ok := old.Sys().(*sftp.FileStat)
+				b, ok2 := now.Sys().(*sftp.FileStat)
+				if !ok || !ok2 || a.UID != b.UID || a.GID != b.GID {
+					return errImagePlan
+				}
+				if e = fs.PosixRename(tmp, dest); e != nil {
+					return errImagePlan
+				}
+			} else if e = fs.Rename(tmp, dest); e != nil {
+				return errImagePlan
+			}
+			tmp = ""
+			return nil
+		})
+		if e != nil {
+			return e
 		}
-		if old != nil {
-			now, e := fs.Lstat(dest)
-			if e != nil || now.Mode() != old.Mode() {
-				return errImagePlan
-			}
-			a, ok := old.Sys().(*sftp.FileStat)
-			b, ok2 := now.Sys().(*sftp.FileStat)
-			if !ok || !ok2 || a.UID != b.UID || a.GID != b.GID {
-				return errImagePlan
-			}
-			e = fs.PosixRename(tmp, dest)
-			if e != nil {
-				return errImagePlan
-			}
-		} else if e = fs.Rename(tmp, dest); e != nil {
-			return errImagePlan
-		}
-		tmp = ""
 	}
 	return validate(actualArgs)
 }

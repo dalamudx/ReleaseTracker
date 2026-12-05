@@ -4,13 +4,20 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 )
 
 var errWriteCommand = errors.New("ssh_write_failed_check_remote_host")
 
 // Never retry a mutation: a lost SSH reply does not prove that the remote operation did not run.
 func (c *Connection) writeOperation(ctx context.Context, run func() error) error {
-	ctx, cancel := context.WithTimeout(ctx, c.writeTimeout)
+	return c.operation(ctx, c.writeTimeout, run)
+}
+func (c *Connection) readOperation(ctx context.Context, run func() error) error {
+	return c.operation(ctx, c.readTimeout, run)
+}
+func (c *Connection) operation(ctx context.Context, timeout time.Duration, run func() error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	if e := ctx.Err(); e != nil {
 		return e

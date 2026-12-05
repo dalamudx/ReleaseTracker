@@ -71,11 +71,13 @@ async def readonly_probe(process, root):
         args = shlex.split(process.command.split(" && ", 1)[1])
         assert len(args) == 2 and args[0] == "fixture-write"
         mode = args[1]
-        assert mode in ("ok", "failed", "uncertain", "timeout")
+        assert mode in ("ok", "failed", "uncertain", "timeout", "slow")
         counts_path = root / "write-counts.json"
         counts = json.loads(counts_path.read_text()) if counts_path.exists() else {}
         counts[mode] = counts.get(mode, 0) + 1
         counts_path.write_text(json.dumps(counts))
+        if mode == "slow":
+            await asyncio.sleep(1.2)
         if mode == "timeout":
             await asyncio.sleep(5)
         elif mode == "uncertain":
@@ -398,6 +400,7 @@ async def main():
                     "failed": 1,
                     "uncertain": 1,
                     "timeout": 1,
+                    "slow": 1,
                 }
                 if os.environ.get("RT_SSH_TASK_LIVE") == "1":
                     owned = root / "owned"
