@@ -11,6 +11,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -18,9 +19,10 @@ import (
 
 // Kubernetes owns its transport. Never change client-go globals or use the process's default kubeconfig.
 type Kubernetes struct {
-	client *http.Client
-	wire   *http.Transport
-	target string
+	mounted func() (*Kubernetes, error)
+	client  *http.Client
+	wire    *http.Transport
+	target  string
 }
 
 func (*Kubernetes) String() string {
@@ -31,6 +33,23 @@ func NewKubernetes(m domain.Material) (*Kubernetes, error) {
 	cfg, e := kubeConfig(m, rest.InClusterConfig)
 	if e != nil {
 		return nil, e
+	}
+	if cfg.CAFile != "" && m.Config["in_cluster"] != true && len(cfg.CAData) == 0 {
+		root, name := os.Getenv(kubeCADirEnv), cfg.CAFile
+		// Reload on every operation: pooled TLS connections must not outlive changes to mounted trust.
+		return &Kubernetes{mounted: func() (*Kubernetes, error) {
+			b, err := readMountedCA(root, name)
+			if err != nil {
+				return nil, err
+			}
+			c := *cfg
+			c.CAFile = ""
+			c.CAData = b
+			return kubeClient(&c)
+		}}, nil
+	}
+	if len(cfg.CAData) > 0 {
+		cfg.CAFile = ""
 	}
 	return kubeClient(cfg)
 }
@@ -75,7 +94,7 @@ func kubeConfig(m domain.Material, inCluster func() (*rest.Config, error)) (*res
 	if cluster == nil || user == nil {
 		return nil, ErrAuth
 	}
-	if cluster.CertificateAuthority != "" || cluster.ProxyURL != "" || user.ClientCertificate != "" || user.ClientKey != "" || user.TokenFile != "" || user.Exec != nil || user.AuthProvider != nil || user.Impersonate != "" || user.ImpersonateUID != "" || len(user.ImpersonateGroups) > 0 || len(user.ImpersonateUserExtra) > 0 {
+	if cluster.ProxyURL != "" || user.ClientCertificate != "" || user.ClientKey != "" || user.TokenFile != "" || user.Exec != nil || user.AuthProvider != nil || user.Impersonate != "" || user.ImpersonateUID != "" || len(user.ImpersonateGroups) > 0 || len(user.ImpersonateUserExtra) > 0 {
 		return nil, ErrUnsupportedKubeAuth
 	}
 	if cluster.InsecureSkipTLSVerify {
@@ -87,7 +106,7 @@ func kubeConfig(m domain.Material, inCluster func() (*rest.Config, error)) (*res
 	if (len(user.ClientCertificateData) == 0) != (len(user.ClientKeyData) == 0) || (user.Username == "") != (user.Password == "") {
 		return nil, ErrAuth
 	}
-	return &rest.Config{Host: cluster.Server, BearerToken: user.Token, Username: user.Username, Password: user.Password, TLSClientConfig: rest.TLSClientConfig{ServerName: cluster.TLSServerName, CAData: cluster.CertificateAuthorityData, CertData: user.ClientCertificateData, KeyData: user.ClientKeyData}}, nil
+	return &rest.Config{Host: cluster.Server, BearerToken: user.Token, Username: user.Username, Password: user.Password, TLSClientConfig: rest.TLSClientConfig{ServerName: cluster.TLSServerName, CAFile: cluster.CertificateAuthority, CAData: cluster.CertificateAuthorityData, CertData: user.ClientCertificateData, KeyData: user.ClientKeyData}}, nil
 }
 
 var ErrUnsupportedKubeAuth = errors.New("unsupported_kubernetes_authentication")
@@ -110,8 +129,24 @@ func kubeClient(c *rest.Config) (*Kubernetes, error) {
 	}
 	return &Kubernetes{client: &http.Client{Transport: rt, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, wire: wire, target: strings.TrimRight(u.String(), "/") + "/api/v1/namespaces"}, nil
 }
-func (k *Kubernetes) Close() error { k.wire.CloseIdleConnections(); return nil }
+func (k *Kubernetes) Close() error {
+	if k.wire != nil {
+		k.wire.CloseIdleConnections()
+	}
+	return nil
+}
 func (k *Kubernetes) Namespaces(ctx context.Context) ([]string, error) {
+	if k.mounted != nil {
+		if e := ctx.Err(); e != nil {
+			return nil, e
+		}
+		client, e := k.mounted()
+		if e != nil {
+			return nil, e
+		}
+		defer client.Close()
+		return client.Namespaces(ctx)
+	}
 	r, e := http.NewRequestWithContext(ctx, "GET", k.target, nil)
 	if e != nil {
 		return nil, domain.ErrMaterial

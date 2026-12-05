@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	"errors"
 	domain "github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"io"
 	"k8s.io/client-go/rest"
@@ -24,7 +23,13 @@ func kubeMaterial(t *testing.T, srv *httptest.Server, selection, label string) d
 	cluster := map[string]string{"server": srv.URL + "/prefix", "certificate-authority-data": ca}
 	if label == "mounted-ca" {
 		delete(cluster, "certificate-authority-data")
-		cluster["certificate-authority"] = "/not-mounted/fixture-ca.pem"
+		dir := t.TempDir()
+		t.Setenv(kubeCADirEnv, dir)
+		file := filepath.Join(dir, "ca.pem")
+		if e := os.WriteFile(file, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); e != nil {
+			t.Fatal(e)
+		}
+		cluster["certificate-authority"] = file
 	}
 	users, contexts := []any{}, []any{}
 	for _, s := range []string{"a", "b", "denied"} {
@@ -77,12 +82,6 @@ func TestReleasedKube(t *testing.T) {
 			}))
 			defer srv.Close()
 			c, e := NewKubernetes(kubeMaterial(t, srv, selection, v.Label))
-			if v.Label == "mounted-ca" {
-				if v.Status != 200 || !errors.Is(e, ErrUnsupportedKubeAuth) {
-					t.Fatal("mounted file compatibility boundary", e)
-				}
-				return
-			}
 			if e != nil {
 				t.Fatal(e)
 			}
