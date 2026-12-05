@@ -243,6 +243,24 @@ describe("ExecutorRollbackDialog", () => {
     expect(screen.getByRole("button", { name: "executors.rollback.dialog.confirmLabel" })).toBeDisabled()
   })
 
+  it("requires confirmation again and submits only the refreshed fingerprint for the same snapshot", async () => {
+    mutateAsyncMock.mockRejectedValueOnce({ response: { status: 409 } }).mockResolvedValueOnce({ task_id: 9, status: "queued" })
+    previewRefetchMock.mockImplementationOnce(() => {
+      previewMock.mockReturnValue({ data: { snapshot_id: 42, integrity_status: "verified", snapshot_valid: true, mutation_performed: false, configuration_diff: { ...reviewedDiff, review_fingerprint: "refreshed-config" } }, isFetching: false, isError: false, refetch: previewRefetchMock })
+    })
+    renderDialog()
+    const input = screen.getByLabelText("executors.rollback.dialog.confirmPrompt")
+    const submit = screen.getByRole("button", { name: "executors.rollback.dialog.confirmLabel" })
+    fireEvent.change(input, { target: { value: "sample-executor" } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(previewRefetchMock).toHaveBeenCalledOnce())
+    expect(input).toHaveValue("")
+    expect(submit).toBeDisabled()
+    expect(mutateAsyncMock).toHaveBeenCalledTimes(1)
+    fireEvent.change(input, { target: { value: "sample-executor" } })
+    fireEvent.click(submit)
+    await waitFor(() => expect(mutateAsyncMock).toHaveBeenNthCalledWith(2, { executorId: 7, snapshotId: 42, reviewFingerprint: "refreshed-config" }))
+  })
   it("keeps API failure details visible on general rollback failures", async () => {
     mutateAsyncMock.mockRejectedValue({
       response: {

@@ -18,11 +18,14 @@ var errLegacySnapshot = errors.New("legacy_unverified")
 
 // readRecoverySnapshot is private. Select by both IDs; neither a verified checksum nor a snapshot lock authorizes a remote write. SSH has its own logical envelope.
 func (q *Queue) readRecoverySnapshot(ctx context.Context, executor, id int64) (fields, error) {
+	return q.recoverySnapshot(ctx, q.db.QueryRowContext, executor, id)
+}
+func (q *Queue) recoverySnapshot(ctx context.Context, query rowQuery, executor, id int64) (fields, error) {
 	var raw *string
 	var version, size *int64
 	var digest *string
 	// Bound the stored envelope before transferring it to Go. JSON escaping (including surrogate pairs) can expand legacy plaintext relative to canonical UTF-8.
-	e := q.db.QueryRowContext(ctx, `SELECT CASE WHEN length(CAST(snapshot_data AS BLOB))<=? THEN snapshot_data END,snapshot_format_version,snapshot_sha256,snapshot_size_bytes FROM executor_snapshots WHERE executor_id=? AND id=?`, maxSnapshotBytes*8, executor, id).Scan(&raw, &version, &digest, &size)
+	e := query(ctx, `SELECT CASE WHEN length(CAST(snapshot_data AS BLOB))<=? THEN snapshot_data END,snapshot_format_version,snapshot_sha256,snapshot_size_bytes FROM executor_snapshots WHERE executor_id=? AND id=?`, maxSnapshotBytes*8, executor, id).Scan(&raw, &version, &digest, &size)
 	if e != nil {
 		return nil, e
 	}

@@ -69,13 +69,16 @@ func objectField(m fields, k string) (fields, error) {
 // The queue-only slice supports persisted, normalized native container, Compose and Helm models.
 // Other target/credential/probe models must fail closed until the runtime readers are integrated.
 func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploymentSnapshot, error) {
+	return storedExecutorSnapshot(ctx, tx, id, false)
+}
+func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback bool) (deploymentSnapshot, error) {
 	var s deploymentSnapshot
 	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
 	if err != nil {
 		return s, err
 	}
 	connID, ok := e["runtime_connection_id"].(int64)
-	if !ok || e["enabled"] != int64(1) || e["update_mode"] != "immediate" {
+	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && !(rollback && e["update_mode"] == "manual")) {
 		return s, errSnapshotUnsupported
 	}
 	if !slices.Contains([]string{"patch", "minor", "all"}, str(e["auto_update_policy"])) || !slices.Contains([]string{"tag", "digest"}, str(e["image_reference_mode"])) || !slices.Contains([]string{"replace_tag_on_current_image", "use_tracker_image_and_tag"}, str(e["image_selection_mode"])) {
@@ -224,7 +227,8 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 		return s, err
 	}
 	delete(e, "health_check")
-	s.Health, err = readinessOnlySnapshot(ctx, tx, health)
+
+	s.Health, err = readinessOnlySnapshot(ctx, tx, health, rollback)
 	if err != nil {
 		return s, err
 	}
@@ -305,13 +309,14 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 	}
 	sum := sha256.Sum256([]byte(raw))
 	s.Identity = hex.EncodeToString(sum[:])
+	s.Connection = conn
 	s.Executor = e // Normalized before the write; do not reread mutable executor settings at handoff.
 	s.ResourceKey = "deployment-mutations"
 	return s, nil
 }
 
 // Never silently replace a configured health probe with the default profile.
-func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields) (fields, error) {
+func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly bool) (fields, error) {
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -361,7 +366,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields) (fields, e
 			}
 		}
 	}
-	if out["use_system_readiness_defaults"] == true {
+	if out["use_system_readiness_defaults"] == true && !storedOnly {
 		for k, v := range defaults {
 			var text string
 			err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, "system."+k).Scan(&text)

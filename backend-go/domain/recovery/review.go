@@ -1,0 +1,199 @@
+// Package recovery binds an explicit confirmation to a scoped historical snapshot and a fresh runtime observation.
+package recovery
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+	"maps"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Object = map[string]any
+
+var ErrReview = errors.New("Refresh the configuration diff and confirm again.")
+
+type Comparison struct {
+	uid              string
+	current, desired Object
+}
+
+func NewComparison(uid string, current, desired Object) Comparison {
+	return Comparison{uid, current, desired}
+}
+func (Comparison) String() string     { return "private recovery comparison" }
+func (c Comparison) GoString() string { return c.String() }
+func normalize(v any, key string) any {
+	switch v := v.(type) {
+	case Object:
+		m := Object{}
+		for k, val := range v {
+			m[k] = normalize(val, k)
+		}
+		return m
+	case []any:
+		m := Object{}
+		env := strings.EqualFold(key, "env") || strings.EqualFold(key, "environment")
+		for _, val := range v {
+			s, ok := val.(string)
+			name, value, cut := strings.Cut(s, "=")
+			if !env || !ok || !cut {
+				env = false
+				break
+			}
+			if _, dup := m[name]; dup {
+				env = false
+				break
+			}
+			m[name] = value
+		}
+		if env {
+			return m
+		}
+		m = Object{}
+		named := len(v) > 0
+		for _, val := range v {
+			row, _ := val.(Object)
+			name, ok := row["name"].(string)
+			if _, dup := m[name]; !ok || dup {
+				named = false
+				break
+			}
+			rest := maps.Clone(row)
+			delete(rest, "name")
+			m[name] = normalize(rest, "")
+		}
+		if named {
+			return m
+		}
+		list := make([]any, len(v))
+		for i, val := range v {
+			list[i] = normalize(val, "")
+		}
+		return list
+	default:
+		return v
+	}
+}
+func ProjectSpec(spec Object) Object {
+	spec = maps.Clone(spec)
+	if tpl, ok := spec["template"].(Object); ok {
+		tpl = maps.Clone(tpl)
+		if meta, ok := tpl["metadata"].(Object); ok {
+			meta = maps.Clone(meta)
+			for _, k := range strings.Fields("uid resourceVersion generation creationTimestamp deletionTimestamp deletionGracePeriodSeconds managedFields selfLink") {
+				delete(meta, k)
+			}
+			tpl["metadata"] = meta
+		}
+		spec["template"] = tpl
+	}
+	return Object{"spec": normalize(spec, "")}
+}
+
+type Line struct {
+	Operation string `json:"operation"`
+	Path      string `json:"path"`
+	Value     string `json:"value"`
+	Redacted  bool   `json:"redacted"`
+}
+type Diff struct {
+	Scope          string  `json:"scope"`
+	Lines          []Line  `json:"lines"`
+	Truncated      bool    `json:"truncated"`
+	CurrentMissing bool    `json:"current_missing"`
+	Fingerprint    *string `json:"review_fingerprint"`
+}
+
+// Values outside the small public allowlist are masked; the MAC still covers original private values.
+func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (Diff, error) {
+	d := Diff{Scope: "workload_spec", Lines: []Line{}}
+	if len(key) == 0 || id <= 0 || c.uid == "" || c.current == nil || c.desired == nil {
+		return d, ErrReview
+	}
+	if _, ok := c.desired["images"]; ok {
+		d.Scope = "container_images"
+	}
+	var visit func(a any, hasA bool, b any, hasB bool, path string)
+	visit = func(a any, hasA bool, b any, hasB bool, path string) {
+		if d.Truncated || hasA == hasB && reflect.DeepEqual(a, b) {
+			return
+		}
+		am, ao := a.(Object)
+		bm, bo := b.(Object)
+		if (ao || !hasA) && (bo || !hasB) && len(am)+len(bm) > 0 {
+			keys := maps.Clone(am)
+			if keys == nil {
+				keys = Object{}
+			}
+			maps.Copy(keys, bm)
+			for _, k := range slices.Sorted(maps.Keys(keys)) {
+				av, ha := am[k]
+				bv, hb := bm[k]
+				visit(av, ha, bv, hb, path+"/"+strings.ReplaceAll(strings.ReplaceAll(k, "~", "~0"), "/", "~1"))
+			}
+			return
+		}
+		al, la := a.([]any)
+		bl, lb := b.([]any)
+		if la && lb {
+			ok := listChanges(al, bl, func(index int, a any, ha bool, b any, hb bool) { visit(a, ha, b, hb, path+"/"+strconv.Itoa(index)) })
+			if !ok {
+				d.Truncated = true
+			}
+			return
+		}
+		emit := func(op string, v any) {
+			if len(d.Lines) >= 1000 {
+				d.Truncated = true
+				return
+			}
+			b, e := json.Marshal(v)
+			if e != nil || len(b) > 4096 || len(path) > 4096 {
+				d.Truncated = true
+				return
+			}
+			safe := false
+			if path == "/spec/replicas" {
+				_, safe = v.(json.Number)
+			}
+			if strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
+				s, ok := v.(string)
+				safe = ok && !strings.ContainsAny(s, " \r\n\t") && !strings.Contains(s, "://") && (!strings.Contains(s, "@") || strings.Contains(s, "@sha256:"))
+			}
+			value := "[REDACTED]"
+			if safe {
+				value = string(b)
+			}
+			d.Lines = append(d.Lines, Line{op, path, value, !safe})
+		}
+		if hasA {
+			emit("-", a)
+		}
+		if hasB {
+			emit("+", b)
+		}
+	}
+	visit(c.current, true, c.desired, true, "")
+	if d.Truncated {
+		return d, nil
+	}
+	binding := Object{"executor": executor, "connection": conn, "snapshot_id": id, "snapshot": snap, "live_identity": Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "uid": c.uid, "container_id": nil, "container_name": nil, "pod_id": nil, "endpoint_id": nil, "stack_id": nil, "stack_name": nil, "engine_identity": nil, "members": []any{}}, "current": c.current, "desired": c.desired}
+	raw, e := legacyjson.SnapshotBytes(binding)
+	if e != nil {
+		return Diff{}, ErrReview
+	}
+	mac := hmac.New(sha256.New, key)
+	fmt.Fprint(mac, "recovery-review-v1:")
+	mac.Write(raw)
+	s := hex.EncodeToString(mac.Sum(nil))
+	d.Fingerprint = &s
+	return d, nil
+}

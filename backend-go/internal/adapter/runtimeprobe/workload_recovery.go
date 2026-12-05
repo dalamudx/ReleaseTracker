@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"maps"
 	"reflect"
 	"regexp"
@@ -25,10 +26,14 @@ func obj(v any) recoveryObject { m, _ := v.(map[string]any); return m }
 func text(v any) string        { s, _ := v.(string); return s }
 
 // RecoveryReview is private patch material, not authorization. Never expose a full spec in a task response or diagnostic.
-type RecoveryReview struct{ media, body string }
+type RecoveryReview struct {
+	media, body string
+	comparison  recovery.Comparison
+}
 
-func (RecoveryReview) String() string     { return "private Kubernetes recovery review" }
-func (r RecoveryReview) GoString() string { return r.String() }
+func (RecoveryReview) String() string                    { return "private Kubernetes recovery review" }
+func (r RecoveryReview) GoString() string                { return r.String() }
+func (r RecoveryReview) Comparison() recovery.Comparison { return r.comparison }
 func (k *Kubernetes) ReviewWorkloadRecovery(ctx context.Context, ref WorkloadRef, snapshot recoveryObject) (RecoveryReview, error) {
 	path, e := k.workloadPath(ref)
 	if e != nil {
@@ -108,6 +113,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	}
 	scope := snap["recovery_scope"]
 	var body any
+	var desired recoveryObject
 	media := "application/strategic-merge-patch+json"
 	evidence := obj(snap["artifact_evidence"])
 	if v := snap["artifact_evidence"]; v != nil && evidence == nil {
@@ -133,6 +139,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 			}
 			changes = append(changes, recoveryObject{"name": name, "image": image})
 		}
+		desired = recoveryObject{"images": images}
 		body = recoveryObject{"metadata": recoveryObject{"uid": uid, "resourceVersion": rv}, "spec": recoveryObject{"template": recoveryObject{"spec": recoveryObject{"containers": changes}}}}
 	case "workload_spec":
 		spec := obj(saved["api_spec"])
@@ -153,6 +160,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 			return bad, e
 		}
 		media = "application/json-patch+json"
+		desired = recovery.ProjectSpec(spec)
 		body = []recoveryObject{{"op": "test", "path": "/metadata/uid", "value": uid}, {"op": "test", "path": "/metadata/resourceVersion", "value": rv}, {"op": "replace", "path": "/spec", "value": spec}}
 	default:
 		return bad, ErrRecoverySnapshot
@@ -161,7 +169,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	if e != nil {
 		return bad, ErrRecoverySnapshot
 	}
-	return RecoveryReview{media, string(b)}, nil
+	return RecoveryReview{media: media, body: string(b), comparison: recovery.NewComparison(uid, recovery.ProjectSpec(current), desired)}, nil
 }
 
 // Copy only the maps/slices we edit: snapshot data, including init containers and unrelated private spec fields, stays unchanged.

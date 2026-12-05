@@ -1,0 +1,121 @@
+package sqlite
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
+	"reflect"
+)
+
+type RecoveryRead = recovery.Read
+type RecoveryPreview = recovery.Preview
+type RecoveryReceipt = recovery.Receipt
+type recoveryInputs struct {
+	executor deploymentSnapshot
+	material runtimeconn.Material
+	snapshot fields
+	image    *string
+}
+
+func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
+	u, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true)
+	if e != nil {
+		return v, "", e
+	}
+	v, e = q.loadRecoveryInputs(ctx, tx, executor, id)
+	return v, u.Username, e
+}
+func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id int64) (v recoveryInputs, e error) {
+	if executor <= 0 || id <= 0 {
+		return v, recovery.ErrReview
+	}
+	v.executor, e = storedExecutorSnapshot(ctx, tx, executor, true)
+	if e != nil {
+		return v, e
+	}
+	if v.executor.Executor["runtime_type"] != "kubernetes" || objMode(v.executor.Executor["target_ref"]) != "kubernetes_workload" {
+		return v, errSnapshotUnsupported
+	}
+	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)
+	if e != nil {
+		return v, e
+	}
+	if e = tx.QueryRowContext(ctx, `SELECT image_at_capture FROM executor_snapshots WHERE id=? AND executor_id=?`, id, executor).Scan(&v.image); e != nil {
+		return v, e
+	}
+	v.material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, v.executor.Executor["runtime_connection_id"].(int64))
+	return v, e
+}
+func objMode(v any) string { m, _ := v.(fields); return str(m["mode"]) }
+
+// Re-read both authorization and inputs after remote I/O; enqueue and receipt lookup share that final transaction. A later worker must still validate the review before mutation.
+func (q *Queue) reviewRecovery(ctx context.Context, token string, executor, id int64, expected *string, read RecoveryRead) (RecoveryPreview, RecoveryReceipt, error) {
+	var before recoveryInputs
+	var preview RecoveryPreview
+	var receipt RecoveryReceipt
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		var e error
+		before, _, e = q.recoveryInputs(ctx, tx, token, executor, id)
+		return e
+	})
+	if err != nil {
+		return preview, receipt, err
+	}
+	if read == nil || expected != nil && !configDigest.MatchString(*expected) {
+		return preview, receipt, recovery.ErrReview
+	}
+	comparison, e := read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
+	if e != nil {
+		return preview, receipt, e
+	}
+	err = q.transaction(ctx, func(tx *sql.Tx) error {
+		v, actor, e := q.recoveryInputs(ctx, tx, token, executor, id)
+		if e != nil {
+			return e
+		}
+		if !reflect.DeepEqual(before, v) {
+			return recovery.ErrReview
+		}
+		d, e := v.review([]byte(q.jwtSecret), id, comparison)
+		if e != nil {
+			return e
+		}
+		preview = RecoveryPreview{ID: id, Image: v.image, Integrity: "verified", Valid: true, Diff: &d}
+		if expected == nil {
+			return nil
+		}
+		if d.Fingerprint == nil || !hmac.Equal([]byte(*expected), []byte(*d.Fingerprint)) {
+			return recovery.ErrReview
+		}
+		payload := fields{"executor_id": executor, "snapshot_id": id, "action": "rollback", "actor": actor, "config_identity": v.executor.Identity, "review_fingerprint": *d.Fingerprint}
+		raw, e := legacyjson.Sorted(payload, true)
+		if e != nil {
+			return e
+		}
+		sum := sha256.Sum256([]byte(raw))
+		receipt.ID, e = enqueueTx(ctx, tx, EnqueueRequest{Kind: "recover", TriggerMode: "manual", ResourceKey: v.executor.ResourceKey, DedupeKey: "recover:" + hex.EncodeToString(sum[:]), Label: str(v.executor.Executor["name"]), Payload: json.RawMessage(raw), JoinRunning: true}, q.now())
+		if e != nil {
+			return e
+		}
+		return tx.QueryRowContext(ctx, `SELECT state FROM tasks WHERE id=?`, receipt.ID).Scan(&receipt.State)
+	})
+	if err != nil {
+		return RecoveryPreview{}, RecoveryReceipt{}, err
+	}
+	return preview, receipt, nil
+}
+func (q *Queue) PreviewKubeRollback(ctx context.Context, token string, executor, id int64, read RecoveryRead) (RecoveryPreview, error) {
+	p, _, e := q.reviewRecovery(ctx, token, executor, id, nil, read)
+	return p, e
+}
+func (q *Queue) SubmitKubeRollback(ctx context.Context, token string, executor, id int64, expected string, read RecoveryRead) (RecoveryReceipt, error) {
+	_, r, e := q.reviewRecovery(ctx, token, executor, id, &expected, read)
+	return r, e
+}

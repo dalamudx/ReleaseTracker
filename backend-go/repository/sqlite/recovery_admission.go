@@ -1,0 +1,78 @@
+package sqlite
+
+import (
+	"context"
+	"crypto/hmac"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
+	"maps"
+	"reflect"
+)
+
+func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (recovery.Diff, error) {
+	ex := maps.Clone(v.executor.Executor)
+	ex["health_check"] = v.executor.Health
+	return c.Review(key, ex, v.executor.Connection, v.snapshot, id)
+}
+
+// VerifyClaimedKubeRollback is a read-only admission check, not a mutation receipt. It never refreshes a queued task's authority or promotes unreviewed legacy requests.
+func (q *Queue) VerifyClaimedKubeRollback(ctx context.Context, c Claim, read recovery.Read) error {
+	if read == nil || c.Kind != "recover" {
+		return recovery.ErrReview
+	}
+	claimed := string(c.Payload)
+	p, e := materialJSON(&claimed)
+	if e != nil {
+		return errPayloadChanged
+	}
+	num := func(k string) int64 { n, _ := p[k].(json.Number); id, _ := n.Int64(); return id }
+	id, executor := num("snapshot_id"), num("executor_id")
+	finger := str(p["review_fingerprint"])
+	if p["action"] != "rollback" || !configDigest.MatchString(finger) || id <= 0 || executor <= 0 {
+		return recovery.ErrReview
+	}
+	load := func(tx *sql.Tx) (v recoveryInputs, e error) {
+		var raw string
+		e = tx.QueryRowContext(ctx, `SELECT payload FROM tasks WHERE kind='recover' AND coalesce(json_extract(result,'$.mutation_started'),0)=0 AND `+owned, c.ID, c.Owner, epoch(q.now())).Scan(&raw)
+		if errors.Is(e, sql.ErrNoRows) {
+			return v, errLeaseLost
+		}
+		if e != nil {
+			return v, e
+		}
+		stored, e := materialJSON(&raw)
+		if e != nil || !reflect.DeepEqual(p, stored) {
+			return v, errPayloadChanged
+		}
+		v, e = q.loadRecoveryInputs(ctx, tx, executor, id)
+		if e == nil && p["config_identity"] != v.executor.Identity {
+			e = recovery.ErrReview
+		}
+		return v, e
+	}
+	var before recoveryInputs
+	e = q.transaction(ctx, func(tx *sql.Tx) error { var e error; before, e = load(tx); return e })
+	if e != nil {
+		return e
+	}
+	comp, e := read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
+	if e != nil {
+		return e
+	}
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		after, e := load(tx)
+		if e != nil {
+			return e
+		}
+		if !reflect.DeepEqual(before, after) {
+			return recovery.ErrReview
+		}
+		d, e := after.review([]byte(q.jwtSecret), id, comp)
+		if e != nil || d.Fingerprint == nil || !hmac.Equal([]byte(finger), []byte(*d.Fingerprint)) {
+			return recovery.ErrReview
+		}
+		return nil
+	})
+}

@@ -71,6 +71,7 @@ elif [[ $1 == recovery-submission ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+    (cd backend-go && TZ=UTC RT_REVIEWED_ROLLBACK="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRollbackConfirmation$ -count=1)
 elif [[ $1 == recovery-workload ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/recovery-workload.json"
     (cd backend-go && RT_RECOVERY_WORKLOAD="$work/recovery-workload.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedRecoveryWorkload$ -count=1)

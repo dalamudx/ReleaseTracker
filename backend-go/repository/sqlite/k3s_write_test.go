@@ -148,6 +148,11 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("pending plan permitted")
 	}
 	token := fixtureApprover(t, q)
+	var recoveryID int64
+	var earlier string
+	if phase == "forward" {
+		recoveryID, earlier = fixtureRecoveryPreview(t, q, token, before)
+	}
 	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, cid)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {
@@ -232,5 +237,8 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)
 	eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)
 	eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
+	if phase == "forward" {
+		checkLiveRecoveryRefresh(t, q, token, recoveryID, earlier, sent)
+	}
 	t.Logf("%s: reviewed %s -> %s; PATCH accepted, UID=%s generation=%d->%d; stable Pod digest verified by the observer", phase, src, dst, sent.UID, before.Generation, sent.Generation)
 }

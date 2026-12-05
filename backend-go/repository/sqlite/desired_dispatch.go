@@ -16,6 +16,7 @@ type deploymentSnapshot struct {
 	Identity, ResourceKey string
 	Health                fields
 	Executor              fields
+	Connection            fields
 }
 
 var configDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)

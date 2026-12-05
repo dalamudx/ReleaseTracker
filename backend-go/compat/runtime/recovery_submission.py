@@ -190,6 +190,26 @@ async def main():
                 )
                 assert resp.status_code == 202
                 print("stale review: 409, no task; refreshed review: 202")
+                # Private inputs for the Go differential test; confined to this disposable directory.
+                data = dict(
+                    eid=eid,
+                    a=A,
+                    b=B,
+                    token=token.access_token,
+                    original=finger,
+                    fresh=current,
+                    task=resp.json()["task_id"],
+                    current=snap("c", 4),
+                    executor=(await store.get_executor_config(eid)).model_dump(
+                        mode="json"
+                    ),
+                    connection=(await store.get_runtime_connection(cid)).model_dump(
+                        mode="json"
+                    ),
+                )
+                database_path().with_name("rollback-confirmation.json").write_text(
+                    json.dumps(data)
+                )
     finally:
         await store.close()
 

@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
@@ -9,14 +10,19 @@ import (
 	"strings"
 )
 
+type rowQuery func(context.Context, string, ...any) *sql.Row
+
 // RuntimeMaterial resolves the explicitly bound credential within the connection's own SELECT snapshot.
 // It is only adapter input: transport validation, remote identity and write admission are separate.
 func (q *Queue) RuntimeMaterial(ctx context.Context, id int64) (runtimeconn.Material, error) {
+	return q.runtimeMaterial(ctx, q.db.QueryRowContext, id)
+}
+func (q *Queue) runtimeMaterial(ctx context.Context, query rowQuery, id int64) (runtimeconn.Material, error) {
 	var m runtimeconn.Material
 	var enabled bool
 	var config string
 	var inline, credentialKind, token, nested *string
-	e := q.db.QueryRowContext(ctx, `SELECT r.id,r.type,r.enabled,r.config,r.secrets,r.credential_id,c.type,c.token,c.secrets FROM runtime_connections r LEFT JOIN credentials c ON c.id=r.credential_id WHERE r.id=?`, id).Scan(&m.ID, &m.Kind, &enabled, &config, &inline, &m.CredentialID, &credentialKind, &token, &nested)
+	e := query(ctx, `SELECT r.id,r.type,r.enabled,r.config,r.secrets,r.credential_id,c.type,c.token,c.secrets FROM runtime_connections r LEFT JOIN credentials c ON c.id=r.credential_id WHERE r.id=?`, id).Scan(&m.ID, &m.Kind, &enabled, &config, &inline, &m.CredentialID, &credentialKind, &token, &nested)
 	if e != nil {
 		return runtimeconn.Material{}, e
 	}
