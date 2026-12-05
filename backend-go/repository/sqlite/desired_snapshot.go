@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
 var errSnapshotUnsupported = errors.New("unsupported_deployment_snapshot")
@@ -113,6 +114,39 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 				ref[k] = []any{}
 			}
 		}
+	case "kubernetes_workload":
+		if kind != "kubernetes" || !slices.Contains([]string{"Deployment", "StatefulSet", "DaemonSet"}, str(ref["kind"])) || strings.TrimSpace(str(ref["namespace"])) == "" || strings.TrimSpace(str(ref["name"])) == "" {
+			return s, errSnapshotUnsupported
+		}
+		allowed = "mode namespace kind name services service_count"
+		ref["namespace"] = strings.TrimSpace(str(ref["namespace"]))
+		ref["name"] = strings.TrimSpace(str(ref["name"]))
+		items, ok := ref["services"].([]any)
+		if ref["services"] != nil && !ok {
+			return s, errSnapshotUnsupported
+		}
+		services := []any{}
+		seen := map[string]bool{}
+		for _, v := range items {
+			item, ok := v.(fields)
+			if !ok {
+				return s, errSnapshotUnsupported
+			}
+			service := strings.ToLower(strings.TrimSpace(str(item["service"])))
+			if service == "" {
+				return s, errSnapshotUnsupported
+			}
+			if seen[service] {
+				continue
+			}
+			seen[service] = true
+			item["service"] = service
+			if item["image"] != nil && strings.TrimSpace(str(item["image"])) == "" {
+				item["image"] = nil
+			}
+			services = append(services, item)
+		}
+		ref["services"] = services
 	case "helm_release":
 		if kind != "kubernetes" || str(ref["namespace"]) == "" || str(ref["release_name"]) == "" {
 			return s, errSnapshotUnsupported
@@ -189,7 +223,7 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 	if err != nil {
 		return s, err
 	}
-	if conn["type"] != kind || conn["credential_id"] != nil {
+	if conn["type"] != kind || native && conn["credential_id"] != nil {
 		return s, errSnapshotUnsupported
 	}
 	if conn["enabled"] != int64(0) && conn["enabled"] != int64(1) {
@@ -204,7 +238,26 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
 			return s, errSnapshotUnsupported
 		}
-	} else if len(cfg) != 1 || cfg["in_cluster"] != true {
+	} else if ref["mode"] == "kubernetes_workload" {
+		m := runtimeconn.Material{Kind: kind, Config: cfg}
+		if n := conn["credential_id"]; n != nil {
+			cid, ok := n.(int64)
+			if !ok {
+				return s, errSnapshotUnsupported
+			}
+			var typ string
+			if e := tx.QueryRowContext(ctx, `SELECT type FROM credentials WHERE id=?`, cid).Scan(&typ); e != nil {
+				return s, e
+			}
+			if typ != "kubernetes_runtime" {
+				return s, errSnapshotUnsupported
+			}
+			m.CredentialID = &cid
+		}
+		if runtimeconn.ValidateProbe(m) != nil || !slices.Contains(runtimeconn.ConfiguredNamespaces(cfg), str(ref["namespace"])) {
+			return s, errSnapshotUnsupported
+		}
+	} else if conn["credential_id"] != nil || len(cfg) != 1 || cfg["in_cluster"] != true {
 		return s, errSnapshotUnsupported
 	}
 	conn["config"] = cfg

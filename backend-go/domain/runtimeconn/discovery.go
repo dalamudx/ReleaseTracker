@@ -96,3 +96,29 @@ func probeInteger(v any, lo, hi int64) bool {
 	return e == nil && i >= lo && i <= hi
 }
 func probeString(v any) bool { s, ok := v.(string); return ok && strings.TrimSpace(s) != "" }
+
+// ConfiguredNamespaces preserves the release's precedence: a nonempty list overrides the single namespace.
+func ConfiguredNamespaces(cfg map[string]any) []string {
+	var out []string
+	add := func(s string) {
+		if s = strings.TrimSpace(s); s != "" {
+			out = append(out, s)
+		}
+	}
+	switch v := cfg["namespaces"].(type) {
+	case []any:
+		for _, n := range v {
+			s, _ := n.(string)
+			add(s)
+		}
+	case []string:
+		for _, s := range v {
+			add(s)
+		}
+	}
+	if len(out) == 0 {
+		s, _ := cfg["namespace"].(string)
+		add(s)
+	}
+	return out
+}

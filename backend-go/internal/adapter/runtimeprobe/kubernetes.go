@@ -19,10 +19,11 @@ import (
 
 // Kubernetes owns its transport. Never change client-go globals or use the process's default kubeconfig.
 type Kubernetes struct {
-	mounted func() (*Kubernetes, error)
-	client  *http.Client
-	wire    *http.Transport
-	target  string
+	mounted    func() (*Kubernetes, error)
+	client     *http.Client
+	wire       *http.Transport
+	base       string
+	namespaces []string
 }
 
 func (*Kubernetes) String() string {
@@ -37,7 +38,7 @@ func NewKubernetes(m domain.Material) (*Kubernetes, error) {
 	if cfg.CAFile != "" && m.Config["in_cluster"] != true && len(cfg.CAData) == 0 {
 		root, name := os.Getenv(kubeCADirEnv), cfg.CAFile
 		// Reload on every operation: pooled TLS connections must not outlive changes to mounted trust.
-		return &Kubernetes{mounted: func() (*Kubernetes, error) {
+		return &Kubernetes{namespaces: domain.ConfiguredNamespaces(m.Config), mounted: func() (*Kubernetes, error) {
 			b, err := readMountedCA(root, name)
 			if err != nil {
 				return nil, err
@@ -51,7 +52,11 @@ func NewKubernetes(m domain.Material) (*Kubernetes, error) {
 	if len(cfg.CAData) > 0 {
 		cfg.CAFile = ""
 	}
-	return kubeClient(cfg)
+	k, e := kubeClient(cfg)
+	if e == nil {
+		k.namespaces = domain.ConfiguredNamespaces(m.Config)
+	}
+	return k, e
 }
 func kubeConfig(m domain.Material, inCluster func() (*rest.Config, error)) (*rest.Config, error) {
 	if m.Kind != "kubernetes" {
@@ -127,7 +132,7 @@ func kubeClient(c *rest.Config) (*Kubernetes, error) {
 		wire.CloseIdleConnections()
 		return nil, ErrAuth
 	}
-	return &Kubernetes{client: &http.Client{Transport: rt, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, wire: wire, target: strings.TrimRight(u.String(), "/") + "/api/v1/namespaces"}, nil
+	return &Kubernetes{client: &http.Client{Transport: rt, Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, wire: wire, base: strings.TrimRight(u.String(), "/")}, nil
 }
 func (k *Kubernetes) Close() error {
 	if k.wire != nil {
@@ -135,45 +140,59 @@ func (k *Kubernetes) Close() error {
 	}
 	return nil
 }
-func (k *Kubernetes) Namespaces(ctx context.Context) ([]string, error) {
+
+// getJSON is only called with paths built from validated Kubernetes resource coordinates.
+func (k *Kubernetes) getJSON(ctx context.Context, path string, out any) error {
+	if e := ctx.Err(); e != nil {
+		return e
+	}
 	if k.mounted != nil {
-		if e := ctx.Err(); e != nil {
-			return nil, e
-		}
 		client, e := k.mounted()
 		if e != nil {
-			return nil, e
+			return e
 		}
 		defer client.Close()
-		return client.Namespaces(ctx)
+		return client.getJSON(ctx, path, out)
 	}
-	r, e := http.NewRequestWithContext(ctx, "GET", k.target, nil)
+	r, e := http.NewRequestWithContext(ctx, http.MethodGet, k.base+path, nil)
 	if e != nil {
-		return nil, domain.ErrMaterial
+		return domain.ErrMaterial
 	}
 	res, e := k.client.Do(r)
-	if ctx.Err() != nil {
-		if res != nil {
-			res.Body.Close()
-		}
-		return nil, ctx.Err()
-	}
 	if e != nil {
-		return nil, ErrRequest
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return ErrRequest
 	}
 	defer res.Body.Close()
-	if res.StatusCode == 401 || res.StatusCode == 403 {
-		return nil, ErrAuth
+	switch res.StatusCode {
+	case 401, 403:
+		return ErrAuth
+	case 404:
+		return ErrMissing
 	}
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, ErrRequest
+		return ErrRequest
 	}
 	const max = 8 << 20
 	b, e := io.ReadAll(io.LimitReader(res.Body, max+1))
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if e != nil || len(b) > max || json.Unmarshal(bytes.TrimSpace(b), out) != nil {
+		return ErrResponse
+	}
+	return nil
+}
+func (k *Kubernetes) Namespaces(ctx context.Context) ([]string, error) {
 	var list struct {
 		Items []struct{ Metadata struct{ Name string } }
 	}
-	if e != nil || len(b) > max || json.Unmarshal(bytes.TrimSpace(b), &list) != nil || list.Items == nil {
+	if e := k.getJSON(ctx, "/api/v1/namespaces", &list); e != nil {
+		return nil, e
+	}
+	if list.Items == nil {
 		return nil, ErrResponse
 	}
 	names := []string{}

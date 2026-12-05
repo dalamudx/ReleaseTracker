@@ -1,0 +1,236 @@
+"""Record released executor models, configuration identities and bound images on synthetic data only."""
+
+import asyncio, json
+from releasetracker.config import ExecutorConfig, RuntimeConnectionConfig
+from releasetracker.models import Credential
+from releasetracker.paths import database_path, system_secrets_path
+from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.services.deploy_tasks import DeployTasks
+from releasetracker.services.deployment_targets import resolve_deployment_targets
+from releasetracker.services.deployment_readiness import snapshot_readiness_profile
+from releasetracker.storage.sqlite import SQLiteStorage
+
+
+async def main():
+    assert database_path().is_file()
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        d = DeployTasks(store, None)
+        credential = await store.create_credential(
+            Credential(
+                name="workload",
+                type="kubernetes_runtime",
+                secrets={"kubeconfig": "fixture only; no remote client is opened"},
+            )
+        )
+        cases = []
+        for i, kind in enumerate(("Deployment", "StatefulSet", "DaemonSet")):
+            cfg = (
+                {"in_cluster": True, "namespace": "fixture"}
+                if i == 0
+                else {"context": "fixture", "namespaces": ["one", "fixture"]}
+            )
+            conn = await store.create_runtime_connection(
+                RuntimeConnectionConfig(
+                    name="kube-" + kind,
+                    type="kubernetes",
+                    config=cfg,
+                    credential_id=credential if i else None,
+                )
+            )
+            ex = ExecutorConfig(
+                name="workload-" + kind,
+                runtime_connection_id=conn,
+                runtime_type="kubernetes",
+                tracker_name="edge",
+                update_mode="immediate",
+                target_ref={
+                    "mode": "kubernetes_workload",
+                    "namespace": "fixture",
+                    "kind": kind,
+                    "name": "fixture",
+                    "services": [
+                        {"service": " web ", "image": "nginx:1.0"},
+                        {"service": "WEB", "image": "duplicate"},
+                        {"service": "proxy", "image": "haproxy:1.0"},
+                    ],
+                    "service_count": 2,
+                },
+                service_bindings=[
+                    {
+                        "service": "web",
+                        "tracker_source_id": 10,
+                        "channel_name": "stable",
+                    },
+                    {
+                        "service": "proxy",
+                        "tracker_source_id": 10,
+                        "channel_name": "stable",
+                    },
+                ],
+            )
+            eid = await store.create_executor_config(ex)
+            ex = await store.get_executor_config(eid)
+            resolved = await resolve_deployment_targets(store, ex, manual=True)
+            if i == 0:
+                await managed_pull_policy(store, ex, resolved)
+            cases.append(
+                dict(
+                    id=eid,
+                    config=ex.model_dump(mode="json", exclude={"health_check"}),
+                    identity=await d.identity(ex),
+                    health=await snapshot_readiness_profile(store, ex),
+                    resolved=resolved,
+                )
+            )
+        (database_path().parent / "workload-snapshot.json").write_text(
+            json.dumps(cases)
+        )
+        print(
+            "3 released Kubernetes executor configurations: normalized targets, bindings and configuration fingerprints"
+        )
+    finally:
+        await store.close()
+
+
+async def managed_pull_policy(store, ex, resolved):
+    """Synthetic controller evidence through released approval storage; never run an adapter."""
+    from dataclasses import replace
+    from releasetracker.services.deployment_plan import TargetEvidence, managed_markers
+    from releasetracker.services.deployment_diff import configuration_state
+    from releasetracker.storage.sqlite_deployment_admission import (
+        DeploymentAdmissionStore,
+    )
+    from releasetracker.versioning import SELECTION_RULES_VERSION
+
+    admission = DeploymentAdmissionStore(store)
+    old = resolved[0]
+    alias, digest = old["target"]
+    changed = "sha256:" + ("b" * 64 if digest != "sha256:" + "b" * 64 else "c" * 64)
+    image = "nginx:" + alias
+    bindings = [b.model_dump(mode="json") for b in ex.service_bindings]
+    config = {
+        "current_services": {b["service"]: image for b in bindings},
+        "spec": {
+            "template": {
+                "spec": {
+                    "containers": [
+                        {
+                            "name": b["service"],
+                            "image": image,
+                            "imagePullPolicy": "Never",
+                        }
+                        for b in bindings
+                    ]
+                }
+            }
+        },
+    }
+    h = configuration_state(store, config)
+    proof = tuple(
+        dict(
+            service=b["service"],
+            source_id=old["source_id"],
+            channel_name=old["channel"],
+            target=[alias, digest],
+            same_artifact=True,
+        )
+        for b in bindings
+    )
+    ev = TargetEvidence(
+        "fixture-cluster",
+        "fixture-workload",
+        config,
+        ({},),
+        "workload_images",
+        version_evidence=proof,
+        configuration_hash=h,
+        desired_configuration_hash=h,
+    )
+    p = dict(
+        executor_id=ex.id,
+        config_identity=await DeployTasks(store, None).identity(ex),
+        policy_bindings=bindings,
+        selection_revision=SELECTION_RULES_VERSION,
+        auto_update_policy="all",
+        manual=True,
+        targets=[old],
+    )
+
+    async def enqueue(payload, key):
+        return await store.tasks.enqueue(
+            kind="deploy",
+            resource_key="deployment-mutations",
+            dedupe_key=key,
+            trigger_mode="manual" if payload["manual"] else "automatic",
+            target_label="fixture",
+            payload=payload,
+            now=100,
+        )
+
+    first = await enqueue(p, "fixture-prior")
+    c = await store.tasks.claim("deploy", now=101)
+    assert c and c["id"] == first["id"]
+    plan = await admission.stage(c, ev, now=101)
+    assert plan["state"] == "pending"
+    await admission.approve(
+        c["id"], plan["id"], plan["fingerprint"], "fixture-admin", now=103
+    )
+    c = await store.tasks.claim("deploy", now=104)
+    assert c
+    marker = managed_markers(
+        await admission.installation_id(), plan["target_id"], c["id"]
+    )
+    ev = replace(ev, markers=(marker,))
+    await admission.mark_applied(c, ev, now=104)
+    await store.tasks.finish(
+        c,
+        "succeeded",
+        result={"mutation_started": True, "mutation_complete": True},
+        now=105,
+    )
+    second = await enqueue(
+        p | {"manual": False, "targets": [old | {"target": [alias, changed]}]},
+        "fixture-republication",
+    )
+    c = await store.tasks.claim("deploy", now=106)
+    assert c["id"] == second["id"]
+    from copy import deepcopy
+    from releasetracker.services.recovery_diff import changed_lines
+
+    desired = deepcopy(config)
+    for container in desired["spec"]["template"]["spec"]["containers"]:
+        container["imagePullPolicy"] = "Always"
+    lines, truncated = changed_lines(config, desired)
+    assert (
+        not truncated
+        and len(lines) == 2 * len(bindings)
+        and all(row["path"].endswith("/imagePullPolicy") for row in lines)
+    )
+    review = replace(
+        ev,
+        version_evidence=tuple(
+            x | {"target": [alias, changed], "same_artifact": False, "aliases": [alias]}
+            for x in proof
+        ),
+        desired_configuration_hash=configuration_state(store, desired),
+        configuration_diff={
+            "scope": "workload_spec",
+            "truncated": truncated,
+            "lines": lines,
+        },
+    )
+    next_plan = await admission.stage(c, review, now=106)
+    assert (
+        next_plan["state"] == "approved"
+        and next_plan["approved_by"] == "managed_baseline"
+    ), (next_plan["state"], next_plan["reason"])
+    print(
+        "1.1.19 managed-baseline approval accepted a Never-to-Always workload diff with a republished tag; synthetic evidence, no write"
+    )
+
+
+asyncio.run(main())
