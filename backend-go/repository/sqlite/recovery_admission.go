@@ -19,6 +19,9 @@ func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (rec
 
 // VerifyClaimedKubeRollback is a read-only admission check, not a mutation receipt. It never refreshes a queued task's authority or promotes unreviewed legacy requests.
 func (q *Queue) VerifyClaimedKubeRollback(ctx context.Context, c Claim, read recovery.Read) error {
+	return q.admitKubeRollback(ctx, c, read, nil)
+}
+func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read recovery.Read, checkpoint func(*sql.Tx, recoveryInputs, int64) error) error {
 	if read == nil || c.Kind != "recover" {
 		return recovery.ErrReview
 	}
@@ -70,8 +73,12 @@ func (q *Queue) VerifyClaimedKubeRollback(ctx context.Context, c Claim, read rec
 			return recovery.ErrReview
 		}
 		d, e := after.review([]byte(q.jwtSecret), id, comp)
+
 		if e != nil || d.Fingerprint == nil || !hmac.Equal([]byte(finger), []byte(*d.Fingerprint)) {
 			return recovery.ErrReview
+		}
+		if checkpoint != nil {
+			return checkpoint(tx, after, id)
 		}
 		return nil
 	})

@@ -48,10 +48,10 @@ func result(outcome, msg string) readiness.Object {
 // DeploymentReadiness verifies controller convergence, owned ready Pods, and actual manifest identity. It cannot submit changes.
 func (k *Kubernetes) DeploymentReadiness(verify func(context.Context, int64, string, string, string) string) readiness.Probe {
 	return func(ctx context.Context, cfg, v readiness.Object) (readiness.Object, error) {
-		return k.deploymentReadiness(ctx, cfg, v, verify)
+		return k.deploymentReadiness(ctx, cfg, v, verify, false)
 	}
 }
-func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.Object, verify func(context.Context, int64, string, string, string) string) (readiness.Object, error) {
+func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.Object, verify func(context.Context, int64, string, string, string) string, restoring bool) (readiness.Object, error) {
 	ref, _ := cfg["target_ref"].(map[string]any)
 	ns, _ := ref["namespace"].(string)
 	name, _ := ref["name"].(string)
@@ -84,7 +84,7 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	if err != nil || priorGen <= 0 || prior["uid"] == nil {
 		return result("unknown", "Pre-update identity unavailable"), nil
 	}
-	if prior["uid"] != uid || gen != priorGen+1 {
+	if prior["uid"] != uid || (gen != priorGen+1 && !(restoring && gen == priorGen)) {
 		return result("superseded", "Intervening workload mutation"), nil
 	}
 	services, _ := v["services"].([]any)
@@ -132,6 +132,13 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 			return result("unknown", readiness.ImageUnverified), nil
 		}
 	}
+	if restoring && kind == "Deployment" {
+		for _, c := range doc.Status.Conditions {
+			if c.Type == "Progressing" && c.Status == "False" && c.Reason == "ProgressDeadlineExceeded" {
+				return result("pending", "Deployment progress deadline exceeded"), nil
+			}
+		}
+	}
 	n, outcome, reason := doc.rollout(gen)
 	if outcome != "healthy" {
 		return result(outcome, reason), nil
@@ -171,10 +178,14 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 		Metadata listMeta
 		Items    []struct {
 			Metadata podMeta
-			Spec     struct{ Containers []ContainerImage }
-			Status   struct {
-				Phase             string
-				ContainerStatuses []struct {
+			Spec     struct {
+				Containers     []ContainerImage
+				InitContainers []recoveryInitSpec
+			}
+			Status struct {
+				Phase                 string
+				InitContainerStatuses []recoveryInitStatus
+				ContainerStatuses     []struct {
 					Name, ImageID string
 					Ready         bool
 					RestartCount  *int
@@ -213,6 +224,13 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 		for _, c := range pod.Spec.Containers {
 			if expected[c.Name] != c.Image {
 				return result("pending", "Waiting for replacement Pods"), nil
+			}
+		}
+		if restoring {
+			if saved, ok := v["recovery_init_images"].(map[string]string); ok {
+				if why := checkRecoveryInit(saved, pod.Spec.InitContainers, pod.Status.InitContainerStatuses); why != "" {
+					return result("unknown", why), nil
+				}
 			}
 		}
 		restarts := map[string]int{}

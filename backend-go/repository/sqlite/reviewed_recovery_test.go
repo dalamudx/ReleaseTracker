@@ -125,6 +125,7 @@ func TestReleasedRollbackConfirmation(t *testing.T) {
 	// The released database also contains legacy unreviewed tasks; claim only the newly confirmed occurrence in this isolated fixture.
 	execQueue(t, q, `UPDATE tasks SET state='cancelled' WHERE id!=? AND state='queued'`, r.ID)
 	cl := take(t, q, "recover", 1, r.ID)
+	checkRecoveryWriteBoundaries(t, q, dir, *cl, read)
 	if e = q.VerifyClaimedKubeRollback(ctx, *cl, read); e != nil {
 		t.Fatal(e)
 	}

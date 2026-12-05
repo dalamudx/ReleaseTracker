@@ -102,6 +102,13 @@ $controller_spec
             nodeSelectorTerms:
             - matchFields: [{key: metadata.name, operator: In, values: ["$node"]}]
       securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      initContainers:
+      - name: verify-init
+        image: $old
+        imagePullPolicy: IfNotPresent
+        command: ["true"]
+        resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 32Mi}}
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
       containers:
       - name: web
         image: $old
@@ -129,5 +136,5 @@ jq -n --arg s "$server" --arg ca "$ca" --rawfile t "$work/token" '{apiVersion:"v
 export RT_K3S_NS=$ns RT_K3S_KUBECONFIG="$work/access.json" RT_K3S_OLD=$old RT_K3S_NEW=$new RT_K3S_NEW_INDEX=$new_index RT_K3S_DIR=$work
 RT_K3S_PHASE=forward go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
 verify_pod "$new" 1.28
-RT_K3S_PHASE=restore go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
+RT_K3S_PHASE=claimed-rollback go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sRollback$' -v -count=1
 verify_pod "$old" 1.27

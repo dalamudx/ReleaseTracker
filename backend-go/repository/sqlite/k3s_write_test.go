@@ -31,7 +31,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("invalid fixture kind")
 	}
 	ns := os.Getenv("RT_K3S_NS")
-	if os.Getenv("RT_RUN_K3S_ACCEPTANCE") != "1" || !regexp.MustCompile(`^rt-go-check-[a-f0-9]{24}$`).MatchString(ns) || (phase != "forward" && phase != "restore") {
+	if os.Getenv("RT_RUN_K3S_ACCEPTANCE") != "1" || !regexp.MustCompile(`^rt-go-check-[a-f0-9]{24}$`).MatchString(ns) || phase != "forward" {
 		t.Fatal("invalid fixture scope")
 	}
 	dir := os.Getenv("RT_K3S_DIR")
@@ -45,11 +45,6 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	}
 	tag := "1.28"
 	digest := strings.Split(os.Getenv("RT_K3S_NEW_INDEX"), "@")[1]
-	if phase == "restore" {
-		src, dst = dst, src
-		tag = "1.27"
-		digest = strings.Split(dst, "@")[1]
-	}
 	q, dbDir := newTestQueue(t)
 	ctx := t.Context()
 	access, e := os.ReadFile(filepath.Join(dir, "access.json"))
@@ -119,19 +114,6 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if e != nil || len(before.Containers) != 1 || before.Containers[0].Image != src {
 		t.Fatal("unexpected fixture target", e)
 	}
-	snapshot := filepath.Join(dir, "fixture-workload.json")
-	if phase == "restore" {
-		b, e := os.ReadFile(snapshot)
-		var orig rt.Workload
-		if e != nil || json.Unmarshal(b, &orig) != nil || orig.UID != before.UID || orig.Ref != ref || len(orig.Containers) != 1 || orig.Containers[0].Image != dst {
-			t.Fatal("original immutable target snapshot differs")
-		}
-	} else {
-		b, _ := json.Marshal(before)
-		if e = os.WriteFile(snapshot, b, 0600); e != nil {
-			t.Fatal(e)
-		}
-	}
 	images := map[string]rt.WorkloadImage{"web": {Image: dst}}
 	plan, e := k.ReviewWorkloadUpdate(ctx, ref, images, nil)
 	if e != nil || plan == nil {
@@ -148,11 +130,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("pending plan permitted")
 	}
 	token := fixtureApprover(t, q)
-	var recoveryID int64
-	var earlier string
-	if phase == "forward" {
-		recoveryID, earlier = fixtureRecoveryPreview(t, q, token, before)
-	}
+	recoveryID, earlier := fixtureRecoveryPreview(t, q, token, before)
 	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, cid)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {
@@ -237,8 +215,6 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)
 	eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)
 	eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
-	if phase == "forward" {
-		checkLiveRecoveryRefresh(t, q, token, recoveryID, earlier, sent)
-	}
+	checkLiveRecoveryRefresh(t, q, token, recoveryID, earlier, sent, dbDir, dir)
 	t.Logf("%s: reviewed %s -> %s; PATCH accepted, UID=%s generation=%d->%d; stable Pod digest verified by the observer", phase, src, dst, sent.UID, before.Generation, sent.Generation)
 }

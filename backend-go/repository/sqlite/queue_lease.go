@@ -186,6 +186,10 @@ func (q *Queue) RecoverExpired(ctx context.Context, all bool) (int64, error) {
 			}
 		}
 		const lost = `SELECT t.id FROM tasks t WHERE t.state='running' AND (? OR t.lease_until<=?) AND NOT EXISTS (SELECT 1 FROM deployment_observations o WHERE o.task_id=t.id AND o.state IN ('waiting','finalizing'))`
+		// Release only this interrupted recovery's claim. The task remains uncertain, not replayable.
+		if _, e := tx.ExecContext(ctx, `DELETE FROM executor_snapshot_claims WHERE EXISTS(SELECT 1 FROM tasks t WHERE t.kind='recover' AND t.id IN (`+lost+`) AND json_extract(t.result,'$.phase')='recovering' AND json_extract(t.result,'$.run_id')=executor_snapshot_claims.executor_run_id AND json_extract(t.payload,'$.executor_id')=executor_snapshot_claims.executor_id AND json_extract(t.payload,'$.snapshot_id')=executor_snapshot_claims.snapshot_id)`, all, stamp); e != nil {
+			return e
+		}
 		_, e := tx.ExecContext(ctx, `UPDATE executor_run_history SET status='failed',finished_at=?,message='Task worker interrupted; verification required' WHERE status IN ('queued','running') AND id IN (SELECT json_extract(result,'$.run_id') FROM tasks WHERE kind!='fetch' AND id IN (`+lost+`))`, now.Local().Format("2006-01-02T15:04:05.999999"), all, stamp)
 		if e != nil {
 			return e

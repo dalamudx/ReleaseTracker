@@ -18,6 +18,7 @@ import (
 )
 
 var ErrRecoverySnapshot = errors.New("workload_snapshot_not_recoverable")
+
 var recoveryPin = regexp.MustCompile(`^[^@\s]+@sha256:[0-9a-f]{64}$`)
 
 type recoveryObject = map[string]any
@@ -27,8 +28,10 @@ func text(v any) string        { s, _ := v.(string); return s }
 
 // RecoveryReview is private patch material, not authorization. Never expose a full spec in a task response or diagnostic.
 type RecoveryReview struct {
-	media, body string
-	comparison  recovery.Comparison
+	media, body                  string
+	before, expectedSpec, images recoveryObject
+	ref                          WorkloadRef
+	comparison                   recovery.Comparison
 }
 
 func (RecoveryReview) String() string                    { return "private Kubernetes recovery review" }
@@ -114,6 +117,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	scope := snap["recovery_scope"]
 	var body any
 	var desired recoveryObject
+	var expectedSpec recoveryObject
 	media := "application/strategic-merge-patch+json"
 	evidence := obj(snap["artifact_evidence"])
 	if v := snap["artifact_evidence"]; v != nil && evidence == nil {
@@ -161,6 +165,8 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 		}
 		media = "application/json-patch+json"
 		desired = recovery.ProjectSpec(spec)
+		expectedSpec = spec
+		images = containerImageMap(spec)
 		body = []recoveryObject{{"op": "test", "path": "/metadata/uid", "value": uid}, {"op": "test", "path": "/metadata/resourceVersion", "value": rv}, {"op": "replace", "path": "/spec", "value": spec}}
 	default:
 		return bad, ErrRecoverySnapshot
@@ -169,7 +175,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	if e != nil {
 		return bad, ErrRecoverySnapshot
 	}
-	return RecoveryReview{media: media, body: string(b), comparison: recovery.NewComparison(uid, recovery.ProjectSpec(current), desired)}, nil
+	return RecoveryReview{before: live, expectedSpec: expectedSpec, images: images, ref: ref, media: media, body: string(b), comparison: recovery.NewComparison(uid, recovery.ProjectSpec(current), desired)}, nil
 }
 
 // Copy only the maps/slices we edit: snapshot data, including init containers and unrelated private spec fields, stays unchanged.

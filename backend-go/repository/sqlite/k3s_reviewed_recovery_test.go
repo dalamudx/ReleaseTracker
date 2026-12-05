@@ -8,9 +8,48 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/fernet/fernet-go"
+	"os"
+	"path/filepath"
+	"regexp"
 	"testing"
+	"time"
 )
+
+func TestIsolatedK3sRollback(t *testing.T) {
+	if os.Getenv("RT_K3S_PHASE") != "claimed-rollback" {
+		t.Skip("requires isolated rollback fixture")
+	}
+	dir := os.Getenv("RT_K3S_DIR")
+	ns := os.Getenv("RT_K3S_NS")
+	if os.Getenv("RT_RUN_K3S_ACCEPTANCE") != "1" || filepath.Dir(dir) != "/data/temp" || !regexp.MustCompile(`^rt-go-check-[0-9a-f]{24}$`).MatchString(ns) {
+		t.Fatal("invalid fixture scope")
+	}
+	ctx := t.Context()
+	q, e := OpenQueue(ctx, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	var id int64
+	if e = q.db.QueryRow(`SELECT id FROM tasks WHERE kind='recover' AND state='queued'`).Scan(&id); e != nil {
+		t.Fatal(e)
+	}
+	eqQuery(t, q, ns, `SELECT json_extract(target_ref,'$.namespace') FROM executors WHERE id=1`)
+	eqQuery(t, q, "fixture", `SELECT json_extract(target_ref,'$.name') FROM executors WHERE id=1`)
+	cl, e := q.Claim(ctx, "recover", 3*time.Minute, 1)
+	if e != nil || cl == nil || cl.ID != id {
+		t.Fatal("recovery not claimable", e)
+	}
+	if e = q.ExecuteClaimedKubeRecovery(ctx, *cl, rt.PrepareKubeRecovery(source.ManifestMembership(q.DiscoverySource, nil))); e != nil {
+		t.Fatal("rollback not verified", e)
+	}
+	eqQuery(t, q, "succeeded:succeeded:1", `SELECT state||':'||json_extract(result,'$.recovery_outcome')||':'||attempts FROM tasks WHERE id=?`, id)
+	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshot_claims`)
+	eqQuery(t, q, "1", `SELECT count(*) FROM executor_snapshots WHERE trigger='pre_rollback' AND json_extract(snapshot_data,'$.kind')='executor_encrypted_v1'`)
+	t.Log("Restored original snapshot via claimed recovery task and verified owned Ready Pod manifest; encrypted pre-rollback snapshot retained")
+}
 
 // Seed an image-only snapshot from the actual pre-update immutable Pod-template reference; this fixture does not claim to capture an application or volume snapshot.
 func fixtureRecoveryPreview(t *testing.T, q *Queue, token string, before rt.Workload) (int64, string) {
@@ -18,6 +57,21 @@ func fixtureRecoveryPreview(t *testing.T, q *Queue, token string, before rt.Work
 	ref := before.Ref
 	image := before.Containers[0].Image
 	snap := fields{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name, "workload": fields{"metadata": fields{"uid": before.UID}}, "containers": fields{"web": image}, "recovery_scope": "container_images"}
+	if ref.Kind != "Deployment" {
+		m, e := q.RuntimeMaterial(t.Context(), 1)
+		if e != nil {
+			t.Fatal(e)
+		}
+		operation, e := rt.PrepareKubeRecovery(nil)(t.Context(), m, fields{"kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name}, snap)
+		if e != nil {
+			t.Fatal(e)
+		}
+		snap = operation.Baseline()
+		operation.Close()
+		if snap["recovery_scope"] != "workload_spec" {
+			t.Fatal("expected full API spec")
+		}
+	}
 	raw, e := legacyjson.SnapshotBytes(snap)
 	if e != nil {
 		t.Fatal(e)
@@ -41,7 +95,7 @@ func fixtureRecoveryPreview(t *testing.T, q *Queue, token string, before rt.Work
 	}
 	return id, *p.Diff.Fingerprint
 }
-func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, old string, sent rt.Workload) {
+func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, old string, sent rt.Workload, dbDir, dir string) {
 	t.Helper()
 	ctx := t.Context()
 	if _, e := q.SubmitKubeRollback(ctx, token, 1, id, old, rt.ReadKubeRecovery); !errors.Is(e, recovery.ErrReview) {
@@ -57,22 +111,14 @@ func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, ol
 	if e != nil {
 		t.Fatal(e)
 	}
-	c := take(t, q, "recover", 1, r.ID)
-	if e = q.VerifyClaimedKubeRollback(ctx, *c, rt.ReadKubeRecovery); e != nil {
-		t.Fatal(e)
-	}
-	m, e := q.RuntimeMaterial(ctx, 1)
+	// Pass only a queued, reviewed task to the next process, never a live lease or an in-memory operation.
+	execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dir, "releases.db"))
+	b, e := os.ReadFile(filepath.Join(dbDir, "system-secrets.json"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	k, e := rt.NewKubernetes(m)
-	if e != nil {
+	if e = os.WriteFile(filepath.Join(dir, "system-secrets.json"), b, 0600); e != nil {
 		t.Fatal(e)
 	}
-	defer k.Close()
-	after, e := k.Workload(ctx, sent.Ref)
-	if e != nil || after.UID != sent.UID || after.Generation != sent.Generation || after.Containers[0] != sent.Containers[0] {
-		t.Fatal("recovery admission changed the workload", e)
-	}
-	t.Log("K3s recovery: old confirmation refused; refreshed snapshot accepted and rechecked after claim; no recovery PATCH")
+	t.Logf("K3s recovery: snapshot %d, task %d queued after refreshing the review; workload UID=%s generation=%d", id, r.ID, sent.UID, sent.Generation)
 }
