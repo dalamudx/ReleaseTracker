@@ -61,7 +61,7 @@ func TestReleasedManagementSPA(t *testing.T) {
 		return &http.Response{StatusCode: 200, Header: h, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	live := &Preview{db: q.db}
-	r := route.New(controller.Health{}, identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}, live, live, live, slog.New(slog.NewTextHandler(io.Discard, nil))).(*gin.Engine)
+	r := route.New(controller.Health{}, identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}, live, live, live, live, slog.New(slog.NewTextHandler(io.Discard, nil))).(*gin.Engine)
 	controller.RegisterTrackerWrites(r, uc.Admin{Store: q})
 	// The shipped editor loads this adjacent API alongside the tracker config. Replay the released masked fixture.
 	r.GET("/api/credentials", controller.ReadAccess(identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}, true), func(c *gin.Context) { c.File(filepath.Join(root, "picker.json")) })

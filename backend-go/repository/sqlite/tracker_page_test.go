@@ -52,7 +52,7 @@ func TestReleasedTrackerPages(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	r := route.New(controller.Health{}, identity.Access{Reader: q, Key: q.JWTVerificationKey()}, q, q, q, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r := route.New(controller.Health{}, identity.Access{Reader: q, Key: q.JWTVerificationKey()}, q, q, q, q, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	get := func(path string, auth bool, code int, want map[string]any) {
 		t.Helper()
 		req := httptest.NewRequest("GET", path, nil)
