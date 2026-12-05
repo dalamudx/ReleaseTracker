@@ -1,6 +1,7 @@
 """Exercise Go Stack update and immutable recovery only inside the temporary Portainer/DinD fixture."""
 
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -143,6 +144,72 @@ async def partial_pull(owned, api, adapter, endpoint):
     )
 
 
+async def scoped_compose(owned, adapter, endpoint):
+    """Positive control in an independent, fixture-owned CLI project, never the Portainer data directory."""
+
+    async def docker(*args):
+        return (
+            await fixture.podman(
+                "exec", owned.engine_name, "docker", *args, timeout=180
+            )
+        ).stdout.strip()
+
+    alias = "127.0.0.1:5000/test/held:1.0"
+    project = "rt-scoped-control"
+    ref = {"endpoint_id": endpoint, "stack_name": project}
+    args = ["compose", "-p", project, "-f", "/rt-scoped.yml"]
+    raw = "services:\n" + "".join(
+        f'  {s}:\n    image: {alias}\n    command: ["sleep", "infinity"]\n'
+        for s in ("held", "selected")
+    )
+    # The one fixed file is private to the disposable DinD container. Nothing is mounted from a business host.
+    await fixture.podman(
+        "exec",
+        owned.engine_name,
+        "sh",
+        "-c",
+        'printf %s "$1" | base64 -d > /rt-scoped.yml',
+        "fixture",
+        base64.b64encode(raw.encode()).decode(),
+    )
+    await docker("tag", fixture.OLD_IMAGE, alias)
+    await docker(*args, "up", "-d", "--pull", "never")
+    images = {"held": alias, "selected": alias}
+    await fixture.wait_native_stack(adapter, ref, images)
+    held = await service_identity(adapter, ref, "held")
+    selected = await service_identity(adapter, ref, "selected")
+    assert held[1] == selected[1]
+    # Remote alias already refers to 3.21, pull changes the shared local alias too. Only selected may be recreated.
+    await docker(*args, "pull", "selected")
+    await docker(
+        *args, "up", "-d", "--no-deps", "--no-build", "--force-recreate", "selected"
+    )
+    await fixture.wait_native_stack(adapter, ref, images)
+    new = await service_identity(adapter, ref, "selected")
+    assert new[0] != selected[0] and new[1] != selected[1]
+    assert (await docker("exec", new[0], "cat", "/etc/alpine-release")).startswith(
+        "3.21."
+    )
+    assert held == await service_identity(adapter, ref, "held")
+    assert (await docker("exec", held[0], "cat", "/etc/alpine-release")).startswith(
+        "3.20."
+    )
+    saved = await fixture.podman("exec", owned.engine_name, "cat", "/rt-scoped.yml")
+    assert saved.stdout == raw
+    print(
+        "Scoped CLI only: selected 3.21, held 3.20; shared mutable alias, identical held ID, image ID, start time and project file",
+        flush=True,
+    )
+
+
+async def service_identity(adapter, ref, service):
+    groups = await portainer_recovery.containers(adapter, ref)
+    (container,) = groups[service]
+    identity = (container["id"], container["image_id"], container["state"]["StartedAt"])
+    assert all(identity)
+    return identity
+
+
 async def run(work):
     # Same immutable DinD image as the released acceptance fixture, using its original registry.
     docker = "docker.io/library/docker@" + fixture.DIND_IMAGE.split("@")[1]
@@ -259,7 +326,25 @@ async def run(work):
                     == compose
                 )
                 if os.getenv("RT_STACK_PARTIAL_PROBE") == "1":
+                    # Direct Portainer control, not the Go adapter: one selected image, one immutable peer.
+                    before = await service_identity(adapter, ref, "worker")
+                    result = await adapter.update_stack_services(ref, {"api": pinned})
+                    assert result.updated_services == ["api"]
+                    await fixture.wait_native_stack(
+                        adapter, ref, {"api": pinned, "worker": pinned}
+                    )
+                    after = await service_identity(adapter, ref, "worker")
+                    assert (
+                        before[1] == after[1]
+                        and before[0] != after[0]
+                        and before[2] != after[2]
+                    )
+                    print(
+                        "Unscoped PUT recreated digest-pinned peer: same image, different container ID and start time",
+                        flush=True,
+                    )
                     await partial_pull(owned, api, adapter, endpoint)
+                    await scoped_compose(owned, adapter, endpoint)
             finally:
                 await adapter.close()
 

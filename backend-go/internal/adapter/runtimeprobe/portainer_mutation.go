@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 )
@@ -16,6 +15,18 @@ import (
 var errConverging = errors.New("native_stack_converging")
 
 var ErrUnselectedStackPull = errors.New("stack_pull_could_update_unselected_service")
+
+// A Stack PUT can recreate even a digest-pinned peer. This operation is never a service-scoped write.
+func (s StackReview) requireWholeStack() error {
+	services, e := stackServiceSpec(s.original)
+	if e != nil {
+		return e
+	}
+	if len(s.changed) != len(services) {
+		return ErrUnselectedStackPull
+	}
+	return nil
+}
 
 // SubmitImages performs one reviewed standalone Stack PUT. HTTP success is submission only.
 func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, checkpoint func(context.Context) error) error {
@@ -25,19 +36,8 @@ func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, che
 	if len(s.changed) == 0 {
 		return nil
 	}
-	// Portainer pulls the whole Stack, even when only one Compose image changed.
-	declared, e := stackServiceSpec(s.original)
-	if e != nil {
+	if e := s.requireWholeStack(); e != nil {
 		return e
-	}
-	for name, service := range declared {
-		if slices.Contains(s.changed, name) {
-			continue
-		}
-		repo, digest, ok := strings.Cut(service.Image, "@")
-		if !ok || repo == "" || !pinnedDigest.MatchString(digest) {
-			return ErrUnselectedStackPull
-		}
 	}
 	return s.put(ctx, s.original, s.patched, s.env, s.env, before, true, checkpoint)
 }
@@ -46,6 +46,12 @@ func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, che
 func (s StackReview) Restore(ctx context.Context, current StackReview, before, original StackEvidence, checkpoint func(context.Context) error) error {
 	if s.client == nil || s.client != current.client || s.ref != current.ref || original.Engine != before.Engine || checkpoint == nil {
 		return ErrStack
+	}
+	if e := s.requireWholeStack(); e != nil {
+		return e
+	}
+	if current.original != s.patched || !reflect.DeepEqual(current.env, s.env) {
+		return ErrWorkloadChanged
 	}
 	return s.put(ctx, current.original, s.original, current.env, s.env, before, false, func(ctx context.Context) error {
 		if e := s.VerifyLocalImages(ctx, original); e != nil {

@@ -43,8 +43,17 @@ func TestOwnedPortainerNative(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer p.Close()
-	plan, e := p.ReviewStackImages(t.Context(), StackRef{v.Endpoint, v.Stack, "rt-owned-stack"}, map[string]string{"api": v.Expected.Services["worker"].Image})
-	if e != nil || strings.Join(plan.changed, ",") != "api" {
+	ref := StackRef{v.Endpoint, v.Stack, "rt-owned-stack"}
+	part, e := p.ReviewStackImages(t.Context(), ref, map[string]string{"api": v.Expected.Services["worker"].Image})
+	if e != nil {
+		t.Fatal(e)
+	}
+	denied := func(context.Context) error { t.Fatal("partial Stack write reached checkpoint"); return nil }
+	if e = part.SubmitImages(t.Context(), v.Expected, denied); e != ErrUnselectedStackPull {
+		t.Fatal(e)
+	}
+	plan, e := p.ReviewStackImages(t.Context(), ref, map[string]string{"api": v.Expected.Services["worker"].Image, "worker": v.Expected.Services["api"].Image})
+	if e != nil || strings.Join(plan.changed, ",") != "api,worker" {
 		t.Fatal("live file review", e)
 	}
 	got, e := plan.CaptureNative(t.Context())
@@ -62,7 +71,7 @@ func TestOwnedPortainerNative(t *testing.T) {
 		t.Fatal("stack update", e)
 	}
 	want := StackEvidence{Schema: 1, Engine: got.Engine, Services: maps.Clone(got.Services)}
-	want.Services["api"] = want.Services["worker"]
+	want.Services["api"], want.Services["worker"] = got.Services["worker"], got.Services["api"]
 	if e = plan.WaitNative(ctx, want); e != nil {
 		t.Fatal("update acknowledged but native evidence not ready", e)
 	}
