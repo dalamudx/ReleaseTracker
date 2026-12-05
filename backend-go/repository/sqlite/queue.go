@@ -232,19 +232,11 @@ func (q *Queue) SupersedeObsolete(ctx context.Context, rules int, now time.Time)
 	return n, nil
 }
 func (q *Queue) Cancel(ctx context.Context, id int64, now time.Time) (bool, error) {
-	ok := false
+	var cancelled bool
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		r, e := tx.ExecContext(ctx, `UPDATE tasks SET state='cancelled',approval_pending=0,updated_at=? WHERE id=? AND state IN ('queued','retry_wait')`, epoch(now), id)
-		if e != nil {
-			return e
-		}
-		n, e := r.RowsAffected()
-		if e != nil || n == 0 {
-			return e
-		}
-		_, e = tx.ExecContext(ctx, `UPDATE deployment_plans SET state='cancelled' WHERE task_id=? AND state IN ('pending','approved','blocked')`, id)
-		ok = e == nil
+		var e error
+		cancelled, e = cancelTaskTx(ctx, tx, id, now)
 		return e
 	})
-	return ok && e == nil, e
+	return cancelled && e == nil, e
 }

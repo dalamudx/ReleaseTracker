@@ -21,8 +21,12 @@ func (q *Queue) AdminTransaction(ctx context.Context, fn func(identity.Access, u
 	})
 }
 func (w trackerCommands) Check(ctx context.Context, name string) (uc.Receipt, error) {
+	return w.check(ctx, name, nil)
+}
+
+func (w trackerCommands) check(ctx context.Context, name string, sources []int64) (uc.Receipt, error) {
 	var receipt uc.Receipt
-	in, e := buildFetch(ctx, w.tx, FetchRequest{Tracker: name, Mode: "manual"})
+	in, e := buildFetch(ctx, w.tx, FetchRequest{Tracker: name, Mode: "manual", SourceIDs: sources})
 	switch {
 	case errors.Is(e, errFetchNotFound):
 		return receipt, uc.ErrMissing
