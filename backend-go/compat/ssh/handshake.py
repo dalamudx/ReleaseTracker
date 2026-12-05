@@ -171,6 +171,20 @@ async def main():
                 (root / "real" / ".releasetracker-bound.override.yml").write_text(
                     'services: {b: {image: "nginx:2"}}\n'
                 )
+                fileonly = root / "fileonly"
+                fileonly.mkdir()
+                src = fileonly / "compose.yml"
+                src.write_bytes(
+                    "# précédent\r\nservices: {b: {image: 'nginx:2'}}\r\n".encode()
+                )
+                src.chmod(0o640)
+                rlock = fileonly / (
+                    ".releasetracker-"
+                    + hashlib.sha256(b"/fileonly\0fileonly").hexdigest()[:20]
+                    + ".lock"
+                )
+                rlock.mkdir(mode=0o700)
+                (rlock / "owner").write_text("d" * 32)
                 (root / "real" / "private.env").write_text("fixture-only")
                 (root / "real" / "bad.env").symlink_to("private.env")
                 (root / "real" / "large.env").write_bytes(b"x" * (1024 * 1024 + 1))
@@ -198,7 +212,7 @@ async def main():
                     "./internal/adapter/sshruntime",
                     "./repository/sqlite",
                     "-run",
-                    "^Test(IsolatedHandshake|LiveSSHProjectOwner)$",
+                    "^Test(IsolatedHandshake|LiveSSHProjectOwner|OwnedFileRestore)$",
                     "-v",
                     "-count=1",
                     cwd=ROOT,
