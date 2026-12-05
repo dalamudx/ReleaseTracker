@@ -21,6 +21,7 @@ case ${1:-} in
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
     ssh-image-plan) entry=backend-go/compat/ssh/image_plan.py ;;
+    ssh-discovery) entry=backend-go/compat/ssh/discovery.py ;;
     ssh-project) entry=backend-go/compat/ssh/project.py ;;
     ssh-identity) entry=backend-go/compat/ssh/identity.py ;;
     portainer-identity) entry=backend-go/compat/runtime/stack_identity.py ;;
@@ -48,7 +49,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -100,7 +101,7 @@ elif [[ $1 == workload-snapshot ]]; then
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedWorkloadSnapshot$ -count=1)
     if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then cp -a -- "$work/data" "$work/ssh-recover"; fi
-    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then (cd backend-go && RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestLiveReleasedSSH(TaskPreview|RecoveryPreflight)$' -count=1 -v); fi
+    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then (cd backend-go && RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestLiveReleasedSSH(TaskPreview|RecoveryPreflight|DiscoveryHTTP)$' -count=1 -v); fi
     if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then
         (cd backend-go && RT_WORKLOAD_DB="$work/ssh-recover" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSSHRestoreFileTask$' -count=1 -v)
         # Only the fixture operator changes the simulated native image; restoring files must not do this.
@@ -127,6 +128,9 @@ elif [[ $1 == ssh-recovery ]]; then
 elif [[ $1 == ssh-image-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_SSH_IMAGE_PLAN="$work/plan.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeImagePlan$ -count=1)
+elif [[ $1 == ssh-discovery ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/discovery.json"
+    (cd backend-go && RT_SSH_DISCOVERY="$work/discovery.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedDiscovery$ -count=1 -v)
 elif [[ $1 == ssh-project ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/project.json"
     (cd backend-go && RT_SSH_PROJECT="$work/project.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeProject$ -count=1)

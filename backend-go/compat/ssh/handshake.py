@@ -40,6 +40,19 @@ class Server(asyncssh.SSHServer):
 
 async def readonly_probe(process, root):
     replies = {
+        "docker compose version": "v2.0",
+        "docker info": "{}",
+        "docker ps --all --no-trunc --filter label=com.docker.compose.project --format '{{.ID}}'": "1"
+        * 64,
+        "docker ps --all --no-trunc --filter label=io.podman.compose.project --format '{{.ID}}'": "",
+        "docker inspect --format '{{json .Config.Labels}}' " + "1" * 64: json.dumps(
+            {
+                "com.docker.compose.project": "bound",
+                "com.docker.compose.service": "b",
+                "com.docker.compose.project.working_dir": "/linked",
+                "com.docker.compose.project.config_files": "bound.yml",
+            }
+        ),
         "docker info --format '{{json .}}'": json.dumps({"ID": "isolated-daemon"}),
         "podman info --format '{{json .}}'": json.dumps(
             {
@@ -51,6 +64,17 @@ async def readonly_probe(process, root):
         "cd '/real' && env -0": "KEEP=private-synthetic-value\0",
         "cd '/real' && 'docker' 'compose' '--project-name' 'bound' '-f' '/linked/bound.yml' 'config'": "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1', environment: {KEEP: 'private-synthetic-value'}}}\n",
     }
+    if (root / "owned").is_dir():
+        replies["docker inspect --format '{{json .Config.Labels}}' " + "1" * 64] = (
+            json.dumps(
+                {
+                    "com.docker.compose.project": "rt-owned-0",
+                    "com.docker.compose.service": "web",
+                    "com.docker.compose.project.working_dir": "/owned",
+                    "com.docker.compose.project.config_files": "compose.yml",
+                }
+            )
+        )
     if process.command.startswith("cd '/reconcile' && "):
         prefix = "cd '/reconcile' && "
         cid = "3" * 64

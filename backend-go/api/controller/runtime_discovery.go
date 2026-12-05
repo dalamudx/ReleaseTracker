@@ -14,6 +14,45 @@ type ProbeStore interface {
 	ProbeMaterial(context.Context, string, string, []byte) (domain.Material, error)
 }
 
+func probeBody(c *gin.Context) ([]byte, bool) {
+	raw, e := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
+	if e != nil {
+		var large *http.MaxBytesError
+		if errors.As(e, &large) {
+			c.JSON(413, gin.H{"detail": "Runtime connection configuration is too large"})
+		} else {
+			c.JSON(400, gin.H{"detail": "Invalid request body"})
+		}
+		return nil, false
+	}
+	return raw, true
+}
+func probeError(c *gin.Context, e error) {
+	code := 500
+	detail := "Runtime connection lookup failed"
+	switch e {
+	case identity.ErrInvalid, identity.ErrExpired, identity.ErrReset, identity.ErrRevoked:
+		code = 401
+		c.Header("WWW-Authenticate", "Bearer")
+	case identity.ErrForbidden:
+		code = 403
+	case identity.ErrUnavailable:
+		code = 503
+	case domain.ErrDiscoverRequest:
+		code = 422
+	case domain.ErrDiscoverFailed, domain.ErrSSHRequired:
+		code = 400
+	case domain.ErrConnectionMissing:
+		code = 404
+	case domain.ErrCredentialType, domain.ErrMissingCredential, domain.ErrMaterial:
+		code = 400
+	}
+	if code != 500 {
+		detail = e.Error()
+	}
+	c.JSON(code, gin.H{"detail": detail})
+}
+
 // RegisterRuntimeDiscovery is opt-in: frozen preview credentials must not authorize outbound reads.
 func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Context, domain.Material) (any, error)) {
 	register := func(path, kind string) {
@@ -22,38 +61,14 @@ func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Co
 			if !ok {
 				return
 			}
-			raw, e := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 1<<20))
-			if e != nil {
-				var large *http.MaxBytesError
-				if errors.As(e, &large) {
-					c.JSON(413, gin.H{"detail": "Runtime connection configuration is too large"})
-				} else {
-					c.JSON(400, gin.H{"detail": "Invalid request body"})
-				}
+			raw, ok := probeBody(c)
+			if !ok {
 				return
 			}
 			ctx := c.Request.Context()
 			m, e := s.ProbeMaterial(ctx, token, kind, raw)
 			if e != nil {
-				code := 500
-				detail := "Runtime connection lookup failed"
-				switch e {
-				case identity.ErrInvalid, identity.ErrExpired, identity.ErrReset, identity.ErrRevoked:
-					code = 401
-					c.Header("WWW-Authenticate", "Bearer")
-				case identity.ErrForbidden:
-					code = 403
-				case identity.ErrUnavailable:
-					code = 503
-				case domain.ErrConnectionMissing:
-					code = 404
-				case domain.ErrCredentialType, domain.ErrMissingCredential, domain.ErrMaterial:
-					code = 400
-				}
-				if code != 500 {
-					detail = e.Error()
-				}
-				c.JSON(code, gin.H{"detail": detail})
+				probeError(c, e)
 				return
 			}
 			items, e := probe(ctx, m)

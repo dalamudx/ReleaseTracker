@@ -120,6 +120,16 @@ func TestIsolatedHandshake(t *testing.T) {
 					}
 					ref["config_files"] = []string{"bound.yml"}
 					delete(ref, "env_files")
+					projects, err := DiscoverProjects(t.Context(), m, p)
+					if err != nil || len(projects.Items) != 1 || !projects.Items[0].Verified || projects.Items[0].Project != "bound" {
+						t.Fatal("discovery over pinned SSH", err)
+					}
+					ref["discovery_id"] = projects.Items[0].ID
+					ref["env_files"] = []string{"private.env"}
+					if _, err = PreviewOwnedSource(t.Context(), m, p, ref, owner, []byte("fixture"), deployplan.BoundServices{}); !errors.Is(err, errDiscovery) {
+						t.Fatal("discovery accepted changed environment", err)
+					}
+					delete(ref, "env_files")
 					preview, e := PreviewOwnedSource(t.Context(), m, p, ref, owner, []byte("private-key-fixture"), deployplan.BoundServices{"b": {Tag: "2", Selection: "replace_tag_on_current_image", Reference: "tag"}})
 					if e != nil || len(preview.Evidence.State) != 64 || len(preview.Evidence.Desired) != 64 {
 						t.Fatal("owned live preview", e)

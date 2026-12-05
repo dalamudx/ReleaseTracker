@@ -47,8 +47,21 @@ func quoteArg(v string) string { return "'" + strings.ReplaceAll(v, "'", `'"'"'`
 func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
 	var review PublicSourceReview
 	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
-		if len(key) == 0 || len(p.Config) != 1 || p.Discovery != "" {
+		if len(key) == 0 || len(p.Config) != 1 {
 			return errProject
+		}
+		if p.Discovery != "" {
+			observed := discoverProjects(c.probeCommand)
+			if err := p.verifyDiscovery(observed); err != nil {
+				return err
+			}
+			engine := "docker"
+			if strings.HasPrefix(p.Tool, "podman") {
+				engine = "podman"
+			}
+			if observed.EngineKeys[engine] != want.RuntimeKey {
+				return errIdentity
+			}
 		}
 		before, e := readProjectInputs(p, owner, want, fs)
 		if e != nil {
