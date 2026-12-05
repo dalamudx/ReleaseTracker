@@ -1,7 +1,6 @@
 package sshruntime
 
 import (
-	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"path"
@@ -76,21 +75,9 @@ func checkRecoveryNative(c *Connection, fs *sftp.Client, p ComposeProject, owner
 		if !serviceName.MatchString(name) || len(image) > 2048 || !imageName.MatchString(image) {
 			return errProject
 		}
-		count := int64(1)
-		v, ok := row["scale"]
-		if !ok {
-			deploy, _ := row["deploy"].(map[string]any)
-			v, ok = deploy["replicas"]
-		}
-		if ok {
-			n, ok := v.(json.Number)
-			if !ok {
-				return errProject
-			}
-			count, e = n.Int64()
-			if e != nil || count < 1 || count > 64 {
-				return errProject
-			}
+		count, e := replicaCount(row)
+		if e != nil {
+			return e
 		}
 		raw, e := read([]string{engine, "image", "inspect", "--format", "{{.Id}}", image})
 		if e != nil {

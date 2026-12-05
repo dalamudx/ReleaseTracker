@@ -46,19 +46,19 @@ func readComposeRender(c *Connection, cwd string, args []string) (map[string]any
 }
 func quoteArg(v string) string { return "'" + strings.ReplaceAll(v, "'", `'"'"'`) + "'" }
 func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
-	return reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, nil)
+	return reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, nil, nil)
 }
 
 // Admission collects private running-image evidence over the same pinned session as the file review. Do not expose it as the public preview response.
 func ReadOwnedAdmission(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
 	var ev deployplan.Evidence
-	_, e := reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, &ev)
+	_, e := reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, &ev, nil)
 	if e != nil {
 		return deployplan.Evidence{}, e
 	}
 	return ev, nil
 }
-func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence) (PublicSourceReview, error) {
+func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence, visit func(*Connection, *sftp.Client, preparedSource) error) (PublicSourceReview, error) {
 	var review PublicSourceReview
 	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if len(key) == 0 {
@@ -146,7 +146,8 @@ func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *r
 		if e != nil || k != owner.RuntimeKey {
 			return errIdentity
 		}
-		_, review.Summary, review.Evidence, e = p.ReviewSource(key, before, rendered, targets, process)
+		var plan LiteralImagePlan
+		plan, review.Summary, review.Evidence, e = p.ReviewSource(key, before, rendered, targets, process)
 		if e == nil && admission != nil {
 			proofs, markers := []deployplan.Object{}, []deployplan.Object{}
 			names := slices.Sorted(maps.Keys(bindings))
@@ -197,6 +198,9 @@ func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *r
 				proofs = append(proofs, byRank[i])
 			}
 			*admission, e = deployplan.SSHAdmissionEvidence(target, ref, p.model(), current, review.Evidence, markers, proofs)
+		}
+		if e == nil && visit != nil {
+			e = visit(c, fs, preparedSource{project: p, owner: owner, inputs: before, plan: plan, rendered: rendered, current: current, targets: targets, review: review})
 		}
 		return e
 	})

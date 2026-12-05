@@ -1,8 +1,10 @@
 package sqlite
 
 import (
+	"context"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
@@ -36,6 +38,28 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 	}
 	defer q.Close()
 	for _, c := range cases {
+		var baseline fields
+		_, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, b deployplan.BoundServices) (runtimeconn.SSHSourceReview, error) {
+			var err error
+			baseline, err = sshruntime.CaptureOwnedBaseline(ctx, m, j, ref, owner, key, b)
+			return runtimeconn.SSHSourceReview{}, err
+		})
+		if e != nil {
+			t.Fatal("private baseline", e)
+		}
+		groups, ok := baseline["containers"].(map[string]any)
+		if !ok || len(groups) != len(c.Images) || baseline["kind"] != "ssh_compose" {
+			t.Fatal("baseline lost task scope")
+		}
+		for service := range groups {
+			if _, ok := c.Images[service]; !ok {
+				t.Fatal("baseline included unbound service")
+			}
+		}
+		privateWire, _ := json.Marshal(baseline)
+		if strings.Contains(string(privateWire), "private-") {
+			t.Fatal("native output leaked into baseline")
+		}
 		v, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, sshruntime.PreviewOwnedSource)
 		if e != nil {
 			t.Fatal(e)

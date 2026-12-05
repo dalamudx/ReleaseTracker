@@ -9,9 +9,15 @@ import (
 var nativeID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 type nativeContainer struct {
-	ID, Image string
-	Config    struct{ Labels map[string]string }
-	State     struct {
+	ID, Image    string
+	RestartCount *int
+	safeState    map[string]any
+	Config       struct {
+		Labels      map[string]string
+		Image       string
+		Healthcheck struct{ Test []string }
+	}
+	State struct {
 		Status                            string
 		Running, Paused, Restarting, Dead bool
 		Health, Healthcheck               *struct{ Status string }
@@ -55,6 +61,42 @@ func inspectServiceContainer(engine, project, service, id string, read func([]st
 	docker, podman := l["com.docker.compose.project"], l["io.podman.compose.project"]
 	if docker == "" && podman == "" || docker != "" && docker != project || podman != "" && podman != project || l["com.docker.compose.service"] != service || strings.EqualFold(l["com.docker.compose.oneoff"], "true") {
 		return zero, errIdentity
+	}
+	var states []struct{ State map[string]json.RawMessage }
+	if json.Unmarshal([]byte(raw), &states) != nil {
+		return zero, errIdentity
+	}
+	r.safeState = map[string]any{}
+	for _, k := range []string{"Running", "Status", "Dead"} {
+		if b, ok := states[0].State[k]; ok {
+			var v any
+			if json.Unmarshal(b, &v) != nil {
+				return zero, errIdentity
+			}
+			if k == "Status" {
+				if _, ok := v.(string); !ok {
+					return zero, errIdentity
+				}
+			} else if _, ok := v.(bool); !ok {
+				return zero, errIdentity
+			}
+			r.safeState[k] = v
+		}
+	}
+	for _, k := range []string{"Health", "Healthcheck"} {
+		if b, ok := states[0].State[k]; ok {
+			var h map[string]json.RawMessage
+			if json.Unmarshal(b, &h) != nil {
+				return zero, errIdentity
+			}
+			if h != nil {
+				var status *string
+				if v, ok := h["Status"]; ok && json.Unmarshal(v, &status) != nil {
+					return zero, errIdentity
+				}
+				r.safeState[k] = map[string]any{"Status": status}
+			}
+		}
 	}
 	return r, nil
 }
