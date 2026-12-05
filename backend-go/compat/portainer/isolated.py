@@ -194,6 +194,32 @@ async def scoped_compose(owned, adapter, endpoint):
     assert (await docker("exec", held[0], "cat", "/etc/alpine-release")).startswith(
         "3.20."
     )
+    selected_image = await docker("image", "inspect", "--format", "{{.Id}}", alias)
+    with tempfile.TemporaryDirectory(prefix="pi-task.", dir="/data/temp") as sub:
+        evidence = Path(sub, "replicas.json")
+        evidence.write_text(
+            json.dumps(
+                {
+                    "project": project,
+                    "image": selected_image,
+                    "held": json.loads(await docker("inspect", held[0])),
+                    "selected": json.loads(await docker("inspect", new[0])),
+                }
+            )
+        )
+        proc = await asyncio.create_subprocess_exec(
+            "go",
+            "test",
+            "-mod=readonly",
+            "./internal/adapter/sshruntime",
+            "-run",
+            "^TestOwnedEngineReplicas$",
+            "-count=1",
+            "-v",
+            cwd=ROOT / "backend-go",
+            env={**os.environ, "RT_NATIVE_REPLICAS": str(evidence)},
+        )
+        assert await proc.wait() == 0
     saved = await fixture.podman("exec", owned.engine_name, "cat", "/rt-scoped.yml")
     assert saved.stdout == raw
     print(

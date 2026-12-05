@@ -47,6 +47,19 @@ func (q *Queue) PreviewSSHRecoveryTask(ctx context.Context, task int64, read run
 			if err != nil {
 				return err
 			}
+			previous, _ := v.payload["previous_images"].(fields)
+			if len(previous) == 0 {
+				return errSSHOwner
+			}
+			bound := map[string]bool{}
+			for _, b := range v.host.bindings {
+				bound[b.service] = true
+			}
+			for name, image := range previous {
+				if !bound[name] || str(image) == "" {
+					return errSSHOwner
+				}
+			}
 			id, _ := v.payload["connection_id"].(json.Number)
 			n, err := id.Int64()
 			if err != nil || n != v.host.target.ID {

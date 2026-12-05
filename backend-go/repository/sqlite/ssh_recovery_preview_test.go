@@ -31,7 +31,7 @@ func TestLiveReleasedSSHRecoveryPreflight(t *testing.T) {
 	ctx := t.Context()
 	for action, id := range v.Tasks {
 		d, e := q.PreviewSSHRecoveryTask(ctx, id, sshruntime.ReviewOwnedRecovery)
-		if e != nil || d.FileChange != (action == "restore_files") || d.NativeCheckRequired != (action == "verify_and_unlock") {
+		if e != nil || d.FileChange != (action == "restore_files") || d.NativeVerified != (action == "verify_and_unlock") {
 			t.Fatal(action, e, d)
 		}
 		var n int
@@ -40,6 +40,19 @@ func TestLiveReleasedSSHRecoveryPreflight(t *testing.T) {
 		}
 	}
 	eqQuery(t, q, "1", `SELECT locked FROM executor_snapshots WHERE id=?`, v.Snapshot)
+	// Even a correctly encrypted old snapshot cannot authorize a now-unbound service.
+	var executor int64
+	if e = q.db.QueryRow(`SELECT executor_id FROM executor_snapshots WHERE id=?`, v.Snapshot).Scan(&executor); e != nil {
+		t.Fatal(e)
+	}
+	execQueue(t, q, `UPDATE executor_service_bindings SET service='another' WHERE executor_id=?`, executor)
+	if _, e = q.PreviewSSHRecoveryTask(ctx, v.Tasks["restore_files"], func(context.Context, runtimeconn.Material, *runtimeconn.Material, fields, runtimeconn.SSHProjectOwner, fields, string) (runtimeconn.SSHRecoveryReview, error) {
+		t.Fatal("changed binding reached SSH")
+		return runtimeconn.SSHRecoveryReview{}, nil
+	}); e == nil {
+		t.Fatal("old service accepted")
+	}
+	execQueue(t, q, `UPDATE executor_service_bindings SET service='web' WHERE executor_id=?`, executor)
 	called := 0
 	read := func(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, payload fields, action string) (runtimeconn.SSHRecoveryReview, error) {
 		called++

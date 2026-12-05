@@ -51,6 +51,38 @@ async def readonly_probe(process, root):
         "cd '/real' && env -0": "KEEP=private-synthetic-value\0",
         "cd '/real' && 'docker' 'compose' '--project-name' 'bound' '-f' '/linked/bound.yml' 'config'": "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1', environment: {KEEP: 'private-synthetic-value'}}}\n",
     }
+    if process.command.startswith("cd '/reconcile' && "):
+        prefix = "cd '/reconcile' && "
+        cid = "3" * 64
+        image = "sha256:" + "2" * 64
+        replies[prefix + "env -0"] = ""
+        replies[
+            prefix
+            + "'docker' 'compose' '--project-name' 'reconcile' '-f' '/reconcile/compose.yml' '-f' '/reconcile/.releasetracker-reconcile.override.yml' 'config'"
+        ] = "services: {web: {image: nginx:2}}"
+        replies[
+            prefix + "'docker' 'image' 'inspect' '--format' '{{.Id}}' 'nginx:2'"
+        ] = image
+        for label in ("com.docker.compose.project", "io.podman.compose.project"):
+            replies[
+                prefix
+                + f"'docker' 'ps' '--all' '--no-trunc' '--filter' 'label={label}=reconcile' '--filter' 'label=com.docker.compose.service=web' '--format' '{{{{.ID}}}}'"
+            ] = cid if label.startswith("com.") else ""
+        replies[prefix + f"'docker' 'inspect' '{cid}'"] = json.dumps(
+            [
+                dict(
+                    Id=cid,
+                    Image=image,
+                    State=dict(Running=True, Status="running"),
+                    Config=dict(
+                        Labels={
+                            "com.docker.compose.project": "reconcile",
+                            "com.docker.compose.service": "web",
+                        }
+                    ),
+                )
+            ]
+        )
     if process.command == "cd '/owned' && env -0":
         process.stdout.write("RT_LABEL=private-render-value\0")
         process.exit(0)

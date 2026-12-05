@@ -17,6 +17,32 @@ import (
 // PublicSourceReview deliberately omits staged files, process environment, and the raw Compose render.
 type PublicSourceReview = runtimeconn.SSHSourceReview
 
+func readComposeRender(c *Connection, cwd string, args []string) (map[string]any, error) {
+	args = append(args, "config")
+	for i, a := range args {
+		args[i] = quoteArg(a)
+	}
+	out, e := c.readCommand(cwd + strings.Join(args, " "))
+	if e != nil {
+		return nil, e
+	}
+	var obj map[string]any
+	dec := yaml.NewDecoder(strings.NewReader(out))
+	if e = dec.Decode(&obj); e != nil || obj == nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		return nil, errImagePlan
+	}
+	raw, e := json.Marshal(obj)
+	if e != nil {
+		return nil, errImagePlan
+	}
+	d := json.NewDecoder(strings.NewReader(string(raw)))
+	d.UseNumber()
+	var rendered map[string]any
+	if e = d.Decode(&rendered); e != nil {
+		return nil, errImagePlan
+	}
+	return rendered, nil
+}
 func quoteArg(v string) string { return "'" + strings.ReplaceAll(v, "'", `'"'"'`) + "'" }
 func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
 	var review PublicSourceReview
@@ -60,28 +86,9 @@ func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *
 				return errImagePlan
 			}
 		}
-		args = append(args, "config")
-		for i, a := range args {
-			args[i] = quoteArg(a)
-		}
-		out, e := c.readCommand(cwd + strings.Join(args, " "))
+		rendered, e := readComposeRender(c, cwd, args)
 		if e != nil {
 			return e
-		}
-		var obj map[string]any
-		dec := yaml.NewDecoder(strings.NewReader(out))
-		if e = dec.Decode(&obj); e != nil || obj == nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
-			return errImagePlan
-		}
-		rawJSON, e := json.Marshal(obj)
-		if e != nil {
-			return errImagePlan
-		}
-		d := json.NewDecoder(strings.NewReader(string(rawJSON)))
-		d.UseNumber()
-		var rendered map[string]any
-		if e = d.Decode(&rendered); e != nil {
-			return errImagePlan
 		}
 		after, e := readProjectInputs(p, owner, want, fs)
 		if e != nil {

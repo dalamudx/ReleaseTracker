@@ -40,11 +40,22 @@ func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump 
 		if strings.HasPrefix(p.Tool, "podman") {
 			engine = "podman"
 		}
+		verified := false
+		if d.checkRuntime {
+			names, _ := payload["previous_images"].(map[string]any)
+			if e := checkRecoveryNative(c, fs, p, owner, want, engine, names); e != nil {
+				return e
+			}
+			if _, e := inspectRecoveryFiles(fs, p, owner, want, saved, action); e != nil {
+				return e
+			}
+			verified = true
+		}
 		key, e := c.RuntimeIdentity(ctx, engine)
 		if e != nil || key != want.RuntimeKey {
 			return errIdentity
 		}
-		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, NativeCheckRequired: d.checkRuntime}
+		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, NativeVerified: verified}
 		return nil
 	})
 	if e != nil {
