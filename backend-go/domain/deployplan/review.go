@@ -26,6 +26,9 @@ type Evidence struct {
 	VersionEvidence   []Object `json:"version_evidence"`
 	DesiredHash       *string  `json:"desired_configuration_hash"`
 	ConfigurationDiff Object   `json:"configuration_diff,omitempty"`
+	PreRolloutHash    *string  `json:"pre_rollout_hash,omitempty"`
+	ConfigurationHash *string  `json:"configuration_hash,omitempty"`
+	BaselineTaskID    *int64   `json:"baseline_task_id,omitempty"`
 }
 type Review struct{ IdentityKey, EvidenceHash, Fingerprint string }
 
