@@ -39,6 +39,19 @@ class Server(asyncssh.SSHServer):
 
 
 async def readonly_probe(process, root):
+    lock_name = (
+        ".releasetracker-"
+        + hashlib.sha256(b"/fileonly\0fresh").hexdigest()[:20]
+        + ".lock"
+    )
+    if process.command == f"mkdir -m 700 -- '/fileonly/{lock_name}'":
+        try:
+            (root / "fileonly" / lock_name).mkdir(mode=0o700)
+        except FileExistsError:
+            process.exit(1)
+        else:
+            process.exit(0)
+        return
     replies = {
         "docker compose version": "v2.0",
         "docker info": "{}",

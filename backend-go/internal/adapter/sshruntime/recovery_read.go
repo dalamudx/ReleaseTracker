@@ -97,16 +97,7 @@ func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runti
 			if e != nil {
 				return errRecoveryFiles
 			}
-			entries, e := fs.ReadDir(saved.LockPath)
-			if e != nil || len(entries) != 1 || entries[0].Name() != "owner" {
-				return errRecoveryFiles
-			}
-			if e = fs.Remove(path.Join(saved.LockPath, "owner")); e != nil {
-				return errRecoveryFiles
-			}
-			if e = fs.RemoveDirectory(saved.LockPath); e != nil {
-				return errRecoveryFiles
-			}
+			return releaseProjectLock(fs, saved.LockPath, saved.Token)
 		}
 		return nil
 	})

@@ -35,9 +35,29 @@ func TestOwnedFileRestore(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = inspectProject(t.Context(), m, nil, ref, func(p ComposeProject, actual runtimeconn.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
+	_, e = inspectProject(t.Context(), m, nil, ref, func(p ComposeProject, actual runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if actual != owner {
 			return errProject
+		}
+		// An unrelated fixture project starts unlocked. Competing and stale owners cannot clear its lock.
+		newOwner := actual
+		newOwner.Project = "fresh"
+		key, e := acquireProjectLock(c, fs, newOwner)
+		if e != nil || !lockToken.MatchString(key) {
+			t.Fatal("acquire isolated project lock", e)
+		}
+		lock := projectLockPath(newOwner.Directory, newOwner.Project)
+		if _, e = acquireProjectLock(c, fs, newOwner); e == nil {
+			t.Fatal("second owner admitted")
+		}
+		if e = releaseProjectLock(fs, lock, strings.Repeat("0", 32)); e == nil {
+			t.Fatal("stale owner unlocked project")
+		}
+		if e = releaseProjectLock(fs, lock, key); e != nil {
+			t.Fatal("release owned lock", e)
+		}
+		if _, e = fs.Lstat(lock); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("owned lock not removed")
 		}
 		f := "/fileonly/compose.yml"
 		old := "# précédent\r\nservices: {b: {image: 'nginx:1'}}\r\n"
