@@ -10,7 +10,6 @@ import (
 	"gopkg.in/yaml.v3"
 	"io"
 	"maps"
-	"reflect"
 	"slices"
 	"strings"
 )
@@ -77,56 +76,10 @@ func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *r
 				return errIdentity
 			}
 		}
-		before, e := readProjectInputs(p, owner, want, fs)
-		if e != nil {
-			return e
-		}
-		args, e := p.renderArgs(before)
-		if e != nil {
-			return e
-		}
-		for _, src := range projectPaths(p.Dir, p.Config) {
-			raw := before.files[src]
-			if raw == nil {
-				return errProject
-			}
-			if _, e := sourceServices(*raw); e != nil {
-				return e
-			}
-		}
-		if override := before.files[p.overridePath()]; override != nil {
-			if _, e := ownedOverride(*override); e != nil {
-				return e
-			}
-		}
 		cwd := "cd " + quoteArg(owner.Directory) + " && "
-		env, e := c.readCommand(cwd + "env -0")
+		before, rendered, process, e := readOwnedRender(p, owner, want, fs, c)
 		if e != nil {
 			return e
-		}
-		process := map[string]string{}
-		for _, entry := range strings.Split(env, "\x00") {
-			k, _, ok := strings.Cut(entry, "=")
-			if ok {
-				process[k] = ""
-			}
-		}
-		for _, k := range []string{"COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE"} {
-			if _, ok := process[k]; ok {
-				return errImagePlan
-			}
-		}
-		rendered, e := readComposeRender(c, cwd, args)
-		if e != nil {
-			return e
-		}
-		after, e := readProjectInputs(p, owner, want, fs)
-		if e != nil {
-			return e
-		}
-		dir, e := fs.RealPath(p.Dir)
-		if e != nil || dir != owner.Directory || !reflect.DeepEqual(before.files, after.files) {
-			return errProject
 		}
 		sv, _ := rendered["services"].(map[string]any)
 		current := map[string]string{}

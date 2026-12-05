@@ -62,7 +62,11 @@ func captureNativeBaseline(engine, project string, rendered map[string]any, name
 				return nil, e
 			}
 			test := c.Config.Healthcheck.Test
-			rows = append(rows, map[string]any{"id": id, "image_id": c.Image, "image": c.Config.Image, "state": c.safeState, "restart_count": c.RestartCount, "healthcheck_configured": len(test) > 0 && test[0] != "NONE"})
+			var restarts any
+			if c.RestartCount != nil {
+				restarts = *c.RestartCount
+			}
+			rows = append(rows, map[string]any{"id": id, "image_id": c.Image, "image": c.Config.Image, "state": c.safeState, "restart_count": restarts, "healthcheck_configured": len(test) > 0 && test[0] != "NONE"})
 		}
 		groups[name] = rows
 	}

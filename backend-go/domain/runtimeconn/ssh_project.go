@@ -23,6 +23,7 @@ func (o SSHProjectOwner) LockPath() string {
 }
 
 type SSHProjectRead func(context.Context, Material, *Material, map[string]any) (SSHProjectOwner, error)
+type SSHNativeRead func(context.Context, Material, *Material, map[string]any, SSHProjectOwner, []string) (map[string]any, error)
 
 // SSHRecoveryReview is a preflight result, not evidence that a file or container was restored.
 type SSHRecoveryReview struct{ FileChange, RunningMatchesConfiguration bool }

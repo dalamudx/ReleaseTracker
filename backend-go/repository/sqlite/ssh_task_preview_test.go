@@ -2,10 +2,12 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 	"os"
 	"path/filepath"
 	"strings"
@@ -59,6 +61,40 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		privateWire, _ := json.Marshal(baseline)
 		if strings.Contains(string(privateWire), "private-") {
 			t.Fatal("native output leaked into baseline")
+		}
+		var snapshot deploymentSnapshot
+		if e = q.transaction(t.Context(), func(tx *sql.Tx) error {
+			var err error
+			snapshot, err = readExecutorSnapshot(t.Context(), tx, c.Executor, false, true)
+			return err
+		}); e != nil {
+			t.Fatal(e)
+		}
+		confRaw, _ := json.Marshal(snapshot.Executor)
+		confText := string(confRaw)
+		config, e := materialJSON(&confText)
+		if e != nil {
+			t.Fatal(e)
+		}
+		expected := fields{}
+		skipped := []any{}
+		for service, items := range groups {
+			rows, _ := items.([]any)
+			if len(rows) == 0 {
+				t.Fatal("missing fixture native record")
+			}
+			row, _ := rows[0].(fields)
+			expected[service] = row["image_id"]
+			skipped = append(skipped, fields{"service": service, "status": "skipped"})
+		}
+		verification := fields{"baseline": baseline, "target": baseline, "services": skipped, "readiness_context": fields{"targets": baseline["images"], "counts": baseline["counts"], "expected": expected}}
+		observed, err := q.SSHDeploymentReadiness(sshruntime.ReadOwnedNativeState)(t.Context(), config, verification)
+		if err != nil {
+			t.Fatal("native observer", err)
+		}
+		wantObserved := readiness.SSHNativeResult(baseline, verification)
+		if !sameBindingJSON(observed, wantObserved) {
+			t.Fatal("native observer changed baseline semantics", observed, wantObserved)
 		}
 		v, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, sshruntime.PreviewOwnedSource)
 		if e != nil {
