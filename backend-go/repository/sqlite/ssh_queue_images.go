@@ -4,7 +4,32 @@ import (
 	"context"
 	"database/sql"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"reflect"
 )
+
+// Keep the release's target/binding order: version evidence is a list in the approval fingerprint.
+func sshProofSubjects(p fields) (map[string][]deployplan.SSHProofSubject, error) {
+	out := map[string][]deployplan.SSHProofSubject{}
+	rank := 0
+	targets, _ := p["targets"].([]any)
+	bindings, _ := p["policy_bindings"].([]any)
+	for _, v := range targets {
+		s, _ := v.(fields)
+		for _, raw := range bindings {
+			b, _ := raw.(fields)
+			if s == nil || b == nil || !reflect.DeepEqual(b["tracker_source_id"], s["source_id"]) || !reflect.DeepEqual(b["channel_name"], s["channel"]) || !reflect.DeepEqual(b["deploy_alias"], s["deploy_alias"]) {
+				continue
+			}
+			name := str(b["service"])
+			if name == "" {
+				return nil, errSSHOwner
+			}
+			out[name] = append(out[name], deployplan.SSHProofSubject{Rank: rank, Selected: s})
+			rank++
+		}
+	}
+	return out, nil
+}
 
 // sshQueueImages resolves only the persisted task's currently authorized bindings. A rendered peer is not selected just because it uses the same source, tag or image ID.
 func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task int64) (deployplan.BoundServices, error) {
@@ -38,6 +63,10 @@ func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task
 	if e != nil {
 		return nil, e
 	}
+	subjects, e := sshProofSubjects(p)
+	if e != nil {
+		return nil, e
+	}
 	out := deployplan.BoundServices{}
 	for _, b := range bindings {
 		if b.target == nil {
@@ -56,6 +85,30 @@ func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task
 		}
 		name := b.service.String
 		out[name] = deployplan.ServiceCoordinate{SourceImage: str(cfg["image"]), Registry: str(cfg["registry"]), Tag: str(b.target["deploy_alias"]), Digest: str(b.target["digest"]), Selection: str(s.Executor["image_selection_mode"]), Reference: str(s.Executor["image_reference_mode"])}
+		if group := subjects[name]; len(group) > 0 {
+			var channel fields
+			channels, _ := cfg["release_channels"].([]any)
+			if e := normalizeSourceChannels(channels); e != nil {
+				return nil, e
+			}
+			for _, item := range channels {
+				row := item.(fields)
+				if row["name"] == b.channel {
+					if channel != nil {
+						return nil, errSSHOwner
+					}
+					channel = row
+				}
+			}
+			if channel != nil {
+				for i := range group {
+					group[i].Channel = channel
+				}
+				v := out[name]
+				v.Proofs = group
+				out[name] = v
+			}
+		}
 	}
 	if len(out) == 0 {
 		return nil, errNoManualTarget

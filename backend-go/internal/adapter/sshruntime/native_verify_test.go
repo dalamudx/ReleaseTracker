@@ -2,6 +2,7 @@ package sshruntime
 
 import (
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"os"
 	"strings"
 	"testing"
@@ -54,6 +55,8 @@ func TestOwnedEngineReplicas(t *testing.T) {
 	}
 	var v struct {
 		Project, Image string
+		Alias, Digest  string
+		Records        map[string]json.RawMessage
 		Held, Selected json.RawMessage
 	}
 	b, e := os.ReadFile(f)
@@ -69,7 +72,22 @@ func TestOwnedEngineReplicas(t *testing.T) {
 			if args[1] == "ps" {
 				return inspect[0].ID, nil
 			}
+			if args[1] == "image" {
+				b, ok := v.Records[args[len(args)-1]]
+				if !ok {
+					t.Fatal("mutable reference inspected")
+				}
+				return string(b), nil
+			}
 			return string(raw), nil
+		}
+		ids, records, e := runningSSHArtifacts("docker", v.Project, name, read)
+		if e != nil {
+			t.Fatal("collect native facts", e)
+		}
+		proof, e := deployplan.SSHArtifactProof(deployplan.Object{"target": []any{"1.0", v.Digest}}, nil, name, v.Alias, v.Alias, ids, records)
+		if e != nil || proof["same_artifact"] != (name == "selected") {
+			t.Fatal("running service behind shared tag not identified", name, e)
 		}
 		ok, e := verifyNativeReplicas("docker", v.Project, name, v.Image, 1, false, read)
 		if e != nil || ok != (name == "selected") {

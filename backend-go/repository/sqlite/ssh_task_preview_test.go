@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
@@ -17,6 +18,11 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 	var cases []struct {
 		Task, Executor int64
 		Images         map[string]string
+		Admission      struct {
+			Plan                                         int64
+			Runtime, Target, Identity, Hash, Fingerprint string
+			Proofs                                       []fields
+		}
 	}
 	b, e := os.ReadFile(filepath.Join(dir, "ssh-queue.json"))
 	if e != nil || json.Unmarshal(b, &cases) != nil || len(cases) != 2 {
@@ -48,6 +54,39 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		if strings.Contains(string(wire), "private-render-value") || strings.Contains(string(wire), "unbound") {
 			t.Fatal("private configuration disclosure")
 		}
+		ev, e := q.ReviewSSHDeploymentTask(t.Context(), c.Executor, c.Task, sshruntime.ReadOwnedAdmission)
+		if e != nil {
+			t.Fatal("admission", e)
+		}
+		var raw string
+		if e = q.db.QueryRow(`SELECT payload FROM tasks WHERE id=?`, c.Task).Scan(&raw); e != nil {
+			t.Fatal(e)
+		}
+		payload, e := materialJSON(&raw)
+		if e != nil {
+			t.Fatal(e)
+		}
+		r, e := deployplan.ReviewTask(c.Task, payload, ev)
+		w := c.Admission
+		if e != nil || r.Fingerprint != w.Fingerprint || r.IdentityKey != w.Identity || r.EvidenceHash != w.Hash || ev.Runtime != w.Runtime || ev.Target != w.Target || !sameBindingJSON(ev.VersionEvidence, w.Proofs) {
+			t.Fatalf("released admission differences: runtime=%t target=%t identity=%t config=%t proofs=%t fingerprint=%t", ev.Runtime == w.Runtime, ev.Target == w.Target, r.IdentityKey == w.Identity, r.EvidenceHash == w.Hash, sameBindingJSON(ev.VersionEvidence, w.Proofs), r.Fingerprint == w.Fingerprint)
+		}
+		copy, e := OpenQueue(t.Context(), cloneFetchSnapshot(t, q, dir))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer copy.Close()
+		execQueue(t, copy, `UPDATE tasks SET due_at=-1 WHERE id=?`, c.Task)
+		cl := take(t, copy, "deploy", 1, c.Task)
+		id, e := copy.VerifyDeploymentApproval(t.Context(), *cl, ev)
+		if e != nil || id != w.Plan || len(ev.VersionEvidence) == 0 {
+			t.Fatal("release-approved plan not usable under current lease", id, e)
+		}
+		ev.VersionEvidence[0]["image_ids"] = []any{"changed-fixture-image"}
+		if _, e = copy.VerifyDeploymentApproval(t.Context(), *cl, ev); e == nil {
+			t.Fatal("changed running artifact accepted under old approval")
+		}
+		eqQuery(t, copy, "0", `SELECT attempts FROM tasks WHERE id=?`, c.Task)
 		var state string
 		var attempts int
 		if e = q.db.QueryRow(`SELECT state,attempts FROM tasks WHERE id=?`, c.Task).Scan(&state, &attempts); e != nil || state != "queued" || attempts != 0 {

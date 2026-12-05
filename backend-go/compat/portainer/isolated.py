@@ -197,11 +197,24 @@ async def scoped_compose(owned, adapter, endpoint):
     selected_image = await docker("image", "inspect", "--format", "{{.Id}}", alias)
     with tempfile.TemporaryDirectory(prefix="pi-task.", dir="/data/temp") as sub:
         evidence = Path(sub, "replicas.json")
+        # Keep only immutable identity data from these two disposable Alpine images.
+        records = {}
+        for image_id in (held[1], new[1]):
+            obj = json.loads(await docker("image", "inspect", image_id))[0]
+            records[image_id] = [{k: obj[k] for k in ("Id", "RepoTags", "RepoDigests")}]
+        digest = next(
+            r.split("@", 1)[1]
+            for r in records[new[1]][0]["RepoDigests"]
+            if r.startswith(alias.rsplit(":", 1)[0] + "@")
+        )
         evidence.write_text(
             json.dumps(
                 {
                     "project": project,
                     "image": selected_image,
+                    "records": records,
+                    "alias": alias,
+                    "digest": digest,
                     "held": json.loads(await docker("inspect", held[0])),
                     "selected": json.loads(await docker("inspect", new[0])),
                 }

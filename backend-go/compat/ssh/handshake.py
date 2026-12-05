@@ -38,6 +38,32 @@ class Server(asyncssh.SSHServer):
         )
 
 
+async def fixture_render(root, project):
+    proc = await asyncio.create_subprocess_exec(
+        "docker-compose",
+        "--project-name",
+        project,
+        "-f",
+        str(root / "owned" / "compose.yml"),
+        "config",
+        "--format",
+        "json",
+        cwd=root / "owned",
+        env={
+            "PATH": os.environ["PATH"],
+            "HOME": str(root),
+            "TMPDIR": str(root),
+            "RT_LABEL": "private-render-value",
+            "DOCKER_HOST": "unix://" + str(root / "absent.sock"),
+        },
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.DEVNULL,
+    )
+    out, _ = await proc.communicate()
+    assert proc.returncode == 0
+    return out.decode()
+
+
 async def readonly_probe(process, root):
     lock_name = (
         ".releasetracker-"
@@ -133,6 +159,42 @@ async def readonly_probe(process, root):
                 )
             ]
         )
+    for n in (0, 1):
+        project = f"rt-owned-{n}"
+        prefix = "cd '/owned' && 'docker' "
+        for m, svc in enumerate(("web", "proxy")):
+            cid = f"{1 + 2 * n + m:064x}"
+            img = "sha256:" + ("a" if m == 0 else "b") * 64
+            for label in ("com.docker.compose.project", "io.podman.compose.project"):
+                replies[
+                    prefix
+                    + f"'ps' '--all' '--no-trunc' '--filter' 'label={label}={project}' '--filter' 'label=com.docker.compose.service={svc}' '--format' '{{{{.ID}}}}'"
+                ] = cid if label.startswith("com.") else ""
+            replies[prefix + f"'inspect' '{cid}'"] = json.dumps(
+                [
+                    {
+                        "Id": cid,
+                        "Image": img,
+                        "State": {"Running": True, "Status": "running"},
+                        "Config": {
+                            "Labels": {
+                                "com.docker.compose.project": project,
+                                "com.docker.compose.service": svc,
+                            }
+                        },
+                    }
+                ]
+            )
+            repo = "registry.test:5443/team/web" if m == 0 else "edge.test/proxy"
+            replies[prefix + f"'image' 'inspect' '{img}'"] = json.dumps(
+                [
+                    {
+                        "Id": img,
+                        "RepoTags": [repo + ":1.0"],
+                        "RepoDigests": [repo + "@sha256:" + "1" * 64],
+                    }
+                ]
+            )
     if process.command == "cd '/owned' && env -0":
         process.stdout.write("RT_LABEL=private-render-value\0")
         process.exit(0)
@@ -142,30 +204,8 @@ async def readonly_probe(process, root):
         for name in ("rt-owned-0", "rt-owned-1")
     }
     if project := commands.get(process.command):
-        # Only fixed read-only arguments reach the local Compose binary.
-        proc = await asyncio.create_subprocess_exec(
-            "docker-compose",
-            "--project-name",
-            project,
-            "-f",
-            str(root / "owned" / "compose.yml"),
-            "config",
-            "--format",
-            "json",
-            cwd=root / "owned",
-            env={
-                "PATH": os.environ["PATH"],
-                "HOME": str(root),
-                "TMPDIR": str(root),
-                "RT_LABEL": "private-render-value",
-                "DOCKER_HOST": "unix://" + str(root / "absent.sock"),
-            },
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
-        )
-        out, _ = await proc.communicate()
-        process.stdout.write(out.decode())
-        process.exit(proc.returncode)
+        process.stdout.write(await fixture_render(root, project))
+        process.exit(0)
         return
     if process.command not in replies:
         process.exit(1)
@@ -317,6 +357,11 @@ async def main():
                     peer.write_text(
                         json.dumps(
                             {
+                                "doc": doc,
+                                "renders": {
+                                    n: json.loads(await fixture_render(root, n))
+                                    for n in ("rt-owned-0", "rt-owned-1")
+                                },
                                 "port": t.get_port(),
                                 "pin": target.export_public_key().decode().strip(),
                             }

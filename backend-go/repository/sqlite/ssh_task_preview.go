@@ -8,6 +8,22 @@ import (
 	"reflect"
 )
 
+func (q *Queue) ReviewSSHDeploymentTask(ctx context.Context, executor, task int64, read deployplan.SSHAdmissionRead) (deployplan.Evidence, error) {
+	var result deployplan.Evidence
+	if read == nil {
+		return result, errSSHOwner
+	}
+	_, e := q.PreviewSSHSourceTask(ctx, executor, task, func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, b deployplan.BoundServices) (runtimeconn.SSHSourceReview, error) {
+		var err error
+		result, err = read(ctx, m, j, ref, owner, key, b)
+		return runtimeconn.SSHSourceReview{}, err
+	})
+	if e != nil {
+		return deployplan.Evidence{}, e
+	}
+	return result, nil
+}
+
 // PreviewSSHSourceTask is worker-internal, not a remote write permit. It accepts only IDs, not caller-supplied service names or images. Never hold a database transaction over SSH.
 func (q *Queue) PreviewSSHSourceTask(ctx context.Context, executor, task int64, read deployplan.SSHSourceRead) (runtimeconn.SSHSourceReview, error) {
 	var zero runtimeconn.SSHSourceReview

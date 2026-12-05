@@ -9,7 +9,14 @@ import (
 
 var containerReference = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.:_/@-]*$`)
 
-type ServiceCoordinate struct{ SourceImage, Registry, Tag, Digest, Selection, Reference string }
+type ServiceCoordinate struct {
+	SourceImage, Registry, Tag, Digest, Selection, Reference string
+	Proofs                                                   []SSHProofSubject
+}
+type SSHProofSubject struct {
+	Rank              int
+	Selected, Channel Object
+}
 type BoundServices map[string]ServiceCoordinate
 type SSHSourceRead func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any, runtimeconn.SSHProjectOwner, []byte, BoundServices) (runtimeconn.SSHSourceReview, error)
 

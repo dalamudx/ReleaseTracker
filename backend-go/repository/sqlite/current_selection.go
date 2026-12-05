@@ -70,31 +70,8 @@ func sourceModel(id, tracker, rank int64, key, kind string, enabled bool, creden
 		}
 		delete(cfg, "release_channels")
 	}
-	for _, raw := range channels {
-		c, ok := raw.(map[string]any)
-		if !ok {
-			return nil, errors.New("invalid release channel")
-		}
-		k, ok := c["release_channel_key"].(string)
-		if !ok || strings.TrimSpace(k) == "" {
-			return nil, errors.New("invalid channel key")
-		}
-		c["release_channel_key"] = strings.TrimSpace(k)
-		if _, ok := c["enabled"]; !ok {
-			c["enabled"] = true
-		}
-		for _, p := range []string{"include_pattern", "exclude_pattern"} {
-			if pattern, ok := c[p].(string); ok {
-				c[p] = channelrule.Normalize(pattern)
-			} else if c[p] != nil {
-				return nil, errors.New("invalid channel pattern")
-			} else {
-				c[p] = nil
-			}
-		}
-		if _, ok := c["type"]; !ok {
-			c["type"] = nil
-		}
+	if err := normalizeSourceChannels(channels); err != nil {
+		return nil, err
 	}
 	if kind == "container" {
 		for _, k := range []string{"published_at_mode", "metadata_credential_name", "version_format"} {
@@ -106,6 +83,36 @@ func sourceModel(id, tracker, rank int64, key, kind string, enabled bool, creden
 		cred = strings.TrimSpace(*credential)
 	}
 	return fields{"aggregate_tracker_id": tracker, "id": id, "source_key": strings.TrimSpace(key), "source_type": kind, "enabled": enabled, "credential_name": cred, "source_config": cfg, "source_rank": rank, "release_channels": channels}, nil
+}
+
+func normalizeSourceChannels(channels []any) error {
+	for _, raw := range channels {
+		c, ok := raw.(map[string]any)
+		if !ok {
+			return errors.New("invalid release channel")
+		}
+		k, ok := c["release_channel_key"].(string)
+		if !ok || strings.TrimSpace(k) == "" {
+			return errors.New("invalid channel key")
+		}
+		c["release_channel_key"] = strings.TrimSpace(k)
+		if _, ok := c["enabled"]; !ok {
+			c["enabled"] = true
+		}
+		for _, p := range []string{"include_pattern", "exclude_pattern"} {
+			if pattern, ok := c[p].(string); ok {
+				c[p] = channelrule.Normalize(pattern)
+			} else if c[p] != nil {
+				return errors.New("invalid channel pattern")
+			} else {
+				c[p] = nil
+			}
+		}
+		if _, ok := c["type"]; !ok {
+			c["type"] = nil
+		}
+	}
+	return nil
 }
 
 // readSelections does not discard an observation when its write evidence has expired.

@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 from releasetracker.config import ExecutorConfig, RuntimeConnectionConfig
 from releasetracker.models import Credential
 from releasetracker.paths import database_path, system_secrets_path
@@ -19,6 +20,29 @@ async def main():
     store = SQLiteStorage(str(database_path()), keys)
     try:
         await store.initialize()
+        if os.environ.get("RT_SSH_QUEUE_ORACLE") == "1":
+            # Use an explicit channel so the release collects per-service native artifact evidence.
+            from releasetracker.storage import sqlite_selection as selection
+
+            db = await store._get_connection()
+            await db.execute(
+                "UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json(?)) WHERE id=10",
+                (
+                    json.dumps(
+                        [
+                            dict(
+                                release_channel_key="stable",
+                                name="stable",
+                                type="release",
+                            )
+                        ]
+                    ),
+                ),
+            )
+            await db.commit()
+            await selection.refresh_selections(
+                store, await store.get_aggregate_tracker("edge")
+            )
         d = DeployTasks(store, None)
         credential = await store.create_credential(
             Credential(
@@ -141,8 +165,6 @@ async def main():
         import asyncssh
         from releasetracker.services.ssh_compose_ownership import _key
 
-        import os
-
         pin = (
             asyncssh.generate_private_key("ssh-ed25519")
             .export_public_key()
@@ -231,6 +253,11 @@ async def main():
                     tracker_source=source,
                     tracker_source_type="container",
                 )
+            admission = (
+                await ssh_admission(store, ex, receipt["task_id"], images, peer)
+                if os.environ.get("RT_SSH_QUEUE_ORACLE") == "1"
+                else None
+            )
             queue_rows.append(
                 dict(
                     executor=eid,
@@ -238,6 +265,7 @@ async def main():
                     identity=await d.identity(ex),
                     current=current,
                     images=images,
+                    admission=admission,
                 )
             )
         if os.environ.get("RT_SSH_QUEUE_ORACLE") == "1":
@@ -336,6 +364,89 @@ async def main():
         )
     finally:
         await store.close()
+
+
+async def ssh_admission(store, ex, tid, images, peer):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import patch
+    from releasetracker.services import ssh_compose_deploy as runtime
+    from releasetracker.services.deployment_plan import plan_fingerprint
+    from releasetracker.services import ssh_transport
+    from releasetracker.services.ssh_compose_plan import SSHComposeTarget
+
+    target = SSHComposeTarget(**ex.target_ref)
+    rendered = peer["renders"][target.project]
+
+    async def resolve(_):
+        return None, target, images
+
+    @asynccontextmanager
+    async def cm(*_):
+        yield SimpleNamespace(sftp=cm)
+
+    async def state(*_):
+        return (
+            {"/owned/compose.yml": peer["doc"]},
+            {},
+            rendered,
+            {"RT_LABEL": "private-render-value"},
+            None,
+        )
+
+    async def running(*_):
+        return {"web": ["sha256:" + "a" * 64], "proxy": ["sha256:" + "b" * 64]}
+
+    async def inspect(_, __, ref):
+        repo = {
+            "sha256:" + "a" * 64: "registry.test:5443/team/web",
+            "sha256:" + "b" * 64: "edge.test/proxy",
+        }[ref]
+        return {
+            "Id": ref,
+            "RepoTags": [repo + ":1.0"],
+            "RepoDigests": [repo + "@sha256:" + "1" * 64],
+        }
+
+    task = await store.tasks.get(tid)
+    with (
+        patch.object(ssh_transport, "open_ssh_session", cm),
+        patch.object(runtime, "open_ssh_session", cm),
+        patch.object(runtime, "read_state", state),
+        patch.object(runtime, "running_image_ids", running),
+        patch.object(runtime, "inspect_image", inspect),
+    ):
+        service = DeployTasks(store, SimpleNamespace(_resolve_ssh_update=resolve))
+        e = await service._collect_admission_evidence(ex, task)
+    # Schedule just this fixture task ahead of unrelated synthetic queue entries. The claim and approval are made by the release itself.
+    from releasetracker.storage.sqlite_deployment_admission import (
+        DeploymentAdmissionStore,
+    )
+
+    db = await store._get_connection()
+    await db.execute("UPDATE tasks SET due_at=-1 WHERE id=?", (tid,))
+    await db.commit()
+    claim = await store.tasks.claim("deploy")
+    assert claim and claim["id"] == tid
+    assert e.version_evidence and {p["service"] for p in e.version_evidence} == set(
+        images
+    )
+    manager = DeploymentAdmissionStore(store)
+    pending = await manager.stage(claim, e)
+    assert pending["state"] == "pending", pending["reason"]
+    approved = await manager.approve(
+        tid, pending["id"], pending["fingerprint"], "isolated-admin"
+    )
+    assert approved["state"] == "approved"
+    return dict(
+        plan=approved["id"],
+        runtime=e.runtime_identity,
+        target=e.target_identity,
+        identity=e.identity_key,
+        hash=e.evidence_hash,
+        fingerprint=plan_fingerprint(task, e),
+        proofs=e.version_evidence,
+    )
 
 
 async def managed_pull_policy(store, ex, resolved):
