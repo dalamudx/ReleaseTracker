@@ -167,6 +167,7 @@ async def main():
                     },
                 )
                 assert r.status_code == 200, r.status_code
+                stored_id = r.json()["id"]
                 before = len(calls)
                 r = await client.post(
                     "/api/runtime-connections/discover-kubernetes-namespaces",
@@ -183,10 +184,148 @@ async def main():
                 results.append(
                     {
                         "label": label,
+                        "id": stored_id,
+                        "credential_id": cid,
                         "items": r.json().get("items"),
                         "status": r.status_code,
                     }
                 )
+            extra = []
+            base = results[0]
+            route = "/api/runtime-connections/discover-kubernetes-namespaces"
+            for label, body, expected in [
+                (
+                    "draft",
+                    {
+                        "type": "kubernetes",
+                        "credential_id": base["credential_id"],
+                        "config": {"context": "b"},
+                    },
+                    200,
+                ),
+                ("edit-context", {"id": base["id"], "config": {"context": "b"}}, 200),
+                ("wrong-type", {"id": base["id"], "type": "portainer"}, 400),
+                ("clear-credential", {"id": base["id"], "credential_id": None}, 400),
+                (
+                    "missing-credential",
+                    {"id": base["id"], "credential_id": 999999},
+                    400,
+                ),
+                ("missing-id", {"id": 999999}, 404),
+                (
+                    "invalid-policy",
+                    {
+                        "id": base["id"],
+                        "config": {"operation_policy": {"read_retries": 99}},
+                    },
+                    400,
+                ),
+                (
+                    "ignored-inline",
+                    {"id": base["id"], "secrets": {"kubeconfig": "never-use-inline"}},
+                    200,
+                ),
+            ]:
+                start = len(calls)
+                res = await client.post(route, json=body)
+                assert res.status_code == expected, (label, res.status_code)
+                extra.append(
+                    {
+                        "label": label,
+                        "body": body,
+                        "status": res.status_code,
+                        "items": res.json().get("items"),
+                        "calls": calls[start:],
+                    }
+                )
+            from unittest.mock import patch
+
+            url = "https://portainer.invalid/prefix"
+            r = await client.post(
+                "/api/credentials",
+                json={
+                    "name": "portainer-proof",
+                    "type": "portainer_runtime",
+                    "secrets": {"api_key": "fixture-portainer"},
+                },
+            )
+            assert r.status_code == 200
+            pc = r.json()["id"]
+            r = await client.post(
+                "/api/runtime-connections",
+                json={
+                    "name": "portainer",
+                    "type": "portainer",
+                    "credential_id": pc,
+                    "config": {"base_url": url, "endpoint_id": 1},
+                },
+            )
+            assert r.status_code == 200
+            pid = r.json()["id"]
+            port = []
+            requests = []
+            original_client = httpx.AsyncClient
+
+            def reply(req):
+                assert (
+                    str(req.url) == url + "/api/endpoints"
+                    and req.headers.get("X-API-Key") == "fixture-portainer"
+                )
+                requests.append(req.method)
+                return httpx.Response(
+                    200, json=[{"Id": 5, "Name": "Fixture", "Type": 2, "Status": 1}]
+                )
+
+            with patch(
+                "httpx.AsyncClient",
+                side_effect=lambda **kw: original_client(
+                    transport=httpx.MockTransport(reply), **kw
+                ),
+            ):
+                for label, body, expected in [
+                    ("saved", {"id": pid}, 200),
+                    ("draft", {"config": {"base_url": url}, "credential_id": pc}, 200),
+                    (
+                        "wrong-type",
+                        {"id": pid, "credential_id": base["credential_id"]},
+                        400,
+                    ),
+                    ("incomplete", {"id": pid, "config": {}}, 400),
+                    (
+                        "invalid-id",
+                        {"id": pid, "config": {"base_url": url, "endpoint_id": False}},
+                        400,
+                    ),
+                ]:
+                    start = len(requests)
+                    res = await client.post(
+                        "/api/runtime-connections/discover-portainer-endpoints",
+                        json=body,
+                    )
+                    assert res.status_code == expected
+                    port.append(
+                        {
+                            "label": label,
+                            "body": body,
+                            "status": res.status_code,
+                            "items": res.json().get("items"),
+                            "calls": requests[start:],
+                        }
+                    )
+            (ROOT / "portainer-form.json").write_text(json.dumps(port))
+        # Disposable material only: the Go listener uses the same synthetic TLS identity at a new loopback port.
+        import shutil
+        import os
+
+        db = await store._get_connection()
+        await db.execute("VACUUM INTO ?", (str(ROOT / "releases.db"),))
+        shutil.copyfile(system_secrets_path(), ROOT / "system-secrets.json")
+        shutil.copyfile(crt, ROOT / "replay-ca.pem")
+        shutil.copyfile(key, ROOT / "replay-key.pem")
+        (ROOT / "access").write_text(token.access_token)
+        os.chmod(ROOT / "access", 0o600)
+        os.chmod(ROOT / "replay-key.pem", 0o600)
+        (ROOT / "draft.json").write_text(json.dumps(extra))
         (ROOT / "kube.json").write_text(json.dumps(results))
         print(
             f"{len(results)} saved credentials and connections discovered through released admin API"

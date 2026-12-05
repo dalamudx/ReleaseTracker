@@ -55,6 +55,10 @@ type Version struct {
 
 func (v Version) Prerelease() bool { return len(v.pre) != 0 }
 
+func (v Version) InUpdateRange(next Version, policy string) bool {
+	return len(v.release) >= 2 && len(next.release) >= 2 && v.Compare(next) <= 0 && v.release[0] == next.release[0] && (policy == "minor" || policy == "patch" && v.release[1] == next.release[1])
+}
+
 // Parse follows the release's SemVer-first rule; an invalid numeric prerelease does not fall through to PEP 440.
 func Parse(s string) (Version, bool) {
 	s = strings.TrimSpace(s)

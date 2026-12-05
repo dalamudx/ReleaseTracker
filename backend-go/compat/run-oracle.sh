@@ -16,6 +16,8 @@ case ${1:-} in
     source-removal) entry=backend-go/compat/management/source_removal.py ;;
     runtime-material) entry=backend-go/compat/runtime/material.py ;;
     runtime-portainer) entry=backend-go/compat/runtime/portainer.py ;;
+    deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
+    deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     runtime-kube) entry=backend-go/compat/runtime/kube.py ;;
     providers) entry=backend-go/compat/providers/oracle.py ;;
     candidates|candidate-readback) entry=backend-go/compat/candidates/oracle.py ;;
@@ -31,7 +33,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -57,13 +59,19 @@ if [[ $1 == benchmark ]]; then
         "${p[@]}" rm oracle >/dev/null
     done
     "${run[@]}" --rm "$image" python /oracle.py workload | jq --slurpfile empty "$work/migrate-and-serve.json" --slurpfile existing "$work/serve.json" '. + {empty:$empty[0],existing:$existing[0]}'
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube ]]; then
+elif [[ $1 == deploy-plan ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
+    (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == tracker-management ]]; then
         (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands|Edits)$' -count=1)
+    elif [[ $1 == deploy-approval ]]; then
+        (cd backend-go && RT_APPROVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedApprovalCheck$ -count=1)
     elif [[ $1 == runtime-kube ]]; then
         (cd backend-go && RT_KUBE_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedKube$ -count=1)
+        (cd backend-go && TZ=UTC RT_KUBE_PROBE="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRuntimeDiscoveryHTTP$ -count=1)
     elif [[ $1 == runtime-portainer ]]; then
         (cd backend-go && RT_PORTAINER_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedPortainer$ -count=1)
     elif [[ $1 == runtime-material ]]; then

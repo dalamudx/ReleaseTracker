@@ -42,23 +42,33 @@ func (q *Queue) RuntimeMaterial(ctx context.Context, id int64) (runtimeconn.Mate
 	if e != nil {
 		return runtimeconn.Material{}, e
 	}
-	m.Secrets, e = materialJSON(raw)
+	if m.CredentialID == nil {
+		token = nil
+	}
+	m.Secrets, e = q.runtimeSecrets(raw, token)
 	if e != nil {
 		return runtimeconn.Material{}, e
 	}
-	if _, e = q.decodeMaterial(m.Secrets); e != nil {
-		return runtimeconn.Material{}, e
-	}
-	if m.CredentialID != nil && token != nil && *token != "" {
-		plain, e := q.decodeMaterial(*token)
-		if e != nil {
-			return runtimeconn.Material{}, e
-		}
-		if _, ok := m.Secrets["token"]; !ok {
-			m.Secrets["token"] = plain
-		}
-	}
 	return m, nil
+}
+func (q *Queue) runtimeSecrets(raw, token *string) (map[string]any, error) {
+	s, e := materialJSON(raw)
+	if e != nil {
+		return nil, e
+	}
+	if _, e = q.decodeMaterial(s); e != nil {
+		return nil, e
+	}
+	if token != nil && *token != "" {
+		v, e := q.decodeMaterial(*token)
+		if e != nil {
+			return nil, e
+		}
+		if _, ok := s["token"]; !ok {
+			s["token"] = v
+		}
+	}
+	return s, nil
 }
 func materialJSON(s *string) (map[string]any, error) {
 	m := map[string]any{}

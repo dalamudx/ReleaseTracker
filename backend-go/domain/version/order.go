@@ -139,6 +139,7 @@ func (c Candidate) LegacyAuditKey() OrderKey {
 	return OrderKey{}
 }
 
+func (a OrderKey) Family() string { return a.family }
 func (a OrderKey) CompareHistory(b OrderKey) int {
 	if n := strings.Compare(a.family, b.family); n != 0 {
 		return n

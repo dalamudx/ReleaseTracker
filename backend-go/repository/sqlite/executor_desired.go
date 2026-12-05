@@ -29,13 +29,7 @@ func desiredJSON(v any) (string, error) {
 	if err = d.Decode(&value); err != nil {
 		return "", err
 	}
-	spaced, err := legacyjson.Sorted(value, true)
-	if err != nil {
-		return "", err
-	}
-	var buf bytes.Buffer
-	err = json.Compact(&buf, []byte(spaced))
-	return buf.String(), err
+	return legacyjson.Compact(value)
 }
 
 func desiredCoordinates(targets []fields) ([]string, error) {
