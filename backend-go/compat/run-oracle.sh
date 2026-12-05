@@ -21,6 +21,7 @@ case ${1:-} in
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     deploy-stage) entry=backend-go/compat/deployplan/staging.py ;;
+    deploy-plan-http) entry=backend-go/compat/deployplan/http.py ;;
     approval-windows) entry=backend-go/compat/deployplan/approval_windows.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
@@ -57,7 +58,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -178,7 +179,7 @@ elif [[ $1 == approval-windows ]]; then
 elif [[ $1 == deploy-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == executor-history || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == executor-history || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == task-commands ]]; then
@@ -189,6 +190,8 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
         (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands|Edits)$' -count=1)
     elif [[ $1 == deploy-stage ]]; then
         (cd backend-go && RT_STAGE_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedDeploymentStage$ -count=1 -v)
+    elif [[ $1 == deploy-plan-http ]]; then
+        (cd backend-go && TZ=UTC RT_PLAN_HTTP_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedDeploymentPlanHTTP$ -count=1 -v)
     elif [[ $1 == deploy-approval ]]; then
         (cd backend-go && RT_APPROVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedApprovalCheck$ -count=1)
     elif [[ $1 == runtime-kube ]]; then
