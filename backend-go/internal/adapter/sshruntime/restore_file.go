@@ -14,7 +14,7 @@ import (
 )
 
 // Restore only the reviewed file, retaining its lock. The caller must supply a durable last-moment write checkpoint; this adapter alone does not authorize a task.
-func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHProjectOwner, snap recoveryFiles, checkpoint func(context.Context) error) error {
+func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHProjectOwner, snap recoveryFiles, checkpoint func(context.Context) error) (err error) {
 	if checkpoint == nil {
 		return errRecoveryFiles
 	}
@@ -55,7 +55,9 @@ func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, ow
 		}
 		defer func() {
 			if tmp != "" {
-				_ = fs.Remove(tmp)
+				if e := fs.Remove(tmp); e != nil && !errors.Is(e, os.ErrNotExist) {
+					err = errors.Join(err, errors.New("ssh_restore_staging_cleanup_unconfirmed"))
+				}
 			}
 		}()
 		defer f.Close()

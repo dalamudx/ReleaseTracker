@@ -89,6 +89,21 @@ func TestOwnedFileRestore(t *testing.T) {
 		if e != nil || st.Mode().Perm() != 0640 {
 			t.Fatal("mode changed")
 		}
+		// First enrollment wrote a separate override. Undo only that file; the primary Compose file must remain byte-identical.
+		p.Strategy = "override"
+		override := p.Dir + "/.releasetracker-fileonly.override.yml"
+		s.Inputs[override] = nil
+		s.Changes = []savedFileChange{{Path: override, After: fileHash("services: {b: {image: nginx:2}}\n")}}
+		if e := restoreOwnedFile(t.Context(), fs, p, actual, s, func(context.Context) error { return nil }); e != nil {
+			t.Fatal("remove first-enrollment override", e)
+		}
+		if _, e = fs.Lstat(override); !errors.Is(e, os.ErrNotExist) {
+			t.Fatal("override retained")
+		}
+		text, e = readInput(fs, f, false)
+		if e != nil || *text != old {
+			t.Fatal("override restore changed base file")
+		}
 		ls, e := fs.ReadDir(s.LockPath)
 		if e != nil || len(ls) != 1 || ls[0].Name() != "owner" {
 			t.Fatal("lock or staging cleanup")

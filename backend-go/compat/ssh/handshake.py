@@ -178,6 +178,9 @@ async def main():
                     "# précédent\r\nservices: {b: {image: 'nginx:2'}}\r\n".encode()
                 )
                 src.chmod(0o640)
+                (fileonly / ".releasetracker-fileonly.override.yml").write_text(
+                    "services: {b: {image: nginx:2}}\n"
+                )
                 rlock = fileonly / (
                     ".releasetracker-"
                     + hashlib.sha256(b"/fileonly\0fileonly").hexdigest()[:20]
