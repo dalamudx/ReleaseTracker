@@ -1,0 +1,170 @@
+package sqlite
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/helmrelease"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	fetch "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
+	"github.com/fernet/fernet-go"
+	"io"
+	"maps"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Follow the adapter-only revision test with a real fetch, desired task, explicit administrator approval, durable write fence, and readiness handoff. No shared worker is started.
+func TestHelmReleaseQueue(t *testing.T) {
+	ns := os.Getenv("RT_HELM_NS")
+	if ns == "" {
+		t.Skip("requires dedicated Helm release")
+	}
+	dir := os.Getenv("RT_HELM_DIR")
+	if os.Getenv("RT_RUN_HELM_ACCEPTANCE") != "1" || filepath.Dir(dir) != "/data/temp" || !regexp.MustCompile(`^rt-helm-[a-f0-9]{24}$`).MatchString(ns) {
+		t.Fatal("invalid scope")
+	}
+	ctx := t.Context()
+	q, dbDir := newTestQueue(t)
+	raw, e := os.ReadFile(filepath.Join(dir, "bound.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	secret, e := fernet.EncryptAndSign(raw, q.key)
+	if e != nil {
+		t.Fatal(e)
+	}
+	sec, _ := json.Marshal(fields{"kubeconfig": string(secret)})
+	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(9,'helm-fixture','kubernetes_runtime','',?,'2026-01-01','2026-01-01')`, string(sec))
+	cfg, _ := json.Marshal(fields{"namespace": ns})
+	ref, _ := json.Marshal(fields{"mode": "helm_release", "chart_name": "rt-chart", "namespace": ns, "release_name": "fixture", "workloads": []any{}})
+	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,9,'2026-01-01','2026-01-01')`, string(cfg))
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'helm','chart','{"repo":"https://fixture.invalid/charts","chart":"rt-chart"}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',10,'stable',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(ref))
+	archive, e := os.ReadFile(filepath.Join(dir, "rt-chart-1.1.0.tgz"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
+	index := `{"apiVersion":"v1","entries":{"rt-chart":[{"name":"rt-chart","version":"1.1.0","appVersion":"2.3.0","digest":"` + sum + `"}]}}`
+	fid, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "fixture", Mode: "manual"}, time.Now())
+	if e != nil {
+		t.Fatal(e)
+	}
+	fc := take(t, q, "fetch", 1, fid)
+	wire := discoveryTransport(func(req *http.Request) (*http.Response, error) {
+		if req.Method != "GET" || req.URL.String() != "https://fixture.invalid/charts/index.yaml" {
+			return nil, errors.New("unexpected fixture chart request")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(index))}, nil
+	})
+	if e = worker.FetchHandler(q, fetch.Execute(q, source.ReleaseReader(wire)))(ctx, *fc); e != nil {
+		t.Fatal(e)
+	}
+	id, e := q.DispatchDesired(ctx, time.Now())
+	if e != nil || id == 0 {
+		t.Fatal("dispatch", e)
+	}
+	cl := take(t, q, "deploy", 1, id)
+	body := string(cl.Payload)
+	p, e := materialJSON(&body)
+	if e != nil {
+		t.Fatal(e)
+	}
+	target := p["targets"].([]any)[0].(fields)
+	if target["chart_version"] != "1.1.0" || strings.TrimPrefix(str(target["chart_digest"]), "sha256:") != sum {
+		t.Fatal("chart target differs from package")
+	}
+	m, e := q.RuntimeMaterial(ctx, 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	r, e := helmrelease.Open(m, helmrelease.Target{Namespace: ns, Name: "fixture", Chart: "rt-chart"})
+	if e != nil {
+		t.Fatal(e)
+	}
+	before, e := r.Snapshot(ctx)
+	if e != nil || before.Facts.Revision != 3 {
+		t.Fatal("previous verified rollback missing", e)
+	}
+	ev := deployplan.Evidence{Runtime: "isolated-helm:" + ns, Target: "fixture", Recovery: "helm_revision", Configuration: fields{"chart_name": before.Facts.Chart, "chart_version": before.Facts.Version, "revision": before.Facts.Revision, "helm_configuration": fields{"schema": 1, "values": before.Values, "manifest": before.Manifest}}}
+	ev.VersionEvidence = []deployplan.Object{{"helm_revision_uid": before.Facts.RecordUID, "chart_digest": "sha256:" + sum, "chart_version": "1.1.0"}}
+	review, e := deployplan.ReviewTask(id, p, ev)
+	if e != nil {
+		t.Fatal(e)
+	}
+	execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, id, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
+	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, id)
+	var plan int64
+	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, id).Scan(&plan); e != nil {
+		t.Fatal(e)
+	}
+	if e = q.ApproveReviewedDeployment(ctx, fixtureApprover(t, q), id, plan, review.Fingerprint, ev); e != nil {
+		t.Fatal(e)
+	}
+	cl = take(t, q, "deploy", 1, id)
+	if n, e := q.StartAttempt(ctx, *cl); n != 1 || e != nil {
+		t.Fatal(n, e)
+	}
+	run, e := q.PrepareDeploymentRun(ctx, *cl, ev)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var receipt DeploymentWrite
+	after, sent, e := r.Upgrade(ctx, before, helmrelease.Artifact{Version: "1.1.0", Digest: "sha256:" + sum}, archive, helmrelease.Artifact{}, func(ctx context.Context, _ helmrelease.Snapshot) error {
+		base, _ := json.Marshal(fields{"kind": "helm_release", "release": fields{"version": before.Facts.Revision}})
+		var e error
+		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, base)
+		return e
+	})
+	if !sent || e != nil || after.Facts.Revision != 4 {
+		t.Fatal("checkpointed upgrade", e)
+	}
+	targetReceipt := fields{"kind": "helm_release", "release": fields{"version": after.Facts.Revision}, "chart_version": after.Facts.Version, "chart_digest": "sha256:" + sum, "revision_uid": after.Facts.RecordUID}
+	substitute := maps.Clone(targetReceipt)
+	substitute["chart_digest"] = "sha256:" + strings.Repeat("0", 64)
+	if err := q.HandoffReadiness(ctx, receipt, Submission{Target: substitute}); err != errStaleDesired {
+		t.Fatal("accepted wrong archive receipt", err)
+	}
+	eqQuery(t, q, "0", `SELECT count(*) FROM deployment_observations WHERE task_id=?`, id)
+	if e = q.HandoffReadiness(ctx, receipt, Submission{Target: targetReceipt}); e != nil {
+		t.Fatal(e)
+	}
+	eqQuery(t, q, "waiting", `SELECT state FROM deployment_observations WHERE task_id=?`, id)
+	if e = q.Close(); e != nil {
+		t.Fatal(e)
+	}
+	q, e = OpenQueue(ctx, dbDir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer q.Close()
+	eqQuery(t, q, "1.1.0:4:sha256:"+sum, `SELECT json_extract(target_ref,'$.chart_version')||':'||json_extract(target_ref,'$.chart_revision')||':'||json_extract(target_ref,'$.chart_digest') FROM executors WHERE id=1`)
+	saved, e := q.InstalledHelmArtifact(ctx, 1)
+	if e != nil || !after.At(after.Facts.Version, "sha256:"+sum, saved) {
+		t.Fatal("restart lost accepted archive/revision proof", e)
+	}
+	if _, wrote, e := r.Upgrade(ctx, after, saved, nil, saved, func(context.Context, helmrelease.Snapshot) error {
+		t.Fatal("restarted no-op reached write gate")
+		return nil
+	}); e != nil || wrote {
+		t.Fatal("restarted unchanged release", e)
+	}
+	again, e := q.Claim(ctx, "deploy", time.Minute, 1)
+	if e != nil || again != nil {
+		t.Fatal("unready Helm deployment replayed", e)
+	}
+	if _, e = r.Rollback(ctx, after, before, func(context.Context, helmrelease.Snapshot) error { return nil }); e != nil {
+		t.Fatal(e)
+	}
+	t.Log("bound Helm index -> approved task -> verified archive -> revision 4, waiting without replay; isolated cleanup rollback to revision 5")
+}

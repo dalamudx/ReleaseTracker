@@ -143,6 +143,9 @@ func (k *Kubernetes) Close() error {
 
 // getJSON is only called with paths built from validated Kubernetes resource coordinates.
 func (k *Kubernetes) getJSON(ctx context.Context, path string, out any) error {
+	return k.getAs(ctx, path, "application/json", out)
+}
+func (k *Kubernetes) getAs(ctx context.Context, path, media string, out any) error {
 	if e := ctx.Err(); e != nil {
 		return e
 	}
@@ -152,12 +155,13 @@ func (k *Kubernetes) getJSON(ctx context.Context, path string, out any) error {
 			return e
 		}
 		defer client.Close()
-		return client.getJSON(ctx, path, out)
+		return client.getAs(ctx, path, media, out)
 	}
 	r, e := http.NewRequestWithContext(ctx, http.MethodGet, k.base+path, nil)
 	if e != nil {
 		return domain.ErrMaterial
 	}
+	r.Header.Set("Accept", media)
 	res, e := k.client.Do(r)
 	if e != nil {
 		if ctx.Err() != nil {

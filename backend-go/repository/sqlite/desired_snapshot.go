@@ -251,7 +251,7 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
 			return s, errSnapshotUnsupported
 		}
-	} else if ref["mode"] == "kubernetes_workload" {
+	} else if ref["mode"] == "kubernetes_workload" || ref["mode"] == "helm_release" && (conn["credential_id"] != nil || len(cfg) != 1 || cfg["in_cluster"] != true) {
 		m := runtimeconn.Material{Kind: kind, Config: cfg}
 		if n := conn["credential_id"]; n != nil {
 			cid, ok := n.(int64)

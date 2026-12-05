@@ -1,0 +1,64 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"strings"
+)
+
+func helmDigest(value any) string {
+	d := "sha256:" + strings.TrimPrefix(strings.ToLower(str(value)), "sha256:")
+	if !imageSHA256.MatchString(d) {
+		return ""
+	}
+	return d
+}
+func helmReceipt(target fields) deployplan.HelmArtifact {
+	release, _ := target["release"].(fields)
+	var rev int
+	switch n := release["version"].(type) {
+	case int:
+		rev = n
+	case json.Number:
+		i, _ := n.Int64()
+		rev = int(i)
+	}
+	return deployplan.HelmArtifact{RecordUID: str(target["revision_uid"]), Version: str(target["chart_version"]), Digest: helmDigest(target["chart_digest"]), Revision: rev}
+}
+func validateHelmReceipt(payload, baseline, target fields) error {
+	v := helmReceipt(target)
+	prev := helmReceipt(baseline)
+	if target["kind"] != "helm_release" || baseline["kind"] != "helm_release" || v.RecordUID == "" || v.Digest == "" || v.Version == "" || prev.Revision < 1 || v.Revision != prev.Revision+1 {
+		return errWriteBlocked
+	}
+	targets, _ := payload["targets"].([]any)
+	if len(targets) != 1 {
+		return errWriteBlocked
+	}
+	t, _ := targets[0].(fields)
+	if str(t["chart_version"]) != v.Version || helmDigest(t["chart_digest"]) != v.Digest {
+		return errStaleDesired
+	}
+	return nil
+}
+
+// InstalledHelmArtifact reads the newest submission receipt for this binding. It deliberately does not fill a 1.1.19 receipt with the UID of whatever happens to be live now.
+func (q *Queue) InstalledHelmArtifact(ctx context.Context, executor int64) (deployplan.HelmArtifact, error) {
+	var out deployplan.HelmArtifact
+	var raw string
+	e := q.db.QueryRowContext(ctx, `SELECT coalesce((SELECT json_extract(o.verification,'$.target') FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=e.id AND t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1 AND json_extract(o.executor_config,'$.runtime_connection_id')=e.runtime_connection_id AND json_extract(o.executor_config,'$.target_ref.mode')='helm_release' AND json_extract(o.executor_config,'$.target_ref.namespace')=json_extract(e.target_ref,'$.namespace') AND json_extract(o.executor_config,'$.target_ref.release_name')=json_extract(e.target_ref,'$.release_name') ORDER BY o.task_id DESC LIMIT 1),json_object('chart_version',json_extract(e.target_ref,'$.chart_version'),'chart_digest',json_extract(e.target_ref,'$.chart_digest'),'release',json_object('version',json_extract(e.target_ref,'$.chart_revision')))) FROM executors e WHERE e.id=? AND json_extract(e.target_ref,'$.mode')='helm_release'`, executor).Scan(&raw)
+	if errors.Is(e, sql.ErrNoRows) {
+		return out, errSnapshotUnsupported
+	}
+	if e != nil {
+		return out, e
+	}
+	v, e := materialJSON(&raw)
+	if e != nil {
+		return out, e
+	}
+	return helmReceipt(v), nil
+}

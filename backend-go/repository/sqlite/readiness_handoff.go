@@ -73,6 +73,23 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			return errRunActive
 		}
 		target := sub.Target
+		if ref, _ := conf["target_ref"].(fields); ref["mode"] == "helm_release" {
+			// Preserve the released projection for handback, but do not attach an old remote receipt to a rebound executor.
+			current, e := storedDeploymentSnapshot(ctx, tx, w.executor)
+			if e != nil {
+				return e
+			}
+			if current.Identity != p["config_identity"] {
+				return errPayloadChanged
+			}
+			v := helmReceipt(target)
+			if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version',?,'$.chart_digest',?,'$.chart_revision',?) WHERE id=?`, v.Version, v.Digest, v.Revision, w.executor); e != nil {
+				return e
+			}
+			if e := validateHelmReceipt(p, baseline, target); e != nil {
+				return e
+			}
+		}
 		if len(target) == 0 {
 			target = fields{"capture_error": true}
 		}
