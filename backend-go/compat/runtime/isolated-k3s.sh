@@ -31,9 +31,9 @@ image() {
     [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
     timeout 90 skopeo inspect --retry-times 3 --raw "docker://$repo@$manifest" > "$work/$tag-manifest"
     [[ sha256:$(sha256sum "$work/$tag-manifest" | cut -d' ' -f1) == "$manifest" ]]
-    printf '%s@%s' "$repo" "$manifest"
+    printf '%s@sha256:%s' "$repo" "$(sha256sum "$work/$tag-index" | cut -d' ' -f1)"
 }
-old=$(image 1.27-alpine); new=$(image 1.28-alpine); [[ $new != "$old" ]]
+old=$(image 1.27); new_index=$(image 1.28); new="$repo:1.28"; [[ $old != "$new_index" ]]
 "${k[@]}" create -f - <<EOF
 apiVersion: v1
 kind: Namespace
@@ -98,19 +98,21 @@ EOF
 verify_pod(){
     local ref=$1 tag=$2 config got
     kubectl --cache-dir="$work/cache" -n "$ns" rollout status deployment/fixture --timeout=150s
-    config=$(jq -er '.config.digest' "$work/$tag-manifest")
+    local platform index
+    platform=sha256:$(sha256sum "$work/$tag-manifest" | cut -d' ' -f1)
+    index=sha256:$(sha256sum "$work/$tag-index" | cut -d' ' -f1)
     got=$("${k[@]}" -n "$ns" get pods -l app=fixture -o json | jq -er --arg ref "$ref" 'first(.items[] | select(.metadata.deletionTimestamp==null and .spec.containers[0].image==$ref) | .status.containerStatuses[] | select(.name=="web" and .ready==true)).imageID')
-    [[ $got == *"${ref#*@}" || $got == *"$config" ]] || { echo 'Pod imageID is not the admitted manifest or its config digest' >&2; return 1; }
-    printf 'Ready Pod: manifest=%s imageID=%s\n' "${ref#*@}" "$got"
+    [[ $got == *"@$platform" || $got == *"@$index" ]] || { echo 'Pod does not report the target index or its platform manifest' >&2; return 1; }
+    printf 'Ready Pod: expected index=%s platform=%s imageID=%s\n' "$index" "$platform" "$got"
 }
-verify_pod "$old" 1.27-alpine
+verify_pod "$old" 1.27
 "${k[@]}" -n "$ns" create token rt-probe --duration=10m > "$work/token"
 server=$("${k[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}')
 ca=$("${k[@]}" config view --minify --flatten --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
 [[ $server == https://* && -n $ca ]]
 jq -n --arg s "$server" --arg ca "$ca" --rawfile t "$work/token" '{apiVersion:"v1",kind:"Config","current-context":"fixture",clusters:[{name:"local",cluster:{server:$s,"certificate-authority-data":$ca}}],users:[{name:"fixture",user:{token:($t|rtrimstr("\n"))}}],contexts:[{name:"fixture",context:{cluster:"local",user:"fixture"}}]}' > "$work/access.json"
-export RT_K3S_NS=$ns RT_K3S_KUBECONFIG="$work/access.json" RT_K3S_OLD=$old RT_K3S_NEW=$new RT_K3S_DIR=$work
+export RT_K3S_NS=$ns RT_K3S_KUBECONFIG="$work/access.json" RT_K3S_OLD=$old RT_K3S_NEW=$new RT_K3S_NEW_INDEX=$new_index RT_K3S_DIR=$work
 RT_K3S_PHASE=forward go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
-verify_pod "$new" 1.28-alpine
+verify_pod "$new" 1.28
 RT_K3S_PHASE=restore go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
-verify_pod "$old" 1.27-alpine
+verify_pod "$old" 1.27

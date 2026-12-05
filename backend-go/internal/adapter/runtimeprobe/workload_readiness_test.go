@@ -1,6 +1,7 @@
 package runtimeprobe
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,8 +15,12 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 	type obj = map[string]any
 	dig := "sha256:" + strings.Repeat("1", 64)
 	image := "nginx@" + dig
-	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
+	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
 		t.Run(v.mode, func(t *testing.T) {
+			image := image
+			if strings.HasPrefix(v.mode, "tag-") {
+				image = "nginx:stable"
+			}
 			now := time.Now().UTC().Truncate(time.Second)
 			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if r.Method != "GET" {
@@ -49,7 +54,13 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					if v.mode == "old-pod" {
 						created = now.Add(-time.Hour)
 					}
-					id := image
+					id := "nginx@" + dig
+					if strings.HasSuffix(v.mode, "member") || strings.HasSuffix(v.mode, "503") || strings.HasSuffix(v.mode, "mismatch") {
+						id = "docker-pullable://nginx@sha256:" + strings.Repeat("2", 64)
+					}
+					if v.mode == "tag-only-id" {
+						id = image
+					}
 					if v.mode == "wrong-digest" {
 						id = "nginx@sha256:other"
 					}
@@ -94,7 +105,23 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 			if v.mode == "lost-baseline" {
 				base = nil
 			}
-			res, e := k.DeploymentReadiness(t.Context(), obj{"target_ref": obj{"kind": "Deployment", "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
+			verify := func(_ context.Context, id int64, ref, pinned, actual string) string {
+				if id != 7 || ref != image || pinned != dig || actual != "sha256:"+strings.Repeat("2", 64) {
+					t.Fatal("wrong binding or immutable coordinate")
+				}
+				switch {
+				case strings.HasSuffix(v.mode, "member"):
+					return "confirmed"
+				case strings.HasSuffix(v.mode, "503"):
+					return "unknown"
+				case strings.HasSuffix(v.mode, "mismatch"):
+					return "mismatch"
+				default:
+					t.Fatal("unexpected registry lookup")
+					return ""
+				}
+			}
+			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": "Deployment", "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
 			if e != nil || res["outcome"] != v.outcome {
 				t.Fatal(e, res)
 			}

@@ -46,7 +46,12 @@ func result(outcome, msg string) readiness.Object {
 }
 
 // DeploymentReadiness verifies bounded, controller-owned ready replicas for digest-pinned bindings. Unknown or incomplete evidence is never treated as success or as write permission.
-func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.Object) (readiness.Object, error) {
+func (k *Kubernetes) DeploymentReadiness(verify func(context.Context, int64, string, string, string) string) readiness.Probe {
+	return func(ctx context.Context, cfg, v readiness.Object) (readiness.Object, error) {
+		return k.deploymentReadiness(ctx, cfg, v, verify)
+	}
+}
+func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.Object, verify func(context.Context, int64, string, string, string) string) (readiness.Object, error) {
 	ref, _ := cfg["target_ref"].(map[string]any)
 	ns, _ := ref["namespace"].(string)
 	name, _ := ref["name"].(string)
@@ -70,7 +75,7 @@ func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.O
 	digests, _ := v["target_digests"].(map[string]any)
 	at, _ := v["submitted_at"].(json.Number)
 	submitted, te := at.Float64()
-	if e != nil || te != nil || gen <= 0 || uid == "" || target["kind"] != "kubernetes_workload" || len(images) == 0 || len(digests) == 0 || sub["template_fingerprint"] != nil {
+	if e != nil || te != nil || gen <= 0 || uid == "" || target["kind"] != "kubernetes_workload" || len(images) == 0 || sub["template_fingerprint"] != nil {
 		return result("unknown", "Submitted workload evidence unavailable"), nil
 	}
 	base, _ := v["baseline"].(map[string]any)
@@ -121,13 +126,13 @@ func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.O
 			return result("superseded", "Submitted image no longer present"), nil
 		}
 		if _, ok := digests[s]; !ok {
-			return result("unknown", "Submitted image digest unavailable"), nil
+			return result("unknown", readiness.ImageUnverified), nil
 		}
 	}
 	for service, d := range digests {
 		digest, ok := d.(string)
-		if !ok || !pinnedDigest.MatchString(digest) || !strings.HasSuffix(expected[service], "@"+digest) {
-			return result("unknown", "Pinned runtime image proof unavailable"), nil
+		if !ok || !pinnedDigest.MatchString(digest) || expected[service] == "" || strings.Contains(expected[service], "@") && !strings.HasSuffix(expected[service], "@"+digest) {
+			return result("unknown", readiness.ImageUnverified), nil
 		}
 	}
 	n := 1
@@ -194,6 +199,19 @@ func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.O
 	if pods.Items == nil || len(pods.Items) > 100 || pods.Metadata.Continue != "" {
 		return result("unknown", "Pod list incomplete"), nil
 	}
+	bound := map[string]int64{}
+	bindings, _ := cfg["service_bindings"].([]any)
+	for _, raw := range bindings {
+		b, _ := raw.(map[string]any)
+		service, _ := b["service"].(string)
+		num, _ := b["tracker_source_id"].(json.Number)
+		id, _ := num.Int64()
+		if _, dup := bound[service]; dup {
+			id = 0
+		}
+		bound[service] = id
+	}
+	checked := map[[3]string]string{}
 	proof := map[string]map[string]int{}
 	for _, pod := range pods.Items {
 		m := pod.Metadata
@@ -214,9 +232,27 @@ func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.O
 				return result("pending", "Container not ready"), nil
 			}
 			if d, ok := digests[c.Name].(string); ok {
-				imageID := strings.TrimPrefix(c.ImageID, "docker-pullable://")
-				if imageID != d && imageID != expected[c.Name] {
-					return result("unknown", "Running image digest unverified"), nil
+				_, actual, ok := strings.Cut(strings.TrimPrefix(c.ImageID, "docker-pullable://"), "@")
+				if !ok || !pinnedDigest.MatchString(actual) {
+					return result("unknown", readiness.ImageUnverified), nil
+				}
+				if actual != d {
+					key := [3]string{c.Name, d, actual}
+					verdict, found := checked[key]
+					if !found && verify != nil && bound[c.Name] > 0 {
+						verdict = verify(ctx, bound[c.Name], expected[c.Name], d, actual)
+						checked[key] = verdict
+					}
+					switch verdict {
+					case "confirmed":
+					case "mismatch":
+						if strings.Contains(expected[c.Name], "@") {
+							return result("superseded", "image_digest_mismatch"), nil
+						}
+						return result("unhealthy", "image_digest_mismatch"), nil
+					default:
+						return result("unknown", readiness.ImageUnverified), nil
+					}
 				}
 			}
 			restarts[c.Name] = *c.RestartCount

@@ -13,6 +13,8 @@ import (
 
 type Object = map[string]any
 
+const ImageUnverified = "image_digest_unverified"
+
 var ErrObservation = errors.New("invalid_readiness_observation")
 
 type Probe func(context.Context, Object, Object) (Object, error)
@@ -79,6 +81,9 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 		}
 		if failed {
 			result = Object{"outcome": "unknown", "services": []any{}, "message": "Runtime observation unavailable"}
+			if kube && e == nil && r["outcome"] == "unknown" && r["message"] == ImageUnverified {
+				result["message"] = ImageUnverified
+			}
 		} else {
 			result = maps.Clone(r)
 		}
@@ -94,7 +99,9 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 		if result["outcome"] != "unknown" {
 			result["outcome"] = "timeout"
 		}
-		result["message"] = "Readiness deadline exceeded"
+		if !kube || result["outcome"] != "unknown" || result["message"] != ImageUnverified {
+			result["message"] = "Readiness deadline exceeded"
+		}
 	}
 	at = now()
 	if update, ok := result["verification_update"].(Object); ok {

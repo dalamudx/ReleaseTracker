@@ -36,15 +36,16 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	}
 	src, dst := os.Getenv("RT_K3S_OLD"), os.Getenv("RT_K3S_NEW")
 	valid := regexp.MustCompile(`^docker\.io/library/nginx@sha256:[0-9a-f]{64}$`)
-	if !valid.MatchString(src) || !valid.MatchString(dst) || src == dst {
+	if !valid.MatchString(src) || dst != "docker.io/library/nginx:1.28" || !valid.MatchString(os.Getenv("RT_K3S_NEW_INDEX")) {
 		t.Fatal("invalid fixture coordinates")
 	}
 	tag := "1.28"
+	digest := strings.Split(os.Getenv("RT_K3S_NEW_INDEX"), "@")[1]
 	if phase == "restore" {
 		src, dst = dst, src
 		tag = "1.27"
+		digest = strings.Split(dst, "@")[1]
 	}
-	digest := strings.Split(dst, "@")[1]
 	q, dbDir := newTestQueue(t)
 	ctx := t.Context()
 	access, e := os.ReadFile(filepath.Join(dir, "access.json"))
@@ -61,17 +62,18 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
 	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: "Deployment"}
 	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": "Deployment", "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx"}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(refJSON))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',10,'stable','2026-01-01','2026-01-01')`)
 	wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
 		body := ""
 		h := http.Header{}
 		switch r.Method + " " + r.URL.Path {
-		case "GET /v2/":
-		case "GET /v2/nginx/tags/list":
+		case "GET /token":
+			body = `{"token":"fixture-token"}`
+		case "GET /v2/library/nginx/tags/list":
 			body = `{"tags":["` + tag + `"]}`
-		case "HEAD /v2/nginx/manifests/" + tag:
+		case "HEAD /v2/library/nginx/manifests/" + tag:
 			h.Set("Docker-Content-Digest", digest)
 		default:
 			return nil, errors.New("unexpected fixture registry query")
@@ -201,10 +203,12 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer observer.Close()
+	checkMembershipOutage(t, q, dbDir, dir, tag, dst, cid)
+	probe := observer.DeploymentReadiness(source.ManifestMembership(q.DiscoverySource, nil))
 	deadline := time.Now().Add(200 * time.Second)
 	settled := false
 	for time.Now().Before(deadline) {
-		_, e = q.ObserveReadiness(ctx, observer.DeploymentReadiness)
+		_, e = q.ObserveReadiness(ctx, probe)
 		if e != nil {
 			t.Fatal("observe", e)
 		}
