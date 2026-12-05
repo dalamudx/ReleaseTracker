@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
     FormControl,
+    FormDescription,
     FormField,
     FormItem,
     FormLabel,
@@ -595,6 +596,17 @@ export function ExecutorSheetBindingSection({
                     ) : null}
                 </div>
 
+                {selectedTargetRef.mode === "kubernetes_workload" && (
+                    <FormField control={form.control} name="allow_never_pull_override" render={({ field }) => (
+                        <FormItem className="flex items-center justify-between gap-4">
+                            <div className="space-y-1">
+                                <FormLabel>{t("executors.binding.allowNeverPullOverride")}</FormLabel>
+                                <FormDescription>{t("executors.binding.allowNeverPullOverrideHint")}</FormDescription>
+                            </div>
+                            <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} /></FormControl>
+                        </FormItem>
+                    )} />
+                )}
                 {!hasSelectedTarget ? (
                     <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 p-3 text-sm text-warning">
                         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />

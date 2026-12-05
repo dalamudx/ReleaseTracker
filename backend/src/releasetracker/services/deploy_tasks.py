@@ -100,8 +100,10 @@ class DeployTasks:
             "credential_id": connection.credential_id,
         }
         runtime_identity = f"{connection.type}:{fingerprint(runtime_public)}"
-        target_identity = fingerprint({"mode": mode, "target": target_ref})
-        configuration: dict = {"mode": mode, "target": target_ref}
+        # A binding policy changes plan authorization, not ownership of the workload.
+        physical_target = {k: v for k, v in target_ref.items() if k != "allow_never_pull_override"}
+        target_identity = fingerprint({"mode": mode, "target": physical_target})
+        configuration: dict = {"mode": mode, "target": physical_target}
         configuration_hashes = {}
         recovery = {
             "container": "container_config",

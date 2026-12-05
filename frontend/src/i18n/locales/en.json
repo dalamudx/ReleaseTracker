@@ -829,6 +829,8 @@
       "serviceBindingLabel": "Service binding {{index}}",
       "serviceBindingGroup": "Service binding",
       "serviceBindingGroupHint": "Bind multiple services in one compact table.",
+      "allowNeverPullOverride": "Allow changing Never to Always",
+      "allowNeverPullOverrideHint": "When the same image tag points to a new digest, allow this executor to change the container’s pull policy in the workload template. If off, the update is blocked when it would override Never.",
       "currentBinding": "Current binding"
     },
     "review": {

@@ -60,6 +60,22 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 			t.Fatal(s.ID, e)
 		}
 	}
+	for _, item := range []struct {
+		raw              string
+		changed, invalid bool
+	}{{"true", true, false}, {"false", false, false}, {`"true"`, false, true}} {
+		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.allow_never_pull_override',json(?)) WHERE id=?`, item.raw, cases[0].ID)
+		e = q.transaction(ctx, func(tx *sql.Tx) error {
+			s, e := storedDeploymentSnapshot(ctx, tx, cases[0].ID)
+			if e == nil && (s.Identity != cases[0].Identity) != item.changed {
+				t.Fatal("binding policy identity mismatch")
+			}
+			return e
+		})
+		if (e != nil) != item.invalid {
+			t.Fatal("binding flag validation", e)
+		}
+	}
 	execQueue(t, q, `UPDATE runtime_connections SET config='{"in_cluster":true,"namespaces":["elsewhere"]}' WHERE type='kubernetes'`)
 	if e = q.transaction(ctx, func(tx *sql.Tx) error { _, e := storedDeploymentSnapshot(ctx, tx, cases[0].ID); return e }); e != errSnapshotUnsupported {
 		t.Fatal("unauthorized namespace", e)

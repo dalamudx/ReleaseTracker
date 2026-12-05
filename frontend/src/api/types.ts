@@ -630,6 +630,7 @@ export interface ContainerExecutorTargetRef extends ExecutorTargetRefBase {
 
 export interface KubernetesExecutorTargetRef extends ExecutorTargetRefBase {
     mode?: 'kubernetes_workload'
+    allow_never_pull_override?: boolean
     namespace?: string
     kind?: string
     name?: string

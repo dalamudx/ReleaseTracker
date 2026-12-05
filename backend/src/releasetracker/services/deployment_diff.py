@@ -10,6 +10,7 @@ import json
 from ..executor_trigger import _binding_contexts
 from ..executor_scheduler_target_resolution import QUEUED_TARGETS
 from .deployment_plan import MANAGED_MARKERS
+from .workload_pull_policy import check_pull_override
 from .recovery_diff import _identity, _normalize, capture_current, changed_lines, project
 
 INSPECTED_UPDATE_STATE = ContextVar("inspected_update_state", default=None)
@@ -373,17 +374,16 @@ async def native_review(
             else desired["images"]
         )
         for service, image in targets.items():
+            refresh = image == images[service] and "@" not in image and any(
+                p.get("service") == service and p.get("same_artifact") is False for p in proofs
+            )
+            if refresh:
+                check_pull_override(executor.target_ref, snapshot["workload"], service)
+                if "spec" not in desired:
+                    raise ValueError("Kubernetes workload spec is required to review a pull policy change")
             if "spec" in desired:
                 containers[service]["image"] = image
-                if (
-                    image == images[service]
-                    and "@" not in image
-                    and any(
-                        p.get("service") == service and p.get("same_artifact") is False
-                        for p in proofs
-                    )
-                ):
-                    # A recreated Pod must resolve a republished tag instead of reusing the node cache.
+                if refresh:
                     containers[service]["imagePullPolicy"] = "Always"
             else:
                 containers[service] = image

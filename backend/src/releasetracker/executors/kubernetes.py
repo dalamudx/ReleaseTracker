@@ -348,6 +348,17 @@ class KubernetesRuntimeAdapter(BaseRuntimeAdapter):
         from ..services.deployment_diff import verify_update_state
 
         live = await verify_update_state(self, target_ref)
+        forced = [c["name"] for c in containers_patch if "imagePullPolicy" in c]
+        if forced:
+            from ..services.workload_pull_policy import check_pull_override
+
+            if live is None:
+                live = {"workload": self._get_workload(kind, name, namespace)}
+                live_images = {c["name"]: c["image"] for c in self._workload_containers(live["workload"])}
+                if any(live_images.get(s) != current_images[s] for s in forced):
+                    raise ValueError("deployment_configuration_changed")
+            for service in forced:
+                check_pull_override(target_ref, live["workload"], service)
         if live is not None:
             metadata = live["workload"].get("metadata") or {}
             resource_version = metadata.get("resourceVersion") or metadata.get("resource_version")

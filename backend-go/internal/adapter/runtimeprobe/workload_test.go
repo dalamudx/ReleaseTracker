@@ -49,9 +49,16 @@ func TestReleasedWorkloadPlan(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer k.Close()
-			w, e := k.Workload(t.Context(), WorkloadRef{"allowed", obj.Kind, "fixture"})
+			w, e := k.Workload(t.Context(), WorkloadRef{Namespace: "allowed", Kind: obj.Kind, Name: "fixture", AllowNeverPullOverride: c.Label == "never-pull"})
 			var payload map[string]any
 			if e == nil {
+				if c.Label == "never-pull" {
+					closed := w
+					closed.Ref.AllowNeverPullOverride = false
+					if patch, err := closed.ImagePatch(map[string]WorkloadImage{c.Service: {Image: c.Image, RefreshSameTag: true}}, c.Markers); err != ErrNeverPullOverride || patch != nil {
+						t.Fatal("disabled binding permitted a Never override", err)
+					}
+				}
 				payload, e = w.ImagePatch(map[string]WorkloadImage{c.Service: {Image: c.Image, RefreshSameTag: !c.Same}}, c.Markers)
 			}
 			if (e != nil) != c.Issue {
@@ -73,7 +80,7 @@ func TestWorkloadDoesNotInventRefresh(t *testing.T) {
 }
 func TestWorkloadNamespaceFence(t *testing.T) {
 	k := &Kubernetes{namespaces: []string{"one"}}
-	for _, ref := range []WorkloadRef{{"two", "Deployment", "app"}, {"one", "Pod", "app"}, {"one", "StatefulSet", ""}, {"one", "Deployment", "app/child"}} {
+	for _, ref := range []WorkloadRef{{Namespace: "two", Kind: "Deployment", Name: "app"}, {Namespace: "one", Kind: "Pod", Name: "app"}, {Namespace: "one", Kind: "StatefulSet"}, {Namespace: "one", Kind: "Deployment", Name: "app/child"}} {
 		if _, e := k.workloadPath(ref); e == nil {
 			t.Fatal(ref)
 		}

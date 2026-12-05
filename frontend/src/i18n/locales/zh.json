@@ -829,6 +829,8 @@
       "serviceBindingLabel": "服务绑定 {{index}}",
       "serviceBindingGroup": "服务绑定",
       "serviceBindingGroupHint": "在一个绑定区域内为多个服务分别选择追踪器和发布渠道。",
+      "allowNeverPullOverride": "允许将镜像拉取策略从 Never 改为 Always",
+      "allowNeverPullOverrideHint": "同一标签指向新摘要时，允许此执行器修改工作负载模板中容器的拉取策略。关闭时，需要覆盖 Never 的更新不会执行。",
       "currentBinding": "当前绑定关系"
     },
     "review": {

@@ -126,6 +126,13 @@ async def test_same_tag_kubernetes_plan_includes_pull_policy_and_converges(stora
         "collect_version_evidence",
         AsyncMock(side_effect=lambda *a: (dict(proof),)),
     )
+    container = snapshot["workload"]["api_spec"]["template"]["spec"]["containers"][0]
+    container["imagePullPolicy"] = "Never"
+    with pytest.raises(ValueError, match="Never to Always"):
+        await deployment_diff.native_review(
+            storage, None, executor, adapter, {}, version_evidence=[]
+        )
+    executor.target_ref["allow_never_pull_override"] = True
     before = {}
     _, diff = await deployment_diff.native_review(
         storage, None, executor, adapter, {}, version_evidence=[], configuration_hashes=before
@@ -134,9 +141,9 @@ async def test_same_tag_kubernetes_plan_includes_pull_policy_and_converges(stora
         row["path"].endswith("/imagePullPolicy") and row["value"] == '"Always"'
         for row in diff["lines"]
     )
-    snapshot["workload"]["api_spec"]["template"]["spec"]["containers"][0][
-        "imagePullPolicy"
-    ] = "Always"
+    snapshot["workload"]["api_spec"]["template"]["spec"]["containers"][0]["imagePullPolicy"] = (
+        "Always"
+    )
     snapshot["workload"]["api_spec"]["template"]["metadata"] = {
         "annotations": managed_markers("i", "t", 1)
     }
@@ -149,7 +156,11 @@ async def test_same_tag_kubernetes_plan_includes_pull_policy_and_converges(stora
 
 
 @pytest.mark.asyncio
-async def test_same_tag_kubernetes_write_matches_reviewed_pull_policy():
+@pytest.mark.parametrize(
+    "policy,allow,blocked",
+    [("Never", False, True), ("Never", True, False), ("IfNotPresent", False, False)],
+)
+async def test_same_tag_kubernetes_write_matches_reviewed_pull_policy(policy, allow, blocked):
     from test_executor_adapters import FakeAppsApi, FakeContainerSpec, FakeWorkload
     from releasetracker.config import RuntimeConnectionConfig
     from releasetracker.executors.kubernetes import KubernetesRuntimeAdapter
@@ -158,6 +169,9 @@ async def test_same_tag_kubernetes_write_matches_reviewed_pull_policy():
     from releasetracker.services.deployment_diff import EXPECTED_UPDATE_STATE
 
     workload = FakeWorkload("app", [FakeContainerSpec("app", "app:stable")])
+    workload.spec.template.spec.containers[0].image_pull_policy = policy
+    workload.metadata.uid = "fixture-uid"
+    workload.metadata.resource_version = "42"
     api = FakeAppsApi([workload], [], [])
     adapter = KubernetesRuntimeAdapter(
         RuntimeConnectionConfig(
@@ -172,15 +186,20 @@ async def test_same_tag_kubernetes_write_matches_reviewed_pull_policy():
     markers = MANAGED_MARKERS.set(managed_markers("i", "t", 42))
     expected = EXPECTED_UPDATE_STATE.set(None)
     try:
-        await adapter.update_workload_services(
-            {
-                "mode": "kubernetes_workload",
-                "namespace": "apps",
-                "kind": "Deployment",
-                "name": "app",
-            },
-            {"app": "app:stable"},
-        )
+        ref = {
+            "mode": "kubernetes_workload",
+            "namespace": "apps",
+            "kind": "Deployment",
+            "name": "app",
+        }
+        if allow:
+            ref["allow_never_pull_override"] = True
+        if blocked:
+            with pytest.raises(ValueError, match="Never to Always"):
+                await adapter.update_workload_services(ref, {"app": "app:stable"})
+            assert not api.patch_calls
+            return
+        await adapter.update_workload_services(ref, {"app": "app:stable"})
     finally:
         FORCE_IMAGE_UPDATES.reset(forced)
         MANAGED_MARKERS.reset(markers)

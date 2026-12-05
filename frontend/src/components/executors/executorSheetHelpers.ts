@@ -35,6 +35,7 @@ export interface ExecutorFormValues {
     auto_update_policy?: ExecutorConfig["auto_update_policy"]
     image_selection_mode: ImageSelectionMode
     image_reference_mode: ImageReferenceMode
+    allow_never_pull_override: boolean
     description: string
     maintenance_timezone: string
     maintenance_days: string[]
@@ -973,6 +974,7 @@ export function createDefaultExecutorValues(defaultRuntimeConnection?: RuntimeCo
         auto_update_policy: "all",
         image_selection_mode: "replace_tag_on_current_image",
         image_reference_mode: "digest",
+        allow_never_pull_override: false,
         description: "",
         maintenance_timezone: "UTC",
         maintenance_days: [],
@@ -1022,6 +1024,7 @@ export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormVal
         auto_update_policy: config.auto_update_policy ?? "all",
         image_selection_mode: config.image_selection_mode ?? "replace_tag_on_current_image",
         image_reference_mode: config.image_reference_mode ?? "digest",
+        allow_never_pull_override: config.target_ref?.mode === "kubernetes_workload" && config.target_ref.allow_never_pull_override === true,
         description: config.description ?? "",
         maintenance_timezone: config.maintenance_window?.timezone ?? "UTC",
         maintenance_days: (config.maintenance_window?.days_of_week ?? []).map((day) => String(day)),
@@ -1420,6 +1423,15 @@ export function buildExecutorPayload({
     serviceBindings = [],
     existingHealthCheck = null,
 }: BuildExecutorPayloadParams): ExecutorConfig {
+    const targetRef = { ...selectedTargetRef }
+    delete targetRef.allow_never_pull_override
+    if (targetRef.mode === "kubernetes_workload" && values.allow_never_pull_override) {
+        targetRef.allow_never_pull_override = true
+    }
+    if (targetRef.mode === "ssh_compose") {
+        delete targetRef.services
+        delete targetRef.service_count
+    }
     const resolvedComposeBindings = usesGroupedServiceBindings(selectedTargetRef)
         ? buildExecutorServiceBindingsPayload(serviceBindings, trackers)
         : []
@@ -1438,9 +1450,7 @@ export function buildExecutorPayload({
         auto_update_policy: values.auto_update_policy ?? "all",
         image_selection_mode: values.image_selection_mode,
         image_reference_mode: values.image_reference_mode,
-        target_ref: selectedTargetRef.mode === "ssh_compose"
-            ? Object.fromEntries(Object.entries(selectedTargetRef).filter(([key]) => key !== "services" && key !== "service_count")) as ExecutorTargetRef
-            : selectedTargetRef,
+        target_ref: targetRef,
         service_bindings: resolvedComposeBindings,
         maintenance_window: values.update_mode === "maintenance_window"
             ? {

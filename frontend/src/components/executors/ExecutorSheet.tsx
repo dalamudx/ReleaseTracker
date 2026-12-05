@@ -369,7 +369,9 @@ export function ExecutorSheet({
                     ...buildExecutorFormValues(config),
                     maintenance_timezone: systemTimezone,
                 })
-                setSelectedTargetRef(config.target_ref ?? EMPTY_TARGET_REF)
+                const target = { ...config.target_ref }
+                delete target.allow_never_pull_override // Binding policy is not part of a discovery item.
+                setSelectedTargetRef(target)
                 setCurrentServiceImages(config.current_images ?? null)
                 const currentImage = typeof config.current_image === "string" && config.current_image.trim().length > 0
                     ? config.current_image.trim()
@@ -508,6 +510,7 @@ export function ExecutorSheet({
                 return
             }
 
+            form.setValue("allow_never_pull_override", false)
             setSelectedTargetRef(EMPTY_TARGET_REF)
             setSelectedSingleContainerImage(null)
             setCurrentServiceImages(null)
@@ -527,6 +530,7 @@ export function ExecutorSheet({
             return
         }
 
+        form.setValue("allow_never_pull_override", false)
         form.setValue("runtime_connection_id", value, { shouldDirty: true })
         const connection = enabledRuntimeConnections.find((item) => String(item.id) === value)
         if (
@@ -561,6 +565,14 @@ export function ExecutorSheet({
             form.setValue("tracker_name", "", { shouldDirty: true })
             form.setValue("tracker_source_id", "", { shouldDirty: true })
             form.setValue("channel_name", "", { shouldDirty: true })
+        }
+        if (
+            nextTargetRef.mode !== selectedTargetRef.mode
+            || nextTargetRef.namespace !== selectedTargetRef.namespace
+            || nextTargetRef.kind !== selectedTargetRef.kind
+            || nextTargetRef.name !== selectedTargetRef.name
+        ) {
+            form.setValue("allow_never_pull_override", false)
         }
         setSelectedTargetRef(nextTargetRef)
         setCurrentServiceImages(null)

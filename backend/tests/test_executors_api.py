@@ -904,6 +904,19 @@ async def test_executor_create_accepts_kubernetes_workload_target_ref_with_servi
         {"service": "sidecar", "tracker_source_id": sidecar_source_id, "channel_name": "stable"},
     ]
 
+    url = f"/api/executors/{response.json()['id']}"
+    ref = detail.json()["target_ref"]
+    for value in (True, "true", False):
+        updated = authed_client.put(url, json={"target_ref": ref | {"allow_never_pull_override": value}})
+        if value == "true":
+            assert updated.status_code in {400, 422}
+            assert authed_client.get(url + "/config").json()["target_ref"]["allow_never_pull_override"] is True
+        else:
+            assert updated.status_code == 200, updated.text
+            stored = authed_client.get(url + "/config").json()
+            assert stored["target_ref"].get("allow_never_pull_override", False) is value
+            assert stored["service_bindings"] == detail.json()["service_bindings"]
+
 
 @pytest.mark.asyncio
 async def test_executor_create_rejects_missing_or_deleted_portainer_stack_target_ref(

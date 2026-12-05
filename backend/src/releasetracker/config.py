@@ -371,6 +371,9 @@ class DockerComposeExecutorTargetRef(BaseModel):
 
 
 class KubernetesWorkloadExecutorTargetRef(BaseModel):
+    allow_never_pull_override: bool = Field(
+        default=False, strict=True, exclude_if=lambda value: not value
+    )
     mode: Literal["kubernetes_workload"] = "kubernetes_workload"
     namespace: str
     kind: Literal["Deployment", "StatefulSet", "DaemonSet"]

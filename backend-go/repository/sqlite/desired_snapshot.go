@@ -118,7 +118,16 @@ func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploy
 		if kind != "kubernetes" || !slices.Contains([]string{"Deployment", "StatefulSet", "DaemonSet"}, str(ref["kind"])) || strings.TrimSpace(str(ref["namespace"])) == "" || strings.TrimSpace(str(ref["name"])) == "" {
 			return s, errSnapshotUnsupported
 		}
-		allowed = "mode namespace kind name services service_count"
+		allowed = "mode namespace kind name services service_count allow_never_pull_override"
+		if raw, exists := ref["allow_never_pull_override"]; exists {
+			v, ok := raw.(bool)
+			if !ok {
+				return s, errSnapshotUnsupported
+			}
+			if !v {
+				delete(ref, "allow_never_pull_override")
+			}
+		}
 		ref["namespace"] = strings.TrimSpace(str(ref["namespace"]))
 		ref["name"] = strings.TrimSpace(str(ref["name"]))
 		items, ok := ref["services"].([]any)

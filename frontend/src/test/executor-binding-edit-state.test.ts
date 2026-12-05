@@ -116,6 +116,7 @@ function createValues(overrides: Partial<ExecutorFormValues>): ExecutorFormValue
         update_mode: overrides.update_mode ?? "manual",
         image_selection_mode: overrides.image_selection_mode ?? "replace_tag_on_current_image",
         image_reference_mode: overrides.image_reference_mode ?? "digest",
+        allow_never_pull_override: overrides.allow_never_pull_override ?? false,
         description: overrides.description ?? "",
         maintenance_timezone: overrides.maintenance_timezone ?? "UTC",
         maintenance_days: overrides.maintenance_days ?? [],

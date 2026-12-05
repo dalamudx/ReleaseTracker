@@ -196,7 +196,7 @@ describe("ExecutorSheet edit bindings", () => {
     expect(analyzeSSHComposeMock).toHaveBeenCalledTimes(1)
   })
 
-  it("shows existing Kubernetes workload target and service binding when editing", async () => {
+  it.each([false, true])("edits the Kubernetes pull policy binding (initially %s)", async (enabled) => {
     getExecutorConfigMock.mockResolvedValue(createExecutorConfig({
       id: 12,
       name: "sample_canary",
@@ -207,6 +207,7 @@ describe("ExecutorSheet edit bindings", () => {
       target_ref: {
         mode: "kubernetes_workload",
         namespace: "infra",
+        ...(enabled ? { allow_never_pull_override: true } : {}),
         kind: "Deployment",
         name: "sample_canary",
         services: [{ service: "sample_canary-lkdsjfh", image: "registry.example.test/example/sample-canary:0.7.0-rc21" }],
@@ -249,6 +250,19 @@ describe("ExecutorSheet edit bindings", () => {
     expect(await screen.findByDisplayValue("sample_canary")).toBeInTheDocument()
     expect(screen.queryByText("executors.binding.currentBinding")).not.toBeInTheDocument()
     expect(screen.queryByText("sample_canary-lkdsjfh / sample_canary / stable")).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", {name:"executors.actions.continue"}))
+    const control = await screen.findByRole("switch", {name:"executors.binding.allowNeverPullOverride"})
+    expect(control).toHaveAttribute("aria-checked", String(enabled))
+    fireEvent.click(control)
+    fireEvent.click(screen.getByRole("button", {name:"executors.actions.continue"}))
+    await screen.findByText("executors.sections.policy")
+    fireEvent.click(screen.getByRole("button", {name:"executors.actions.continue"}))
+    await screen.findByRole("button", { name: "common.save" })
+    fireEvent.click(screen.getByRole("button", {name:"common.save"}))
+    await waitFor(() => expect(updateExecutorMock).toHaveBeenCalled())
+    const saved = updateExecutorMock.mock.calls[0]?.[1]?.target_ref
+    expect(saved?.mode).toBe("kubernetes_workload")
+    expect(saved?.allow_never_pull_override).toBe(enabled ? undefined : true)
     expect(screen.queryByText("executors.discovery.noTargetSelected")).not.toBeInTheDocument()
   })
 
@@ -271,6 +285,7 @@ describe("ExecutorSheet edit bindings", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "executors.actions.continue" }))
     await waitFor(() => expect(screen.getByText("executors.sections.binding")).toBeInTheDocument())
+    expect(screen.queryByRole("switch", {name:"executors.binding.allowNeverPullOverride"})).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "executors.actions.continue" }))
     await waitFor(() => expect(screen.getByText("executors.sections.policy")).toBeInTheDocument())

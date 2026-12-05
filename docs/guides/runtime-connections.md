@@ -38,6 +38,8 @@ title: 凭证与运行时连接
 
 集群外选择 Kubernetes 凭证；集群内可启用 **In-Cluster**，使用 Pod 的 ServiceAccount。按需限定命名空间，只授予目标发现和更新所需的最小权限。Helm Release 使用 Kubernetes 连接，不是单独的连接类型。
 
+在 Kubernetes **工作负载执行器 → 绑定** 中可开启「允许将镜像拉取策略从 Never 改为 Always」。新建和已有绑定默认关闭。同一标签发布新摘要且容器显式配置 `Never` 时，关闭会阻止这次更新；开启则允许正常审批流程在更新时修改 Pod 模板。关闭开关不会把此前改为 `Always` 的模板恢复成 `Never`。
+
 ## Portainer {#portainer}
 
 填写实例地址（优先 HTTPS），选择 Portainer 凭证，并通过 Endpoint 发现选择目标环境。目标是 standalone Stack，不是 Portainer 下的任意容器。

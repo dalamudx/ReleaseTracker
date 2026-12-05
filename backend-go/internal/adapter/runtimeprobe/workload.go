@@ -11,9 +11,13 @@ import (
 
 var ErrNamespace = errors.New("namespace_not_configured")
 var ErrWorkload = errors.New("invalid_workload_identity")
+var ErrNeverPullOverride = errors.New("refreshing this tag requires enabling the Never-to-Always override in the executor binding")
 var label = regexp.MustCompile(`^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$`)
 
-type WorkloadRef struct{ Namespace, Kind, Name string }
+type WorkloadRef struct {
+	Namespace, Kind, Name  string
+	AllowNeverPullOverride bool `json:"allow_never_pull_override,omitempty"`
+}
 
 func (k *Kubernetes) workloadPath(ref WorkloadRef) (string, error) {
 	if !slices.Contains(k.namespaces, ref.Namespace) || len(ref.Namespace) > 63 || !label.MatchString(ref.Namespace) {
@@ -98,16 +102,16 @@ func (w Workload) ImagePatch(targets map[string]WorkloadImage, markers map[strin
 	if w.UID == "" || w.ResourceVersion == "" {
 		return nil, ErrWorkload
 	}
-	current := map[string]string{}
+	current := map[string]ContainerImage{}
 	for _, c := range w.Containers {
-		current[c.Name] = c.Image
+		current[c.Name] = c
 	}
 	names := make([]string, 0, len(targets))
 	for s, t := range targets {
-		if current[s] == "" || strings.TrimSpace(t.Image) == "" {
+		if current[s].Image == "" || strings.TrimSpace(t.Image) == "" {
 			return nil, ErrWorkload
 		}
-		if t.Image != current[s] || t.RefreshSameTag {
+		if t.Image != current[s].Image || t.RefreshSameTag {
 			names = append(names, s)
 		}
 	}
@@ -119,7 +123,10 @@ func (w Workload) ImagePatch(targets map[string]WorkloadImage, markers map[strin
 	for _, s := range names {
 		v := targets[s]
 		c := map[string]string{"name": s, "image": v.Image}
-		if v.Image == current[s] && !strings.Contains(v.Image, "@") && v.RefreshSameTag {
+		if v.Image == current[s].Image && !strings.Contains(v.Image, "@") && v.RefreshSameTag {
+			if current[s].ImagePullPolicy == "Never" && !w.Ref.AllowNeverPullOverride {
+				return nil, ErrNeverPullOverride
+			}
 			c["imagePullPolicy"] = "Always"
 		}
 		changes = append(changes, c)

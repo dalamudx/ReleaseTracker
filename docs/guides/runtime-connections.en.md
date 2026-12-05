@@ -38,6 +38,8 @@ Credentialed GitLab, Gitea, Helm and custom changelog requests require HTTPS and
 
 Outside the cluster select a Kubernetes credential; inside a cluster **In-Cluster** uses the Pod's ServiceAccount. Restrict namespaces and grant only the permissions needed for discovery and updates. Helm releases use a Kubernetes connection, not a separate connection type.
 
+Under the Kubernetes workload executor’s **Binding** step, **Allow changing Never to Always** defaults to off for both new and existing bindings. If a tag is republished with a new digest and the container explicitly uses `Never`, the update is blocked unless the switch is on. Enabling it permits the change to the Pod template under normal deployment approval. Turning it off does not revert a previous template change.
+
 ## Portainer {#portainer}
 
 Enter the instance address (prefer HTTPS), select a Portainer credential, and discover the target Endpoint. Targets are standalone stacks, not arbitrary containers managed by Portainer.
