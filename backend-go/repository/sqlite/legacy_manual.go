@@ -43,6 +43,10 @@ func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields) error {
 		if err != nil {
 			return err
 		}
+		// Matching source coordinates alone cannot authorize a different service using the same image.
+		if policy := servicePolicy(bindings); len(policy) > 0 && !sameBindingJSON(p["policy_bindings"], policy) {
+			return errNoManualTarget
+		}
 		ready := false
 		for _, b := range bindings {
 			if b.target == nil {

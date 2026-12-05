@@ -268,12 +268,7 @@ func automaticTargets(ctx context.Context, tx *sql.Tx, executor int64, expected 
 			out.backfill = true
 		}
 	}
-	policyBindings := []fields{}
-	for _, b := range bindings {
-		if b.service.Valid {
-			policyBindings = append(policyBindings, fields{"service": b.service.String, "tracker_source_id": b.source, "channel_name": b.channel})
-		}
-	}
+	policyBindings := servicePolicy(bindings)
 	queueTargets := make([]fields, len(targets))
 	for i, t := range targets {
 		queueTargets[i] = queueBindingTarget(t)

@@ -120,6 +120,16 @@ func (b executorBinding) selectedTarget(p fields) (fields, error) {
 	}, nil
 }
 
+func servicePolicy(bindings []executorBinding) []fields {
+	out := []fields{}
+	for _, b := range bindings {
+		if b.service.Valid {
+			out = append(out, fields{"service": b.service.String, "tracker_source_id": b.source, "channel_name": b.channel})
+		}
+	}
+	return out
+}
+
 // This is the released vector of resolvable coordinates, not authorization to enqueue it.
 func bindingVector(bindings []executorBinding) ([]fields, string, error) {
 	var targets []fields

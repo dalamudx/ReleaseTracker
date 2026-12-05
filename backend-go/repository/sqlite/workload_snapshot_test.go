@@ -18,6 +18,27 @@ func replayReleasedStackTask(t *testing.T, q *Queue, id, executor int64) {
 		t.Fatal(e)
 	}
 	req.Payload = json.RawMessage(raw)
+	// Source, channel, digest and executor are identical. Only the frozen service differs.
+	if e := q.transaction(t.Context(), func(tx *sql.Tx) error {
+		p, e := materialJSON(&raw)
+		if e != nil {
+			return e
+		}
+		policy := p["policy_bindings"].([]any)
+		if len(policy) != 2 {
+			t.Fatal("fixture must have two bindings")
+		}
+		first := policy[0].(fields)
+		if _, e = tx.ExecContext(t.Context(), `UPDATE executor_service_bindings SET service='unbound-peer' WHERE executor_id=? AND service=?`, executor, first["service"]); e != nil {
+			return e
+		}
+		if e = verifyLegacyManual(t.Context(), tx, p); e != errNoManualTarget {
+			t.Fatal("renamed service admitted under old task", e)
+		}
+		return errPayloadChanged
+	}); e != errPayloadChanged {
+		t.Fatal("fixture rollback", e)
+	}
 	if got, e := q.Enqueue(t.Context(), req, time.Now()); e != nil || got != id {
 		t.Fatal("released Portainer task not reused", got, e)
 	}
