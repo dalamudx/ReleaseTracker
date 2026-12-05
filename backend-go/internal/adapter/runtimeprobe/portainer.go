@@ -35,6 +35,8 @@ type Portainer struct {
 	retries int
 }
 
+func (*Portainer) String() string     { return "Portainer runtime client (private configuration omitted)" }
+func (p *Portainer) GoString() string { return p.String() }
 func NewPortainer(m domain.Material) (*Portainer, error) {
 	c, e := newPortainer(m, nil)
 	if e != nil {
@@ -199,6 +201,9 @@ func portainerID(v any) int64 {
 	if s == nil || strings.Trim(*s, "0123456789") != "" {
 		return 0
 	}
-	i, _ := strconv.ParseInt(*s, 10, 64)
+	i, err := strconv.ParseInt(*s, 10, 64)
+	if err != nil {
+		return 0
+	}
 	return i
 }
