@@ -1,0 +1,95 @@
+"""Two ephemeral loopback SSH servers: no shell, no existing user, no filesystem or agent forwarding. The proxy may route only to the one fixture target."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+import tempfile
+import asyncssh
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class Server(asyncssh.SSHServer):
+    def __init__(self, password, public, target=0):
+        self.password = password
+        self.public = public
+        self.target = target
+
+    def begin_auth(self, username):
+        return True
+
+    def password_auth_supported(self):
+        return True
+
+    def public_key_auth_supported(self):
+        return True
+
+    def validate_password(self, username, password):
+        return username == "fixture" and password == self.password
+
+    def validate_public_key(self, username, key):
+        return username == "fixture" and key == self.public
+
+    def connection_requested(self, dest_host, dest_port, orig_host, orig_port):
+        return (
+            self.target != 0 and dest_host == "127.0.0.1" and dest_port == self.target
+        )
+
+
+async def main():
+    os.umask(0o077)
+    target, jump, user = [
+        asyncssh.generate_private_key("ssh-ed25519") for _ in range(3)
+    ]
+    public = user.convert_to_public()
+    async with asyncssh.listen(
+        "127.0.0.1",
+        0,
+        server_factory=lambda: Server("target-only", public),
+        server_host_keys=[target],
+        config=None,
+    ) as t:
+        async with asyncssh.listen(
+            "127.0.0.1",
+            0,
+            server_factory=lambda: Server("jump-only", public, t.get_port()),
+            server_host_keys=[jump],
+            config=None,
+        ) as j:
+            with tempfile.TemporaryDirectory(
+                prefix="pi-task.", dir="/data/temp"
+            ) as tmp:
+                fixture = {
+                    "target": t.get_port(),
+                    "jump": j.get_port(),
+                    "targetPin": target.export_public_key().decode(),
+                    "jumpPin": jump.export_public_key().decode(),
+                    "key": user.export_private_key(
+                        passphrase="synthetic-passphrase"
+                    ).decode(),
+                }
+                path = Path(tmp, "access.json")
+                path.write_text(json.dumps(fixture))
+                proc = await asyncio.create_subprocess_exec(
+                    "go",
+                    "test",
+                    "-mod=readonly",
+                    "./internal/adapter/sshruntime",
+                    "-run",
+                    "^TestIsolatedHandshake$",
+                    "-v",
+                    "-count=1",
+                    cwd=ROOT,
+                    env={
+                        **os.environ,
+                        "RT_SSH_HANDSHAKE": str(path),
+                        "TMPDIR": tmp,
+                        "TMP": tmp,
+                        "TEMP": tmp,
+                    },
+                )
+                assert await proc.wait() == 0
+
+
+asyncio.run(main())

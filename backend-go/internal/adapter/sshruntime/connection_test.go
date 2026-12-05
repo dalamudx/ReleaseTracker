@@ -1,0 +1,154 @@
+package sshruntime
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"maps"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestIsolatedHandshake(t *testing.T) {
+	file := os.Getenv("RT_SSH_HANDSHAKE")
+	if file == "" {
+		t.Skip("requires dedicated loopback SSH servers")
+	}
+	if filepath.Base(file) != "access.json" || filepath.Dir(filepath.Dir(file)) != "/data/temp" {
+		t.Fatal("invalid fixture path")
+	}
+	raw, e := os.ReadFile(file)
+	if e != nil {
+		t.Fatal(e)
+	}
+	var v struct {
+		Target, Jump            int
+		TargetPin, JumpPin, Key string
+	}
+	if json.Unmarshal(raw, &v) != nil || v.Target < 1 || v.Jump < 1 {
+		t.Fatal("invalid fixture")
+	}
+	id := int64(5)
+	material := func(port int, pin, pw string, n int64) runtimeconn.Material {
+		return runtimeconn.Material{ID: n, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": port, "host_key": pin}, Secrets: map[string]any{"auth_method": "password", "password": pw}}
+	}
+	target, jump := material(v.Target, v.TargetPin, "target-only", 1), material(v.Jump, v.JumpPin, "jump-only", 2)
+	jump.Config["allow_proxy"] = true
+	for _, mode := range []string{"direct", "private-key", "wrong-passphrase", "jump", "wrong-target-pin", "wrong-proxy-pin", "missing-pin", "wrong-password", "implicit-proxy", "proxy-disabled", "chained-proxy"} {
+		t.Run(mode, func(t *testing.T) {
+			m := target
+			m.Config = maps.Clone(m.Config)
+			m.Secrets = maps.Clone(m.Secrets)
+			j := jump
+			j.Config = maps.Clone(j.Config)
+			var p *runtimeconn.Material
+			var want error
+			switch mode {
+			case "direct":
+			case "private-key", "wrong-passphrase":
+				m.Secrets = map[string]any{"private_key": v.Key, "auth_method": "private_key", "passphrase": "synthetic-passphrase"}
+				if mode == "wrong-passphrase" {
+					m.Secrets["passphrase"] = "wrong"
+					want = ErrConfig
+				}
+			case "jump", "wrong-proxy-pin", "proxy-disabled", "chained-proxy", "implicit-proxy":
+				m.Config["proxy_connection_id"] = j.ID
+				p = &j
+				if mode == "wrong-proxy-pin" {
+					j.Config["host_key"] = v.TargetPin
+					want = ErrPinMismatch
+				}
+				if mode == "proxy-disabled" {
+					j.Config["allow_proxy"] = false
+					want = ErrProxy
+				}
+				if mode == "chained-proxy" {
+					j.Config["proxy_connection_id"] = 8
+					want = ErrProxy
+				}
+				if mode == "implicit-proxy" {
+					p = nil
+					want = ErrProxy
+				}
+			case "wrong-target-pin":
+				m.Config["host_key"] = v.JumpPin
+				want = ErrPinMismatch
+			case "missing-pin":
+				delete(m.Config, "host_key")
+				want = ErrPinRequired
+			case "wrong-password":
+				m.Secrets["password"] = "invalid"
+				want = ErrAuth
+			}
+			c, e := Connect(t.Context(), m, p)
+			if !errors.Is(e, want) {
+				t.Fatal("handshake outcome", e, want)
+			}
+			if c != nil {
+				if strings.Contains(fmt.Sprint(c), "only") {
+					t.Fatal("sensitive diagnostic")
+				}
+				c.Close()
+			}
+		})
+	}
+	t.Run("cancellation", func(t *testing.T) {
+		ln, e := net.Listen("tcp", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer ln.Close()
+		accepted := make(chan struct{})
+		finished := make(chan struct{})
+		go func() {
+			defer close(finished)
+			c, e := ln.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			close(accepted)
+			_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+			buf := make([]byte, 512)
+			for {
+				if _, e = c.Read(buf); e != nil {
+					return
+				}
+			}
+		}()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		m := target
+		m.Config = maps.Clone(m.Config)
+		m.Config["port"] = ln.Addr().(*net.TCPAddr).Port
+		done := make(chan error, 1)
+		go func() { _, e := Connect(ctx, m, nil); done <- e }()
+		select {
+		case <-accepted:
+			cancel()
+		case <-time.After(2 * time.Second):
+			t.Fatal("no fixture connection")
+		}
+		if e := <-done; !errors.Is(e, context.Canceled) {
+			t.Fatal(e)
+		}
+		<-finished
+	})
+}
+func TestSSHNoAmbientFallback(t *testing.T) {
+	id := int64(1)
+	m := runtimeconn.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture"}}
+	if _, e := Connect(t.Context(), m, nil); e != ErrPinRequired {
+		t.Fatal("missing host key permitted", e)
+	}
+	m.Config["host"] = "user@example.invalid"
+	if _, e := Connect(t.Context(), m, nil); e != ErrConfig {
+		t.Fatal(e)
+	}
+}
