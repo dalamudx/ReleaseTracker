@@ -2,6 +2,7 @@ package runtimeprobe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	domain "github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"regexp"
@@ -59,21 +60,38 @@ func (k *Kubernetes) Workload(ctx context.Context, ref WorkloadRef) (Workload, e
 	if e != nil {
 		return Workload{}, e
 	}
-	var raw struct {
-		APIVersion, Kind string
-		Metadata         struct {
-			Namespace, Name, UID, ResourceVersion string
-			Generation                            int64
-		}
-		Spec struct {
-			Template struct {
-				Spec struct{ Containers []ContainerImage }
-			}
-		}
-	}
+	var raw workloadDocument
 	if e = k.getJSON(ctx, p, &raw); e != nil {
 		return Workload{}, e
 	}
+	return raw.project(ref)
+}
+
+type workloadDocument struct {
+	Status struct {
+		ObservedGeneration                                                               int64
+		Replicas, ReadyReplicas, UpdatedReplicas, AvailableReplicas, UnavailableReplicas int
+		Conditions                                                                       []struct{ Type, Status, Reason string }
+	}
+	APIVersion, Kind string
+	Metadata         struct {
+		Namespace, Name, UID, ResourceVersion string
+		Generation                            int64
+	}
+	Spec struct {
+		Replicas *int
+		Selector struct {
+			MatchLabels      map[string]string
+			MatchExpressions []json.RawMessage
+		}
+		Template struct {
+			Metadata struct{ Annotations map[string]string }
+			Spec     struct{ Containers []ContainerImage }
+		}
+	}
+}
+
+func (raw workloadDocument) project(ref WorkloadRef) (Workload, error) {
 	m := raw.Metadata
 	if raw.APIVersion != "apps/v1" || raw.Kind != ref.Kind || m.Namespace != ref.Namespace || m.Name != ref.Name || m.UID == "" || m.ResourceVersion == "" || m.Generation < 1 {
 		return Workload{}, ErrWorkload

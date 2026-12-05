@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+# Explicitly opted-in live test. No application database or existing workload is used.
+set -euo pipefail
+shopt -s inherit_errexit
+[[ ${RT_RUN_K3S_ACCEPTANCE:-} == 1 ]] || { echo 'Set RT_RUN_K3S_ACCEPTANCE=1 for the isolated live acceptance test.' >&2; exit 2; }
+cd "$(git rev-parse --show-toplevel)/backend-go"
+umask 077
+work=$(mktemp -d /data/temp/pi-task.XXXXXX)
+export TMPDIR=$work TMP=$work TEMP=$work
+owner=$(openssl rand -hex 12)
+ns="rt-go-check-$owner"
+k=(kubectl --cache-dir="$work/cache" --request-timeout=20s)
+created=0
+cleanup() {
+    if ((created)); then
+        if [[ $("${k[@]}" get namespace "$ns" -o jsonpath='{.metadata.labels.rt-test-owner}') != "$owner" ]]; then
+            echo "Ownership check failed; inspect namespace $ns" >&2; return 1
+        fi
+        "${k[@]}" delete namespace "$ns" --wait=true --timeout=150s || { echo "Cleanup incomplete: namespace $ns" >&2; return 1; }
+    fi
+    rm -rf -- "$work" && test ! -e "$work"
+}
+trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
+trap 'exit 130' INT TERM
+repo=docker.io/library/nginx
+image() {
+    local tag=$1
+    timeout 90 skopeo inspect --retry-times 3 --raw "docker://$repo:$tag" > "$work/$tag-index"
+    local manifest
+    manifest=$(jq -er 'first(.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64")).digest' "$work/$tag-index")
+    [[ $manifest =~ ^sha256:[0-9a-f]{64}$ ]]
+    timeout 90 skopeo inspect --retry-times 3 --raw "docker://$repo@$manifest" > "$work/$tag-manifest"
+    [[ sha256:$(sha256sum "$work/$tag-manifest" | cut -d' ' -f1) == "$manifest" ]]
+    printf '%s@%s' "$repo" "$manifest"
+}
+old=$(image 1.27-alpine); new=$(image 1.28-alpine); [[ $new != "$old" ]]
+"${k[@]}" create -f - <<EOF
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: $ns
+  labels: {rt-test-owner: "$owner", pod-security.kubernetes.io/enforce: restricted}
+EOF
+created=1
+"${k[@]}" -n "$ns" create -f - <<EOF
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: isolate}
+spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: rt-probe}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: fixture-only}
+rules:
+- apiGroups: [apps]
+  resources: [deployments]
+  resourceNames: [fixture]
+  verbs: [get, patch]
+- apiGroups: [apps]
+  resources: [replicasets]
+  verbs: [list]
+- apiGroups: [""]
+  resources: [pods]
+  verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: fixture-only}
+subjects: [{kind: ServiceAccount, name: rt-probe, namespace: $ns}]
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: fixture-only}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: fixture}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: fixture}}
+  template:
+    metadata: {labels: {app: fixture}}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 1
+      nodeSelector: {kubernetes.io/arch: amd64}
+      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      containers:
+      - name: web
+        image: $old
+        imagePullPolicy: IfNotPresent
+        command: [sleep, '900']
+        resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 32Mi}}
+        securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+EOF
+verify_pod(){
+    local ref=$1 tag=$2 config got
+    kubectl --cache-dir="$work/cache" -n "$ns" rollout status deployment/fixture --timeout=150s
+    config=$(jq -er '.config.digest' "$work/$tag-manifest")
+    got=$("${k[@]}" -n "$ns" get pods -l app=fixture -o json | jq -er --arg ref "$ref" 'first(.items[] | select(.metadata.deletionTimestamp==null and .spec.containers[0].image==$ref) | .status.containerStatuses[] | select(.name=="web" and .ready==true)).imageID')
+    [[ $got == *"${ref#*@}" || $got == *"$config" ]] || { echo 'Pod imageID is not the admitted manifest or its config digest' >&2; return 1; }
+    printf 'Ready Pod: manifest=%s imageID=%s\n' "${ref#*@}" "$got"
+}
+verify_pod "$old" 1.27-alpine
+"${k[@]}" -n "$ns" create token rt-probe --duration=10m > "$work/token"
+server=$("${k[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+ca=$("${k[@]}" config view --minify --flatten --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
+[[ $server == https://* && -n $ca ]]
+jq -n --arg s "$server" --arg ca "$ca" --rawfile t "$work/token" '{apiVersion:"v1",kind:"Config","current-context":"fixture",clusters:[{name:"local",cluster:{server:$s,"certificate-authority-data":$ca}}],users:[{name:"fixture",user:{token:($t|rtrimstr("\n"))}}],contexts:[{name:"fixture",context:{cluster:"local",user:"fixture"}}]}' > "$work/access.json"
+export RT_K3S_NS=$ns RT_K3S_KUBECONFIG="$work/access.json" RT_K3S_OLD=$old RT_K3S_NEW=$new RT_K3S_DIR=$work
+RT_K3S_PHASE=forward go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
+verify_pod "$new" 1.28-alpine
+RT_K3S_PHASE=restore go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sWrite$' -v -count=1
+verify_pod "$old" 1.27-alpine

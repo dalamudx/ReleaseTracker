@@ -1,0 +1,103 @@
+package runtimeprobe
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestPinnedDeploymentReadiness(t *testing.T) {
+	type obj = map[string]any
+	dig := "sha256:" + strings.Repeat("1", 64)
+	image := "nginx@" + dig
+	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
+		t.Run(v.mode, func(t *testing.T) {
+			now := time.Now().UTC().Truncate(time.Second)
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" {
+					t.Fatal("unexpected mutation")
+				}
+				owner := func(kind, id string) []obj { return []obj{{"controller": true, "kind": kind, "uid": id}} }
+				container := obj{"name": "web", "image": image}
+				var out any
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/deployments/fixture"):
+					uid, gen := "target", 2
+					if v.mode == "uid" {
+						uid = "replacement"
+					}
+					if v.mode == "later-generation" {
+						gen++
+					}
+					out = obj{"apiVersion": "apps/v1", "kind": "Deployment", "metadata": obj{"name": "fixture", "namespace": "test", "uid": uid, "generation": gen, "resourceVersion": "12"}, "spec": obj{"replicas": 1, "selector": obj{"matchLabels": obj{"app": "fixture"}}, "template": obj{"spec": obj{"containers": []obj{container}}}}, "status": obj{"observedGeneration": 2, "replicas": 1, "readyReplicas": 1, "updatedReplicas": 1, "availableReplicas": 1, "conditions": []obj{{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"}}}}
+				case strings.HasSuffix(r.URL.Path, "/replicasets"):
+					id := "target"
+					if v.mode == "foreign-rs" {
+						id = "foreign"
+					}
+					out = obj{"metadata": obj{}, "items": []obj{{"metadata": obj{"uid": "rs", "namespace": "test", "ownerReferences": owner("Deployment", id)}}}}
+				case strings.HasSuffix(r.URL.Path, "/pods"):
+					rs := "rs"
+					if v.mode == "foreign-pod" {
+						rs = "different"
+					}
+					created := now
+					if v.mode == "old-pod" {
+						created = now.Add(-time.Hour)
+					}
+					id := image
+					if v.mode == "wrong-digest" {
+						id = "nginx@sha256:other"
+					}
+					status := obj{"name": "web", "imageID": id, "ready": true, "restartCount": 0}
+					if v.mode == "missing-restarts" {
+						delete(status, "restartCount")
+					}
+					meta := obj{}
+					if v.mode == "ambiguous-list" {
+						meta["continue"] = "more"
+					}
+					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner("ReplicaSet", rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "containerStatuses": []obj{status}}}}}
+				default:
+					t.Error("unexpected path")
+					w.WriteHeader(404)
+					return
+				}
+				if !strings.HasSuffix(r.URL.Path, "/fixture") && (r.URL.Query().Get("limit") != "101" || r.URL.Query().Get("labelSelector") != "app=fixture") {
+					t.Error("unbounded list")
+				}
+				json.NewEncoder(w).Encode(out)
+			}))
+			defer srv.Close()
+			m := kubeMaterial(t, srv, "a", "")
+			m.Config["namespace"] = "test"
+			k, e := NewKubernetes(m)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer k.Close()
+			gen := json.Number("2")
+			target := obj{"kind": "kubernetes_workload", "submitted_images": obj{"web": image}, "workloads": obj{"Deployment/fixture": obj{"metadata": obj{"uid": "target", "generation": gen}}}}
+			digests := obj{"web": dig}
+			if v.mode == "no-proof" {
+				delete(digests, "web")
+			}
+			base := obj{"workloads": obj{"Deployment/fixture": obj{"metadata": obj{"uid": "target", "generation": json.Number("1")}}}}
+			serviceImage := image
+			if v.mode == "other-target" {
+				serviceImage = "different"
+			}
+			if v.mode == "lost-baseline" {
+				base = nil
+			}
+			res, e := k.DeploymentReadiness(t.Context(), obj{"target_ref": obj{"kind": "Deployment", "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
+			if e != nil || res["outcome"] != v.outcome {
+				t.Fatal(e, res)
+			}
+		})
+	}
+}

@@ -23,3 +23,22 @@ The matrix covers eight valid configurations (all five runtime types, Podman usi
 `bash backend-go/compat/runtime/isolated-podman.sh` creates a disposable Podman graph and Unix service socket without opening a host business socket or creating a container. The Docker-compatible `/version` and versioned native libpod endpoint are distinct. HTTP 403/404 or invalid native payloads do not qualify as native access. Tests also establish TLS with a synthetic CA and client identity. Discovery is read-only; it does not prove container ownership or implement update/recovery.
 
 **Approved change from 1.1.19:** the Go backend requires TLS for direct Docker/Podman TCP connections to an IP address. The server certificate must chain to a trusted CA and list the dialed IP in an **IP SAN**. A DNS SAN (even one spelling the IP) is not a substitute. There is no alternate server-name setting or plaintext fallback. Reissue a DNS-only certificate with the correct IP SAN or switch the endpoint itself to a matching DNS name. This does not change Unix sockets or Kubernetes CA mounts.
+
+### Live K3s: admitted, digest-pinned Deployment
+
+Run `RT_RUN_K3S_ACCEPTANCE=1 bash backend-go/compat/runtime/isolated-k3s.sh` only with authorization to create a disposable namespace in the selected kubectl context. Requires kubectl, skopeo, jq, openssl, Go, a schedulable linux/amd64 node and access to Docker Hub. No existing application database, release, workload, service or host socket is used. The Go runtime account has only named get/patch on the fixture Deployment and list on Pods and ReplicaSets in that namespace. Cleanup checks a random ownership label before namespace deletion.
+
+The runner resolves two nginx platform manifests and verifies their bytes. The fetch input is a deterministic registry replay of those real digests; kubelet pulls the actual pinned images. An isolated DB contains a new executor, encrypted runtime credential and a synthetic pending review, not a pre-approved plan. A logged-in fixture administrator approves that exact review in the same transaction as reserving ownership. A live GET supplies the UID/resourceVersion precondition. No callback on observation can submit a patch. The observer requires the accepted generation, controller counts, ownerReferences and the imageID of each ready replica; kubectl independently confirms the result. Replacing the image with its original, immutable coordinate uses a second reviewed deployment; it does **not** exercise the recover-task API. No automatic deployment worker or management approval route is enabled by this test.
+
+Observed against K3s: `nginx:1.27-alpine` platform manifest `62223d644fa2…` → `nginx:1.28-alpine` `0dcc88822d45…` → `62223d644fa2…`, with the same Deployment UID through generations 1, 2 and 3. Both final ready Pod imageIDs matched the registry manifests. One fixture run was refused before a PATCH when Docker Hub failed to return the second manifest. The query now retries bounded read-only registry calls and fails before namespace creation on missing evidence. Different controller kinds, selector expressions, multi-platform digest mapping and tag-only readiness are not established by this run.
+
+### When the registry cannot verify the running manifest
+
+`bash backend-go/compat/run-oracle.sh workload-digest` exercises the **released** one-shot readiness probe, with a synthetic owned Ready Pod, a stable restart count, matching controller counts, an observed platform digest different from the selected digest, and three possible registry membership answers. It stubs cluster reads and the registry verdict, not the readiness decision. There is no write or live registry outage in this experiment.
+
+| Reference in the Pod template | Membership confirmed | Confirmed not a member | Membership unknown |
+| --- | --- | --- | --- |
+| `nginx:stable` + recorded target digest | healthy | unhealthy | **healthy** |
+| `nginx@sha256:…` | healthy | superseded | **unknown** |
+
+Different digests alone are not proof of a mismatch: a multi-platform image index and a legitimate platform manifest have different digests. Product decision outstanding: whether to keep observing rather than report success when tag-based delivery cannot be verified. The tested live slice deliberately uses a pinned single-platform manifest and does not implement this tag fallback.

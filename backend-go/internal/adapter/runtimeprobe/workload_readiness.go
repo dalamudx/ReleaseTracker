@@ -1,0 +1,235 @@
+package runtimeprobe
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// SubmissionTarget uses the mutation response, never a subsequent GET. A nil fingerprint requires an exact generation match (also supported by 1.1.19).
+func (w Workload) SubmissionTarget(changed map[string]string) readiness.Object {
+	return readiness.Object{"kind": "kubernetes_workload", "workloads": map[string]any{w.Ref.Kind + "/" + w.Ref.Name: map[string]any{"metadata": map[string]any{"uid": w.UID, "generation": w.Generation}, "template_fingerprint": nil}}, "submitted_images": changed}
+}
+
+type podMeta struct {
+	Namespace, UID    string
+	CreationTimestamp time.Time
+	DeletionTimestamp *time.Time
+	OwnerReferences   []struct {
+		UID, Kind  string
+		Controller bool
+	}
+}
+
+func (m podMeta) owner(kind string) string {
+	for _, o := range m.OwnerReferences {
+		if o.Controller && o.Kind == kind {
+			return o.UID
+		}
+	}
+	return ""
+}
+
+type listMeta struct{ Continue string }
+
+var pinnedDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+func result(outcome, msg string) readiness.Object {
+	return readiness.Object{"outcome": outcome, "message": msg, "services": []any{}}
+}
+
+// DeploymentReadiness verifies bounded, controller-owned ready replicas for digest-pinned bindings. Unknown or incomplete evidence is never treated as success or as write permission.
+func (k *Kubernetes) DeploymentReadiness(ctx context.Context, cfg, v readiness.Object) (readiness.Object, error) {
+	ref, _ := cfg["target_ref"].(map[string]any)
+	ns, _ := ref["namespace"].(string)
+	name, _ := ref["name"].(string)
+	kind, _ := ref["kind"].(string)
+	r := WorkloadRef{Namespace: ns, Name: name, Kind: kind}
+	path, e := k.workloadPath(r)
+	if e != nil {
+		return nil, e
+	}
+	if kind != "Deployment" {
+		return result("unsupported", "Controller proof not available"), nil
+	}
+	target, _ := v["target"].(map[string]any)
+	workloads, _ := target["workloads"].(map[string]any)
+	sub, _ := workloads[kind+"/"+name].(map[string]any)
+	meta, _ := sub["metadata"].(map[string]any)
+	uid, _ := meta["uid"].(string)
+	genN, _ := meta["generation"].(json.Number)
+	gen, e := genN.Int64()
+	images, _ := target["submitted_images"].(map[string]any)
+	digests, _ := v["target_digests"].(map[string]any)
+	at, _ := v["submitted_at"].(json.Number)
+	submitted, te := at.Float64()
+	if e != nil || te != nil || gen <= 0 || uid == "" || target["kind"] != "kubernetes_workload" || len(images) == 0 || len(digests) == 0 || sub["template_fingerprint"] != nil {
+		return result("unknown", "Submitted workload evidence unavailable"), nil
+	}
+	base, _ := v["baseline"].(map[string]any)
+	previous, _ := base["workloads"].(map[string]any)
+	entry, _ := previous[kind+"/"+name].(map[string]any)
+	prior, _ := entry["metadata"].(map[string]any)
+	number, _ := prior["generation"].(json.Number)
+	priorGen, err := number.Int64()
+	if err != nil || priorGen <= 0 || prior["uid"] == nil {
+		return result("unknown", "Pre-update identity unavailable"), nil
+	}
+	if prior["uid"] != uid || gen != priorGen+1 {
+		return result("superseded", "Intervening workload mutation"), nil
+	}
+	services, _ := v["services"].([]any)
+	final := map[string]string{}
+	for _, row := range services {
+		service, _ := row.(map[string]any)
+		s, _ := service["service"].(string)
+		im, _ := service["to_version"].(string)
+		if s != "" && im != "" {
+			final[s] = im
+		}
+	}
+	for s, im := range images {
+		if final[s] != im {
+			return result("superseded", "Submitted images differ from finalization"), nil
+		}
+	}
+	var doc workloadDocument
+	if e = k.getJSON(ctx, path, &doc); e != nil {
+		return nil, e
+	}
+	w, e := doc.project(r)
+	if e != nil {
+		return nil, e
+	}
+	if w.Generation != gen || w.UID != uid {
+		return result("superseded", "Workload identity or generation changed"), nil
+	}
+	expected := map[string]string{}
+	for _, c := range w.Containers {
+		expected[c.Name] = c.Image
+	}
+	for s, raw := range images {
+		im, ok := raw.(string)
+		if !ok || im == "" || expected[s] != im {
+			return result("superseded", "Submitted image no longer present"), nil
+		}
+		if _, ok := digests[s]; !ok {
+			return result("unknown", "Submitted image digest unavailable"), nil
+		}
+	}
+	for service, d := range digests {
+		digest, ok := d.(string)
+		if !ok || !pinnedDigest.MatchString(digest) || !strings.HasSuffix(expected[service], "@"+digest) {
+			return result("unknown", "Pinned runtime image proof unavailable"), nil
+		}
+	}
+	n := 1
+	if doc.Spec.Replicas != nil {
+		n = *doc.Spec.Replicas
+	}
+	if n <= 0 || n > 100 {
+		return result("unknown", "Replica evidence unavailable"), nil
+	}
+	st := doc.Status
+	condition := false
+	for _, c := range st.Conditions {
+		if c.Type == "Progressing" && (c.Status == "True" && c.Reason == "NewReplicaSetAvailable" || c.Status == "False" && c.Reason == "ProgressDeadlineExceeded") {
+			condition = true
+		}
+	}
+	if st.ObservedGeneration < gen || st.Replicas != n || st.UpdatedReplicas != n || st.ReadyReplicas != n || st.AvailableReplicas != n || st.UnavailableReplicas != 0 || !condition {
+		return result("pending", "Waiting for controller rollout"), nil
+	}
+	if len(doc.Spec.Selector.MatchExpressions) != 0 || len(doc.Spec.Selector.MatchLabels) == 0 {
+		return result("unknown", "Workload selector evidence unavailable"), nil
+	}
+	labels := []string{}
+	for key, value := range doc.Spec.Selector.MatchLabels {
+		labels = append(labels, key+"="+value)
+	}
+	slices.Sort(labels)
+	query := "?" + url.Values{"limit": {"101"}, "labelSelector": {strings.Join(labels, ",")}}.Encode()
+	var sets struct {
+		Metadata listMeta
+		Items    []struct{ Metadata podMeta }
+	}
+	if e = k.getJSON(ctx, "/apis/apps/v1/namespaces/"+ns+"/replicasets"+query, &sets); e != nil {
+		return nil, e
+	}
+	if sets.Items == nil || len(sets.Items) > 100 || sets.Metadata.Continue != "" {
+		return result("unknown", "ReplicaSet list incomplete"), nil
+	}
+	owned := map[string]bool{}
+	for _, s := range sets.Items {
+		m := s.Metadata
+		if m.Namespace == ns && m.UID != "" && m.DeletionTimestamp == nil && m.owner(kind) == uid {
+			owned[m.UID] = true
+		}
+	}
+	var pods struct {
+		Metadata listMeta
+		Items    []struct {
+			Metadata podMeta
+			Spec     struct{ Containers []ContainerImage }
+			Status   struct {
+				Phase             string
+				ContainerStatuses []struct {
+					Name, ImageID string
+					Ready         bool
+					RestartCount  *int
+				}
+			}
+		}
+	}
+	if e = k.getJSON(ctx, "/api/v1/namespaces/"+ns+"/pods"+query, &pods); e != nil {
+		return nil, e
+	}
+	if pods.Items == nil || len(pods.Items) > 100 || pods.Metadata.Continue != "" {
+		return result("unknown", "Pod list incomplete"), nil
+	}
+	proof := map[string]map[string]int{}
+	for _, pod := range pods.Items {
+		m := pod.Metadata
+		if m.Namespace != ns || m.DeletionTimestamp != nil || !owned[m.owner("ReplicaSet")] {
+			continue
+		}
+		if m.UID == "" || proof[m.UID] != nil || m.CreationTimestamp.IsZero() || float64(m.CreationTimestamp.Unix()) < submitted-30 || len(pod.Spec.Containers) != len(expected) || pod.Status.Phase != "Running" {
+			return result("pending", "Waiting for submitted Pods"), nil
+		}
+		for _, c := range pod.Spec.Containers {
+			if expected[c.Name] != c.Image {
+				return result("pending", "Waiting for replacement Pods"), nil
+			}
+		}
+		restarts := map[string]int{}
+		for _, c := range pod.Status.ContainerStatuses {
+			if _, ok := expected[c.Name]; !ok || !c.Ready || c.RestartCount == nil || *c.RestartCount < 0 {
+				return result("pending", "Container not ready"), nil
+			}
+			if d, ok := digests[c.Name].(string); ok {
+				imageID := strings.TrimPrefix(c.ImageID, "docker-pullable://")
+				if imageID != d && imageID != expected[c.Name] {
+					return result("unknown", "Running image digest unverified"), nil
+				}
+			}
+			restarts[c.Name] = *c.RestartCount
+		}
+		if len(restarts) != len(expected) {
+			return result("pending", "Container status incomplete"), nil
+		}
+		proof[m.UID] = restarts
+	}
+	if len(proof) != n {
+		return result("pending", "Waiting for all owned replicas"), nil
+	}
+	b, _ := json.Marshal(proof)
+	h := sha256.Sum256(b)
+	return readiness.Object{"outcome": "healthy", "pod_stability": hex.EncodeToString(h[:]), "services": []any{map[string]any{"service": kind + "/" + name, "status": "healthy", "method": "kubernetes_rollout"}}}, nil
+}

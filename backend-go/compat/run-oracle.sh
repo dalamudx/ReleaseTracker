@@ -19,6 +19,7 @@ case ${1:-} in
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
+    workload-digest) entry=backend-go/compat/runtime/workload_digest.py ;;
     workload-plan) entry=backend-go/compat/runtime/workload.py ;;
     workload-snapshot) entry=backend-go/compat/runtime/workload_snapshot.py ;;
     runtime-kube) entry=backend-go/compat/runtime/kube.py ;;
@@ -36,7 +37,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|workload-plan|workload-snapshot|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|workload-digest|workload-plan|workload-snapshot|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -73,6 +74,8 @@ elif [[ $1 == readiness-handoff ]]; then
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && RT_READINESS_CASES="$work/data/readiness-steps.json" go test -mod=readonly ./usecase/readiness -run ^TestReleasedTransitions$ -count=1)
     (cd backend-go && TZ=UTC RT_FINALIZE_DIR="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedReadinessFinalization$ -count=1)
+elif [[ $1 == workload-digest ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py
 elif [[ $1 == workload-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/workload.json"
     (cd backend-go && RT_WORKLOAD_CASES="$work/workload.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedWorkloadPlan$ -count=1)
