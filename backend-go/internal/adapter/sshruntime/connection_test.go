@@ -94,6 +94,14 @@ func TestIsolatedHandshake(t *testing.T) {
 				if strings.Contains(fmt.Sprint(c), "only") {
 					t.Fatal("sensitive diagnostic")
 				}
+				if mode == "jump" || mode == "direct" {
+					for _, engine := range []string{"docker", "podman"} {
+						key, e := c.RuntimeIdentity(t.Context(), engine)
+						if e != nil || len(key) != 64 {
+							t.Fatal("runtime identity via pinned SSH", e)
+						}
+					}
+				}
 				c.Close()
 			}
 		})

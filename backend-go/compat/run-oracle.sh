@@ -19,6 +19,8 @@ case ${1:-} in
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
+    ssh-project) entry=backend-go/compat/ssh/project.py ;;
+    ssh-identity) entry=backend-go/compat/ssh/identity.py ;;
     portainer-identity) entry=backend-go/compat/runtime/stack_identity.py ;;
     portainer-stack-plan) entry=backend-go/compat/runtime/stack_plan.py ;;
     helm-recreated) entry=backend-go/compat/helmrelease/recreated.py ;;
@@ -44,7 +46,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -97,6 +99,12 @@ elif [[ $1 == readiness-handoff ]]; then
 elif [[ $1 == workload-rollout ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/rollout.json"
     (cd backend-go && RT_ROLLOUT_ORACLE="$work/rollout.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedRolloutConditions$ -count=1)
+elif [[ $1 == ssh-project ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/project.json"
+    (cd backend-go && RT_SSH_PROJECT="$work/project.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeProject$ -count=1)
+elif [[ $1 == ssh-identity ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/ssh.json"
+    (cd backend-go && RT_SSH_IDENTITY="$work/ssh.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedSSHIdentity$ -count=1)
 elif [[ $1 == portainer-identity ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/identity.json"
     (cd backend-go && RT_PORTAINER_IDENTITY="$work/identity.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedPortainerIdentity$ -count=1)

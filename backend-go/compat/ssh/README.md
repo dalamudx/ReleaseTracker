@@ -1,0 +1,5 @@
+# SSH Compose compatibility
+
+Run `bash backend-go/compat/run-oracle.sh ssh-identity` and `bash backend-go/compat/run-oracle.sh ssh-project` for release-derived runtime keys and Compose argument ordering. The former tests actual engine semantics (including Podman behind a Docker command, local graph root and machine identity); the latter checks fixed tools, ordered files, profiles, overrides and invalid paths. Empty service selections must never become an unscoped `compose up`.
+
+`backend/.venv/bin/python backend-go/compat/ssh/handshake.py` checks a real pinned SSH handshake directly and via one pinned jump server. The target returns three fixed synthetic read-only replies. There is no shell, real credential, project write or host filesystem access. Neither a daemon key nor a lexical pathname authorizes a project: the eventual write path still needs canonical remote directory, current ownership/bindings, a reviewed plan, and a transactional write fence.

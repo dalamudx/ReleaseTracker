@@ -158,7 +158,10 @@ func prepare(m runtimeconn.Material) (Peer, error) {
 	return p, nil
 }
 
-type Connection struct{ target, jump *ssh.Client }
+type Connection struct {
+	target, jump *ssh.Client
+	readTimeout  time.Duration
+}
 
 func (*Connection) String() string { return "bound SSH connection" }
 func (c *Connection) Close() error {
@@ -224,5 +227,5 @@ func Connect(ctx context.Context, target runtimeconn.Material, proxy *runtimecon
 		}
 		return nil, e
 	}
-	return &Connection{client, jump}, nil
+	return &Connection{client, jump, t.timeout}, nil
 }

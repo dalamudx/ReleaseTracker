@@ -1,0 +1,42 @@
+package sshruntime
+
+import (
+	"encoding/json"
+	"os"
+	"reflect"
+	"testing"
+)
+
+func TestReleasedComposeProject(t *testing.T) {
+	p := os.Getenv("RT_SSH_PROJECT")
+	if p == "" {
+		t.Skip("requires ssh-project oracle")
+	}
+	raw, e := os.ReadFile(p)
+	var rows []struct {
+		Target ComposeProject
+		Exists bool
+		Args   []string
+	}
+	if e != nil || json.Unmarshal(raw, &rows) != nil || len(rows) < 10 {
+		t.Fatal("missing oracle")
+	}
+	for i, r := range rows {
+		got, e := r.Target.ProjectArgs(r.Exists)
+		if (e != nil) != (r.Args == nil) || !reflect.DeepEqual(got, r.Args) {
+			t.Fatal("argv or refusal differs", i, e)
+		}
+	}
+}
+func TestScopedComposeArguments(t *testing.T) {
+	p := ComposeProject{Project: "bound", Dir: "/project", Config: []string{"compose.yaml"}, Tool: "docker_compose", Strategy: "source"}
+	for _, names := range [][]string{nil, {""}, {"-d"}, {"a", "a"}, {"a b"}} {
+		if _, e := p.RecreateArgs(false, names); e == nil {
+			t.Fatal("invalid service scope", names)
+		}
+	}
+	argv, e := p.RecreateArgs(false, []string{"selected"})
+	if e != nil || !reflect.DeepEqual(argv[6:], []string{"up", "-d", "--no-deps", "--no-build", "--force-recreate", "selected"}) {
+		t.Fatal(argv, e)
+	}
+}

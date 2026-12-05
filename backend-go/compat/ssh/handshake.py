@@ -37,6 +37,24 @@ class Server(asyncssh.SSHServer):
         )
 
 
+async def readonly_probe(process):
+    replies = {
+        "docker info --format '{{json .}}'": json.dumps({"ID": "isolated-daemon"}),
+        "podman info --format '{{json .}}'": json.dumps(
+            {
+                "host": {"serviceIsRemote": False},
+                "store": {"graphRoot": "/fixture/storage"},
+            }
+        ),
+        "cat /etc/machine-id": "d" * 32,
+    }
+    if process.command not in replies:
+        process.exit(1)
+        return
+    process.stdout.write(replies[process.command])
+    process.exit(0)
+
+
 async def main():
     os.umask(0o077)
     target, jump, user = [
@@ -48,6 +66,7 @@ async def main():
         0,
         server_factory=lambda: Server("target-only", public),
         server_host_keys=[target],
+        process_factory=readonly_probe,
         config=None,
     ) as t:
         async with asyncssh.listen(
