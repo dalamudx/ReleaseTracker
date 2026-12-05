@@ -23,9 +23,12 @@ type sshOwnerInputs struct {
 }
 
 func (q *Queue) sshOwnerInputs(ctx context.Context, tx *sql.Tx, id int64) (v sshOwnerInputs, e error) {
+	return q.sshOwnerForSnapshot(ctx, tx, id, 0)
+}
+func (q *Queue) sshOwnerForSnapshot(ctx context.Context, tx *sql.Tx, id, snapshot int64) (v sshOwnerInputs, e error) {
 	var connection int64
 	var raw string
-	e = tx.QueryRowContext(ctx, `SELECT e.runtime_connection_id,e.target_ref,o.runtime_key,o.project,o.working_dir FROM executors e JOIN ssh_compose_ownership o ON o.executor_id=e.id WHERE e.id=? AND e.enabled=1 AND e.runtime_type='ssh' AND json_extract(e.target_ref,'$.mode')='ssh_compose' AND json_extract(e.target_ref,'$.project')=o.project AND o.runtime_key IS NOT NULL AND NOT EXISTS(SELECT 1 FROM executor_snapshots s WHERE s.executor_id=e.id AND s.locked=1)`, id).Scan(&connection, &raw, &v.owner.RuntimeKey, &v.owner.Project, &v.owner.Directory)
+	e = tx.QueryRowContext(ctx, `SELECT e.runtime_connection_id,e.target_ref,o.runtime_key,o.project,o.working_dir FROM executors e JOIN ssh_compose_ownership o ON o.executor_id=e.id WHERE e.id=? AND e.enabled=1 AND e.runtime_type='ssh' AND json_extract(e.target_ref,'$.mode')='ssh_compose' AND json_extract(e.target_ref,'$.project')=o.project AND o.runtime_key IS NOT NULL AND NOT EXISTS(SELECT 1 FROM executor_snapshots s WHERE s.executor_id=e.id AND s.locked=1 AND s.id<>?)`, id, snapshot).Scan(&connection, &raw, &v.owner.RuntimeKey, &v.owner.Project, &v.owner.Directory)
 	if errors.Is(e, sql.ErrNoRows) {
 		return v, errSSHOwner
 	}

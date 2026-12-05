@@ -99,7 +99,7 @@ elif [[ $1 == workload-snapshot ]]; then
     fi
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedWorkloadSnapshot$ -count=1)
-    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then (cd backend-go && RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestLiveReleasedSSHTaskPreview$ -count=1 -v); fi
+    if [[ -n ${RT_SSH_QUEUE_PEER:-} ]]; then (cd backend-go && RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestLiveReleasedSSH(TaskPreview|RecoveryPreflight)$' -count=1 -v); fi
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
 elif [[ $1 == readiness-handoff ]]; then
     mkdir -m 700 "$work/data"

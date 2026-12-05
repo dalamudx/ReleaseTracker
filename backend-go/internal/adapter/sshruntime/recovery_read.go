@@ -1,12 +1,57 @@
 package sshruntime
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"os"
 	"path"
+	"reflect"
+	"strings"
 )
+
+func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string) (runtimeconn.SSHRecoveryReview, error) {
+	var result runtimeconn.SSHRecoveryReview
+	var p ComposeProject
+	raw, e := json.Marshal(ref)
+	if e != nil || json.Unmarshal(raw, &p) != nil || !reflect.DeepEqual(p.model(), payload["target"]) {
+		return result, errRecoveryFiles
+	}
+	wire, e := json.Marshal(payload)
+	if e != nil {
+		return result, errRecoveryFiles
+	}
+	var saved recoveryFiles
+	if json.Unmarshal(wire, &saved) != nil {
+		return result, errRecoveryFiles
+	}
+	_, e = inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+		d, e := inspectRecoveryFiles(fs, p, owner, want, saved, action)
+		if e != nil {
+			return e
+		}
+		dir, e := fs.RealPath(p.Dir)
+		if e != nil || dir != owner.Directory {
+			return errProject
+		}
+		engine := "docker"
+		if strings.HasPrefix(p.Tool, "podman") {
+			engine = "podman"
+		}
+		key, e := c.RuntimeIdentity(ctx, engine)
+		if e != nil || key != want.RuntimeKey {
+			return errIdentity
+		}
+		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, NativeCheckRequired: d.checkRuntime}
+		return nil
+	})
+	if e != nil {
+		return runtimeconn.SSHRecoveryReview{}, e
+	}
+	return result, nil
+}
 
 // inspectRecoveryFiles never opens a path taken from the snapshot. Only the pinned owner, configured files and derived lock directory determine remote reads.
 func inspectRecoveryFiles(fs *sftp.Client, p ComposeProject, owner, want runtimeconn.SSHProjectOwner, saved recoveryFiles, action string) (fileDecision, error) {

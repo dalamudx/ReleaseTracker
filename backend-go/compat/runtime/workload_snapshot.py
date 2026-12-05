@@ -240,6 +240,93 @@ async def main():
                     images=images,
                 )
             )
+        if os.environ.get("RT_SSH_QUEUE_ORACLE") == "1":
+            import hashlib
+            from releasetracker.services.recovery_tasks import RecoveryTasks
+            from releasetracker.services.ssh_compose_plan import (
+                SSHComposeTarget,
+                fingerprint,
+            )
+            from releasetracker.services.ssh_compose_snapshot import save_snapshot
+
+            target = SSHComposeTarget(
+                project="reconcile",
+                working_dir="/reconcile",
+                config_files=["compose.yml"],
+                tool="docker_compose",
+                write_strategy="override",
+            )
+            ref = target.model_dump(mode="json")
+            e = ExecutorConfig(
+                name="reconcile",
+                runtime_connection_id=sshconn,
+                runtime_type="ssh",
+                tracker_name="edge",
+                update_mode="immediate",
+                target_ref=ref,
+                service_bindings=[
+                    {
+                        "service": "web",
+                        "tracker_source_id": 10,
+                        "channel_name": "stable",
+                    }
+                ],
+            )
+            e._ssh_ownership = {
+                "runtime_key": _key(["docker", "isolated-daemon"]),
+                "project": "reconcile",
+                "working_dir": "/reconcile",
+            }
+            eid = await store.create_executor_config(e)
+            e = await store.get_executor_config(eid)
+            conn = await store.get_runtime_connection(sshconn)
+            lock = (
+                "/reconcile/.releasetracker-"
+                + hashlib.sha256(b"/reconcile\0reconcile").hexdigest()[:20]
+                + ".lock"
+            )
+            src = target.path("compose.yml")
+            override = target.override_file
+            payload = dict(
+                target=ref,
+                connection_id=sshconn,
+                connection_identity={
+                    k: conn.config.get(k)
+                    for k in (
+                        "host",
+                        "port",
+                        "username",
+                        "host_key",
+                        "proxy_connection_id",
+                    )
+                },
+                lock_path=lock,
+                lock_token="c" * 32,
+                inputs={
+                    src: fingerprint('services: {web: {image: "nginx:1"}}\n'),
+                    target.path(".env"): None,
+                    override: None,
+                },
+                changes=[
+                    dict(
+                        path=override,
+                        before=None,
+                        after_sha256=fingerprint(
+                            'services: {web: {image: "nginx:2"}}\n'
+                        ),
+                    )
+                ],
+                previous_images={"web": "nginx:1"},
+            )
+            sid = await save_snapshot(store, eid, None, payload)
+            recovery = RecoveryTasks(store, None)
+            tasks = {
+                action: (await recovery.enqueue_recovery(e, sid, action))["task_id"]
+                for action in ("restore_files", "verify_and_unlock")
+            }
+            database_path().with_name("ssh-recover-tasks.json").write_text(
+                json.dumps(dict(snapshot=sid, tasks=tasks))
+            )
         database_path().with_name("ssh-queue.json").write_text(json.dumps(queue_rows))
         (database_path().parent / "workload-snapshot.json").write_text(
             json.dumps(cases)

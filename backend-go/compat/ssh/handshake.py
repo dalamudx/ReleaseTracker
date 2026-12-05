@@ -188,6 +188,31 @@ async def main():
                         + '}\n  unbound: {image: edge.test/proxy:peer, environment: {MARK: "${RT_LABEL}"}}\n'
                     )
                     (owned / "compose.yml").write_text(doc)
+                    r = root / "reconcile"
+                    r.mkdir()
+                    (r / "compose.yml").write_text(
+                        'services: {web: {image: "nginx:1"}}\n'
+                    )
+                    (r / ".releasetracker-reconcile.override.yml").write_text(
+                        'services: {web: {image: "nginx:2"}}\n'
+                    )
+                    lock = r / (
+                        ".releasetracker-"
+                        + hashlib.sha256(b"/reconcile\0reconcile").hexdigest()[:20]
+                        + ".lock"
+                    )
+                    lock.mkdir()
+                    (lock / "owner").write_text("c" * 32)
+
+                    def state():
+                        return {
+                            str(p.relative_to(r)): p.read_bytes()
+                            if p.is_file()
+                            else None
+                            for p in r.rglob("*")
+                        }
+
+                    original = state()
                     peer = Path(tmp, "ssh-peer.json")
                     peer.write_text(
                         json.dumps(
@@ -208,6 +233,7 @@ async def main():
                     assert (owned / "compose.yml").read_text() == doc and list(
                         owned.iterdir()
                     ) == [owned / "compose.yml"]
+                    assert state() == original
 
 
 asyncio.run(main())
