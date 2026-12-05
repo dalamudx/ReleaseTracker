@@ -1,6 +1,7 @@
 """Record released executor models, configuration identities and bound images on synthetic data only."""
 
-import asyncio, json
+import asyncio
+import json
 from releasetracker.config import ExecutorConfig, RuntimeConnectionConfig
 from releasetracker.models import Credential
 from releasetracker.paths import database_path, system_secrets_path
@@ -86,11 +87,61 @@ async def main():
                     resolved=resolved,
                 )
             )
+        key = await store.create_credential(
+            Credential(
+                name="stack",
+                type="portainer_runtime",
+                secrets={"api_key": "fixture only"},
+            )
+        )
+        conn = await store.create_runtime_connection(
+            RuntimeConnectionConfig(
+                name="stack",
+                type="portainer",
+                config={"base_url": "https://fixture.invalid", "endpoint_id": 7},
+                credential_id=key,
+            )
+        )
+        for n, optional in enumerate(
+            ({}, {"entrypoint": "compose.yml", "project_path": "/data/compose/19"})
+        ):
+            ex = ExecutorConfig(
+                name=f"stack-{n}",
+                runtime_connection_id=conn,
+                runtime_type="portainer",
+                tracker_name="edge",
+                update_mode="immediate",
+                target_ref={
+                    "mode": "portainer_stack",
+                    "endpoint_id": 7,
+                    "stack_id": 19 + n,
+                    "stack_type": "standalone",
+                    "stack_name": f"fixture-{n}",
+                    **optional,
+                },
+                service_bindings=[
+                    {"service": s, "tracker_source_id": 10, "channel_name": "stable"}
+                    for s in ("web", "proxy")
+                ],
+            )
+            eid = await store.create_executor_config(ex)
+            ex = await store.get_executor_config(eid)
+            cases.append(
+                dict(
+                    id=eid,
+                    config=ex.model_dump(mode="json", exclude={"health_check"}),
+                    identity=await d.identity(ex),
+                    health=await snapshot_readiness_profile(store, ex),
+                    resolved=await resolve_deployment_targets(store, ex, manual=True),
+                )
+            )
+            receipt = await d.enqueue(eid, manual=True)
+            cases[-1]["task"] = receipt["task_id"]
         (database_path().parent / "workload-snapshot.json").write_text(
             json.dumps(cases)
         )
         print(
-            "3 released Kubernetes executor configurations: normalized targets, bindings and configuration fingerprints"
+            "3 Kubernetes and 2 Portainer executor configurations: normalized targets, bindings and configuration fingerprints"
         )
     finally:
         await store.close()

@@ -54,6 +54,12 @@ func (p *Portainer) ReviewStackImages(ctx context.Context, ref StackRef, images 
 		if portainerID(portainerOr(m["Id"], m["id"])) != ref.ID || portainerID(portainerOr(m["EndpointId"], m["endpointId"])) != ref.Endpoint || portainerOr(m["Name"], m["name"]) != ref.Name || !(portainerID(typeValue) == 2 || typeValue == "standalone") {
 			return nil, ErrStack
 		}
+		// Never turn an unreadable environment into an empty one in a Stack PUT.
+		if v := m["Env"]; v != nil {
+			if _, ok := v.([]any); !ok {
+				return nil, ErrStack
+			}
+		}
 		for _, key := range []string{"GitConfig", "gitConfig"} {
 			if git, ok := m[key].(map[string]any); ok && (text(git["URL"]) != "" || text(git["url"]) != "") {
 				return nil, ErrStack

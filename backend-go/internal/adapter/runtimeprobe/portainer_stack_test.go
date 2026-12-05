@@ -54,7 +54,7 @@ func TestReleasedStackPlan(t *testing.T) {
 	}
 }
 func TestBoundStackRead(t *testing.T) {
-	for _, mode := range []string{"valid", "wrong-connection-endpoint", "other-stack-id", "other-stack-name", "git", "swarm", "drift", "auth", "redirect"} {
+	for _, mode := range []string{"valid", "wrong-connection-endpoint", "other-stack-id", "other-stack-name", "git", "swarm", "invalid-env", "drift", "auth", "redirect"} {
 		t.Run(mode, func(t *testing.T) {
 			var count atomic.Int32
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +83,9 @@ func TestBoundStackRead(t *testing.T) {
 						typ = 1
 					}
 					meta := map[string]any{"Id": id, "Name": name, "EndpointId": 4, "Type": typ, "Env": []any{map[string]string{"name": "TOKEN", "value": "fixture-secret"}}}
+					if mode == "invalid-env" {
+						meta["Env"] = "unreadable"
+					}
 					if mode == "git" {
 						meta["GitConfig"] = map[string]string{"URL": "https://example.invalid/repo"}
 					}

@@ -106,6 +106,23 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 		if str(ref["container_name"]) != "" {
 			delete(ref, "container_id")
 		}
+	case "portainer_stack":
+		if kind != "portainer" || strings.ToLower(strings.TrimSpace(str(ref["stack_type"]))) != "standalone" || strings.TrimSpace(str(ref["stack_name"])) == "" {
+			return s, errSnapshotUnsupported
+		}
+		for _, key := range []string{"endpoint_id", "stack_id"} {
+			n, ok := ref[key].(json.Number)
+			v, e := n.Int64()
+			if !ok || e != nil || v <= 0 {
+				return s, errSnapshotUnsupported
+			}
+		}
+		for _, key := range []string{"project_path", "entrypoint"} {
+			if v := ref[key]; v != nil && strings.TrimSpace(str(v)) == "" {
+				return s, errSnapshotUnsupported
+			}
+		}
+		allowed = "mode endpoint_id stack_id stack_name stack_type entrypoint project_path"
 	case "docker_compose":
 		if !native || strings.TrimSpace(str(ref["project"])) == "" {
 			return s, errSnapshotUnsupported
@@ -249,6 +266,18 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 	}
 	if native {
 		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
+			return s, errSnapshotUnsupported
+		}
+	} else if kind == "portainer" {
+		cid, ok := conn["credential_id"].(int64)
+		if !ok || cfg["endpoint_id"] != ref["endpoint_id"] || runtimeconn.ValidateProbe(runtimeconn.Material{Kind: kind, Config: cfg, CredentialID: &cid}) != nil {
+			return s, errSnapshotUnsupported
+		}
+		var typ string
+		if e := tx.QueryRowContext(ctx, `SELECT type FROM credentials WHERE id=?`, cid).Scan(&typ); e != nil {
+			return s, e
+		}
+		if typ != "portainer_runtime" {
 			return s, errSnapshotUnsupported
 		}
 	} else if ref["mode"] == "kubernetes_workload" || ref["mode"] == "helm_release" && (conn["credential_id"] != nil || len(cfg) != 1 || cfg["in_cluster"] != true) {
