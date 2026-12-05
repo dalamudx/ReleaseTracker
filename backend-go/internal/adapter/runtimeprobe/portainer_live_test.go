@@ -1,0 +1,80 @@
+package runtimeprobe
+
+import (
+	"context"
+	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"maps"
+	"net/url"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestOwnedPortainerNative(t *testing.T) {
+	dir := os.Getenv("RT_PORTAINER_DIR")
+	if dir == "" {
+		t.Skip("requires dedicated nested Portainer")
+	}
+	if filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") || os.Getenv("RT_RUN_REAL_PORTAINER_TESTS") != "1" {
+		t.Fatal("invalid scope")
+	}
+	b, e := os.ReadFile(filepath.Join(dir, "fixture.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	var v struct {
+		Base, Key       string
+		Endpoint, Stack int64
+		Expected        StackEvidence
+	}
+	if json.Unmarshal(b, &v) != nil || len(v.Expected.Services) != 2 {
+		t.Fatal("invalid fixture")
+	}
+	u, e := url.Parse(v.Base)
+	if e != nil || u.Hostname() != "127.0.0.1" || u.Scheme != "http" || u.Port() == "" {
+		t.Fatal("fixture must be loopback")
+	}
+	p, e := NewPortainer(runtimeconn.Material{Kind: "portainer", Config: map[string]any{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: map[string]any{"api_key": v.Key}})
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer p.Close()
+	plan, e := p.ReviewStackImages(t.Context(), StackRef{v.Endpoint, v.Stack, "rt-owned-stack"}, map[string]string{"api": v.Expected.Services["worker"].Image})
+	if e != nil || strings.Join(plan.changed, ",") != "api" {
+		t.Fatal("live file review", e)
+	}
+	got, e := plan.CaptureNative(t.Context())
+	if e != nil || !reflect.DeepEqual(got, v.Expected) {
+		t.Fatal("native service/immutable image/engine evidence differs", e)
+	}
+	if e = plan.VerifyLocalImages(t.Context(), got); e != nil {
+		t.Fatal("native image alias preflight", e)
+	}
+	count := 0
+	gate := func(context.Context) error { count++; return nil }
+	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Second)
+	defer cancel()
+	if e = plan.SubmitImages(ctx, got, gate); e != nil {
+		t.Fatal("stack update", e)
+	}
+	want := StackEvidence{Schema: 1, Engine: got.Engine, Services: maps.Clone(got.Services)}
+	want.Services["api"] = want.Services["worker"]
+	if e = plan.WaitNative(ctx, want); e != nil {
+		t.Fatal("update acknowledged but native evidence not ready", e)
+	}
+	current, e := p.ReviewStackImages(ctx, plan.ref, nil)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = plan.Restore(ctx, current, want, got, gate); e != nil {
+		t.Fatal("stack rollback", e)
+	}
+	if e = plan.WaitRestored(ctx, got); e != nil || count != 2 {
+		t.Fatal("rollback not verified", e)
+	}
+	t.Log("dedicated Portainer Stack: updated and restored both native image IDs; one PUT per operation")
+}

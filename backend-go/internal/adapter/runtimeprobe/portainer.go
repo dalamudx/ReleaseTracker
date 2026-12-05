@@ -28,11 +28,13 @@ type Endpoint struct {
 	Status *string `json:"status"`
 }
 type Portainer struct {
-	client  *http.Client
-	target  string
-	key     string
-	timeout time.Duration
-	retries int
+	endpointID   int64
+	client       *http.Client
+	target       string
+	key          string
+	timeout      time.Duration
+	writeTimeout time.Duration
+	retries      int
 }
 
 func (*Portainer) String() string     { return "Portainer runtime client (private configuration omitted)" }
@@ -76,16 +78,16 @@ func newPortainer(m domain.Material, wire http.RoundTripper) (*Portainer, error)
 		}
 		return n
 	}
-	return &Portainer{client: &http.Client{Transport: wire, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, target: strings.TrimRight(u.String(), "/") + "/api/endpoints", key: key, timeout: time.Duration(bounded("read_timeout_seconds", 20, 1, 600)) * time.Second, retries: bounded("read_retries", 1, 0, 3)}, nil
+	return &Portainer{endpointID: portainerID(m.Config["endpoint_id"]), client: &http.Client{Transport: wire, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, target: strings.TrimRight(u.String(), "/") + "/api/endpoints", key: key, timeout: time.Duration(bounded("read_timeout_seconds", 20, 1, 600)) * time.Second, writeTimeout: time.Duration(bounded("write_timeout_seconds", 90, 1, 600)) * time.Second, retries: bounded("read_retries", 1, 0, 3)}, nil
 }
 func (p *Portainer) Close() error { p.client.CloseIdleConnections(); return nil }
-func (p *Portainer) Endpoints(ctx context.Context) ([]Endpoint, error) {
+func (p *Portainer) get(ctx context.Context, target string) ([]byte, error) {
 	for attempt := 0; ; attempt++ {
 		if e := ctx.Err(); e != nil {
 			return nil, e
 		}
 		call, cancel := context.WithTimeout(ctx, p.timeout)
-		out, transient, e := p.read(call)
+		out, transient, e := p.read(call, target)
 		cancel()
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -100,8 +102,8 @@ func (p *Portainer) Endpoints(ctx context.Context) ([]Endpoint, error) {
 		}
 	}
 }
-func (p *Portainer) read(ctx context.Context) ([]Endpoint, bool, error) {
-	req, e := http.NewRequestWithContext(ctx, "GET", p.target, nil)
+func (p *Portainer) read(ctx context.Context, target string) ([]byte, bool, error) {
+	req, e := http.NewRequestWithContext(ctx, "GET", target, nil)
 	if e != nil {
 		return nil, false, domain.ErrMaterial
 	}
@@ -129,11 +131,18 @@ func (p *Portainer) read(ctx context.Context) ([]Endpoint, bool, error) {
 	if len(b) > limit {
 		return nil, false, ErrResponse
 	}
+	return b, false, nil
+}
+func (p *Portainer) Endpoints(ctx context.Context) ([]Endpoint, error) {
+	b, e := p.get(ctx, p.target)
+	if e != nil {
+		return nil, e
+	}
 	var entries []any
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.UseNumber()
 	if d.Decode(&entries) != nil || entries == nil || d.Decode(new(any)) != io.EOF {
-		return nil, false, ErrResponse
+		return nil, ErrResponse
 	}
 	out := []Endpoint{}
 	for _, item := range entries {
@@ -160,7 +169,7 @@ func (p *Portainer) read(ctx context.Context) ([]Endpoint, bool, error) {
 		out = append(out, Endpoint{id, *name, portainerText(typ, true), portainerText(status, true)})
 	}
 	slices.SortStableFunc(out, func(a, b Endpoint) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
-	return out, false, nil
+	return out, nil
 }
 func portainerOr(a, b any) any {
 	switch v := a.(type) {
@@ -197,6 +206,16 @@ func portainerText(v any, ints bool) *string {
 	return &s
 }
 func portainerID(v any) int64 {
+	switch n := v.(type) {
+	case int:
+		if n > 0 {
+			return int64(n)
+		}
+	case int64:
+		if n > 0 {
+			return n
+		}
+	}
 	s := portainerText(v, true)
 	if s == nil || strings.Trim(*s, "0123456789") != "" {
 		return 0
