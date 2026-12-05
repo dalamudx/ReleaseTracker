@@ -1,6 +1,7 @@
 """Two ephemeral loopback SSH servers: no shell, no existing user, no filesystem or agent forwarding. The proxy may route only to the one fixture target."""
 
 import asyncio
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -123,6 +124,20 @@ async def main():
                 (root / "real" / "compose.yml").write_bytes(b"services: {}\r\n")
                 (root / "real" / "bound.yml").write_text(
                     "services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1'}}\n"
+                )
+                lock = (
+                    root
+                    / "real"
+                    / (
+                        ".releasetracker-"
+                        + hashlib.sha256(b"/real\0bound").hexdigest()[:20]
+                        + ".lock"
+                    )
+                )
+                lock.mkdir()
+                (lock / "owner").write_text("a" * 32)
+                (root / "real" / ".releasetracker-bound.override.yml").write_text(
+                    'services: {b: {image: "nginx:2"}}\n'
                 )
                 (root / "real" / "private.env").write_text("fixture-only")
                 (root / "real" / "bad.env").symlink_to("private.env")

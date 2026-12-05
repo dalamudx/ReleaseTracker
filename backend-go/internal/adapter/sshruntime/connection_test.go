@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/pkg/sftp"
 	"maps"
 	"net"
 	"os"
@@ -127,6 +128,26 @@ func TestIsolatedHandshake(t *testing.T) {
 					if strings.Contains(string(wire), "private-synthetic-value") {
 						t.Fatal("private render disclosed")
 					}
+					ref["write_strategy"] = "override"
+					_, e = inspectProject(t.Context(), m, p, ref, func(project ComposeProject, observed runtimeconn.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
+						src := "/linked/bound.yml"
+						override := "/linked/.releasetracker-bound.override.yml"
+						h := fileHash("services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1'}}\n")
+						snap := recoveryFiles{Inputs: map[string]*string{src: &h, "/linked/.env": nil, override: nil}, Changes: []savedFileChange{{Path: override, After: fileHash("services: {b: {image: \"nginx:2\"}}\n")}}, Token: strings.Repeat("a", 32), LockPath: projectLockPath(owner.Directory, project.Project)}
+						result, e := inspectRecoveryFiles(fs, project, observed, owner, snap, "restore_files")
+						if e != nil || result.change == nil || result.change.Path != override || result.change.Before != nil || result.checkRuntime {
+							t.Fatal("incorrect override recovery preflight", e)
+						}
+						snap.Token = strings.Repeat("b", 32)
+						if _, e = inspectRecoveryFiles(fs, project, observed, owner, snap, "verify_and_unlock"); e == nil {
+							t.Fatal("foreign lock accepted")
+						}
+						return nil
+					})
+					if e != nil {
+						t.Fatal(e)
+					}
+					ref["write_strategy"] = "source"
 					owner.Project = "another"
 					if v, e = ReadSourceInputs(t.Context(), m, p, ref, owner); e == nil || v.files != nil {
 						t.Fatal("wrong project read")

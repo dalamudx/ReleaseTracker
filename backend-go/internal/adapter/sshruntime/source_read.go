@@ -23,6 +23,9 @@ func ReadSourceInputs(ctx context.Context, target runtimeconn.Material, jump *ru
 	var inputs SourceInputs
 	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
 		var err error
+		if p.Strategy != "source" {
+			return errProject
+		}
 		inputs, err = readProjectInputs(p, owner, want, fs)
 		return err
 	})
@@ -32,7 +35,7 @@ func ReadSourceInputs(ctx context.Context, target runtimeconn.Material, jump *ru
 	return inputs, nil
 }
 func readProjectInputs(p ComposeProject, owner, want runtimeconn.SSHProjectOwner, fs *sftp.Client) (SourceInputs, error) {
-	if owner != want || p.Strategy != "source" {
+	if owner != want {
 		return SourceInputs{}, errProject
 	}
 	files := make(map[string]*string)
@@ -41,7 +44,11 @@ func readProjectInputs(p ComposeProject, owner, want runtimeconn.SSHProjectOwner
 	if len(env) == 0 {
 		env = []string{".env"}
 	}
-	for i, n := range append(append([]string(nil), p.Config...), env...) {
+	names := append(append([]string(nil), p.Config...), env...)
+	if p.Strategy == "override" {
+		names = append(names, ".releasetracker-"+p.Project+".override.yml")
+	}
+	for i, n := range names {
 		logical := path.Clean(n)
 		if !path.IsAbs(n) {
 			logical = path.Join(dir, n)
@@ -58,7 +65,7 @@ func readProjectInputs(p ComposeProject, owner, want runtimeconn.SSHProjectOwner
 		if e != nil || parent != path.Dir(physical) {
 			return SourceInputs{}, errProject
 		}
-		v, e := readInput(fs, physical, i >= len(p.Config) && len(p.Env) == 0)
+		v, e := readInput(fs, physical, i >= len(p.Config) && (len(p.Env) == 0 || i == len(p.Config)+len(env)))
 		if e != nil {
 			return SourceInputs{}, e
 		}
