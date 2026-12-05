@@ -1,0 +1,103 @@
+package sqlite
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"io"
+	"strings"
+)
+
+// RuntimeMaterial resolves the explicitly bound credential within the connection's own SELECT snapshot.
+// It is only adapter input: transport validation, remote identity and write admission are separate.
+func (q *Queue) RuntimeMaterial(ctx context.Context, id int64) (runtimeconn.Material, error) {
+	var m runtimeconn.Material
+	var enabled bool
+	var config string
+	var inline, credentialKind, token, nested *string
+	e := q.db.QueryRowContext(ctx, `SELECT r.id,r.type,r.enabled,r.config,r.secrets,r.credential_id,c.type,c.token,c.secrets FROM runtime_connections r LEFT JOIN credentials c ON c.id=r.credential_id WHERE r.id=?`, id).Scan(&m.ID, &m.Kind, &enabled, &config, &inline, &m.CredentialID, &credentialKind, &token, &nested)
+	if e != nil {
+		return runtimeconn.Material{}, e
+	}
+	if !enabled {
+		return runtimeconn.Material{}, runtimeconn.ErrDisabled
+	}
+	allowed := map[string]string{"docker": "docker_runtime", "podman": "podman_runtime", "kubernetes": "kubernetes_runtime", "portainer": "portainer_runtime", "ssh": "ssh"}
+	required, ok := allowed[m.Kind]
+	if !ok {
+		return runtimeconn.Material{}, runtimeconn.ErrMaterial
+	}
+	raw := inline
+	if m.CredentialID != nil {
+		if credentialKind == nil {
+			return runtimeconn.Material{}, runtimeconn.ErrMissingCredential
+		}
+		if *credentialKind != required && !(m.Kind == "podman" && *credentialKind == "docker_runtime") {
+			return runtimeconn.Material{}, runtimeconn.ErrCredentialType
+		}
+		raw = nested
+	}
+	m.Config, e = materialJSON(&config)
+	if e != nil {
+		return runtimeconn.Material{}, e
+	}
+	m.Secrets, e = materialJSON(raw)
+	if e != nil {
+		return runtimeconn.Material{}, e
+	}
+	if _, e = q.decodeMaterial(m.Secrets); e != nil {
+		return runtimeconn.Material{}, e
+	}
+	if m.CredentialID != nil && token != nil && *token != "" {
+		plain, e := q.decodeMaterial(*token)
+		if e != nil {
+			return runtimeconn.Material{}, e
+		}
+		if _, ok := m.Secrets["token"]; !ok {
+			m.Secrets["token"] = plain
+		}
+	}
+	return m, nil
+}
+func materialJSON(s *string) (map[string]any, error) {
+	m := map[string]any{}
+	if s == nil || *s == "" {
+		return m, nil
+	}
+	d := json.NewDecoder(strings.NewReader(*s))
+	d.UseNumber()
+	if d.Decode(&m) != nil || m == nil || !errors.Is(d.Decode(new(any)), io.EOF) {
+		return nil, runtimeconn.ErrMaterial
+	}
+	return m, nil
+}
+func (q *Queue) decodeMaterial(v any) (any, error) {
+	switch x := v.(type) {
+	case map[string]any:
+		for k, value := range x {
+			decoded, e := q.decodeMaterial(value)
+			if e != nil {
+				return nil, e
+			}
+			x[k] = decoded
+		}
+	case []any:
+		for i, value := range x {
+			decoded, e := q.decodeMaterial(value)
+			if e != nil {
+				return nil, e
+			}
+			x[i] = decoded
+		}
+	case string:
+		if strings.HasPrefix(x, "gAAAAA") {
+			b, e := decryptFernet(x, q.key)
+			if e != nil {
+				return nil, runtimeconn.ErrMaterial
+			}
+			return string(b), nil
+		}
+	}
+	return v, nil
+}
