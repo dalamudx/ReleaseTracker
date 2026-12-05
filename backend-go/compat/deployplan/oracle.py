@@ -3,7 +3,11 @@
 from copy import deepcopy
 import json
 from types import SimpleNamespace
-from releasetracker.services.deployment_plan import TargetEvidence, plan_fingerprint
+from releasetracker.services.deployment_plan import (
+    TargetEvidence,
+    plan_fingerprint,
+    public_summary,
+)
 from releasetracker.services.deployment_diff import configuration_state
 from releasetracker.services.deployment_version_evidence import targets_verified
 from releasetracker.services.version_policy import version_policy_reason
@@ -17,7 +21,7 @@ rows = []
 
 def add(label, p, e):
     ev = TargetEvidence(**e)
-    task = {"id": 4, "payload": p}
+    task = {"id": 4, "payload": p, "target_label": "fixture 测试"}
     rows.append(
         dict(
             label=label,
@@ -29,6 +33,8 @@ def add(label, p, e):
             verified=targets_verified(task, ev),
             reason=version_policy_reason(task, ev) or "",
             configuration_hash=configuration_state(store, ev.configuration),
+            summary=public_summary(task, ev),
+            ownership=ev.ownership_reason("me", "target") or "",
         )
     )
 
@@ -194,4 +200,39 @@ for label, current, wanted, policy, manual, aliases, pattern in [
         channel={"include_pattern": pattern},
     )
     add(label, q, v)
+for label, markers in [
+    ("markers-empty", []),
+    (
+        "markers-owned",
+        [
+            {
+                "releasetracker.io/managed-by": "me",
+                "releasetracker.io/target-id": "target",
+                "releasetracker.io/schema": "1",
+            }
+        ],
+    ),
+    ("markers-foreign", [{"releasetracker.io/managed-by": "other"}]),
+    ("markers-conflict", [{"releasetracker.io/target-id": "other"}]),
+    ("markers-schema", [{"releasetracker.io/schema": "2"}]),
+    ("markers-partial", [{"releasetracker.io/managed-by": "me"}]),
+    ("markers-malformed", [{"releasetracker.io/managed-by": 42}]),
+    (
+        "markers-mixed",
+        [
+            {
+                "releasetracker.io/managed-by": "me",
+                "releasetracker.io/target-id": "target",
+                "releasetracker.io/schema": "1",
+            },
+            {},
+        ],
+    ),
+]:
+    v = deepcopy(e)
+    v["markers"] = markers
+    add(label, p, v)
+v = deepcopy(e)
+v["configuration_diff"] = {"schema": 1, "truncated": False, "changes": []}
+add("public-empty-diff", p, v)
 print(json.dumps(rows))

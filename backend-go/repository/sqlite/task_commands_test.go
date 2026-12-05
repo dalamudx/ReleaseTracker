@@ -71,12 +71,13 @@ func TestReleasedTaskCommands(t *testing.T) {
 		Code           int
 		Body           fields
 		Tasks, Plans   [][]any
+		Results        map[string]fields
 	}
 	raw, e := os.ReadFile(filepath.Join(root, "task-commands.json"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = json.Unmarshal(raw, &cases); e != nil || len(cases) != 28 {
+	if e = json.Unmarshal(raw, &cases); e != nil || len(cases) != 45 {
 		t.Fatal(len(cases), e)
 	}
 	token, e := os.ReadFile(filepath.Join(root, "access"))
@@ -118,6 +119,17 @@ func TestReleasedTaskCommands(t *testing.T) {
 		}
 		if !reflect.DeepEqual(payloads, c.Payloads) {
 			t.Fatalf("%s: retry payload mismatch", c.Mode)
+		}
+		results := map[string]fields{}
+		for _, row := range commandRows(t, q, `SELECT id,COALESCE(result,'{}') FROM tasks ORDER BY id`) {
+			var value fields
+			if e = json.Unmarshal([]byte(row[1].(string)), &value); e != nil {
+				t.Fatal(e)
+			}
+			results[fmt.Sprint(row[0])] = value
+		}
+		if !reflect.DeepEqual(results, c.Results) {
+			t.Fatalf("%s: baseline result mismatch", c.URL)
 		}
 		var triggers int
 		if e = q.db.QueryRow(`SELECT count(*) FROM task_triggers`).Scan(&triggers); e != nil || triggers != c.Triggers {

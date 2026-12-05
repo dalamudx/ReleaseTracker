@@ -3,9 +3,11 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/taskmgmt"
+	"slices"
 	"time"
 )
 
@@ -62,4 +64,39 @@ func (q *Queue) RetryFetchTask(ctx context.Context, token string, id int64) (tas
 		return taskmgmt.Receipt{}, e
 	}
 	return receipt, nil
+}
+
+// RecheckBaseline schedules evidence collection only; it never requeues a deployment or alters its receipt.
+func (q *Queue) RecheckBaseline(ctx context.Context, token string, id int64) error {
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+			return e
+		}
+		var kind, state string
+		var raw *string
+		e := tx.QueryRowContext(ctx, `SELECT kind,state,result FROM tasks WHERE id=?`, id).Scan(&kind, &state, &raw)
+		if errors.Is(e, sql.ErrNoRows) {
+			return taskmgmt.ErrMissing
+		}
+		if e != nil {
+			return e
+		}
+		result, e := materialJSON(raw)
+		if e != nil {
+			return e
+		}
+		if kind != "deploy" || (state != "succeeded" && state != "skipped") || !slices.Contains([]any{"pending", "review_required", "needs_attention"}, result["baseline_status"]) {
+			return taskmgmt.ErrBaselineRecheck
+		}
+		now := epoch(q.now())
+		result["baseline_status"] = "pending"
+		result["baseline_next_attempt"] = now
+		result["baseline_attempts"] = 0
+		updated, e := json.Marshal(result)
+		if e != nil {
+			return e
+		}
+		_, e = tx.ExecContext(ctx, `UPDATE tasks SET result=?,updated_at=? WHERE id=?`, string(updated), now, id)
+		return e
+	})
 }

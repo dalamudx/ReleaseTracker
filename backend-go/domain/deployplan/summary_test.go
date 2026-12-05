@@ -1,0 +1,55 @@
+package deployplan
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func TestPublicSummaryBoundary(t *testing.T) {
+	ev := Evidence{Runtime: "private-runtime-url", Target: "private-target", Configuration: Object{"environment": []any{"PASSWORD=private-value"}}, Recovery: "ssh_files", VersionEvidence: []Object{{"service": "web", "same_artifact": true, "private": "private-proof"}, {"service": "api", "same_artifact": false}}}
+	p := Object{"targets": []any{Object{"secret": "private-payload"}}, "private": "private-payload"}
+	summary, e := PublicSummary("public-label", p, ev)
+	if e != nil {
+		t.Fatal(e)
+	}
+	raw, e := json.Marshal(summary)
+	if e != nil || strings.Contains(string(raw), "private-") {
+		t.Fatal("private evidence escaped summary", e)
+	}
+	if len(summary) != 11 || summary["source_count"] != 1 || summary["automatic_rollback"] != false || summary["includes_application_data"] != false {
+		t.Fatal(summary)
+	}
+	unchanged := summary["unchanged_services"].([]any)
+	if len(unchanged) != 1 || unchanged[0] != "web" {
+		t.Fatal(unchanged)
+	}
+	ev.ConfigurationDiff = Object{}
+	summary, e = PublicSummary("public-label", p, ev)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if _, ok := summary["configuration_diff"]; !ok {
+		t.Fatal("empty public diff was omitted")
+	}
+}
+
+func TestOwnershipMarkers(t *testing.T) {
+	good := Object{prefix + "managed-by": "installation", prefix + "target-id": "target", prefix + "schema": "1"}
+	for _, c := range []struct {
+		markers []Object
+		want    string
+	}{
+		{nil, "marker_missing"},
+		{[]Object{{}}, "marker_missing"},
+		{[]Object{good}, ""},
+		{[]Object{good, {}}, "marker_missing"},
+		{[]Object{{prefix + "managed-by": "foreign", prefix + "schema": "2"}}, "foreign_owner"},
+		{[]Object{{prefix + "target-id": "different", prefix + "schema": "2"}}, "target_marker_conflict"},
+		{[]Object{{prefix + "schema": "2"}}, "marker_schema_unsupported"},
+	} {
+		if got := (Evidence{Markers: c.markers}).OwnershipReason("installation", "target"); got != c.want {
+			t.Fatalf("got %s want %s", got, c.want)
+		}
+	}
+}

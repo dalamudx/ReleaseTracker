@@ -20,6 +20,7 @@ case ${1:-} in
     runtime-portainer) entry=backend-go/compat/runtime/portainer.py ;;
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
+    approval-windows) entry=backend-go/compat/deployplan/approval_windows.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
     ssh-image-plan) entry=backend-go/compat/ssh/image_plan.py ;;
@@ -55,7 +56,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -169,6 +170,10 @@ elif [[ $1 == workload-digest ]]; then
 elif [[ $1 == workload-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/workload.json"
     (cd backend-go && RT_WORKLOAD_CASES="$work/workload.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedWorkloadPlan$ -count=1)
+elif [[ $1 == approval-windows ]]; then
+    mkdir "$work/data" "$work/replay"
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
+    (cd backend-go && RT_APPROVAL_WINDOWS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedApprovalWindows$' -count=1 -v)
 elif [[ $1 == deploy-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)

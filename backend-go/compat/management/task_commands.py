@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 import shutil
 import subprocess
+from types import SimpleNamespace
 
 import httpx
 from fastapi import FastAPI
@@ -198,6 +199,39 @@ async def main():
                 ("10", "revoked", "retry", 401, ""),
             ]
         )
+        tasks.time = SimpleNamespace(time=lambda: 10000.0)
+        baseline = [
+            ("4", "unauthenticated", "baseline/recheck", 401, ""),
+            ("4", "no-csrf", "baseline/recheck", 403, ""),
+            ("999", "bearer", "baseline/recheck", 404, ""),
+            ("bad", "bearer", "baseline/recheck", 422, ""),
+            ("4", "bearer", "baseline/recheck", 409, ""),
+        ]
+        for kind, state, status, expected in [
+            ("deploy", "succeeded", "pending", 200),
+            ("deploy", "succeeded", "pending", 200),
+            ("deploy", "skipped", "review_required", 200),
+            ("deploy", "succeeded", "needs_attention", 200),
+            ("deploy", "succeeded", "verified", 409),
+            ("deploy", "failed", "pending", 409),
+            ("deploy", "queued", "pending", 409),
+            ("deploy", "running", "pending", 409),
+            ("recover", "succeeded", "pending", 409),
+            ("deploy", "succeeded", None, 409),
+            ("deploy", "succeeded", "pending", 200),
+        ]:
+            result = json.dumps(
+                dict(
+                    baseline_status=status,
+                    baseline_attempts=7,
+                    mutation_started=True,
+                    receipt={"keep": "private-receipt"},
+                )
+            )
+            mutation = f"UPDATE tasks SET kind='{kind}',state='{state}',result='{result}' WHERE id=4"
+            baseline.append(("4", "bearer", "baseline/recheck", expected, mutation))
+        sequence[-2:-2] = baseline
+        sequence.append(("4", "revoked", "baseline/recheck", 401, ""))
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app),
             base_url="http://fixture",
@@ -251,6 +285,14 @@ async def main():
                         tasks=[list(r) for r in rows],
                         plans=[list(r) for r in plans],
                         payloads=payloads,
+                        results={
+                            str(r[0]): json.loads(r[1] or "{}")
+                            for r in await (
+                                await db.execute(
+                                    "SELECT id,result FROM tasks ORDER BY id"
+                                )
+                            ).fetchall()
+                        },
                         triggers=triggers,
                         sql=mutation,
                     )
@@ -261,7 +303,7 @@ async def main():
                     response.status_code,
                     response.text,
                 )
-        assert len(cases) == 28
+        assert len(cases) == 45
         (root / "task-commands.json").write_text(json.dumps(cases))
         print(
             f"{len(cases)} released task command responses, states, payloads and trigger counts; no worker"

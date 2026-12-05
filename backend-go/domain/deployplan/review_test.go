@@ -29,8 +29,10 @@ func TestReleasedReview(t *testing.T) {
 		Verified          bool
 		ConfigurationHash string `json:"configuration_hash"`
 		Reason            string
+		Ownership         string
+		Summary           Object
 	}
-	if e = d.Decode(&cases); e != nil || len(cases) != 34 {
+	if e = d.Decode(&cases); e != nil || len(cases) != 43 {
 		t.Fatal(len(cases), e)
 	}
 	for _, v := range cases {
@@ -44,6 +46,21 @@ func TestReleasedReview(t *testing.T) {
 			}
 			if TargetsVerified(v.Payload, v.Evidence) != v.Verified {
 				t.Fatal("different target proof disposition")
+			}
+			if got := v.Evidence.OwnershipReason("me", "target"); got != v.Ownership {
+				t.Fatalf("ownership: got %q want %q", got, v.Ownership)
+			}
+			summary, e := PublicSummary("fixture 测试", v.Payload, v.Evidence)
+			if e != nil {
+				t.Fatal(e)
+			}
+			got, e := json.Marshal(summary)
+			if e != nil {
+				t.Fatal(e)
+			}
+			want, e := json.Marshal(v.Summary)
+			if e != nil || string(got) != string(want) {
+				t.Fatalf("public summary differs: %s / %s: %v", got, want, e)
 			}
 			h, e := ConfigurationHash([]byte("test-only-identity"), v.Evidence.Configuration)
 			if e != nil || h != v.ConfigurationHash {

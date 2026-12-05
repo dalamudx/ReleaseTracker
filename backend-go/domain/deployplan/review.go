@@ -18,13 +18,14 @@ var ErrEvidence = errors.New("target_evidence_unavailable")
 const prefix = "releasetracker.io/"
 
 type Evidence struct {
-	Runtime         string   `json:"runtime_identity"`
-	Target          string   `json:"target_identity"`
-	Configuration   Object   `json:"configuration"`
-	Markers         []Object `json:"markers"`
-	Recovery        string   `json:"recovery"`
-	VersionEvidence []Object `json:"version_evidence"`
-	DesiredHash     *string  `json:"desired_configuration_hash"`
+	Runtime           string   `json:"runtime_identity"`
+	Target            string   `json:"target_identity"`
+	Configuration     Object   `json:"configuration"`
+	Markers           []Object `json:"markers"`
+	Recovery          string   `json:"recovery"`
+	VersionEvidence   []Object `json:"version_evidence"`
+	DesiredHash       *string  `json:"desired_configuration_hash"`
+	ConfigurationDiff Object   `json:"configuration_diff,omitempty"`
 }
 type Review struct{ IdentityKey, EvidenceHash, Fingerprint string }
 
