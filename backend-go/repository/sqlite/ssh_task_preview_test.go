@@ -27,30 +27,32 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer q.Close()
-	c := cases[0]
-	v, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, sshruntime.PreviewOwnedSource)
-	if e != nil {
-		t.Fatal(e)
-	}
-	rows, ok := v.Summary["services"].([]any)
-	if !ok || len(rows) != 2 {
-		t.Fatal("unexpected scope")
-	}
-	got := map[string]string{}
-	for _, s := range rows {
-		m := s.(fields)
-		got[str(m["service"])] = str(m["target_image"])
-	}
-	if !sameBindingJSON(got, c.Images) || !configDigest.MatchString(v.Evidence.Current) || v.Evidence.Current == v.Evidence.Desired {
-		t.Fatal("released targets or runtime evidence mismatch")
-	}
-	wire, _ := json.Marshal(v)
-	if strings.Contains(string(wire), "private-render-value") || strings.Contains(string(wire), "unbound") {
-		t.Fatal("private configuration disclosure")
-	}
-	var state string
-	var attempts int
-	if e = q.db.QueryRow(`SELECT state,attempts FROM tasks WHERE id=?`, c.Task).Scan(&state, &attempts); e != nil || state != "queued" || attempts != 0 {
-		t.Fatal("read-only preview consumed task", e)
+	for _, c := range cases {
+		v, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, sshruntime.PreviewOwnedSource)
+		if e != nil {
+			t.Fatal(e)
+		}
+		rows, ok := v.Summary["services"].([]any)
+		if !ok || len(rows) != 2 {
+			t.Fatal("unexpected scope")
+		}
+		got := map[string]string{}
+		for _, s := range rows {
+			m := s.(fields)
+			got[str(m["service"])] = str(m["target_image"])
+		}
+		if !sameBindingJSON(got, c.Images) || !configDigest.MatchString(v.Evidence.Current) || v.Evidence.Current == v.Evidence.Desired {
+			t.Fatal("released targets or runtime evidence mismatch")
+		}
+		wire, _ := json.Marshal(v)
+		if strings.Contains(string(wire), "private-render-value") || strings.Contains(string(wire), "unbound") {
+			t.Fatal("private configuration disclosure")
+		}
+		var state string
+		var attempts int
+		if e = q.db.QueryRow(`SELECT state,attempts FROM tasks WHERE id=?`, c.Task).Scan(&state, &attempts); e != nil || state != "queued" || attempts != 0 {
+
+			t.Fatal("read-only preview consumed task", e)
+		}
 	}
 }

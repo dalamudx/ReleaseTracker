@@ -124,15 +124,16 @@ async def readonly_probe(process, root):
         process.stdout.write("RT_LABEL=private-render-value\0")
         process.exit(0)
         return
-    if (
-        process.command
-        == "cd '/owned' && 'docker' 'compose' '--project-name' 'rt-owned-0' '-f' '/owned/compose.yml' 'config'"
-    ):
-        # Fixed read-only CLI invocation, never execute the incoming SSH text.
+    commands = {
+        f"cd '/owned' && 'docker' 'compose' '--project-name' '{name}' '-f' '/owned/compose.yml' 'config'": name
+        for name in ("rt-owned-0", "rt-owned-1")
+    }
+    if project := commands.get(process.command):
+        # Only fixed read-only arguments reach the local Compose binary.
         proc = await asyncio.create_subprocess_exec(
             "docker-compose",
             "--project-name",
-            "rt-owned-0",
+            project,
             "-f",
             str(root / "owned" / "compose.yml"),
             "config",

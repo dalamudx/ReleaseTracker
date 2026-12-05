@@ -91,6 +91,26 @@ func TestOwnedComposeRender(t *testing.T) {
 	if _, _, e = p.SourcePreview(map[string]*string{src: &raw, env: &dotenv}, render(src), map[string]string{"b": "nginx:2"}, map[string]string{}); e == nil {
 		t.Fatal("shared runtime variable allowed for B-only deployment")
 	}
+	// A shared image variable is not an obstacle to an explicit B-only override.
+	p.Strategy = "override"
+	extra := p.overridePath()
+	overrideInputs := map[string]*string{src: &raw, env: &dotenv, extra: nil}
+	plan, _, e = p.SourcePreview(overrideInputs, render(src), map[string]string{"b": "nginx:2"}, nil)
+	if e != nil || plan.file != extra {
+		t.Fatal("override destination", e)
+	}
+	write(extra, plan.staged)
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker-compose", "--project-name", p.Project, "--env-file", env, "-f", src, "-f", extra, "config", "--format", "json")
+	cmd.Dir = dir
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "DOCKER_HOST=unix://" + filepath.Join(dir, "absent.sock"), "TMPDIR=" + tmp}
+	out, e := cmd.Output()
+	var merged map[string]any
+	if e != nil || json.Unmarshal(out, &merged) != nil || plan.ValidateRendered(merged) != nil {
+		t.Fatal("non-selected service or other configuration changed", e)
+	}
+	p.Strategy = "source"
 	// Identical source bytes and image edits can render different non-image configuration. Public plan_id is not the approval fingerprint.
 	raw = "services:\n  a: {image: 'nginx:1'}\n  b:\n    image: nginx:1\n    environment: {SETTING: '${RT_AMBIENT}'}\n"
 	write(src, raw)

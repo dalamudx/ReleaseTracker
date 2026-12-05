@@ -24,6 +24,9 @@ func list(v []string) []any {
 
 // SourcePreview reviews a single Compose file plus ordered dotenv inputs. A missing implicit .env is evidence too; the public review contains only hashes and selected images.
 func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[string]any, targets map[string]string, process map[string]string) (LiteralImagePlan, map[string]any, error) {
+	if p.Strategy == "override" {
+		return p.overridePreview(inputs, rendered, targets)
+	}
 	var bad LiteralImagePlan
 	if _, e := p.ProjectArgs(false); e != nil || len(p.Config) != 1 || p.Strategy != "source" {
 		return bad, nil, errImagePlan
@@ -74,12 +77,16 @@ func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[st
 	if e != nil {
 		return bad, nil, e
 	}
+	return p.publicImagePlan(inputs, rendered, targets, hashes, plan)
+}
+func (p ComposeProject) publicImagePlan(inputs map[string]*string, rendered map[string]any, targets map[string]string, hashes map[string]any, plan LiteralImagePlan) (LiteralImagePlan, map[string]any, error) {
+	var bad LiteralImagePlan
 	services := []any{}
 	for _, s := range slices.Sorted(maps.Keys(targets)) {
 		services = append(services, map[string]any{"service": s, "current_image": rendered["services"].(map[string]any)[s].(map[string]any)["image"], "target_image": targets[s]})
 	}
 	files := []any{}
-	if plan.staged != *inputs[plan.file] {
+	if before := inputs[plan.file]; before == nil || plan.staged != *before {
 		files = append(files, map[string]any{"path": plan.file, "before_sha256": hashes[plan.file], "after_sha256": fileHash(plan.staged)})
 	}
 	summary := map[string]any{"tool": p.Tool, "write_strategy": p.Strategy, "services": services, "files": files}

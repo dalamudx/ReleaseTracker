@@ -9,7 +9,6 @@ import (
 	"github.com/pkg/sftp"
 	"gopkg.in/yaml.v3"
 	"io"
-	"path"
 	"reflect"
 	"strings"
 )
@@ -47,7 +46,7 @@ func quoteArg(v string) string { return "'" + strings.ReplaceAll(v, "'", `'"'"'`
 func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
 	var review PublicSourceReview
 	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
-		if len(key) == 0 || len(p.Config) != 1 {
+		if len(key) == 0 || p.Strategy == "source" && len(p.Config) != 1 {
 			return errProject
 		}
 		if p.Discovery != "" {
@@ -67,20 +66,23 @@ func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *
 		if e != nil {
 			return e
 		}
-		args, e := p.ProjectArgs(false)
+		args, e := p.ProjectArgs(before.files[p.overridePath()] != nil)
 		if e != nil {
 			return e
 		}
-		src := p.Config[0]
-		if !path.IsAbs(src) {
-			src = path.Join(p.Dir, src)
+		for _, src := range projectPaths(p.Dir, p.Config) {
+			raw := before.files[src]
+			if raw == nil {
+				return errProject
+			}
+			if _, e := sourceServices(*raw); e != nil {
+				return e
+			}
 		}
-		raw := before.files[path.Clean(src)]
-		if raw == nil {
-			return errProject
-		}
-		if _, e := sourceServices(*raw); e != nil {
-			return e
+		if override := before.files[p.overridePath()]; override != nil {
+			if _, e := ownedOverride(*override); e != nil {
+				return e
+			}
 		}
 		cwd := "cd " + quoteArg(owner.Directory) + " && "
 		env, e := c.readCommand(cwd + "env -0")
