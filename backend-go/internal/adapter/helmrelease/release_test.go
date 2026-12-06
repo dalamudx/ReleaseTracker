@@ -82,6 +82,7 @@ func TestDedicatedRelease(t *testing.T) {
 	if e != nil || before.Facts.Version != "1.0.0" || before.Facts.Revision != 1 || before.Values["setting"] != "operator" {
 		t.Fatal("initial release", e)
 	}
+	checkLiveHelmAdmission(t, r, before, Artifact{})
 	archive, e := os.ReadFile(filepath.Join(dir, "rt-chart-1.1.0.tgz"))
 	if e != nil {
 		t.Fatal(e)
@@ -106,6 +107,7 @@ func TestDedicatedRelease(t *testing.T) {
 		t.Fatal("unproven legacy receipt automatically adopted or reapplied", e)
 	}
 	next.RecordUID = after.Facts.RecordUID
+	checkLiveHelmAdmission(t, r, after, next)
 	raw, e = json.Marshal(next)
 	if e != nil {
 		t.Fatal(e)

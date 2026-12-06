@@ -18,6 +18,8 @@ created=1
 "${k[@]}" -n "$ns" create serviceaccount fixture
 "${k[@]}" -n "$ns" create role fixture --verb=get,list,watch,create,patch,update,delete --resource=secrets,configmaps
 "${k[@]}" -n "$ns" create rolebinding fixture --role=fixture --serviceaccount="$ns:fixture"
+"${k[@]}" -n "$ns" create role fixture-read --verb=get,list --resource=deployments.apps,statefulsets.apps,daemonsets.apps
+"${k[@]}" -n "$ns" create rolebinding fixture-read --role=fixture-read --serviceaccount="$ns:fixture"
 "${k[@]}" -n "$ns" create token fixture --duration=10m > "$work/token"
 server=$("${k[@]}" config view --minify -o jsonpath='{.clusters[0].cluster.server}'); ca=$("${k[@]}" config view --minify --flatten --raw -o jsonpath='{.clusters[0].cluster.certificate-authority-data}')
 [[ $server == https://* && -n $ca ]]

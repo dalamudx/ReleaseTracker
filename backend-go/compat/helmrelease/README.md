@@ -12,3 +12,12 @@ The adapter reconstructs only the allowed kubeconfig context; no ambient kubecon
 4. The runner replays the new installation's actual status/metadata against the old binding in the released 1.1.19 adapter (offline; no Helm writes). The original skip predicate reports `no change`. The Go adapter refuses to treat A's digest as installed evidence for B.
 
 For a 1.1.19 receipt with matching version/revision/digest but no native record UID, an automatic check is neither a no-op nor permission to run Helm hooks. Live administrators can `POST /api/tasks/:id/helm-takeover/preview`, inspect the selected namespace, release, archive version and SHA-256, then post its `review_fingerprint` to `/confirm`. Confirmation records additional consent on the latest deployment plan; it does not run Helm, replace approval or change the legacy receipt. Both calls read the release from the stored binding, never from request parameters. The worker must recheck the current UID, values, manifest, connection, plan and selected package when recording the write marker. If evidence changed, preview again. After the verified submission, a restarted process uses the new receipt rather than reapplying. These routes do not belong on the frozen preview server; no production consumer is enabled by this fixture.
+
+
+## Live admission evidence
+
+`ReadAdmission` captures revision-pinned values and declared manifests, the native Helm record UID, and metadata-only Deployment/StatefulSet/DaemonSet ownership markers in the bound namespace. Pagination, authorization failures and changed release identity must not produce partial evidence. Kubernetes may encode an empty metadata list as `items: null`; an absent `items` field is rejected. The fixture grants only get/list permission for these workload types and does not create business Pods.
+
+A matching persisted receipt can establish the current chart digest. A legacy receipt without its original record UID cannot; its digest remains unknown even when chart version and revision match. Configuration hashes intentionally describe chart version and values, not archive identity. The protected runtime state and review evidence bind the digest and native record identity separately. Values and manifests never appear in the public diff.
+
+The live fixture exercises this reader before and after an upgrade, including the legacy-receipt case, then reruns upgrade, rollback, reinstall and explicit takeover acceptance. This adapter check is not yet the task-bound administrator approval chain.
