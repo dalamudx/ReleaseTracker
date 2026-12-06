@@ -1,15 +1,18 @@
 package sqlite
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/fernet/fernet-go"
+	"github.com/gin-gonic/gin"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,28 +92,30 @@ func fixtureRecoveryPreview(t *testing.T, q *Queue, token string, before rt.Work
 	if e != nil {
 		t.Fatal(e)
 	}
-	p, e := q.PreviewKubeRollback(t.Context(), token, 1, id, rt.ReadKubeRecovery)
-	if e != nil || p.Diff == nil || p.Diff.Fingerprint == nil {
+	var p recovery.Preview
+	if e := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "/preview", fields{"snapshot_id": id, "include_diff": true}, 200), &p); e != nil || p.Diff == nil || p.Diff.Fingerprint == nil {
 		t.Fatal("initial K3s recovery preview", e)
 	}
 	return id, *p.Diff.Fingerprint
 }
 func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, old string, sent rt.Workload, dbDir, dir string) {
 	t.Helper()
-	ctx := t.Context()
-	if _, e := q.SubmitKubeRollback(ctx, token, 1, id, old, rt.ReadKubeRecovery); !errors.Is(e, recovery.ErrReview) {
-		t.Fatal("old K3s review survived", e)
-	}
+	liveKubeRollbackHTTP(t, q, token, "", fields{"snapshot_id": id, "review_fingerprint": old}, 409)
 	eqQuery(t, q, "0", `SELECT count(*) FROM tasks WHERE kind='recover'`)
-	p, e := q.PreviewKubeRollback(ctx, token, 1, id, rt.ReadKubeRecovery)
-	if e != nil || p.Diff == nil || p.Diff.Fingerprint == nil || *p.Diff.Fingerprint == old {
+	var p recovery.Preview
+	if e := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "/preview", fields{"snapshot_id": id, "include_diff": true}, 200), &p); e != nil || p.Diff == nil || p.Diff.Fingerprint == nil || *p.Diff.Fingerprint == old {
 		t.Fatal("refreshed K3s review", e)
 	}
 	fresh := *p.Diff.Fingerprint
-	r, e := q.SubmitKubeRollback(ctx, token, 1, id, fresh, rt.ReadKubeRecovery)
-	if e != nil {
+	var r, repeated recovery.Receipt
+	request := fields{"snapshot_id": id, "review_fingerprint": fresh}
+	if e := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "", request, 202), &r); e != nil {
 		t.Fatal(e)
 	}
+	if e := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "", request, 202), &repeated); e != nil || r.ID != repeated.ID {
+		t.Fatal("duplicate recovery task", e)
+	}
+	eqQuery(t, q, "queued:0", `SELECT state||':'||attempts FROM tasks WHERE id=?`, r.ID)
 	// Pass only a queued, reviewed task to the next process, never a live lease or an in-memory operation.
 	execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dir, "releases.db"))
 	b, e := os.ReadFile(filepath.Join(dbDir, "system-secrets.json"))
@@ -121,4 +126,23 @@ func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, ol
 		t.Fatal(e)
 	}
 	t.Logf("K3s recovery: snapshot %d, task %d queued after refreshing the review; workload UID=%s generation=%d", id, r.ID, sent.UID, sent.Generation)
+}
+
+func liveKubeRollbackHTTP(t *testing.T, q *Queue, token, suffix string, body fields, status int) []byte {
+	t.Helper()
+	router := gin.New()
+	controller.RegisterKubeRollback(router, q, rt.ReadKubeRecovery)
+	raw, e := json.Marshal(body)
+	if e != nil {
+		t.Fatal(e)
+	}
+	req := httptest.NewRequest("POST", "/api/executors/1/rollback"+suffix, bytes.NewReader(raw))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != status {
+		t.Fatalf("live recovery HTTP: status %d, want %d: %s", res.Code, status, res.Body.String())
+	}
+	return res.Body.Bytes()
 }

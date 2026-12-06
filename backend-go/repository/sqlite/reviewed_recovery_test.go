@@ -39,6 +39,7 @@ func TestReleasedRollbackConfirmation(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer q.Close()
+	checkReleasedRollbackPreviewHTTP(t, q, dir)
 	calls := 0
 	var change func()
 	spec := v.Current["workload"].(fields)["api_spec"].(fields)

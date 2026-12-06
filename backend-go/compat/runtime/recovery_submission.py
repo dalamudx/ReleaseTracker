@@ -207,6 +207,52 @@ async def main():
                         mode="json"
                     ),
                 )
+                cases = []
+                for label, suffix, body, fault, auth_mode in [
+                    ("selected", str(eid), {"snapshot_id": A, "include_diff": True}, "", "bearer"),
+                    ("no-diff", str(eid), {"snapshot_id": A}, "", "bearer"),
+                    ("latest", str(eid), None, "", "bearer"),
+                    ("null-id", str(eid), {"snapshot_id": None, "include_diff": True}, "", "bearer"),
+                    ("unknown-field", str(eid), {"snapshot_id": A, "unused": 1}, "", "bearer"),
+                    ("string-id", str(eid), {"snapshot_id": str(A), "include_diff": "true"}, "", "bearer"),
+                    ("float-id", str(eid), {"snapshot_id": float(A), "include_diff": "off"}, "", "bearer"),
+                    ("invalid-id", str(eid), {"snapshot_id": "x"}, "", "bearer"),
+                    ("fractional-id", str(eid), {"snapshot_id": 1.5}, "", "bearer"),
+                    ("invalid-bool", str(eid), {"snapshot_id": A, "include_diff": None}, "", "bearer"),
+                    ("invalid-path", "x", {"snapshot_id": A}, "", "bearer"),
+                    ("missing-executor", "99999", {"snapshot_id": A}, "", "bearer"),
+                    ("missing-snapshot", str(eid), {"snapshot_id": 99999}, "", "bearer"),
+                    ("wrong-owner", "1", {"snapshot_id": A}, "", "bearer"),
+                    ("zero-id", str(eid), {"snapshot_id": 0}, "", "bearer"),
+                    ("negative-id", str(eid), {"snapshot_id": -1}, "", "bearer"),
+                    ("anonymous", str(eid), {"snapshot_id": A}, "", "none"),
+                    ("cookie-csrf", str(eid), {"snapshot_id": A}, "", "cookie"),
+                    ("unavailable-diff", str(eid), {"snapshot_id": A, "include_diff": True}, "unavailable", "bearer"),
+                    ("unavailable-no-diff", str(eid), {"snapshot_id": A}, "unavailable", "bearer"),
+                    ("legacy", str(eid), {"snapshot_id": A, "include_diff": True}, "legacy", "bearer"),
+                    ("checksum", str(eid), {"snapshot_id": A, "include_diff": True}, "checksum", "bearer"),
+                ]:
+                    request_path = f"/api/executors/{suffix}/rollback/preview"
+                    request = client.build_request("POST", request_path, **({"json": body} if body is not None else {}))
+                    if auth_mode != "bearer":
+                        del request.headers["Authorization"]
+                    if auth_mode == "cookie":
+                        request.headers["Cookie"] = "releasetracker-access=" + token.access_token
+                    integrity = await (await db.execute("SELECT snapshot_format_version,snapshot_sha256,snapshot_size_bytes FROM executor_snapshots WHERE id=?", (A,))).fetchone()
+                    try:
+                        if fault == "legacy":
+                            await db.execute("UPDATE executor_snapshots SET snapshot_format_version=NULL,snapshot_sha256=NULL,snapshot_size_bytes=NULL WHERE id=?", (A,))
+                        elif fault == "checksum":
+                            await db.execute("UPDATE executor_snapshots SET snapshot_sha256=? WHERE id=?", ("0" * 64, A))
+                        await db.commit()
+                        with patch("releasetracker.services.recovery_diff.capture_current", AsyncMock(side_effect=RuntimeError("fixture-private-token") if fault == "unavailable" else lambda *a, **k: live)):
+                            response = await client.send(request)
+                    finally:
+                        await db.execute("UPDATE executor_snapshots SET snapshot_format_version=?,snapshot_sha256=?,snapshot_size_bytes=? WHERE id=?", (*integrity, A))
+                        await db.commit()
+                    cases.append(dict(label=label, path=request_path, body=body, fault=fault, auth=auth_mode, status=response.status_code, response=response.json()))
+                data["http"] = cases
+                print(f"{len(cases)} released rollback preview HTTP responses; no recovery attempted")
                 database_path().with_name("rollback-confirmation.json").write_text(
                     json.dumps(data)
                 )

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,7 +49,7 @@ func TestReleasedSSHEnvelope(t *testing.T) {
 			if _, e := tx.ExecContext(ctx, s, v.ID); e != nil {
 				return e
 			}
-			if got, e := q.verifiedSnapshot(ctx, tx.QueryRowContext, 1, v.ID, true); e != errSnapshotIntegrity || got != nil {
+			if got, e := q.verifiedSnapshot(ctx, tx.QueryRowContext, 1, v.ID, true); !errors.Is(e, errSnapshotIntegrity) || got != nil {
 				t.Fatal("invalid envelope released", e)
 			}
 			return errPayloadChanged

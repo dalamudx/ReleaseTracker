@@ -16,6 +16,11 @@ const maxSnapshotBytes = 2 << 20
 var errSnapshotIntegrity = errors.New("snapshot_integrity_invalid")
 var errLegacySnapshot = errors.New("legacy_unverified")
 
+type snapshotIntegrityDetail string
+
+func (e snapshotIntegrityDetail) Error() string { return string(e) }
+func (e snapshotIntegrityDetail) Unwrap() error { return errSnapshotIntegrity }
+
 func (q *Queue) decryptSnapshotObject(envelope fields) (fields, error) {
 	token, ok := envelope["secret"].(string)
 	if !ok {
@@ -74,12 +79,15 @@ func (q *Queue) verifiedSnapshot(ctx context.Context, query rowQuery, executor, 
 		}
 	}
 	canonical, e := legacyjson.SnapshotBytes(data)
-	if e != nil || int64(len(canonical)) != *size {
+	if e != nil {
 		return nil, errSnapshotIntegrity
+	}
+	if int64(len(canonical)) != *size {
+		return nil, snapshotIntegrityDetail("snapshot size does not match persisted integrity metadata")
 	}
 	hash := sha256.Sum256(canonical)
 	if hex.EncodeToString(hash[:]) != *digest {
-		return nil, errSnapshotIntegrity
+		return nil, snapshotIntegrityDetail("snapshot digest does not match persisted data")
 	}
 	if sshEnvelope {
 		return q.decryptSnapshotObject(data)
