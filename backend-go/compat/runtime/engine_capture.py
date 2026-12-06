@@ -48,7 +48,7 @@ async def main():
                 route = urlsplit(request.url).path
                 assert request.method == 'GET'
                 if route.endswith('/info'):
-                    data = {'ID': 'fixture-daemon'}
+                    data = json.loads(Path('/info.json').read_text()) if kind == 'podman' else {'ID': 'fixture-daemon'}
                 elif route.endswith('/containers/' + cid + '/json'):
                     data = container
                 else:
@@ -62,8 +62,12 @@ async def main():
                 client = client_type(base_url='http://fixture.invalid:2375', version='1.41' if kind == 'docker' else '4.0.0')
                 config = RuntimeConnectionConfig(name='fixture', type=kind, config={'socket': 'tcp://fixture.invalid:2375'})
                 adapter = adapter_type(config, client=client)
+                native_create = None
                 try:
                     snapshot = await capture_current(adapter, ref)
+                    if name == 'isolated-native':
+                        config = dict(snapshot['create_config'], image=snapshot['recovery_evidence']['image_id'])
+                        _, native_create = adapter._podman_create_arguments(config, client=client)
                 except ValueError:
                     if valid:
                         raise
@@ -74,7 +78,7 @@ async def main():
                 assert (snapshot is not None) == valid, (kind, name)
                 if valid:
                     assert snapshot['recovery_evidence']['image_id'].removeprefix('sha256:') == container['Image'].removeprefix('sha256:')
-                rows.append(dict(kind=kind, name=name, container=container, snapshot=snapshot))
+                rows.append(dict(kind=kind, name=name, container=container, snapshot=snapshot, native_create=native_create))
     print(json.dumps(rows))
 
 

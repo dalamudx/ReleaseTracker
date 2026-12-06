@@ -1,0 +1,138 @@
+package runtimeprobe
+
+import (
+	"encoding/json"
+	"strings"
+)
+
+// podmanRecoveryBody renders the native libpod spec, never a Docker HostConfig.
+// Reject unhandled fields before allowing replacement rather than silently dropping them.
+func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any, error) {
+	cfg := obj(snap["create_config"])
+	if cfg == nil || text(cfg["name"]) == "" || !strings.HasPrefix(id, "sha256:") || !nativeContainerID.MatchString(strings.TrimPrefix(id, "sha256:")) {
+		return nil, ErrResponse
+	}
+	body := map[string]any{"image": id}
+	resources := map[string]any{}
+	for k, v := range cfg {
+		switch k {
+		case "image":
+			continue
+		case "name", "hostname", "user", "command", "labels", "stop_timeout", "cap_drop", "cap_add", "shm_size":
+			body[k] = v
+		case "tty":
+			body["terminal"] = v
+		case "stdin_open":
+			body["stdin"] = v
+		case "working_dir":
+			body["work_dir"] = v
+		case "read_only":
+			body["read_only_filesystem"] = v
+		case "healthcheck":
+			body["healthconfig"] = v
+		case "entrypoint":
+			switch a := v.(type) {
+			case string:
+				// A legacy scalar does not preserve argv boundaries. Never guess by splitting it.
+				if a == "" || strings.ContainsAny(a, " \t\r\n") {
+					return nil, ErrResponse
+				}
+				body[k] = []any{a}
+			case []any:
+				for _, arg := range a {
+					if _, ok := arg.(string); !ok {
+						return nil, ErrResponse
+					}
+				}
+				body[k] = a
+			default:
+				return nil, ErrResponse
+			}
+		case "environment":
+			list, ok := v.([]any)
+			if !ok {
+				return nil, ErrResponse
+			}
+			env := map[string]any{}
+			for _, entry := range list {
+				key, val, ok := strings.Cut(text(entry), "=")
+				if !ok || key == "" {
+					return nil, ErrResponse
+				}
+				env[key] = val
+			}
+			body["env"] = env
+		case "network_mode", "pid_mode", "ipc_mode", "uts_mode":
+			mode := text(v)
+			switch mode {
+			case "none", "private", "shareable", "bridge", "host":
+			default:
+				return nil, ErrResponse
+			}
+			dst := map[string]string{"network_mode": "netns", "pid_mode": "pidns", "ipc_mode": "ipcns", "uts_mode": "utsns"}[k]
+			body[dst] = map[string]any{"nsmode": mode}
+		case "_releasetracker_exposed_ports":
+			a, ok := v.([]any)
+			if !ok {
+				return nil, ErrResponse
+			}
+			ports := map[string]any{}
+			for _, raw := range a {
+				port, proto, ok := strings.Cut(text(raw), "/")
+				if !ok || port == "" || proto == "" || ports[port] != nil {
+					return nil, ErrResponse
+				}
+				ports[port] = proto
+			}
+			body["expose"] = ports
+		case "restart_policy":
+			p := obj(v)
+			if text(p["Name"]) == "" {
+				return nil, ErrResponse
+			}
+			body[k] = p["Name"]
+			if n, ok := p["MaximumRetryCount"]; ok {
+				body["restart_tries"] = n
+			}
+		case "log_config":
+			log := obj(v)
+			if text(log["Type"]) == "" || len(obj(log["Config"])) != 0 {
+				return nil, ErrResponse
+			}
+			body["log_configuration"] = map[string]any{"driver": log["Type"]}
+		case "pids_limit":
+			resources["pids"] = map[string]any{"limit": v}
+		case "mem_swappiness":
+			switch cgroup {
+			case "v1":
+				resources["memory"] = map[string]any{"swappiness": v}
+			case "v2":
+				if v != json.Number("0") {
+					return nil, ErrResponse
+				}
+			default:
+				return nil, ErrResponse
+			}
+		case "ulimits":
+			a, ok := v.([]any)
+			if !ok {
+				return nil, ErrResponse
+			}
+			limits := []any{}
+			for _, raw := range a {
+				item := obj(raw)
+				if text(item["Name"]) == "" || item["Hard"] == nil || item["Soft"] == nil {
+					return nil, ErrResponse
+				}
+				limits = append(limits, map[string]any{"type": item["Name"], "hard": item["Hard"], "soft": item["Soft"]})
+			}
+			body["r_limits"] = limits
+		default:
+			return nil, ErrResponse
+		}
+	}
+	if len(resources) > 0 {
+		body["resource_limits"] = resources
+	}
+	return body, nil
+}

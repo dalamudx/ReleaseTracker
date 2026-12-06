@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
@@ -22,6 +23,7 @@ func TestReleasedEngineCapture(t *testing.T) {
 	var cases []struct {
 		Kind, Name          string
 		Container, Snapshot map[string]any
+		Create              map[string]any `json:"native_create"`
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
@@ -48,6 +50,41 @@ func TestReleasedEngineCapture(t *testing.T) {
 				resolved, err := e.podmanRecoveryPreflight(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, c.Snapshot, member)
 				if err != nil || resolved != obj(c.Snapshot["recovery_evidence"])["image_id"] {
 					t.Fatal("native recovery preflight failed", err)
+				}
+				var info struct {
+					Host struct{ CgroupVersion string }
+				}
+				if err := e.getJSON(t.Context(), strings.TrimSuffix(e.target, "/version")+"/info", &info); err != nil {
+					t.Fatal(err)
+				}
+				body, err := podmanRecoveryBody(c.Snapshot, resolved, info.Host.CgroupVersion)
+				if err != nil {
+					t.Fatal("invalid native create", err)
+				}
+				for k, v := range c.Create {
+					// The released SDK emits a scalar here; Podman 5.4.2 requires argv.
+					if k == "entrypoint" {
+						if arg, ok := v.(string); ok {
+							v = []any{arg}
+						}
+					}
+					if !reflect.DeepEqual(v, body[k]) {
+						t.Errorf("native create differs in %s", k)
+					}
+				}
+				for k := range body {
+					if _, ok := c.Create[k]; !ok {
+						t.Errorf("unexpected native field %s", k)
+					}
+				}
+				if output := os.Getenv("RT_NATIVE_CREATE"); output != "" && !t.Failed() {
+					b, err := json.Marshal(body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err = os.WriteFile(output, b, 0600); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			before, _ := json.Marshal(c.Container)
