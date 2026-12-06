@@ -36,7 +36,7 @@ func TestReleasedSnapshotLocks(t *testing.T) {
 	raw, e := os.ReadFile(filepath.Join(root, "snapshot-locks.json"))
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if e != nil || decoder.Decode(&cases) != nil || len(cases) != 47 {
+	if e != nil || decoder.Decode(&cases) != nil || len(cases) != 54 {
 		t.Fatal("invalid lock oracle", e)
 	}
 	token, e := os.ReadFile(filepath.Join(root, "access"))

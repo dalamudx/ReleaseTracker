@@ -20,7 +20,7 @@ func TestDockerSnapshotTargetValidation(t *testing.T) {
 			ref := Object{"mode": "container", "container_name": "fixture"}
 			snap := Object{"runtime_type": "docker", "container_name": "fixture", "container_id": "old", "image": "nginx:1", "create_config": Object{"name": "fixture", "image": "nginx:1"}}
 			tc.set(ref, snap)
-			msg, err := DockerSnapshotValidation(ref, snap)
+			msg, err := EngineSnapshotValidation("docker", ref, snap)
 			if tc.want == "inspect" && err == ErrReview {
 				return
 			}

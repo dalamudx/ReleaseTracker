@@ -2,8 +2,8 @@ package recovery
 
 import "strings"
 
-// DockerSnapshotValidation checks only native single-container metadata. A changed ID needs a live name check.
-func DockerSnapshotValidation(ref, snapshot Object) (string, error) {
+// EngineSnapshotValidation checks single-container metadata. A changed ID needs a live name check.
+func EngineSnapshotValidation(runtime string, ref, snapshot Object) (string, error) {
 	text := func(v any) string { s, _ := v.(string); return strings.TrimSpace(s) }
 	name := func(v any) string { return strings.TrimLeft(text(v), "/") }
 	if ref["mode"] != "container" || name(ref["container_name"]) == "" && text(ref["container_id"]) == "" {
@@ -18,7 +18,7 @@ func DockerSnapshotValidation(ref, snapshot Object) (string, error) {
 	if text(snapshot["container_id"]) == "" && text(snapshot["container_name"]) == "" {
 		return "snapshot must include container_id or container_name", nil
 	}
-	if snapshot["runtime_type"] != "docker" {
+	if (runtime != "docker" && runtime != "podman") || snapshot["runtime_type"] != runtime {
 		return "snapshot runtime_type does not match recovery runtime", nil
 	}
 	config, _ := snapshot["create_config"].(Object)
@@ -40,6 +40,9 @@ func DockerSnapshotValidation(ref, snapshot Object) (string, error) {
 	}
 	if config["image"] != snapshot["image"] {
 		return "snapshot.create_config.image must match snapshot.image", nil
+	}
+	if pod, ok := snapshot["pod_id"].(string); runtime == "podman" && ok && strings.TrimSpace(pod) != "" {
+		return "Podman container '" + text(snapshot["container_id"]) + "' is a member of pod '" + pod + "' and cannot be recreated independently", nil
 	}
 	return "", nil
 }

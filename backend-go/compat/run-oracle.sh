@@ -22,6 +22,7 @@ case ${1:-} in
     engine-images) entry=backend-go/compat/runtime/engine_images.py ;;
     engine-projection) entry=backend-go/compat/runtime/engine_projection.py ;;
     docker-identity) entry=backend-go/compat/runtime/docker_identity.py ;;
+    podman-lineage) entry=backend-go/compat/runtime/podman_lineage.py ;;
     configuration-images) entry=backend-go/compat/runtime/configuration_images.py ;;
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
@@ -69,7 +70,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -84,6 +85,12 @@ trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
 "${p[@]}" pull --quiet "$image" >&2
 run=("${p[@]}" run --name oracle --pull=never --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$PWD/$entry:/oracle.py:ro")
+if [[ $1 == podman-lineage ]]; then
+    mkdir -m 700 "$work/data"
+    "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+    (cd backend-go && RT_PODMAN_LINEAGE="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedPodmanSnapshotLineage$' -count=1 -v)
+    exit 0
+fi
 if [[ $1 == docker-identity ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/docker-identity.json"
     (cd backend-go && RT_DOCKER_IDENTITY="$work/docker-identity.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedDockerIdentity$' -count=1 -v)

@@ -46,10 +46,13 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			snap, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
 			if e == nil {
 				ref, parseErr := materialJSON(rawRef)
-				if runtime != "docker" || parseErr != nil || ref["mode"] != "container" {
+				if parseErr != nil || ref["mode"] != "container" {
 					return errSnapshotUnsupported
 				}
-				message, e = recovery.DockerSnapshotValidation(ref, snap)
+				message, e = recovery.EngineSnapshotValidation(runtime, ref, snap)
+				if runtime == "podman" && e == nil && message == "" {
+					message, e = podmanSnapshotLineage(ctx, tx, executor, snap)
+				}
 			}
 		} else {
 			before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)
@@ -74,7 +77,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			preview.Integrity = "invalid"
 			preview.Validation = &message
 		}
-		if runtime == "docker" && preview.Valid && include {
+		if (runtime == "docker" || runtime == "podman") && preview.Valid && include {
 			// A local validation is not a comparison with the running container.
 			unavailable := "Current recovery configuration could not be compared. Refresh and retry."
 			preview.Valid, preview.Validation = false, &unavailable

@@ -16,6 +16,8 @@ from releasetracker.models import Credential, ExecutorSnapshot, LoginRequest
 from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.routers import executors
 from releasetracker.services.auth import AuthService, pwd_context
+from releasetracker.services.deployment_plan import MARKER_KEYS
+from releasetracker.services.podman_target_lineage import snapshot_binding, target_fingerprint
 from releasetracker.services.snapshot_service import SnapshotService
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.services.executor_snapshot_crypto import encrypt as encrypt_snapshot
@@ -73,6 +75,16 @@ async def main():
         valid = {'runtime_type': 'docker', 'image': 'nginx:1', 'container_name': '/fixture', 'container_id': 'a' * 64, 'create_config': {'image': 'nginx:1', 'name': 'fixture'}}
         await store.create_executor_snapshot(ExecutorSnapshot(executor_id=1, snapshot_data=valid, created_at=datetime(2025, 1, 1, tzinfo=timezone.utc), updated_at=datetime(2025, 1, 1, tzinfo=timezone.utc)))
         valid_id = (await (await db.execute('SELECT max(id) FROM executor_snapshots')).fetchone())[0]
+        await db.execute("INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) SELECT 4,'fixture-podman','podman',config,created_at,updated_at FROM runtime_connections WHERE id=1")
+        await db.execute("INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,update_mode,target_ref,created_at,updated_at) SELECT 4,'fixture-podman','podman',4,tracker_name,tracker_source_id,channel_name,update_mode,target_ref,created_at,updated_at FROM executors WHERE id=1")
+        await db.commit()
+        markers = dict(zip(MARKER_KEYS, ['installation', 'executor:4', '1']))
+        lineage = await store.podman_lineage.establish(executor_id=4, target_id='executor:4', mode='container', target_fingerprint=target_fingerprint('container', targets['docker']), members=[{'name': 'fixture', 'container_id': valid['container_id'], 'markers': markers}])
+        podman = dict(valid, runtime_type='podman', podman_target_lineage=snapshot_binding(lineage))
+        podman_ids = []
+        for data in [podman, dict(podman, podman_target_lineage=None), dict(podman, pod_id='fixture-pod')]:
+            await store.create_executor_snapshot(ExecutorSnapshot(executor_id=4, snapshot_data=data))
+            podman_ids.append((await (await db.execute('SELECT max(id) FROM executor_snapshots')).fetchone())[0])
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         # Simulate corruption after successful startup; the initial paired database remains valid.
@@ -133,9 +145,9 @@ async def main():
             assert response.status_code == 200 and response.json()['snapshot_valid'] is False
             (root / 'invalid-engine-preview.json').write_text(response.text)
             rows = await (await db.execute('SELECT id,locked FROM executor_snapshots ORDER BY id')).fetchall()
-            for sid, include, expected_valid in [(valid_id, False, True), (valid_id, True, False), (34, False, False)]:
+            for eid, sid, include, expected_valid in [(1, valid_id, False, True), (1, valid_id, True, False), (1, 34, False, False), (4, podman_ids[0], False, True), (4, podman_ids[0], True, False), (4, podman_ids[1], False, False), (4, podman_ids[2], False, False)]:
                 body = {'snapshot_id': sid, 'include_diff': include}
-                url = '/api/executors/1/rollback/preview'
+                url = f'/api/executors/{eid}/rollback/preview'
                 response = await client.post(url, json=body, headers={'Authorization': 'Bearer ' + token.access_token})
                 assert response.status_code == 200 and response.json()['snapshot_valid'] is expected_valid
                 cases.append(dict(method='POST', url=url, mode='bearer', input=body, code=200, body=response.json(), locks=[list(row) for row in rows]))
