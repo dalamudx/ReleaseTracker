@@ -30,6 +30,27 @@ func rollbackPreviewFixture(t *testing.T) (*Queue, string, int64, fields) {
 	return q, token, 1, spec
 }
 
+func TestRollbackPreviewEngineIntegrity(t *testing.T) {
+	q, token, _ := runExecutorFixture(t)
+	execQueue(t, q, `INSERT INTO executor_snapshots(id,executor_id,snapshot_data,trigger,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at) VALUES(1,1,'{}','pre_update',1,printf('%064d',0),2,'2026-01-01','2026-01-01')`)
+	read := func(context.Context, runtimeconn.Material, fields, fields) (recovery.Comparison, error) {
+		t.Fatal("integrity-only review contacted a runtime")
+		return recovery.Comparison{}, nil
+	}
+	for _, kind := range []string{"docker", "podman"} {
+		execQueue(t, q, `UPDATE executors SET runtime_type=? WHERE id=1`, kind)
+		execQueue(t, q, `UPDATE executor_snapshots SET snapshot_sha256=printf('%064d',0) WHERE id=1`)
+		p, err := q.PreviewKubeSnapshot(t.Context(), token, 1, nil, true, read)
+		if err != nil || p.ID != 1 || p.Valid || p.Integrity != "invalid" || p.Diff != nil || p.Mutation {
+			t.Fatal(kind, p, err)
+		}
+		execQueue(t, q, `UPDATE executor_snapshots SET snapshot_sha256=? WHERE id=1`, fmt.Sprintf("%x", sha256.Sum256([]byte("{}"))))
+		if _, err = q.PreviewKubeSnapshot(t.Context(), token, 1, nil, true, read); !errors.Is(err, errSnapshotUnsupported) {
+			t.Fatal("checksum alone must not produce a runtime review", kind, err)
+		}
+	}
+	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+}
 func TestRollbackPreviewNoRuntimeOrQueueWrite(t *testing.T) {
 	q, token, id, spec := rollbackPreviewFixture(t)
 	execQueue(t, q, `INSERT INTO executor_snapshots(id,executor_id,snapshot_data,trigger,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at) SELECT 2,executor_id,snapshot_data,trigger,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at FROM executor_snapshots WHERE id=1`)

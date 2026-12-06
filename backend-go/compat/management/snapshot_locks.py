@@ -48,7 +48,8 @@ async def main():
             "kubernetes": {"mode": "kubernetes_workload", "namespace": "fixture", "kind": "Deployment", "name": "fixture"},
         }
         for eid, kind in [(1, "docker"), (2, "ssh"), (3, "kubernetes")]:
-            await db.execute("INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(?,?,?,'{}','2026-01-01','2026-01-01')", (eid, f"fixture-{eid}", kind))
+            config = {"socket": "unix:///not-mounted/docker.sock"} if kind == "docker" else {}
+            await db.execute("INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(?,?,?,?,'2026-01-01','2026-01-01')", (eid, f"fixture-{eid}", kind, json.dumps(config)))
             target = normalize_executor_target_ref(targets[kind], runtime_type=kind)
             await db.execute("INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(?,?,?,?,'fixture','manual',?,'2026-01-01','2026-01-01')", (eid, f"fixture-{eid}", kind, eid, json.dumps(target)))
             if kind in {"ssh", "kubernetes"}:
@@ -124,6 +125,10 @@ async def main():
         ])
         requests = [("GET", path, mode, expected) for path, mode, expected in reads] + requests + [("GET", "/api/executors/1/snapshots", "revoked", 401)]
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fixture") as client:
+            # Snapshot 31 contains a deliberately mismatched digest. Inspecting it needs no engine.
+            response = await client.post('/api/executors/1/rollback/preview', json={'snapshot_id': 31, 'include_diff': True}, headers={'Authorization': 'Bearer ' + token.access_token})
+            assert response.status_code == 200 and response.json()['snapshot_valid'] is False
+            (root / 'invalid-engine-preview.json').write_text(response.text)
             for method, path, mode, expected in requests:
                 if mode == "revoked":
                     await db.execute("DELETE FROM sessions")

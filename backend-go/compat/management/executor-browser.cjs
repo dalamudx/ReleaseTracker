@@ -77,6 +77,18 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         assert.equal((await change.json()).locked, action === 'lock');
       }
       await item.getByTestId('executor-snapshot-lock').waitFor();
+      const original = JSON.parse(fs.readFileSync(path.join(root, 'invalid-engine-preview.json'), 'utf8'));
+      const pos = items.findIndex(snapshot => snapshot.id === original.snapshot_id);
+      assert.notEqual(pos, -1);
+      const [preview] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback/preview'),
+        page.getByTestId('executor-snapshot-item').nth(pos).getByTestId('executor-snapshot-rollback').click(),
+      ]);
+      assert.deepEqual(await preview.json(), original);
+      const dialog = page.getByRole('alertdialog');
+      await dialog.getByRole('alert').filter({hasText: original.validation_error}).waitFor();
+      await dialog.getByRole('textbox').fill('fixture-1');
+      assert.ok(await dialog.getByTestId('executor-rollback-confirm').isDisabled());
       return;
     }
     if (scenario === 'manual') {

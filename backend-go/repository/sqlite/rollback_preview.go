@@ -18,8 +18,8 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
 			return e
 		}
-		var exists int
-		e := tx.QueryRowContext(ctx, `SELECT 1 FROM executors WHERE id=?`, executor).Scan(&exists)
+		var runtime string
+		e := tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&runtime)
 		if errors.Is(e, sql.ErrNoRows) {
 			return taskmgmt.ErrExecutorMissing
 		}
@@ -39,7 +39,15 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		if e != nil {
 			return e
 		}
-		before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)
+		if runtime == "docker" || runtime == "podman" {
+			// Integrity failures are displayable without a native runtime review. A valid checksum alone cannot authorize recovery.
+			_, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
+			if e == nil {
+				return errSnapshotUnsupported
+			}
+		} else {
+			before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)
+		}
 		message := ""
 		switch {
 		case errors.Is(e, errLegacySnapshot):
