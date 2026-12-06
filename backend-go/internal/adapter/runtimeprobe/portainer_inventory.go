@@ -74,13 +74,17 @@ func (s StackReview) CaptureNative(ctx context.Context) (StackEvidence, error) {
 	return s.captureNative(ctx, nil, nil)
 }
 func (s StackReview) captureNative(ctx context.Context, stable map[string]string, inspections map[string][]byte) (StackEvidence, error) {
-	p := s.client
-	if p == nil || s.ref.Endpoint != p.endpointID {
-		return StackEvidence{}, ErrStack
-	}
 	spec, e := stackServiceSpec(s.original)
 	if e != nil {
 		return StackEvidence{}, e
+	}
+	return s.captureNativeSpec(ctx, stable, inspections, spec)
+}
+
+func (s StackReview) captureNativeSpec(ctx context.Context, stable map[string]string, inspections map[string][]byte, spec map[string]StackServiceEvidence) (StackEvidence, error) {
+	p := s.client
+	if p == nil || s.ref.Endpoint != p.endpointID {
+		return StackEvidence{}, ErrStack
 	}
 	engine, e := p.StackEngineIdentity(ctx, s.ref.Endpoint)
 	if e != nil {

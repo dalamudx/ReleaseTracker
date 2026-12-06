@@ -148,6 +148,20 @@ func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]
 		return zero, e
 	}
 	ev, e := deployplan.StackAdmissionEvidence(m, ref, c.observed, c.desired, c.live, c.overrides, inventory, targets, markers, proofs, key)
+	if e == nil && len(bindings) == 1 && len(declared) > 1 && !strings.HasPrefix(c.evidence.Engine, "podman-compat-v1:") {
+		for name, binding := range bindings {
+			decl := declared[name]
+			if decl.Replicas == 1 && binding.Reference == "tag" && targets[name] == decl.Image && pinnedDigest.MatchString(binding.Digest) {
+				intent, err := s.replicaIntent(c, name, decl.Image, binding.Digest, key)
+				if err != nil {
+					return zero, err
+				}
+				if intent != nil {
+					ev.Configuration["replica_intent"] = intent
+				}
+			}
+		}
+	}
 	if e != nil || checkpoint == nil {
 		return ev, e
 	}

@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 )
@@ -44,6 +45,14 @@ WHERE p.id=? AND t.attempts=1 AND json_type(t.payload,'$.manual') IN ('true','fa
 		n, e = r.RowsAffected()
 		if e == nil && n != 1 {
 			return errLeaseLost
+		}
+		if intent, ok := ev.Configuration["replica_intent"].(fields); e == nil && ok && ev.Recovery == "stack_config" {
+			// This is reviewed pre-write evidence, never a submission or permission to replay.
+			b, err := json.Marshal(intent)
+			if err != nil {
+				return err
+			}
+			_, e = tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.stack_replica_intent',json(?)) WHERE id=?`, string(b), c.ID)
 		}
 		return e
 	})

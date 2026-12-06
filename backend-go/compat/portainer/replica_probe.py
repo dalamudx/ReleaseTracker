@@ -1,6 +1,9 @@
 """Single-replica experiment, not a general inspect-to-create translator or a queue writer."""
 
 import json
+import asyncio
+import os
+from pathlib import Path
 
 import real_portainer_fixture as fixture
 from releasetracker.executors import portainer_recovery
@@ -84,6 +87,11 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
         assert image_id == await docker('image', 'inspect', '--format', '{{.Id}}', target)
         assert (image_id == original['Image']) == (target == old_pin)
         body['Labels']['com.docker.compose.image'] = image_id
+        if boots == 2:
+            intent = json.loads((work / 'intent.json').read_text())
+            assert intent['service'] == 'api' and intent['previous_container_id'] == cid
+            assert intent['declared_image'] == fixture.OLD_IMAGE and intent['approved_image'] == target
+            body['Labels'].update(json.loads((work / 'owner.json').read_text()))
         body['Image'] = target
         candidate = (await post('create', params={'name': 'rt-owned-pending'}, json=body)).json()['Id']
         staged = await inspect(candidate)
@@ -110,6 +118,12 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
         removed = await api.delete(f'{root}/containers/{cid}')
         removed.raise_for_status()
         cid = candidate
+        if boots == 2:
+            (work / 'candidate-id').write_text(candidate)
+            proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
+                '-run', '^TestOwnedReadScopedReplica$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
+                env={**os.environ, 'RT_PORTAINER_DIR': str(work)})
+            assert await proc.wait() == 0
         await fixture.wait_native_stack(adapter, ref, {'api': target, 'worker': fixture.OLD_IMAGE},
                                         {'api': image_id, 'worker': held['Image']})
         peer_now = await inspect(peer['id'])

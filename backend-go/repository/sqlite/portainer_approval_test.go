@@ -20,9 +20,9 @@ import (
 )
 
 func boundStackTask(t *testing.T, base, key string, endpoint, stack int64) (*Queue, string, int64) {
-	return stackTaskFixture(t, base, key, endpoint, stack, "")
+	return stackTaskFixture(t, base, key, endpoint, stack, "", "", false)
 }
-func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, digest string) (*Queue, string, int64) {
+func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, digest, tag string, full bool) (*Queue, string, int64) {
 	t.Helper()
 	q, token, _ := runExecutorFixture(t)
 	secret, e := fernet.EncryptAndSign([]byte(key), q.key)
@@ -37,10 +37,16 @@ func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, dig
 	execQueue(t, q, `UPDATE executors SET runtime_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='replace_tag_on_current_image' WHERE id=1`, string(ref))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
 	if digest != "" {
-		execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'worker',10,'stable','now','now'); UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','docker.m.daocloud.io','$.image','library/alpine') WHERE id=10;UPDATE executors SET image_selection_mode='use_tracker_image_and_tag' WHERE id=1`)
+		if full {
+			execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'worker',10,'stable','now','now')`)
+		}
+		execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','docker.m.daocloud.io','$.image','library/alpine') WHERE id=10;UPDATE executors SET image_selection_mode='use_tracker_image_and_tag' WHERE id=1`)
+		if !full {
+			execQueue(t, q, `UPDATE executors SET image_reference_mode='tag' WHERE id=1`)
+		}
 		if e = q.transaction(t.Context(), func(tx *sql.Tx) error {
-			c := selection.Candidate{Release: discovery.Release{Tag: "3.21", Name: "3.21", Version: "3.21", Commit: &digest}, Kind: "container", Digest: &digest}
-			if e := saveCandidates(t.Context(), tx, 10, "container", []string{"3.21"}, []selection.Candidate{c}, "2026-01-02"); e != nil {
+			c := selection.Candidate{Release: discovery.Release{Tag: tag, Name: tag, Version: tag, Commit: &digest}, Kind: "container", Digest: &digest}
+			if e := saveCandidates(t.Context(), tx, 10, "container", []string{tag}, []selection.Candidate{c}, "2026-01-02"); e != nil {
 				return e
 			}
 			return refreshSourceSelections(t.Context(), tx, 10, "2026-01-02")
@@ -174,8 +180,8 @@ func ownedStackTask(t *testing.T, full bool) {
 		t.Fatal(e)
 	}
 	var v struct {
-		Base, Key, Digest string
-		Endpoint, Stack   int64
+		Base, Key, Digest, ReplicaTag string
+		Endpoint, Stack               int64
 	}
 	if json.Unmarshal(b, &v) != nil {
 		t.Fatal("invalid fixture")
@@ -185,13 +191,17 @@ func ownedStackTask(t *testing.T, full bool) {
 		t.Fatal("invalid fixture endpoint")
 	}
 	digest := ""
-	if full {
+	if full || v.ReplicaTag != "" {
 		digest = v.Digest
 		if digest == "" {
 			t.Fatal("fixture digest missing")
 		}
 	}
-	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest)
+	tag := "3.21"
+	if v.ReplicaTag != "" {
+		tag = v.ReplicaTag
+	}
+	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest, tag, full)
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)
 	}
@@ -202,7 +212,7 @@ func ownedStackTask(t *testing.T, full bool) {
 		t.Fatal("read actual stack", e)
 	}
 	b, e = json.Marshal(ev.ConfigurationDiff)
-	if e != nil || !strings.Contains(string(b), "/compose/services/api/image") || strings.Contains(string(b), "/worker/") {
+	if v.ReplicaTag == "" && (e != nil || !strings.Contains(string(b), "/compose/services/api/image") || strings.Contains(string(b), "/worker/")) {
 		t.Fatal("expected only api image to change; worker already has the target digest")
 	}
 	plan, e := q.StageDeployment(ctx, *cl, ev)
@@ -225,6 +235,32 @@ func ownedStackTask(t *testing.T, full bool) {
 	run, e := q.PrepareDeploymentRun(ctx, *cl, fresh)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if v.ReplicaTag != "" {
+		var path, intent string
+		if e = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); e != nil {
+			t.Fatal(e)
+		}
+		if e = q.db.QueryRow(`SELECT json_extract(result,'$.stack_replica_intent') FROM tasks WHERE id=? AND json_type(result,'$.mutation_started')='false'`, id).Scan(&intent); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(filepath.Join(dir, "intent.json"), []byte(intent), 0600); e != nil {
+			t.Fatal(e)
+		}
+		var owner map[string]string
+		if e = q.transaction(ctx, func(tx *sql.Tx) (err error) { owner, err = stackOwner(ctx, tx, id); return }); e != nil {
+			t.Fatal(e)
+		}
+		ownerBytes, _ := json.Marshal(owner)
+		if e = os.WriteFile(filepath.Join(dir, "owner.json"), ownerBytes, 0600); e != nil {
+			t.Fatal(e)
+		}
+		execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dir, "releases.db"))
+		secret, e := os.ReadFile(filepath.Join(filepath.Dir(path), "system-secrets.json"))
+		if e != nil || os.WriteFile(filepath.Join(dir, "system-secrets.json"), secret, 0600) != nil {
+			t.Fatal("copy disposable keys")
+		}
+		return
 	}
 	if full {
 		w, e := q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment)

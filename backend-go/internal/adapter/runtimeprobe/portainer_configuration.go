@@ -16,6 +16,7 @@ import (
 )
 
 type stackConfiguration struct {
+	inspections                        map[string][]byte
 	containers                         map[string][]recoveryObject
 	evidence                           StackEvidence
 	observed, desired, live, overrides recoveryObject
@@ -65,6 +66,7 @@ func (s StackReview) captureConfiguration(ctx context.Context) (stackConfigurati
 	capture := stackConfiguration{observed: recovery.NormalizeConfiguration(recoveryObject{"compose": doc, "env": env}), desired: recovery.NormalizeConfiguration(recoveryObject{"compose": patched, "env": env}), live: recoveryObject{}, overrides: recoveryObject{}, images: map[string]recoveryObject{}}
 	capture.containers = map[string][]recoveryObject{}
 	raw := map[string][]byte{}
+	capture.inspections = raw
 	capture.evidence, e = s.captureNative(ctx, nil, raw)
 	if e != nil {
 		return zero, e
