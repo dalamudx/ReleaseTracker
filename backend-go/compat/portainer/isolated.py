@@ -438,6 +438,9 @@ async def run(work):
                     env={**os.environ, "RT_PORTAINER_DIR": str(work)},
                 )
                 assert await proc.wait() == 0
+                captured = json.loads((work / "go-stack-snapshot.json").read_bytes())
+                assert captured == snapshot, "native Stack recovery snapshot differs"
+                await adapter.validate_snapshot(ref, captured)
                 peer = await service_identity(adapter, ref, "worker")
                 proc = await asyncio.create_subprocess_exec(
                     "go", "test", "-mod=readonly", "./repository/sqlite", "-run",

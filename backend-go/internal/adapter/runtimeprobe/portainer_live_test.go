@@ -59,6 +59,13 @@ func TestOwnedPortainerNative(t *testing.T) {
 	if e != nil || strings.Join(plan.changed, ",") != "api,worker" {
 		t.Fatal("live file review", e)
 	}
+	wire, e := p.CaptureRecoverySnapshot(t.Context(), ref)
+	if e != nil {
+		t.Fatal("capture recovery snapshot", e)
+	}
+	if e = os.WriteFile(filepath.Join(dir, "go-stack-snapshot.json"), wire, 0600); e != nil {
+		t.Fatal(e)
+	}
 	capture, e := plan.captureConfiguration(t.Context())
 	if e != nil {
 		t.Fatal("native configuration capture", e)
