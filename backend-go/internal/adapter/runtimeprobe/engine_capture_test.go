@@ -44,6 +44,11 @@ func TestReleasedEngineCapture(t *testing.T) {
 				if err != nil || image != c.Snapshot["image"] {
 					t.Fatal("native image differs", err)
 				}
+				member := map[string]any{"container_id": c.Container["Id"], "name": "fixture", "marker_state": "managed", "markers": map[string]any{"releasetracker.io/managed-by": "installation", "releasetracker.io/target-id": "executor:4", "releasetracker.io/schema": "1"}}
+				resolved, err := e.podmanRecoveryPreflight(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, c.Snapshot, member)
+				if err != nil || resolved != obj(c.Snapshot["recovery_evidence"])["image_id"] {
+					t.Fatal("native recovery preflight failed", err)
+				}
 			}
 			before, _ := json.Marshal(c.Container)
 			got, err := captureHostConfig(c.Container)

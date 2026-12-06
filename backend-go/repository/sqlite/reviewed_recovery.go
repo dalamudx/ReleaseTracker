@@ -51,7 +51,7 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if msg, err := recovery.DockerReviewMetadata(v.executor.Executor["target_ref"].(fields), v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
 		return v, recovery.ErrReview
 	}
-	if _, e = recovery.CapturedDockerImage(v.snapshot); e != nil {
+	if _, e = recovery.CapturedEngineImage(v.snapshot); e != nil {
 		return v, e
 	}
 	base, e := storedExecutorSnapshot(ctx, tx, executor, true)

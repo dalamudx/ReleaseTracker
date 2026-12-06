@@ -2,19 +2,30 @@ package runtimeprobe
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 )
 
-// recoveryImage resolves only the captured local image, never its tag or a registry fallback.
+// recoveryImage resolves only the captured local image on the recorded Docker daemon.
 func (e *Engine) recoveryImage(ctx context.Context, snap map[string]any) (string, error) {
-	id, err := recovery.CapturedDockerImage(snap)
+	id, err := recovery.CapturedEngineImage(snap)
 	if err != nil {
 		return "", ErrResponse
 	}
 	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
 		return "", err
 	}
+	if _, err = e.localRecoveryImage(ctx, id); err != nil {
+		return "", err
+	}
+	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+func (e *Engine) localRecoveryImage(ctx context.Context, id string) (string, error) {
 	var result struct {
 		ID string `json:"Id"`
 	}
@@ -23,9 +34,6 @@ func (e *Engine) recoveryImage(ctx context.Context, snap map[string]any) (string
 	}
 	if strings.TrimPrefix(result.ID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
 		return "", ErrResponse
-	}
-	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
-		return "", err
 	}
 	return id, nil
 }

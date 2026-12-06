@@ -9,8 +9,8 @@ import (
 
 var engineImageID = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-// CapturedDockerImage requires immutable image and health-check evidence, not just a display tag.
-func CapturedDockerImage(snapshot Object) (string, error) {
+// CapturedEngineImage requires immutable image and health-check evidence, not just a display tag.
+func CapturedEngineImage(snapshot Object) (string, error) {
 	ev, _ := snapshot["recovery_evidence"].(Object)
 	cfg, _ := snapshot["create_config"].(Object)
 	raw, _ := ev["image_id"].(string)
