@@ -40,6 +40,8 @@ The same released replay covers seven history-deletion requests and compares the
 
 `workload-snapshot` compares newly generated manual request payloads with five released Kubernetes/Portainer tasks. `legacy-bindings` checks unchanged unique-image requests against released task reuse and rejects ambiguous image selection before reuse. `RT_RUN_SSH_ACCEPTANCE=1 backend/.venv/bin/python backend-go/compat/ssh/native.py` now begins at authenticated POST run, repeats that request, refreshes and approves the plan, then claims the same task. Four real DinD/SSH scenarios verify B alone changes, A's configuration/container ID/image ID/start time remain unchanged, restart settles without redeployment, and lost acknowledgement recovery never claims that restoring files restored containers. The original management UI remains unverified here.
 
+`manual-windows` compares seven released manual enqueue operations, including persisted manual/immediate/maintenance-window modes, omitted window defaults, an explicit Asia/Shanghai window and duplicate requests. Configuration identities and complete payloads match. Write-boundary tests reject a changed window without consuming the old confirmation. Automatic window admission remains closed in this snapshot reader; manual support does not enable automatic writes. The four real SSH scenarios also pass with source executors in manual mode and override executors outside their allowed weekday. They still update B only and preserve A, including after lost acknowledgements and explicit recovery. Scratch directories, DinD and volumes are removed by checked cleanup.
+
 
 ## Snapshot reads and retention locks
 

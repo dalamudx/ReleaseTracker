@@ -41,6 +41,7 @@ case ${1:-} in
     workload-rollout) entry=backend-go/compat/runtime/workload_rollout.py ;;
     workload-plan) entry=backend-go/compat/runtime/workload.py ;;
     workload-snapshot) entry=backend-go/compat/runtime/workload_snapshot.py ;;
+    manual-windows) entry=backend-go/compat/management/manual_windows.py ;;
     recovery-snapshot) entry=backend-go/compat/runtime/recovery_snapshot.py ;;
     recovery-workload) entry=backend-go/compat/runtime/recovery_workload.py ;;
     recovery-submission) entry=backend-go/compat/runtime/recovery_submission.py ;;
@@ -100,6 +101,11 @@ elif [[ $1 == recovery-snapshot ]]; then
     (cd backend-go && RT_RECOVERY_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRecoverySnapshot$ -count=1)
     (cd backend-go && RT_RECOVERY_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHEnvelope$ -count=1)
     "${run[@]}" --rm -e RT_READ_GO_SSH_SNAPSHOT=1 -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+elif [[ $1 == manual-windows ]]; then
+    mkdir -m 700 "$work/data"
+    (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
+    "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+    (cd backend-go && TZ=UTC RT_MANUAL_WINDOWS_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedManualWindows$ -count=1 -v)
 elif [[ $1 == workload-snapshot ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)

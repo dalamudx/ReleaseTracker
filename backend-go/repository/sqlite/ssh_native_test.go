@@ -92,6 +92,13 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 			refJSON, _ := json.Marshal(ref)
 			execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,image_reference_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','ssh',1,'fixture',1,'immediate','tag',?,'{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":60,"readiness_interval_seconds":1,"readiness_stable_seconds":1}','2026-01-01','2026-01-01')`, string(refJSON))
 			execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'b',10,'stable','2026-01-01','2026-01-01')`)
+			if c.Strategy == "override" {
+				window, _ := json.Marshal(fields{"timezone": "UTC", "start_time": "23:00", "end_time": "02:00", "days_of_week": []int{int(time.Now().UTC().Weekday()) % 7}})
+				// Python weekdays start at Monday; this permits tomorrow, not the manual request's day.
+				execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window=? WHERE id=1`, string(window))
+			} else {
+				execQueue(t, q, `UPDATE executors SET update_mode='manual' WHERE id=1`)
+			}
 			material, e := q.RuntimeMaterial(ctx, 1)
 			if e != nil {
 				t.Fatal(e)

@@ -75,7 +75,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		target := sub.Target
 		if ref, _ := conf["target_ref"].(fields); ref["mode"] == "helm_release" {
 			// Preserve the released projection for handback, but do not attach an old remote receipt to a rebound executor.
-			current, e := storedDeploymentSnapshot(ctx, tx, w.executor)
+			current, e := storedExecutorSnapshot(ctx, tx, w.executor, p["manual"] == true)
 			if e != nil {
 				return e
 			}

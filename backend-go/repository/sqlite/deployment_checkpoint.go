@@ -11,7 +11,7 @@ import (
 
 var errWriteBlocked = errors.New("deployment_write_blocked")
 
-// CheckpointDeploymentWrite records the point of no safe replay, not remote success. Only immediate executors covered by storedDeploymentSnapshot are supported. Until an adapter proves a narrower domain, retain the global mutation fence.
+// CheckpointDeploymentWrite records the point of no safe replay, not remote success. Until an adapter proves a narrower domain, retain the global mutation fence.
 func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage) (DeploymentWrite, error) {
 	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil, nil)
 }
@@ -42,7 +42,7 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		if ssh != nil {
 			s, e = q.verifySSHWritePoint(ctx, tx, id, c, ev, ssh)
 		} else {
-			s, e = storedDeploymentSnapshot(ctx, tx, id)
+			s, e = storedExecutorSnapshot(ctx, tx, id, p["manual"] == true)
 		}
 		if e != nil {
 			return e
@@ -52,6 +52,10 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		}
 		switch p["manual"] {
 		case false:
+			// shortcut: automatic window execution stays closed until worker window admission is connected.
+			if s.Executor["update_mode"] != "immediate" {
+				return errSnapshotUnsupported
+			}
 			e = verifyAutomaticTargets(ctx, tx, p)
 		case true:
 			if p["selection_revision"] != json.Number(strconv.Itoa(selectionRulesVersion)) {

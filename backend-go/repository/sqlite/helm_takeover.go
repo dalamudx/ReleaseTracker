@@ -45,7 +45,7 @@ func (q *Queue) helmReviewInputs(ctx context.Context, tx *sql.Tx, task int64, st
 	if e != nil {
 		return v, e
 	}
-	s, e := storedDeploymentSnapshot(ctx, tx, executor)
+	s, e := storedExecutorSnapshot(ctx, tx, executor, p["manual"] == true)
 	if e != nil {
 		return v, e
 	}

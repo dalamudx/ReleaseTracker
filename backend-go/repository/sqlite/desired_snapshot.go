@@ -83,7 +83,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		return s, err
 	}
 	connID, ok := e["runtime_connection_id"].(int64)
-	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && !(rollback && e["update_mode"] == "manual")) {
+	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && !(rollback && slices.Contains([]string{"manual", "maintenance_window"}, str(e["update_mode"])))) {
 		return s, errSnapshotUnsupported
 	}
 	if !slices.Contains([]string{"patch", "minor", "all"}, str(e["auto_update_policy"])) || !slices.Contains([]string{"tag", "digest"}, str(e["image_reference_mode"])) || !slices.Contains([]string{"replace_tag_on_current_image", "use_tracker_image_and_tag"}, str(e["image_selection_mode"])) {
@@ -91,10 +91,41 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	}
 	e["enabled"] = true
 	win, err := objectField(e, "maintenance_window")
-	if err != nil || len(win) != 0 {
+	if err != nil || !rollback && len(win) != 0 {
 		return s, errSnapshotUnsupported
 	}
 	e["maintenance_window"] = nil
+	if len(win) != 0 {
+		// Keep released model defaults in the identity; a manual run does not wait for this window.
+		window := fields{"timezone": "UTC", "days_of_week": []any{}}
+		for _, key := range []string{"timezone", "start_time", "end_time"} {
+			value, exists := win[key]
+			if !exists && key == "timezone" {
+				continue
+			}
+			if _, ok := value.(string); !ok {
+				return s, errSnapshotUnsupported
+			}
+			window[key] = value
+		}
+		if value, exists := win["days_of_week"]; exists {
+			days, ok := value.([]any)
+			if !ok {
+				return s, errSnapshotUnsupported
+			}
+			for _, day := range days {
+				n, ok := day.(json.Number)
+				if !ok {
+					return s, errSnapshotUnsupported
+				}
+				if _, err := n.Int64(); err != nil {
+					return s, errSnapshotUnsupported
+				}
+			}
+			window["days_of_week"] = days
+		}
+		e["maintenance_window"] = window
+	}
 	ref, err := objectField(e, "target_ref")
 	if err != nil {
 		return s, err
