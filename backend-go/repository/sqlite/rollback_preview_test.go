@@ -46,12 +46,8 @@ func TestRollbackPreviewEngineIntegrity(t *testing.T) {
 		}
 		execQueue(t, q, `UPDATE executor_snapshots SET snapshot_sha256=? WHERE id=1`, fmt.Sprintf("%x", sha256.Sum256([]byte("{}"))))
 		p, err = q.PreviewKubeSnapshot(t.Context(), token, 1, nil, true, read)
-		if kind == "docker" {
-			if err != nil || p.Valid || p.Validation == nil || *p.Validation != "snapshot must be a non-empty dict" || p.Diff != nil {
-				t.Fatal(p, err)
-			}
-		} else if !errors.Is(err, errSnapshotUnsupported) {
-			t.Fatal("checksum alone must not produce a Podman review", err)
+		if err != nil || p.Valid || p.Integrity != "invalid" || p.Validation == nil || *p.Validation != "snapshot must be a non-empty dict" || p.Diff != nil || p.Mutation {
+			t.Fatal(kind, p, err)
 		}
 	}
 	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
