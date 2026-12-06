@@ -19,7 +19,8 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			return e
 		}
 		var runtime string
-		e := tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&runtime)
+		var rawRef *string
+		e := tx.QueryRowContext(ctx, `SELECT runtime_type,target_ref FROM executors WHERE id=?`, executor).Scan(&runtime, &rawRef)
 		if errors.Is(e, sql.ErrNoRows) {
 			return taskmgmt.ErrExecutorMissing
 		}
@@ -39,16 +40,20 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		if e != nil {
 			return e
 		}
+		message := ""
 		if runtime == "docker" || runtime == "podman" {
-			// Integrity failures are displayable without a native runtime review. A valid checksum alone cannot authorize recovery.
-			_, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
+			var snap fields
+			snap, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
 			if e == nil {
-				return errSnapshotUnsupported
+				ref, parseErr := materialJSON(rawRef)
+				if runtime != "docker" || parseErr != nil || ref["mode"] != "container" {
+					return errSnapshotUnsupported
+				}
+				message, e = recovery.DockerSnapshotValidation(ref, snap)
 			}
 		} else {
 			before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)
 		}
-		message := ""
 		switch {
 		case errors.Is(e, errLegacySnapshot):
 			message = "snapshot integrity is not verified"
@@ -60,7 +65,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			}
 		case e != nil:
 			return e
-		default:
+		case runtime == "kubernetes":
 			message = recovery.ValidateKubeSnapshot(before.executor.Executor["target_ref"].(fields), before.snapshot)
 		}
 		preview.Integrity = "verified"
@@ -68,6 +73,11 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		if !preview.Valid {
 			preview.Integrity = "invalid"
 			preview.Validation = &message
+		}
+		if runtime == "docker" && preview.Valid && include {
+			// A local validation is not a comparison with the running container.
+			unavailable := "Current recovery configuration could not be compared. Refresh and retry."
+			preview.Valid, preview.Validation = false, &unavailable
 		}
 		return nil
 	})

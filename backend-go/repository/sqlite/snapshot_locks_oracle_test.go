@@ -30,12 +30,13 @@ func TestReleasedSnapshotLocks(t *testing.T) {
 		URL, Mode, Method string
 		Code              int
 		Body              fields
+		Input             json.RawMessage
 		Locks             [][]int64
 	}
 	raw, e := os.ReadFile(filepath.Join(root, "snapshot-locks.json"))
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if e != nil || decoder.Decode(&cases) != nil || len(cases) != 43 {
+	if e != nil || decoder.Decode(&cases) != nil || len(cases) != 47 {
 		t.Fatal("invalid lock oracle", e)
 	}
 	token, e := os.ReadFile(filepath.Join(root, "access"))
@@ -46,11 +47,12 @@ func TestReleasedSnapshotLocks(t *testing.T) {
 	controller.RegisterExecutorRuns(r, q)
 	controller.RegisterSnapshotLocks(r, q)
 	controller.RegisterSnapshotReads(r, q)
+	controller.RegisterKubeRollback(r, q, nil)
 	for _, c := range cases {
 		if c.Mode == "revoked" {
 			execQueue(t, q, `DELETE FROM sessions`)
 		}
-		req := httptest.NewRequest(c.Method, c.URL, nil)
+		req := httptest.NewRequest(c.Method, c.URL, bytes.NewReader(c.Input))
 		switch c.Mode {
 		case "anonymous":
 		case "no-csrf", "cookie":

@@ -70,6 +70,9 @@ async def main():
         await db.execute("INSERT INTO executor_snapshots(executor_id,snapshot_data,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at) SELECT executor_id,snapshot_data,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at FROM executor_snapshots WHERE id=34")
         await db.execute("INSERT INTO executor_snapshots(executor_id,snapshot_data,snapshot_format_version,created_at,updated_at) VALUES(1,'{}',1,'2026-01-01','2026-01-01')")
         await db.commit()
+        valid = {'runtime_type': 'docker', 'image': 'nginx:1', 'container_name': '/fixture', 'container_id': 'a' * 64, 'create_config': {'image': 'nginx:1', 'name': 'fixture'}}
+        await store.create_executor_snapshot(ExecutorSnapshot(executor_id=1, snapshot_data=valid, created_at=datetime(2025, 1, 1, tzinfo=timezone.utc), updated_at=datetime(2025, 1, 1, tzinfo=timezone.utc)))
+        valid_id = (await (await db.execute('SELECT max(id) FROM executor_snapshots')).fetchone())[0]
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         # Simulate corruption after successful startup; the initial paired database remains valid.
@@ -129,6 +132,13 @@ async def main():
             response = await client.post('/api/executors/1/rollback/preview', json={'snapshot_id': 31, 'include_diff': True}, headers={'Authorization': 'Bearer ' + token.access_token})
             assert response.status_code == 200 and response.json()['snapshot_valid'] is False
             (root / 'invalid-engine-preview.json').write_text(response.text)
+            rows = await (await db.execute('SELECT id,locked FROM executor_snapshots ORDER BY id')).fetchall()
+            for sid, include, expected_valid in [(valid_id, False, True), (valid_id, True, False), (34, False, False)]:
+                body = {'snapshot_id': sid, 'include_diff': include}
+                url = '/api/executors/1/rollback/preview'
+                response = await client.post(url, json=body, headers={'Authorization': 'Bearer ' + token.access_token})
+                assert response.status_code == 200 and response.json()['snapshot_valid'] is expected_valid
+                cases.append(dict(method='POST', url=url, mode='bearer', input=body, code=200, body=response.json(), locks=[list(row) for row in rows]))
             for method, path, mode, expected in requests:
                 if mode == "revoked":
                     await db.execute("DELETE FROM sessions")
