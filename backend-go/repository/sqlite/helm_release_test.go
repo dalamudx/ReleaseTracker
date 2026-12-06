@@ -102,14 +102,17 @@ func TestHelmReleaseQueue(t *testing.T) {
 	if e != nil || before.Facts.Revision != initialRevision {
 		t.Fatal("previous verified rollback missing", e)
 	}
-	ev := deployplan.Evidence{Runtime: "isolated-helm:" + ns, Target: "fixture", Recovery: "helm_revision", Configuration: fields{"chart_name": before.Facts.Chart, "chart_version": before.Facts.Version, "revision": before.Facts.Revision, "helm_configuration": fields{"schema": 1, "values": before.Values, "manifest": before.Manifest}}}
-	ev.VersionEvidence = []deployplan.Object{{"helm_revision_uid": before.Facts.RecordUID, "chart_digest": "sha256:" + sum, "chart_version": "1.1.0"}}
-	review, e := deployplan.ReviewTask(id, p, ev)
+	ev, e := q.ReviewHelmDeploymentTask(ctx, 1, id, helmrelease.ReadAdmission)
 	if e != nil {
-		t.Fatal(e)
+		t.Fatal("live Helm admission", e)
 	}
-	execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, id, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
-	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, id)
+	review, e := q.StageDeployment(ctx, *cl, ev)
+	if e != nil || review == nil || review.State != "pending" || review.Summary["configuration_diff"] == nil {
+		t.Fatal("stage live Helm admission", e)
+	}
+	if _, e = q.VerifyDeploymentApproval(ctx, *cl, ev); e == nil {
+		t.Fatal("pending plan permitted")
+	}
 	token := fixtureApprover(t, q)
 	var plan int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, id).Scan(&plan); e != nil {
@@ -118,9 +121,9 @@ func TestHelmReleaseQueue(t *testing.T) {
 	if takeover {
 		checkHelmTakeoverHTTP(t, q, token, id, "sha256:"+sum)
 	}
-	if e = q.ApproveReviewedDeployment(ctx, token, id, plan, review.Fingerprint, ev); e != nil {
-		t.Fatal(e)
-	}
+	approveLiveTask(t, q, token, id, plan, review.Fingerprint, func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
+		return q.ReviewHelmDeploymentTask(ctx, executor, task, helmrelease.ReadAdmission)
+	})
 	cl = take(t, q, "deploy", 1, id)
 	if n, e := q.StartAttempt(ctx, *cl); n != 1 || e != nil {
 		t.Fatal(n, e)
@@ -140,6 +143,11 @@ func TestHelmReleaseQueue(t *testing.T) {
 		}
 	}
 	after, sent, e := apply(ctx, before, helmrelease.Artifact{Version: "1.1.0", Digest: "sha256:" + sum}, archive, old, func(ctx context.Context, fresh helmrelease.Snapshot) error {
+		live, e := q.ReviewHelmDeploymentTask(ctx, 1, id, helmrelease.ReadAdmission)
+		if e != nil {
+			return e
+		}
+		ev = live
 		if takeover {
 			l := fresh.TakeoverLive()
 			drift := l
@@ -155,7 +163,6 @@ func TestHelmReleaseQueue(t *testing.T) {
 			return err
 		}
 		base, _ := json.Marshal(fields{"kind": "helm_release", "release": fields{"version": before.Facts.Revision}})
-		var e error
 		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, base)
 		return e
 	})

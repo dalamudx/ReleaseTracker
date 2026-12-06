@@ -17,10 +17,17 @@ import (
 
 func approveLiveKubeTask(t *testing.T, q *Queue, token string, task, plan int64, fingerprint string) {
 	t.Helper()
+	approveLiveTask(t, q, token, task, plan, fingerprint, func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
+		return q.ReviewKubeDeploymentTask(ctx, executor, task, rt.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil)))
+	})
+}
+
+func approveLiveTask(t *testing.T, q *Queue, token string, task, plan int64, fingerprint string, capture func(context.Context, int64, int64) (deployplan.Evidence, error)) {
+	t.Helper()
 	reads := 0
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		reads++
-		return q.ReviewKubeDeploymentTask(ctx, executor, task, rt.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil)))
+		return capture(ctx, executor, task)
 	}
 	router := gin.New()
 	controller.RegisterDeploymentPlans(router, q, read)
@@ -33,14 +40,14 @@ func approveLiveKubeTask(t *testing.T, q *Queue, token string, task, plan int64,
 		res := httptest.NewRecorder()
 		router.ServeHTTP(res, req)
 		if res.Code != status {
-			t.Fatalf("live Kubernetes approval HTTP: %d, want %d: %s", res.Code, status, res.Body.String())
+			t.Fatalf("live deployment approval HTTP: %d, want %d: %s", res.Code, status, res.Body.String())
 		}
 		return res.Body.Bytes()
 	}
 	var refreshed deployplan.Plan
 	raw := request("GET", fmt.Sprintf("/api/tasks/%d/deployment-plan?refresh=true", task), "", 200)
 	if e := json.Unmarshal(raw, &refreshed); e != nil || refreshed.ID != plan || refreshed.Fingerprint != fingerprint {
-		t.Fatal("live Kubernetes plan refresh changed", e)
+		t.Fatal("live deployment plan refresh changed", e)
 	}
 	path := fmt.Sprintf("/api/tasks/%d/approve", task)
 	request("POST", path, fmt.Sprintf(`{"plan_id":%d,"fingerprint":"old","plan_reviewed":true}`, plan), 409)
@@ -49,7 +56,7 @@ func approveLiveKubeTask(t *testing.T, q *Queue, token string, task, plan int64,
 	request("POST", path, body, 202)
 	request("POST", path, body, 202)
 	if reads != 2 {
-		t.Fatal("unexpected live Kubernetes evidence reads", reads)
+		t.Fatal("unexpected live deployment evidence reads", reads)
 	}
 	eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, task)
 }
