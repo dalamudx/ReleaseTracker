@@ -441,7 +441,8 @@ async def run(work):
     # Keep a slow public registry pull outside the fixture's shorter daemon-start timeout.
     await fixture.podman("pull", docker, timeout=300)
     with patch.object(fixture, "DIND_IMAGE", docker):
-        ce_2454 = os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        replica_probe = os.getenv("RT_STACK_REPLICA_PROBE") == "1"
+        ce_2454 = replica_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
         version = "2.45.4" if ce_2454 else "2.45.1"
         image = ("docker.m.daocloud.io/portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639"
                  if ce_2454 else fixture.PORTAINER_IMAGE)
@@ -491,6 +492,9 @@ async def run(work):
                 f'  {name}:\n    image: {image}\n    command: ["sleep", "infinity"]\n    stop_grace_period: 1s\n'
                 for name, image in images.items()
             )
+            if replica_probe:
+                from replica_probe import fixture_compose
+                compose = fixture_compose(fixture.OLD_IMAGE)
             r = await api.post(
                 "/api/stacks/create/standalone/string",
                 params={"endpointId": endpoint},
@@ -517,6 +521,10 @@ async def run(work):
             }
             try:
                 await fixture.wait_native_stack(adapter, ref, images)
+                if replica_probe:
+                    from replica_probe import replace_and_restore
+                    await replace_and_restore(work, owned, api, adapter, ref, compose, pinned)
+                    return
                 if no_repull:
                     await no_repull_scope(owned, api, adapter, ref, compose, pinned)
                     return
