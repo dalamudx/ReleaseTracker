@@ -1,0 +1,22 @@
+# Sourced by run-oracle.sh; only the task's graph and service socket are used.
+mkdir -m 700 "$work/replay" "$work/data"
+"${p[@]}" system service -t 0 "unix://$work/native.sock" >"$work/service.log" 2>&1 &
+service_pid=$!
+trap 'rc=$?; kill "$service_pid" 2>/dev/null || :; wait "$service_pid" 2>/dev/null || :; "${p[@]}" rm --ignore -f -t 1 fixture >/dev/null && cleanup || exit 1; exit "$rc"' EXIT
+versions=(current)
+if [[ $1 == podman-live-review ]]; then versions=(saved current); fi
+for version in "${versions[@]}"; do
+    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$image" 300)
+    curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
+    "${run[@]}" --rm -v "$work/native.json:/native.json:ro" "$image" python /oracle.py > "$work/engine-capture.json"
+    jq -e '.[] | select(.name=="isolated-native") | .snapshot' "$work/engine-capture.json" > "$work/replay/$version.json"
+    if [[ $version == saved ]]; then "${p[@]}" rm -f -t 1 "$fixture" >/dev/null; fi
+done
+(cd backend-go && RT_ENGINE_CAPTURE="$work/engine-capture.json" RT_CAPTURE_SOCKET="$work/native.sock" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineCapture$' -count=1 -v)
+if [[ $1 == podman-live-review ]]; then
+    printf 'unix://%s/native.sock' "$work" > "$work/replay/socket"
+    "${p[@]}" run --name oracle --rm --pull=never --network=none --no-healthcheck --cap-drop=ALL -v "$PWD/backend-go/compat/management/snapshot_locks.py:/oracle.py:ro" -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
+    "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+    (cd backend-go && TZ=UTC RT_PODMAN_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestPodmanLiveRecoveryReview$' -count=1 -v)
+    [[ $("${p[@]}" inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$fixture true" ]]
+fi

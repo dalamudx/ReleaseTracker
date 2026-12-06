@@ -8,12 +8,33 @@ import (
 
 // ReadKubeRecovery reads private configuration for a live review, never from HTTP-supplied coordinates.
 func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot recovery.Object) (recovery.Comparison, error) {
-	if m.Kind == "docker" {
+	if m.Kind == "docker" || m.Kind == "podman" {
 		e, err := NewEngine(m)
 		if err != nil {
 			return recovery.Comparison{}, err
 		}
 		defer e.Close()
+		if m.Kind == "podman" {
+			if snapshot["runtime_type"] != "podman" {
+				return recovery.Comparison{}, recovery.ErrReview
+			}
+			inspect, err := e.inspectContainer(ctx, ref)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			if _, err = checkedContainer(inspect, ref, snapshot); err != nil {
+				return recovery.Comparison{}, err
+			}
+			image, err := e.containerImage(ctx, inspect)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			live, err := engineReviewSnapshot("podman", inspect, image, nil)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			return recovery.CompareEngineContainer(live, snapshot)
+		}
 		return e.reviewDockerContainer(ctx, ref, snapshot)
 	}
 	k, e := NewKubernetes(m)

@@ -6,12 +6,12 @@ import (
 )
 
 // Read the released models, not a deployment baseline: the latter drops the container ID when a name exists.
-func (q *Queue) dockerReviewInputs(ctx context.Context, tx *sql.Tx, id int64) (s deploymentSnapshot, err error) {
+func (q *Queue) engineReviewInputs(ctx context.Context, tx *sql.Tx, id int64, kind string) (s deploymentSnapshot, err error) {
 	s.Executor, err = executorSavedConfig(ctx, tx, id)
 	if err != nil {
 		return s, err
 	}
-	if s.Executor["runtime_type"] != "docker" || objMode(s.Executor["target_ref"]) != "container" {
+	if s.Executor["runtime_type"] != kind || objMode(s.Executor["target_ref"]) != "container" {
 		return s, errSnapshotUnsupported
 	}
 	connID, ok := s.Executor["runtime_connection_id"].(int64)
@@ -29,7 +29,7 @@ func (q *Queue) dockerReviewInputs(ctx context.Context, tx *sql.Tx, id int64) (s
 	if err != nil {
 		return s, err
 	}
-	if s.Connection["type"] != "docker" {
+	if s.Connection["type"] != kind {
 		return s, errSnapshotUnsupported
 	}
 	s.Connection["enabled"] = s.Connection["enabled"] == int64(1)

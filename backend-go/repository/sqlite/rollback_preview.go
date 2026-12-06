@@ -81,7 +81,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			preview.Integrity = "invalid"
 			preview.Validation = &message
 		}
-		if runtime == "docker" && preview.Valid && include && read != nil {
+		if (runtime == "docker" || runtime == "podman") && preview.Valid && include && read != nil {
 			before, e = q.loadReviewInputs(ctx, tx, executor, preview.ID, runtime)
 			return e
 		}

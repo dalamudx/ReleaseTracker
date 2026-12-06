@@ -79,6 +79,8 @@ async def main():
         await db.execute("INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,update_mode,target_ref,created_at,updated_at) SELECT 4,'fixture-podman','podman',4,tracker_name,tracker_source_id,channel_name,update_mode,target_ref,created_at,updated_at FROM executors WHERE id=1")
         await db.commit()
         markers = dict(zip(MARKER_KEYS, ['installation', 'executor:4', '1']))
+        if (root / 'saved.json').exists():
+            valid = json.loads((root / 'saved.json').read_text())
         lineage = await store.podman_lineage.establish(executor_id=4, target_id='executor:4', mode='container', target_fingerprint=target_fingerprint('container', targets['docker']), members=[{'name': 'fixture', 'container_id': valid['container_id'], 'markers': markers}])
         podman = dict(valid, runtime_type='podman', podman_target_lineage=snapshot_binding(lineage))
         podman_ids = []
@@ -90,6 +92,21 @@ async def main():
             sys.path.insert(0, '/')
             from docker_review_oracle import save_review
             await save_review(store, db, root)
+            await db.execute('VACUUM INTO ?', (str(root / 'releases.db'),))
+            shutil.copyfile(system_secrets_path(), root / 'system-secrets.json')
+            return
+        if (root / 'current.json').is_file():
+            from unittest.mock import AsyncMock
+            from releasetracker.services.recovery_diff import build_review
+            live = json.loads((root / 'current.json').read_text())
+            assert live['container_id'] != valid['container_id']
+            await store.podman_lineage.transition(executor_id=4, expected_generation=1, expected_members=lineage['members'], new_members=[dict(lineage['members'][0], container_id=live['container_id'])], executor_run_id=1)
+            await db.execute('UPDATE runtime_connections SET config=? WHERE id=4', (json.dumps({'socket': (root / 'socket').read_text()}),))
+            await db.commit()
+            snapshot = await store.get_executor_snapshot_by_id(4, podman_ids[0])
+            review = await build_review(store, await store.get_executor_config(4), SimpleNamespace(capture_snapshot=AsyncMock(return_value=live)), snapshot)
+            assert review['review_fingerprint'] and review['lines'] and 'private-' not in json.dumps(review)
+            (root / 'review.json').write_text(json.dumps({'diff': review, 'id': podman_ids[0]}))
             await db.execute('VACUUM INTO ?', (str(root / 'releases.db'),))
             shutil.copyfile(system_secrets_path(), root / 'system-secrets.json')
             return

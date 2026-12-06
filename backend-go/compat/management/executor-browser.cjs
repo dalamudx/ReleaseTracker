@@ -57,21 +57,24 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
       return;
     }
     await page.goto(origin + '/executors');
-    if (scenario === 'snapshots' || scenario === 'docker-review') {
-      const row = page.locator('tr').filter({has: page.getByText('fixture-1', {exact: true})}).first();
+    const podman = scenario === 'podman-review';
+    if (scenario === 'snapshots' || scenario === 'docker-review' || podman) {
+      const executor = podman ? 'fixture-podman' : 'fixture-1';
+      const api = '/api/executors/' + (podman ? 4 : 1);
+      const row = page.locator('tr').filter({has: page.getByText(executor, {exact: true})}).first();
       await row.getByRole('button', {name: 'View execution history', exact: true}).click();
-      const prefix = '/api/executors/1/snapshots';
+      const prefix = api + '/snapshots';
       const [list] = await Promise.all([
         page.waitForResponse(r => new URL(r.url()).pathname === prefix),
         page.getByRole('tab', {name: 'Snapshots', exact: true}).click(),
       ]);
       const {items} = await list.json();
-      if (scenario === 'docker-review') {
-        const expected = JSON.parse(fs.readFileSync(path.join(root, 'docker-review.json'), 'utf8'));
+      if (scenario === 'docker-review' || podman) {
+        const expected = JSON.parse(fs.readFileSync(path.join(root, podman ? 'review.json' : 'docker-review.json'), 'utf8'));
         const pos = items.findIndex(s => s.id === expected.id);
         assert.notEqual(pos, -1);
         const [response] = await Promise.all([
-          page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback/preview'),
+          page.waitForResponse(r => new URL(r.url()).pathname === api + '/rollback/preview'),
           page.getByTestId('executor-snapshot-item').nth(pos).getByTestId('executor-snapshot-rollback').click(),
         ]);
         const preview = await response.json();
@@ -79,7 +82,7 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         // Go masks hostnames as well as other non-image configuration. The MAC covers the originals.
         assert.equal(preview.configuration_diff.review_fingerprint, expected.diff.review_fingerprint);
         const hostnames = expected.diff.lines.filter(l => l.path === '/create_config/hostname');
-        assert.equal(hostnames.length, 2);
+        if (!podman) assert.equal(hostnames.length, 2);
         for (const line of hostnames) {
           assert.match(line.value, /^"[a-f0-9]{12}"$/);
           Object.assign(line, {redacted: true, value: '***REDACTED***'});
@@ -88,8 +91,9 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         const dialog = page.getByRole('alertdialog');
         await dialog.getByTestId('recovery-configuration-diff').waitFor();
         assert.ok(!(await dialog.innerText()).includes('private-'));
-        await dialog.getByRole('textbox').fill('fixture-1');
+        await dialog.getByRole('textbox').fill(executor);
         assert.ok(await dialog.getByTestId('executor-rollback-confirm').isEnabled());
+        if (podman) return; // This fixture only exercises review; no recovery write.
         const [submitted] = await Promise.all([
           page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback' && r.request().method() === 'POST'),
           dialog.getByTestId('executor-rollback-confirm').click(),

@@ -22,6 +22,10 @@ func (e *Engine) inspectDockerRecovery(ctx context.Context, ref, snapshot map[st
 	if err := e.verifySnapshotDaemon(ctx, snapshot); err != nil {
 		return nil, err
 	}
+	return checkedContainer(container, ref, snapshot)
+}
+
+func checkedContainer(container, ref, snapshot map[string]any) (map[string]any, error) {
 	id := text(container["Id"])
 	name := strings.TrimLeft(text(container["Name"]), "/")
 	if !nativeContainerID.MatchString(id) || name == "" {

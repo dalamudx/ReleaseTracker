@@ -18,10 +18,11 @@ type RecoveryRead = recovery.Read
 type RecoveryPreview = recovery.Preview
 type RecoveryReceipt = recovery.Receipt
 type recoveryInputs struct {
-	executor deploymentSnapshot
-	material runtimeconn.Material
-	snapshot fields
-	image    *string
+	executor         deploymentSnapshot
+	material         runtimeconn.Material
+	snapshot         fields
+	image            *string
+	podmanGeneration int64
 }
 
 func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
@@ -67,8 +68,8 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, recovery.ErrReview
 	}
 	switch kind {
-	case "docker":
-		v.executor, e = q.dockerReviewInputs(ctx, tx, executor)
+	case "docker", "podman":
+		v.executor, e = q.engineReviewInputs(ctx, tx, executor, kind)
 	case "kubernetes":
 		v.executor, e = storedExecutorSnapshot(ctx, tx, executor, true)
 	default:
@@ -78,12 +79,24 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	mode := objMode(v.executor.Executor["target_ref"])
-	if v.executor.Executor["runtime_type"] != kind || kind == "docker" && mode != "container" || kind == "kubernetes" && mode != "kubernetes_workload" {
+	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)
 	if e != nil {
 		return v, e
+	}
+	if kind == "podman" {
+		message, err := podmanSnapshotLineage(ctx, tx, executor, v.snapshot)
+		if err != nil {
+			return v, err
+		}
+		if message != "" {
+			return v, recovery.ErrReview
+		}
+		if err := tx.QueryRowContext(ctx, `SELECT generation FROM podman_target_lineages WHERE executor_id=?`, executor).Scan(&v.podmanGeneration); err != nil {
+			return v, err
+		}
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT image_at_capture FROM executor_snapshots WHERE id=? AND executor_id=?`, id, executor).Scan(&v.image); e != nil {
 		return v, e
