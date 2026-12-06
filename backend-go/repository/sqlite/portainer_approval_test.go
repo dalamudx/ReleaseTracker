@@ -270,6 +270,23 @@ func ownedStackTask(t *testing.T, full bool) {
 		if e = os.WriteFile(filepath.Join(dir, "intent.json"), []byte(intent), 0600); e != nil {
 			t.Fatal(e)
 		}
+		if os.Getenv("RT_STACK_MULTI_REPLICA_PROBE") == "1" {
+			var got struct {
+				Members []struct {
+					Slot string `json:"replica"`
+					ID   string `json:"previous_container_id"`
+				}
+				Service string
+			}
+			if e = json.Unmarshal([]byte(intent), &got); e != nil || got.Service != "api" || len(got.Members) != 2 || got.Members[0].Slot != "1" || got.Members[1].Slot != "2" || got.Members[0].ID == got.Members[1].ID {
+				t.Fatal("invalid reviewed replica set", e)
+			}
+			if w, e := q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil || w.task != 0 {
+				t.Fatal("single-receipt queue accepted multiple replicas")
+			}
+			eqQuery(t, q, "0", `SELECT json_extract(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
+			return
+		}
 		var owner map[string]string
 		if e = q.transaction(ctx, func(tx *sql.Tx) (err error) { owner, err = stackOwner(ctx, tx, id); return }); e != nil {
 			t.Fatal(e)

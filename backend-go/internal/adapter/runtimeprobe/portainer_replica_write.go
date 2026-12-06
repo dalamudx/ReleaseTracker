@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
@@ -18,7 +19,7 @@ import (
 
 // Build a stopped candidate on the original Compose network. Do not forward opaque host privileges,
 // bind mounts, devices, static addresses or runtime-assigned ports from an inspect record.
-func replicaBody(old recoveryObject, pin, iid string, owner map[string]string) (recoveryObject, error) {
+func replicaBody(old recoveryObject, number int, pin, iid string, owner map[string]string) (recoveryObject, error) {
 	cfg := obj(old["Config"])
 	labels := obj(cfg["Labels"])
 	h := obj(old["HostConfig"])
@@ -26,7 +27,7 @@ func replicaBody(old recoveryObject, pin, iid string, owner map[string]string) (
 	nets := obj(obj(old["NetworkSettings"])["Networks"])
 	ep := obj(nets[net])
 	id := text(old["Id"])
-	if !nativeContainerID.MatchString(id) || cfg == nil || !nativeContainerID.MatchString(strings.TrimPrefix(iid, "sha256:")) || labels["com.docker.compose.image"] != old["Image"] || labels["com.docker.compose.container-number"] != "1" || text(labels["com.docker.compose.project"]) == "" || obj(old["State"])["Running"] != true || len(nets) != 1 || ep == nil || text(ep["NetworkID"]) == "" || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || h["Privileged"] != false || h["AutoRemove"] != false || inspectNonempty(h["PortBindings"]) || inspectNonempty(h["Devices"]) || inspectNonempty(h["VolumesFrom"]) {
+	if !nativeContainerID.MatchString(id) || cfg == nil || !nativeContainerID.MatchString(strings.TrimPrefix(iid, "sha256:")) || labels["com.docker.compose.image"] != old["Image"] || number < 1 || labels["com.docker.compose.container-number"] != strconv.Itoa(number) || text(labels["com.docker.compose.project"]) == "" || obj(old["State"])["Running"] != true || len(nets) != 1 || ep == nil || text(ep["NetworkID"]) == "" || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || h["Privileged"] != false || h["AutoRemove"] != false || inspectNonempty(h["PortBindings"]) || inspectNonempty(h["Devices"]) || inspectNonempty(h["VolumesFrom"]) {
 		return nil, ErrStack
 	}
 	body := maps.Clone(cfg)
@@ -71,7 +72,7 @@ func replicaBody(old recoveryObject, pin, iid string, owner map[string]string) (
 
 func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev deployplan.Evidence, key []byte, owner map[string]string, checkpoint deployplan.StackCheckpoint, record func(context.Context, string) error) error {
 	i := obj(ev.Configuration["replica_intent"])
-	if i == nil {
+	if i == nil || i["members"] != nil {
 		return ErrUnselectedStackPull
 	}
 	previous := text(i["previous_container_id"])
@@ -97,7 +98,7 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	if json.Unmarshal(raw, &img) != nil || !pinnedDigest.MatchString(img.ID) || !img.HasRepositoryDigest(pin, digest) || img.ID == old["Image"] {
 		return ErrStack
 	}
-	body, e := replicaBody(old, pin, img.ID, owner)
+	body, e := replicaBody(old, 1, pin, img.ID, owner)
 	if e != nil {
 		return e
 	}

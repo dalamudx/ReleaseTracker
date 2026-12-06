@@ -442,7 +442,8 @@ async def run(work):
     await fixture.podman("pull", docker, timeout=300)
     with patch.object(fixture, "DIND_IMAGE", docker):
         replica_probe = os.getenv("RT_STACK_REPLICA_PROBE") == "1"
-        ce_2454 = replica_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        multi_probe = os.getenv('RT_STACK_MULTI_REPLICA_PROBE') == '1'
+        ce_2454 = replica_probe or multi_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
         version = "2.45.4" if ce_2454 else "2.45.1"
         image = ("docker.m.daocloud.io/portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639"
                  if ce_2454 else fixture.PORTAINER_IMAGE)
@@ -492,6 +493,8 @@ async def run(work):
                 f'  {name}:\n    image: {image}\n    command: ["sleep", "infinity"]\n    stop_grace_period: 1s\n'
                 for name, image in images.items()
             )
+            if multi_probe:
+                compose = compose.replace('  api:\n', '  api:\n    deploy:\n      replicas: 2\n', 1)
             if replica_probe:
                 from replica_probe import fixture_compose
                 compose = fixture_compose(fixture.OLD_IMAGE)
@@ -520,6 +523,10 @@ async def run(work):
                 "mode": "portainer_stack",
             }
             try:
+                if multi_probe:
+                    from multi_replica_probe import verify_replacements
+                    await verify_replacements(work, owned, api, adapter, ref, key, compose, pinned)
+                    return
                 await fixture.wait_native_stack(adapter, ref, images)
                 if replica_probe:
                     from replica_probe import replace_and_restore

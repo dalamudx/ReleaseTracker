@@ -134,7 +134,7 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 		return nil, ErrWorkloadChanged
 	}
 	// The review shows an image transition only. It must not silently undo other runtime edits.
-	deployed, e := replicaBody(old, from, cur.ID, owner)
+	deployed, e := replicaBody(old, 1, from, cur.ID, owner)
 	if e != nil || checkReplicaConfig(old, live, deployed, cur.ID) != nil {
 		return nil, recovery.ErrReview
 	}
@@ -156,7 +156,7 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 	if e != nil || resolved.ID != oldImage {
 		return nil, ErrWorkloadChanged
 	}
-	body, e := replicaBody(old, to, oldImage, owner)
+	body, e := replicaBody(old, 1, to, oldImage, owner)
 	if e != nil {
 		return nil, e
 	}

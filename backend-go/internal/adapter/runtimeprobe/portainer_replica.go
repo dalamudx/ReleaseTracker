@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
@@ -13,7 +14,12 @@ import (
 // replicaIntent does not confer write permission. Missing native identity leaves the ordinary review intact.
 func (s StackReview) replicaIntent(c stackConfiguration, service, declared, digest string, key []byte) (recoveryObject, error) {
 	peers := recoveryObject{}
-	var previous, image string
+	n := c.evidence.Services[service].Replicas
+	if n < 1 || n > len(c.inspections) {
+		return nil, nil
+	}
+	members := make([]any, n)
+	seen := 0
 	for id, raw := range c.inspections {
 		v, err := stackJSON(raw)
 		if err != nil {
@@ -22,10 +28,13 @@ func (s StackReview) replicaIntent(c stackConfiguration, service, declared, dige
 		labels := obj(obj(v["Config"])["Labels"])
 		name := text(labels["com.docker.compose.service"])
 		if name == service {
-			if previous != "" || labels["com.docker.compose.container-number"] != "1" {
+			slot := text(labels["com.docker.compose.container-number"])
+			number, e := strconv.Atoi(slot)
+			if e != nil || number < 1 || number > n || strconv.Itoa(number) != slot || members[number-1] != nil || v["Id"] != id || !nativeContainerID.MatchString(id) || !pinnedDigest.MatchString(text(v["Image"])) {
 				return nil, nil
 			}
-			previous, image = id, text(v["Image"])
+			members[number-1] = recoveryObject{"replica": slot, "previous_container_id": id, "previous_image_id": v["Image"]}
+			seen++
 			continue
 		}
 		start := text(obj(v["State"])["StartedAt"])
@@ -34,7 +43,7 @@ func (s StackReview) replicaIntent(c stackConfiguration, service, declared, dige
 		}
 		peers[id] = recoveryObject{"service": name, "image": v["Image"], "started_at": start, "config": v["Config"], "host": v["HostConfig"], "mounts": v["Mounts"], "networks": obj(v["NetworkSettings"])["Networks"]}
 	}
-	if previous == "" || len(peers) == 0 {
+	if seen != n || len(peers) == 0 {
 		return nil, nil
 	}
 	unchanged, err := deployplan.ProtectedState(key, peers)
@@ -45,7 +54,15 @@ func (s StackReview) replicaIntent(c stackConfiguration, service, declared, dige
 	if err != nil {
 		return nil, err
 	}
-	return recoveryObject{"service": service, "replica": "1", "engine_id": c.evidence.Engine, "declared_image": declared, "approved_image": imageRepository(declared) + "@" + digest, "previous_container_id": previous, "previous_image_id": image, "peer_hash": unchanged, "stack_hash": stack}, nil
+	intent := recoveryObject{"service": service, "engine_id": c.evidence.Engine, "declared_image": declared, "approved_image": imageRepository(declared) + "@" + digest, "peer_hash": unchanged, "stack_hash": stack}
+	if n == 1 {
+		for k, v := range members[0].(recoveryObject) {
+			intent[k] = v
+		}
+	} else {
+		intent["members"] = members
+	}
+	return intent, nil
 }
 
 // ReadStackReplicaReplacement is read-only. The create acknowledgement must supply the exact new ID;
