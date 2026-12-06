@@ -21,6 +21,8 @@ func New(h controller.Health, access identity.Access, tasks tasklist.Reader, cur
 	r.GET("/api/health/ready", h.Ready)
 	r.GET("/api/auth/me", controller.ReadAccess(access, false), controller.Me)
 	r.GET("/api/tasks", controller.ReadAccess(access, true), controller.TaskList(tasks))
+	r.GET("/api/executors", controller.ReadAccess(access, true), controller.ExecutorList(executors))
+	r.GET("/api/executors/:executor_id", controller.ReadAccess(access, true), controller.ExecutorDetail(executors))
 	r.GET("/api/executors/:executor_id/history", controller.ReadAccess(access, true), controller.ExecutorHistory(executors))
 	r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
 	manage := controller.TrackerManagement(trackers)

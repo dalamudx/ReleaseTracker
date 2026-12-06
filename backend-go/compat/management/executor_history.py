@@ -55,6 +55,168 @@ async def main():
                 "INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(?,?,'docker',1,'fixture',1,'immediate','{\"mode\":\"container\",\"container_name\":\"unused\"}','2026-01-01','2026-01-01')",
                 (id, f"history-{id}"),
             )
+        from releasetracker.config import ExecutorConfig
+
+        await db.execute(
+            "INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(1,1,'fixture','container','{}','2026-01-01','2026-01-01')"
+        )
+        import asyncssh
+
+        ssh_credential = await store.create_credential(
+            Credential(
+                name="list-ssh",
+                type="ssh",
+                secrets={
+                    "auth_method": "private_key",
+                    "private_key": asyncssh.generate_private_key("ssh-ed25519")
+                    .export_private_key()
+                    .decode(),
+                },
+            )
+        )
+        portainer_credential = await store.create_credential(
+            Credential(
+                name="list-portainer",
+                type="portainer_runtime",
+                token="private-list-sentinel",
+            )
+        )
+        for cid, kind, config, credential in [
+            (2, "podman", {"socket": "unix:///not-mounted/podman.sock"}, None),
+            (3, "kubernetes", {"in_cluster": True}, None),
+            (
+                4,
+                "portainer",
+                {"base_url": "https://portainer.invalid", "endpoint_id": 1},
+                portainer_credential,
+            ),
+            (5, "ssh", {"host": "ssh.invalid", "username": "fixture"}, ssh_credential),
+        ]:
+            await db.execute(
+                "INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(?,?,?,0,?,?,'2026-01-01','2026-01-01')",
+                (cid, f"list-{kind}", kind, json.dumps(config), credential),
+            )
+        await db.commit()
+        for name, kind, cid, ref in [
+            ("compose", "docker", 1, {"mode": "docker_compose", "project": "fixture"}),
+            (
+                "podman",
+                "podman",
+                2,
+                {
+                    "mode": "container",
+                    "container_id": "fixture",
+                    "container_name": "fixture",
+                },
+            ),
+            (
+                "workload",
+                "kubernetes",
+                3,
+                {
+                    "mode": "kubernetes_workload",
+                    "namespace": "fixture",
+                    "kind": "Deployment",
+                    "name": "fixture",
+                },
+            ),
+            (
+                "helm",
+                "kubernetes",
+                3,
+                {
+                    "mode": "helm_release",
+                    "namespace": "fixture",
+                    "release_name": "fixture",
+                },
+            ),
+            (
+                "stack",
+                "portainer",
+                4,
+                {
+                    "mode": "portainer_stack",
+                    "endpoint_id": 1,
+                    "stack_id": 1,
+                    "stack_name": "fixture",
+                    "stack_type": "standalone",
+                },
+            ),
+            (
+                "ssh",
+                "ssh",
+                5,
+                {
+                    "mode": "ssh_compose",
+                    "project": "fixture",
+                    "working_dir": "/fixture",
+                    "config_files": ["compose.yaml"],
+                    "tool": "docker_compose",
+                },
+            ),
+        ]:
+            grouped = ref["mode"] in {
+                "docker_compose",
+                "kubernetes_workload",
+                "portainer_stack",
+                "ssh_compose",
+            }
+            await store.create_executor_config(
+                ExecutorConfig(
+                    name=name,
+                    runtime_type=kind,
+                    runtime_connection_id=cid,
+                    tracker_name="fixture",
+                    target_ref=ref,
+                    enabled=False,
+                    update_mode="maintenance_window",
+                    maintenance_window={"start_time": "23:00", "end_time": "02:00"},
+                    description="中文 Read-only",
+                    service_bindings=[
+                        {
+                            "service": "api",
+                            "tracker_source_id": 1,
+                            "channel_name": "stable",
+                        }
+                    ]
+                    if grouped
+                    else [],
+                    health_check={"use_default_strategy": kind != "ssh"},
+                )
+            )
+        await db.execute(
+            "UPDATE executors SET target_ref=json_set(target_ref,'$.ignored','private-list-sentinel'), maintenance_window=json_set(maintenance_window,'$.ignored','private-list-sentinel') WHERE id=1"
+        )
+        await db.execute(
+            "INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,enabled,target_ref,created_at,updated_at) VALUES(9,'invalid-mode','docker',1,'fixture','manual',1,'{\"mode\":\"unknown\"}','2026-01-01','2026-01-01')"
+        )
+        for offset, (kind, cid, mode) in enumerate(
+            [
+                ("docker", 1, None),
+                ("docker", 1, "kubernetes_workload"),
+                ("docker", 1, "helm_release"),
+                ("docker", 1, "portainer_stack"),
+                ("docker", 1, "ssh_compose"),
+                ("kubernetes", 3, "container"),
+                ("kubernetes", 3, "docker_compose"),
+                ("portainer", 4, "container"),
+                ("ssh", 5, "container"),
+                ("docker", 1, ""),
+            ]
+        ):
+            await db.execute(
+                "INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,enabled,target_ref,created_at,updated_at) VALUES(?,?,?,?,'fixture','manual',1,?,'2026-01-01','2026-01-01')",
+                (
+                    10 + offset,
+                    f"invalid-{offset}",
+                    kind,
+                    cid,
+                    json.dumps({"mode": mode} if mode is not None else {}),
+                ),
+            )
+        await db.execute(
+            "INSERT INTO executor_status(executor_id,last_run_at,last_result,last_error,last_version,updated_at) VALUES(1,'2026-01-01T12:00:00.123456+08:00','failed','fixture error','v1.0','2026-01-01T12:00:00.123456+08:00')"
+        )
         statuses = [
             "queued",
             "running",
@@ -102,6 +264,73 @@ async def main():
             base_url="http://fixture",
             headers={"Authorization": "Bearer " + token.access_token},
         ) as client:
+            listing = []
+            for query in [
+                "",
+                "?skip=2&limit=3",
+                "?skip=99",
+                "?limit=0",
+                "?skip=-1&limit=-1",
+                "?search=READ-ONLY",
+                "?search=中文",
+                "?search=list-kubernetes",
+                "?search=podman",
+                "?search= fixture ",
+                "?search=%25",
+                "?search=missing",
+                "?limit=1&limit=2",
+                "?limit=1.0",
+                "?skip=bad&limit=bad",
+                "?limit=",
+            ]:
+                response = await client.get("/api/executors" + query)
+                listing.append(
+                    dict(
+                        url=str(response.request.url.raw_path, "utf-8"),
+                        code=response.status_code,
+                        body=response.json(),
+                        auth=True,
+                    )
+                )
+            request = client.build_request("GET", "/api/executors")
+            del request.headers["Authorization"]
+            response = await client.send(request)
+            listing.append(
+                dict(
+                    url="/api/executors",
+                    code=response.status_code,
+                    body=response.json(),
+                    auth=False,
+                )
+            )
+            assert listing[0]["code"] == 200 and listing[0]["body"]["total"] == 19
+            assert "private-list-sentinel" not in json.dumps(listing)
+            (root / "executor-list.json").write_text(json.dumps(listing))
+            details = []
+            for executor_id in [*range(1, 20), 999, -1, "x", "1.0"]:
+                response = await client.get(f"/api/executors/{executor_id}")
+                details.append(
+                    dict(
+                        url=str(response.request.url.raw_path, "utf-8"),
+                        code=response.status_code,
+                        body=response.json(),
+                        auth=True,
+                    )
+                )
+            request = client.build_request("GET", "/api/executors/1")
+            del request.headers["Authorization"]
+            response = await client.send(request)
+            details.append(
+                dict(
+                    url="/api/executors/1",
+                    code=response.status_code,
+                    body=response.json(),
+                    auth=False,
+                )
+            )
+            assert len(details) == 24 and details[0]["body"]["latest_run"]["id"] == 24
+            assert "private-list-sentinel" not in json.dumps(details)
+            (root / "executor-detail.json").write_text(json.dumps(details))
             paths = [
                 "/api/executors/1/history" + query
                 for query in [

@@ -36,7 +36,15 @@ func (p *Preview) ExecutorHistory(ctx context.Context, executor int64, skip, lim
 	if e = tx.QueryRowContext(ctx, `SELECT count(*) FROM executor_run_history`+where, args...).Scan(&total); e != nil {
 		return nil, e
 	}
-	rows, e := tx.QueryContext(ctx, `SELECT id,executor_id,started_at,finished_at,status,from_version,to_version,message,diagnostics,created_at FROM executor_run_history`+where+` ORDER BY started_at DESC,id DESC LIMIT ? OFFSET ?`, append(args, limit, skip)...)
+	items, e := executorHistoryItems(ctx, tx, where, append(args, limit, skip)...)
+	if e != nil {
+		return nil, e
+	}
+	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
+}
+
+func executorHistoryItems(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]fields, error) {
+	rows, e := tx.QueryContext(ctx, `SELECT id,executor_id,started_at,finished_at,status,from_version,to_version,message,diagnostics,created_at FROM executor_run_history`+where+` ORDER BY started_at DESC,id DESC LIMIT ? OFFSET ?`, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -75,5 +83,5 @@ func (p *Preview) ExecutorHistory(ctx context.Context, executor int64, skip, lim
 	if e = rows.Err(); e != nil {
 		return nil, e
 	}
-	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
+	return items, nil
 }

@@ -17,6 +17,18 @@ import (
 )
 
 func TestReleasedExecutorHistory(t *testing.T) {
+	releasedExecutorHTTP(t, "executor-history.json", 24)
+}
+
+func TestReleasedExecutorHistoryList(t *testing.T) {
+	releasedExecutorHTTP(t, "executor-list.json", 17)
+}
+
+func TestReleasedExecutorHistoryDetail(t *testing.T) {
+	releasedExecutorHTTP(t, "executor-detail.json", 24)
+}
+
+func releasedExecutorHTTP(t *testing.T, filename string, count int) {
 	dir := os.Getenv("RT_EXECUTOR_HISTORY_DB")
 	if dir == "" {
 		t.Skip("requires executor-history admin response oracle")
@@ -27,13 +39,13 @@ func TestReleasedExecutorHistory(t *testing.T) {
 		Body map[string]any
 		Auth bool
 	}
-	raw, e := os.ReadFile(filepath.Join(dir, "executor-history.json"))
+	raw, e := os.ReadFile(filepath.Join(dir, filename))
 	if e != nil {
 		t.Fatal(e)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.UseNumber()
-	if e = decoder.Decode(&cases); e != nil || len(cases) != 24 {
+	if e = decoder.Decode(&cases); e != nil || len(cases) != count {
 		t.Fatal(len(cases), e)
 	}
 	p, e := OpenPreview(t.Context(), dir)
@@ -60,7 +72,7 @@ func TestReleasedExecutorHistory(t *testing.T) {
 			t.Fatalf("%s status=%d want=%d body=%s want=%v err=%v", c.URL, result.Code, c.Code, result.Body.String(), c.Body, e)
 		}
 	}
-	t.Logf("%d released executor-history HTTP responses match", len(cases))
+	t.Logf("%d released %s HTTP responses match", len(cases), filename)
 }
 
 func TestExecutorHistoryPagination(t *testing.T) {
