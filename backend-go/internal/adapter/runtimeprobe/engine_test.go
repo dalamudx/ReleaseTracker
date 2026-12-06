@@ -87,6 +87,15 @@ func TestIsolatedPodman(t *testing.T) {
 			t.Fatal(e)
 		}
 		v, e := c.Version(t.Context())
+		if kind == "docker" {
+			first, err := c.DockerDaemonID(t.Context())
+			second, again := c.DockerDaemonID(t.Context())
+			if err != nil || again != nil || first != second || !strings.HasPrefix(first, "podman-compat-v1:") {
+				t.Fatal("isolated compatibility endpoint identity is not stable", err, again)
+			}
+		} else if _, err := c.DockerDaemonID(t.Context()); err != ErrResponse {
+			t.Fatal("native Podman used a Docker identity")
+		}
 		c.Close()
 		if e != nil || strings.TrimSpace(v) == "" {
 			t.Fatal(kind, e)

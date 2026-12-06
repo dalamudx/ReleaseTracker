@@ -27,6 +27,8 @@ The Go adapter tests also verify TLS, native Podman routing, read-only methods, 
 
 `bash backend-go/compat/runtime/isolated-podman.sh` creates a disposable Podman graph and Unix service socket without opening a host business socket or creating a container. The Docker-compatible `/version` and versioned native libpod endpoint are distinct. HTTP 403/404 or invalid native payloads do not qualify as native access. Tests also establish TLS with a synthetic CA and client identity. Discovery is read-only; it does not prove container ownership or implement update/recovery.
 
+`docker-identity` compares native Docker snapshot daemon IDs and Docker-compatible Podman IDs against ten released 1.1.19 cases. The compatibility ID binds the configured socket, TLS setting, API version and credential ID to host/storage evidence; the volatile `/info` ID is not used. Native libpod target-lineage records are separate. Matching the daemon alone does not prove container ownership or authorize a restore.
+
 **Approved change from 1.1.19:** the Go backend requires TLS for direct Docker/Podman TCP connections to an IP address. The server certificate must chain to a trusted CA and list the dialed IP in an **IP SAN**. A DNS SAN (even one spelling the IP) is not a substitute. There is no alternate server-name setting or plaintext fallback. Reissue a DNS-only certificate with the correct IP SAN or switch the endpoint itself to a matching DNS name. This does not change Unix sockets or Kubernetes CA mounts.
 
 ### Live K3s: admitted workload image updates

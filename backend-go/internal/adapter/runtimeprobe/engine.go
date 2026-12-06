@@ -19,8 +19,9 @@ import (
 
 // Engine performs read-only Docker/Podman probes; responses never authorize mutations.
 type Engine struct {
-	client *http.Client
-	target string
+	client      *http.Client
+	target      string
+	dockerRoute map[string]any
 }
 
 func (*Engine) String() string     { return "engine runtime client (private configuration omitted)" }
@@ -117,7 +118,11 @@ func NewEngine(m domain.Material) (*Engine, error) {
 		}
 		path = "/v" + ver + "/libpod/version"
 	}
-	return &Engine{&http.Client{Transport: wire, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 20 * time.Second}, base + path}, nil
+	var route map[string]any
+	if m.Kind == "docker" {
+		route = dockerIdentityRoute(m, raw, verify)
+	}
+	return &Engine{client: &http.Client{Transport: wire, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }, Timeout: 20 * time.Second}, target: base + path, dockerRoute: route}, nil
 }
 func (e *Engine) Close() error { e.client.CloseIdleConnections(); return nil }
 func (e *Engine) Version(ctx context.Context) (string, error) {
