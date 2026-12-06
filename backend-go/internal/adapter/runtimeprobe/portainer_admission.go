@@ -3,11 +3,9 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"maps"
-	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -109,14 +107,11 @@ func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]
 			if proof["same_artifact"] == true {
 				id, ok := aliasIDs[target]
 				if !ok {
-					parts := strings.Split(target, "/")
-					for i, part := range parts {
-						if part == "" || part == "." || part == ".." {
-							return zero, ErrStack
-						}
-						parts[i] = url.PathEscape(part)
+					path, e := p.imageInspectPath(target)
+					if e != nil {
+						return zero, e
 					}
-					b, e := p.get(ctx, fmt.Sprintf("%s/%d/docker/images/%s/json", p.target, r.Endpoint, strings.Join(parts, "/")))
+					b, e := p.get(ctx, path)
 					if e != nil && e != ErrMissing {
 						return zero, e
 					}

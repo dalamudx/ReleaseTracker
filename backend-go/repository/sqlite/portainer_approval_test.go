@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func boundStackTask(t *testing.T, base, key string, endpoint, stack int64) (*Queue, string, int64) {
@@ -47,6 +48,7 @@ func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, dig
 			t.Fatal(e)
 		}
 	}
+	execQueue(t, q, `UPDATE executors SET health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":90,"readiness_interval_seconds":1,"readiness_stable_seconds":1}' WHERE id=1`)
 	r, e := q.RunExecutor(t.Context(), token, 1)
 	if e != nil {
 		t.Fatal("enqueue", e)
@@ -124,12 +126,30 @@ func TestStackTaskWriteScope(t *testing.T) {
 				eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshots WHERE executor_run_id=?`, run)
 				execQueue(t, q, `DROP TRIGGER reject_stack_snapshot`)
 			}
-			_, e = q.SubmitStackDeployment(ctx, *cl, run, apply)
+			w, e := q.SubmitStackDeployment(ctx, *cl, run, apply)
 			if tc.allowed {
 				if e != nil {
 					t.Fatal(e)
 				}
 				eqQuery(t, q, "true", `SELECT json_type(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
+				if e = q.HandoffReadiness(ctx, w, Submission{Target: fields{"foreign": true}, Diagnostics: fields{"services": []any{}}}); e != nil {
+					t.Fatal(e)
+				}
+				eqQuery(t, q, "fixture:api:1", `SELECT json_extract(verification,'$.readiness_context.engine_id')||':'||json_extract(verification,'$.services[0].service')||':'||(json_extract(verification,'$.target.foreign') IS NULL) FROM deployment_observations WHERE task_id=?`, id)
+				probe := q.StackDeploymentReadiness(func(_ context.Context, _ runtimeconn.Material, _, _ fields) (fields, fields, error) {
+					execQueue(t, q, `UPDATE executor_service_bindings SET service='other' WHERE executor_id=1`)
+					return fields{"kind": "portainer_stack"}, fields{}, nil
+				})
+				var conf, verification string
+				if e = q.db.QueryRow(`SELECT executor_config,verification FROM deployment_observations WHERE task_id=?`, id).Scan(&conf, &verification); e != nil {
+					t.Fatal(e)
+				}
+				executor, _ := materialJSON(&conf)
+				v, _ := materialJSON(&verification)
+				if got, err := probe(ctx, executor, v); err != errPayloadChanged || got != nil {
+					t.Fatal("accepted stale Stack read after rebind", err)
+				}
+				eqQuery(t, q, "other", `SELECT service FROM executor_service_bindings WHERE executor_id=1`)
 			} else {
 				if e != errWriteBlocked {
 					t.Fatal("unexpected write result", e)
@@ -230,6 +250,34 @@ func ownedStackTask(t *testing.T, full bool) {
 		if e = os.WriteFile(filepath.Join(dir, "stack-baseline.json"), []byte(baseline), 0600); e != nil {
 			t.Fatal(e)
 		}
+		if e = q.HandoffReadiness(ctx, w, Submission{}); e != nil {
+			t.Fatal("handoff", e)
+		}
+		var path string
+		if e = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); e != nil {
+			t.Fatal(e)
+		}
+		if e = q.Close(); e != nil {
+			t.Fatal(e)
+		}
+		observer, e := OpenQueue(ctx, filepath.Dir(path))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer observer.Close()
+		for range 120 {
+			if _, e = observer.ObserveReadiness(ctx, observer.StackDeploymentReadiness(rt.ReadStackNativeState)); e != nil {
+				t.Fatal(e)
+			}
+			if ok, e := observer.FinalizeReadiness(ctx); e != nil {
+				t.Fatal(e)
+			} else if ok {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		eqQuery(t, observer, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
+		eqQuery(t, observer, "2", `SELECT count(*) FROM deployment_observations o,json_each(o.verification,'$.target.containers') g WHERE o.task_id=? AND json_extract(g.value,'$[0].id')<>json_extract(o.verification,'$.baseline.containers.'||g.key||'[0].id')`, id)
 		return
 	}
 	if _, e = q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment); e != rt.ErrUnselectedStackPull {

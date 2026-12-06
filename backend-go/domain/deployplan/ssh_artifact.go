@@ -61,6 +61,22 @@ func StackArtifactProof(selected, channel Object, service, current, target strin
 	}
 	return p, e
 }
+
+// HasRepositoryDigest matches the manifest within its repository, not the local image configuration ID.
+func (r SSHImageRecord) HasRepositoryDigest(reference, digest string) bool {
+	repo, _, _ := splitArtifact(reference)
+	digest = canonicalImageID(digest)
+	if repo == "" || digest == "" {
+		return false
+	}
+	for _, alias := range r.RepoDigests {
+		name, _, d := splitArtifact(alias)
+		if name == repo && d == digest {
+			return true
+		}
+	}
+	return false
+}
 func localArtifactProof(selected, channel Object, service, current, target string, running []string, records map[string]SSHImageRecord, excludeSelected bool) (Object, error) {
 	desired, _ := selected["target"].([]any)
 	if len(desired) != 2 {
@@ -110,15 +126,7 @@ func localArtifactProof(selected, channel Object, service, current, target strin
 		} else {
 			maps.DeleteFunc(common, func(t string, _ bool) bool { return !tags[t] })
 		}
-		found := false
-		for _, ref := range r.RepoDigests {
-			rr, _, d := splitArtifact(ref)
-			if rr == to && d == digest && d != "" {
-				found = true
-				break
-			}
-		}
-		same = same && found
+		same = same && r.HasRepositoryDigest(target, digest)
 	}
 	list := func(v map[string]bool) []any {
 		a := []any{}

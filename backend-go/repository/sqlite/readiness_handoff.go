@@ -97,6 +97,15 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		for k, v := range sub.Diagnostics {
 			diagnostics[k] = v
 		}
+		if objMode(conf["target_ref"]) == "portainer_stack" {
+			point, _ := p["stack_submission"].(fields)
+			if baseline["kind"] != "portainer_stack" || point == nil {
+				return errWriteBlocked
+			}
+			// Only the checkpoint can name the submitted images; the acknowledgement is not native evidence.
+			target = baseline
+			diagnostics = fields{"services": point["services"], "readiness_context": point}
+		}
 		if ref, _ := conf["target_ref"].(fields); ref["mode"] == "ssh_compose" {
 			snapshot, e := q.sshSubmittedSnapshot(ctx, tx, w.task, w.run, w.executor)
 			if e != nil {

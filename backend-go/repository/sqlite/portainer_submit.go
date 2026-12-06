@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"maps"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -90,18 +92,38 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 		return errWriteBlocked
 	}
 	images, _ := ev.Configuration["current_services"].(fields)
+	current := map[string]string{}
+	digests := map[string]string{}
 	for name := range now.Bindings {
+		current[name] = str(images[name])
+		digests[name] = now.Bindings[name].Digest
 		m, _ := members[name].(fields)
 		hexID, ok := strings.CutPrefix(str(m["image_id"]), "sha256:")
 		if m["image"] != images[name] || !ok || !configDigest.MatchString(hexID) {
 			return errWriteBlocked
 		}
 	}
+	targets, e := now.Bindings.Resolve(current)
+	if e != nil {
+		return e
+	}
+	services := []fields{}
+	for _, name := range slices.Sorted(maps.Keys(targets)) {
+		status := "updated"
+		if targets[name] == current[name] {
+			status = "skipped"
+		}
+		services = append(services, fields{"service": name, "status": status, "from_version": current[name], "to_version": targets[name]})
+	}
+	point, e := json.Marshal(fields{"engine_id": inv["engine_id"], "owner": owner, "targets": targets, "digests": digests, "services": services})
+	if e != nil {
+		return e
+	}
 	sid, e := q.insertEncryptedSnapshot(ctx, tx, id, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), s["image_at_capture"], s)
 	if e != nil {
 		return e
 	}
-	r, e := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.snapshot_id',?) WHERE `+owned, sid, c.ID, c.Owner, epoch(q.now()))
+	r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,'$.stack_submission',json(?)),result=json_set(result,'$.snapshot_id',?) WHERE `+owned, string(point), sid, c.ID, c.Owner, epoch(q.now()))
 	if e != nil {
 		return e
 	}

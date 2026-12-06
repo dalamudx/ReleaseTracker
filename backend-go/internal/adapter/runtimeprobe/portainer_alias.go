@@ -11,6 +11,17 @@ import (
 	"strings"
 )
 
+func (p *Portainer) imageInspectPath(image string) (string, error) {
+	segments := strings.Split(image, "/")
+	for i, segment := range segments {
+		if segment == "" || segment == "." || segment == ".." {
+			return "", ErrStack
+		}
+		segments[i] = strings.ReplaceAll(url.QueryEscape(segment), "+", "%20")
+	}
+	return fmt.Sprintf("%s/%d/docker/images/%s/json", p.target, p.endpointID, strings.Join(segments, "/")), nil
+}
+
 // VerifyLocalImages is a pre-write read. Never pull an image to make an old snapshot pass. Only the original reviewed file and its native recovery evidence may supply the aliases.
 func (s StackReview) VerifyLocalImages(ctx context.Context, evidence StackEvidence) error {
 	p := s.client
@@ -40,13 +51,10 @@ func (s StackReview) VerifyLocalImages(ctx context.Context, evidence StackEviden
 		if !strings.Contains(v.Image, "@") && (!strings.Contains(last, ":") || strings.HasSuffix(last, ":latest")) && doc.Services[service].PullPolicy != "never" {
 			return ErrStack
 		}
-		for i, segment := range segments {
-			if segment == "" || segment == "." || segment == ".." {
-				return ErrStack
-			}
-			segments[i] = strings.ReplaceAll(url.QueryEscape(segment), "+", "%20")
+		path, e := p.imageInspectPath(v.Image)
+		if e != nil {
+			return e
 		}
-		path := fmt.Sprintf("%s/%d/docker/images/%s/json", p.target, s.ref.Endpoint, strings.Join(segments, "/"))
 		if id, exists := paths[path]; exists && id != saved.ImageID {
 			return ErrStack
 		}
