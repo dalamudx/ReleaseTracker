@@ -41,18 +41,19 @@ func validStackEnvironment(env []any) bool {
 
 func (current StackReview) savedStack(wire json.RawMessage, bound []string) (StackReview, StackEvidence, error) {
 	var s struct {
-		Runtime  string        `json:"runtime_type"`
-		Kind     string        `json:"stack_type"`
-		Endpoint int64         `json:"endpoint_id"`
-		ID       int64         `json:"stack_id"`
-		Name     string        `json:"stack_name"`
-		File     string        `json:"stack_file"`
-		Env      []any         `json:"env"`
-		Evidence StackEvidence `json:"recovery_evidence"`
+		Replica  json.RawMessage `json:"replica_restore_secret"`
+		Runtime  string          `json:"runtime_type"`
+		Kind     string          `json:"stack_type"`
+		Endpoint int64           `json:"endpoint_id"`
+		ID       int64           `json:"stack_id"`
+		Name     string          `json:"stack_name"`
+		File     string          `json:"stack_file"`
+		Env      []any           `json:"env"`
+		Evidence StackEvidence   `json:"recovery_evidence"`
 	}
 	var zero StackReview
 	var empty StackEvidence
-	if json.Unmarshal(wire, &s) != nil || s.Runtime != "portainer" || s.Kind != "standalone" || current.ref != (StackRef{s.Endpoint, s.ID, s.Name}) || !validStackEnvironment(s.Env) || s.Evidence.Schema != 1 || strings.TrimSpace(s.Evidence.Engine) == "" {
+	if json.Unmarshal(wire, &s) != nil || s.Replica != nil || s.Runtime != "portainer" || s.Kind != "standalone" || current.ref != (StackRef{s.Endpoint, s.ID, s.Name}) || !validStackEnvironment(s.Env) || s.Evidence.Schema != 1 || strings.TrimSpace(s.Evidence.Engine) == "" {
 		return zero, empty, ErrStack
 	}
 	// Missing or null healthcheck must not decode to evidence of a disabled probe.

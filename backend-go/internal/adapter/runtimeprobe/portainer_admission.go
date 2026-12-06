@@ -13,7 +13,7 @@ import (
 
 // ReadStackAdmission reads the named Stack and native containers. A partial desired state can be reviewed, but it is never permission to submit a Stack PUT.
 func ReadStackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
-	return stackAdmission(ctx, m, ref, key, bindings, nil, nil)
+	return stackAdmission(ctx, m, ref, key, bindings, nil, nil, nil)
 }
 
 // SubmitStackDeployment uses only the queue-selected coordinates. It does not settle the task on HTTP acknowledgement.
@@ -21,11 +21,20 @@ func SubmitStackDeployment(ctx context.Context, m runtimeconn.Material, ref map[
 	if checkpoint == nil {
 		return ErrStack
 	}
-	_, err := stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint)
+	_, err := stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint, nil)
 	return err
 }
 
-func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint) (deployplan.Evidence, error) {
+// SubmitStackReplica submits only the reviewed native member. There is no Stack PUT fallback.
+func SubmitStackReplica(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) error {
+	if candidate == nil || checkpoint == nil {
+		return ErrStack
+	}
+	_, err := stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint, candidate)
+	return err
+}
+
+func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	p, e := NewPortainer(m)
 	if e != nil {
@@ -161,6 +170,9 @@ func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]
 				}
 			}
 		}
+	}
+	if candidate != nil && e == nil {
+		return ev, s.submitReplica(ctx, c, ev, key, owner, checkpoint, candidate)
 	}
 	if e != nil || checkpoint == nil {
 		return ev, e

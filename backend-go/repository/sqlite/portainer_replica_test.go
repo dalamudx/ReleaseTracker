@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 )
@@ -43,7 +44,11 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 	var in serviceTaskInputs
 	var owner map[string]string
 	err = q.transaction(ctx, func(tx *sql.Tx) (e error) {
-		in, e = q.serviceTaskInputs(ctx, tx, 1, id, "portainer", "portainer_stack")
+		in.Executor, e = storedExecutorSnapshot(ctx, tx, 1, true)
+		if e != nil {
+			return e
+		}
+		in.Material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, in.Executor.Executor["runtime_connection_id"].(int64))
 		if e != nil {
 			return e
 		}
@@ -77,6 +82,18 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 	if v, e := read(intent, string(candidate), nil); e == nil || v != nil {
 		t.Fatal("accepted missing owner")
 	}
-	eqQuery(t, q, "false:1", `SELECT json_type(result,'$.mutation_started')||':'||attempts FROM tasks WHERE id=?`, id)
-	t.Log("verified scoped replacement from reopened intent; drift and unacknowledged identity refused, no queue write")
+	for range 100 {
+		if _, err = q.ObserveReadiness(ctx, q.StackReplicaDeploymentReadiness(rt.ReadStackReplicaReplacement)); err != nil {
+			t.Fatal(err)
+		}
+		done, e := q.FinalizeReadiness(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if done {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	eqQuery(t, q, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
 }

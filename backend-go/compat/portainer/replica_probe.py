@@ -88,24 +88,35 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
         assert (image_id == original['Image']) == (target == old_pin)
         body['Labels']['com.docker.compose.image'] = image_id
         if boots == 2:
+            proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
+                '-run', '^TestOwnedPortainerQueueApproval$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
+                env={**os.environ, 'RT_PORTAINER_DIR': str(work)})
+            assert await proc.wait() == 0
+            if os.getenv('RT_STACK_REPLICA_LOST_ACK') == '1':
+                assert (await inspect(cid))['State'] == original['State']
+                assert (await inspect(peer['id'])) == held
+                candidate = await inspect('rt-candidate-' + cid)
+                assert candidate['State']['Status'] == 'created' and candidate['Image'] == image_id
+                assert await adapter.fetch_stack_file(endpoint_id=ref['endpoint_id'], stack_id=ref['stack_id']) == compose
+                print('Lost create reply: exactly one stopped candidate, both original services unchanged; task needs attention', flush=True)
+                return
             intent = json.loads((work / 'intent.json').read_text())
             assert intent['service'] == 'api' and intent['previous_container_id'] == cid
             assert intent['declared_image'] == fixture.OLD_IMAGE and intent['approved_image'] == target
             body['Labels'].update(json.loads((work / 'owner.json').read_text()))
         body['Image'] = target
-        candidate = (await post('create', params={'name': 'rt-owned-pending'}, json=body)).json()['Id']
-        staged = await inspect(candidate)
-        assert staged['State']['Status'] == 'created' and staged['Image'] == image_id
-        assert staged['Config']['Labels'] == body['Labels'] and staged['Config']['Cmd'] == cfg['Cmd']
-        assert staged['Config']['Env'] == cfg['Env'] and staged['Mounts'] == original['Mounts']
-        assert staged['HostConfig']['NetworkMode'] == net
-        assert set(staged['NetworkSettings']['Networks'][net]['Aliases']) == set(network['Aliases'])
-        assert (await inspect(cid))['State']['Running']
-        await post(f'{cid}/stop', params={'t': 1})
-        assert not (await inspect(cid))['State']['Running']
-        await post(f'{cid}/rename', params={'name': 'rt-owned-retired'})
-        await post(f'{candidate}/rename', params={'name': name})
-        await post(f'{candidate}/start')
+        if boots == 2:
+            candidate = (work / 'candidate-id').read_text()
+        else:
+            candidate = (await post('create', params={'name': 'rt-owned-pending'}, json=body)).json()['Id']
+            staged = await inspect(candidate)
+            assert staged['State']['Status'] == 'created' and staged['Image'] == image_id
+            assert (await inspect(cid))['State']['Running']
+            await post(f'{cid}/stop', params={'t': 1})
+            assert not (await inspect(cid))['State']['Running']
+            await post(f'{cid}/rename', params={'name': 'rt-owned-retired'})
+            await post(f'{candidate}/rename', params={'name': name})
+            await post(f'{candidate}/start')
         actual = await inspect(candidate)
         assert actual['Name'] == original['Name'] and actual['State']['Running'] and actual['Image'] == image_id
         assert actual['Config']['Image'] == target and actual['Config']['Labels'] == body['Labels']
@@ -115,11 +126,11 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
         assert endpoint['NetworkID'] == network['NetworkID'] and set(endpoint['Aliases']) == set(network['Aliases'])
         assert endpoint['IPAddress'] in (await docker('exec', peer['id'], 'getent', 'hosts', 'probe-api')).split()
         assert (await docker('exec', candidate, 'cat', '/state/boots')).splitlines() == ['boot'] * boots
-        removed = await api.delete(f'{root}/containers/{cid}')
-        removed.raise_for_status()
+        if boots == 3:
+            removed = await api.delete(f'{root}/containers/{cid}')
+            removed.raise_for_status()
         cid = candidate
         if boots == 2:
-            (work / 'candidate-id').write_text(candidate)
             proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
                 '-run', '^TestOwnedReadScopedReplica$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
                 env={**os.environ, 'RT_PORTAINER_DIR': str(work)})

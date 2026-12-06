@@ -28,6 +28,7 @@ func TestSnapshotRedaction(t *testing.T) {
 	}
 	for _, c := range []struct{ runtime, raw string }{
 		{"portainer", `{"runtime_connection":{"url":"private-one"},"env":[{"name":"DB_PASSWORD","value":"private-two"}]}`},
+		{"portainer", `{"replica_restore_secret":{"Config":{"Cmd":["private-cmd"],"Env":["ORDINARY=private-env"]}}}`},
 		{"kubernetes", `{"mode":"helm_release","release":"private-one","helm_configuration":{"anything":"private-two"},"resources":[{"kind":"Secret","data":{"arbitrary":"private-three"}}],"values":{"entry":{"secret":true,"arbitrary":"private-four"}}}`},
 		{"ssh", `{"kind":"ssh_compose_encrypted_v1","secret":"private-one"}`},
 	} {

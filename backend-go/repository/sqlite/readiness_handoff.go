@@ -14,6 +14,7 @@ import (
 type DeploymentWrite struct {
 	task, run, executor int64
 	owner, config       string
+	replicaSubmitted    bool
 }
 
 func (DeploymentWrite) String() string     { return "private deployment write receipt" }
@@ -100,6 +101,9 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		if objMode(conf["target_ref"]) == "portainer_stack" {
 			point, _ := p["stack_submission"].(fields)
 			if baseline["kind"] != "portainer_stack" || point == nil {
+				return errWriteBlocked
+			}
+			if point["replica_intent"] != nil && (!w.replicaSubmitted || !configDigest.MatchString(str(point["candidate_id"]))) {
 				return errWriteBlocked
 			}
 			// Only the checkpoint can name the submitted images; the acknowledgement is not native evidence.

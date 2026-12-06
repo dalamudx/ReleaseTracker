@@ -60,7 +60,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 				return err
 			}
 			services, _ := ev.Configuration["current_services"].(fields)
-			if stack == nil || len(services) != len(bound) {
+			if stack == nil || !stack.replica && len(services) != len(bound) || stack.replica && (len(bound) != 1 || len(services) <= 1) {
 				return errWriteBlocked
 			}
 			for name := range bound {

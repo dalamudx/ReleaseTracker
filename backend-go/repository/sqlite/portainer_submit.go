@@ -16,11 +16,21 @@ type stackWritePoint struct {
 	before   serviceTaskInputs
 	snapshot fields
 	owner    map[string]string
+	replica  bool
 }
 
 // SubmitStackDeployment returns a receipt even when the remote outcome is uncertain; that boundary must never be replayed.
 func (q *Queue) SubmitStackDeployment(ctx context.Context, c Claim, run int64, apply deployplan.StackApply) (receipt DeploymentWrite, err error) {
-	if apply == nil || c.Kind != "deploy" || run <= 0 {
+	return q.submitStack(ctx, c, run, apply, nil)
+}
+
+// SubmitStackReplica never falls back to a whole-stack write.
+func (q *Queue) SubmitStackReplica(ctx context.Context, c Claim, run int64, apply deployplan.StackReplicaApply) (DeploymentWrite, error) {
+	return q.submitStack(ctx, c, run, nil, apply)
+}
+
+func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deployplan.StackApply, replica deployplan.StackReplicaApply) (receipt DeploymentWrite, err error) {
+	if (apply == nil) == (replica == nil) || c.Kind != "deploy" || run <= 0 {
 		return receipt, errWriteBlocked
 	}
 	var before serviceTaskInputs
@@ -41,7 +51,7 @@ func (q *Queue) SubmitStackDeployment(ctx context.Context, c Claim, run int64, a
 		return
 	}
 	called := false
-	err = apply(ctx, before.Material, before.Executor.Executor["target_ref"].(fields), []byte(q.jwtSecret), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, snapshot, baseline fields) error {
+	checkpoint := func(ctx context.Context, ev deployplan.Evidence, snapshot, baseline fields) error {
 		if called || baseline["kind"] != "portainer_stack" {
 			return errWriteBlocked
 		}
@@ -50,9 +60,45 @@ func (q *Queue) SubmitStackDeployment(ctx context.Context, c Claim, run int64, a
 		if e != nil {
 			return e
 		}
-		receipt, e = q.checkpointRuntimeWrite(ctx, c, run, ev, b, nil, nil, &stackWritePoint{before, snapshot, owner})
+		receipt, e = q.checkpointRuntimeWrite(ctx, c, run, ev, b, nil, nil, &stackWritePoint{before, snapshot, owner, replica != nil})
 		return e
-	})
+	}
+	ref := before.Executor.Executor["target_ref"].(fields)
+	if replica == nil {
+		err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint)
+	} else {
+		recorded := false
+		err = replica(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint, func(ctx context.Context, cid string) error {
+			if receipt.task == 0 || !configDigest.MatchString(cid) || recorded {
+				return errWriteBlocked
+			}
+			e := q.transaction(ctx, func(tx *sql.Tx) error {
+				s, e := storedExecutorSnapshot(ctx, tx, receipt.executor, true)
+				if e != nil || s.Identity != before.Executor.Identity {
+					return errPayloadChanged
+				}
+				m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+				if e != nil || !reflect.DeepEqual(m, before.Material) {
+					return errPayloadChanged
+				}
+				r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,'$.stack_submission.candidate_id',?) WHERE `+owned+` AND json_type(result,'$.mutation_started')='true' AND json_extract(result,'$.run_id')=? AND json_type(payload,'$.stack_submission.candidate_id') IS NULL AND json_extract(result,'$.stack_replica_intent.previous_container_id')<>?`, cid, c.ID, c.Owner, epoch(q.now()), run, cid)
+				if e != nil {
+					return e
+				}
+				n, e := r.RowsAffected()
+				if e != nil || n != 1 {
+					return errLeaseLost
+				}
+				return nil
+			})
+			recorded = e == nil
+			return e
+		})
+		if err == nil && !recorded {
+			err = errWriteBlocked
+		}
+		receipt.replicaSubmitted = err == nil && recorded
+	}
 	if err == nil && receipt.task == 0 {
 		err = errWriteBlocked
 	}
@@ -83,15 +129,19 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 	}
 	s := p.snapshot
 	ref := now.Executor.Executor["target_ref"].(fields)
-	if ev.Recovery != "stack_config" || s["runtime_type"] != "portainer" || s["stack_type"] != "standalone" || s["project_name"] != ref["stack_name"] || s["stack_name"] != ref["stack_name"] || !sameBindingJSON(s["stack_id"], ref["stack_id"]) || !sameBindingJSON(s["endpoint_id"], ref["endpoint_id"]) || str(s["stack_file"]) == "" {
+	kind := "standalone"
+	if p.replica {
+		kind = "standalone_replica"
+	}
+	if ev.Recovery != "stack_config" || s["runtime_type"] != "portainer" || s["stack_type"] != kind || s["project_name"] != ref["stack_name"] || s["stack_name"] != ref["stack_name"] || !sameBindingJSON(s["stack_id"], ref["stack_id"]) || !sameBindingJSON(s["endpoint_id"], ref["endpoint_id"]) || str(s["stack_file"]) == "" {
 		return errWriteBlocked
 	}
 	inv, _ := s["recovery_evidence"].(fields)
 	members, _ := inv["services"].(fields)
-	if len(members) != len(now.Bindings) || str(inv["engine_id"]) == "" {
+	images, _ := ev.Configuration["current_services"].(fields)
+	if len(members) != len(images) || str(inv["engine_id"]) == "" {
 		return errWriteBlocked
 	}
-	images, _ := ev.Configuration["current_services"].(fields)
 	current := map[string]string{}
 	digests := map[string]string{}
 	for name := range now.Bindings {
@@ -107,6 +157,26 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 	if e != nil {
 		return e
 	}
+	var intent fields
+	if p.replica {
+		var saved string
+		if e := tx.QueryRowContext(ctx, `SELECT json_extract(result,'$.stack_replica_intent') FROM tasks WHERE id=?`, c.ID).Scan(&saved); e != nil {
+			return errWriteBlocked
+		}
+		intent, e = materialJSON(&saved)
+		if e != nil || !sameBindingJSON(intent, ev.Configuration["replica_intent"]) {
+			return errWriteBlocked
+		}
+		name := str(intent["service"])
+		b, ok := now.Bindings[name]
+		m, _ := members[name].(fields)
+		restore, _ := s["replica_restore_secret"].(fields)
+		pin, e := deployplan.ServiceImage(current[name], b.SourceImage, b.Registry, b.Tag, b.Digest, b.Selection, "digest")
+		if !ok || e != nil || pin != intent["approved_image"] || b.Reference != "tag" || targets[name] != current[name] || current[name] != intent["declared_image"] || intent["replica"] != "1" || inv["engine_id"] != intent["engine_id"] || str(m["image_id"]) != str(intent["previous_image_id"]) || !configDigest.MatchString(str(intent["previous_container_id"])) || str(restore["Id"]) != str(intent["previous_container_id"]) || restore["Image"] != m["image_id"] {
+			return errWriteBlocked
+		}
+		targets[name] = pin
+	}
 	services := []fields{}
 	for _, name := range slices.Sorted(maps.Keys(targets)) {
 		status := "updated"
@@ -115,7 +185,11 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 		}
 		services = append(services, fields{"service": name, "status": status, "from_version": current[name], "to_version": targets[name]})
 	}
-	point, e := json.Marshal(fields{"engine_id": inv["engine_id"], "owner": owner, "targets": targets, "digests": digests, "services": services})
+	sub := fields{"engine_id": inv["engine_id"], "owner": owner, "targets": targets, "digests": digests, "services": services}
+	if p.replica {
+		sub["replica_intent"] = intent
+	}
+	point, e := json.Marshal(sub)
 	if e != nil {
 		return e
 	}

@@ -11,10 +11,14 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/fernet/fernet-go"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -201,6 +205,25 @@ func ownedStackTask(t *testing.T, full bool) {
 	if v.ReplicaTag != "" {
 		tag = v.ReplicaTag
 	}
+	lost := os.Getenv("RT_STACK_REPLICA_LOST_ACK") == "1" && v.ReplicaTag != ""
+	var creates, stops atomic.Int32
+	if lost {
+		proxy := httputil.NewSingleHostReverseProxy(u)
+		proxy.ModifyResponse = func(r *http.Response) error {
+			if r.Request.Method == "POST" && strings.HasSuffix(r.Request.URL.Path, "/containers/create") && r.StatusCode == 201 {
+				creates.Add(1)
+				_ = r.Body.Close()
+				panic(http.ErrAbortHandler)
+			}
+			if strings.HasSuffix(r.Request.URL.Path, "/stop") {
+				stops.Add(1)
+			}
+			return nil
+		}
+		srv := httptest.NewServer(proxy)
+		defer srv.Close()
+		v.Base = srv.URL
+	}
 	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest, tag, full)
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)
@@ -253,6 +276,39 @@ func ownedStackTask(t *testing.T, full bool) {
 		}
 		ownerBytes, _ := json.Marshal(owner)
 		if e = os.WriteFile(filepath.Join(dir, "owner.json"), ownerBytes, 0600); e != nil {
+			t.Fatal(e)
+		}
+		w, e := q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica)
+		if lost {
+			if e != rt.ErrSubmissionUnknown || w.task != id || creates.Load() != 1 || stops.Load() != 0 {
+				t.Fatal("lost create reply did not stop at candidate", e)
+			}
+			if e = q.HandoffReadiness(ctx, w, Submission{}); e == nil {
+				t.Fatal("ambiguous create handed off")
+			}
+			if _, e = q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil {
+				t.Fatal("replayed candidate creation")
+			}
+			if ok, e := q.Finish(ctx, *cl, Completion{State: "needs_attention"}); e != nil || !ok {
+				t.Fatal(e)
+			}
+			eqQuery(t, q, "needs_attention:1:1:1", `SELECT state||':'||attempts||':'||(json_type(payload,'$.stack_submission.candidate_id') IS NULL)||':'||(json_extract(result,'$.snapshot_id')>0) FROM tasks WHERE id=?`, id)
+			return
+		}
+		if e != nil {
+			t.Fatal("scoped submit", e)
+		}
+		if _, e = q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil {
+			t.Fatal("replayed write")
+		}
+		if e = q.HandoffReadiness(ctx, w, Submission{}); e != nil {
+			t.Fatal(e)
+		}
+		var cid string
+		if e = q.db.QueryRow(`SELECT json_extract(payload,'$.stack_submission.candidate_id') FROM tasks WHERE id=?`, id).Scan(&cid); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(filepath.Join(dir, "candidate-id"), []byte(cid), 0600); e != nil {
 			t.Fatal(e)
 		}
 		execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dir, "releases.db"))

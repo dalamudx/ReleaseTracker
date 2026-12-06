@@ -526,10 +526,6 @@ async def run(work):
                     (work / 'fixture.json').write_text(json.dumps(dict(Base=owned.base_url, Key=key, Endpoint=endpoint,
                         Stack=stack, Digest=pinned.split('@')[1], ReplicaTag=fixture.OLD_IMAGE.rsplit(':', 1)[1])))
                     (work / 'fixture.json').chmod(0o600)
-                    proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
-                        '-run', '^TestOwnedPortainerQueueApproval$', '-count=1', '-v', cwd=ROOT / 'backend-go',
-                        env={**os.environ, 'RT_PORTAINER_DIR': str(work)})
-                    assert await proc.wait() == 0
                     await replace_and_restore(work, owned, api, adapter, ref, compose, pinned)
                     return
                 if no_repull:

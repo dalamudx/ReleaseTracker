@@ -10,6 +10,31 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
+// StackReplicaDeploymentReadiness shares the full-stack observer's before/after binding and lease checks.
+func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields, []byte, string, map[string]string) (fields, error)) readiness.Probe {
+	return q.StackDeploymentReadiness(func(ctx context.Context, m runtimeconn.Material, ref, point fields) (fields, fields, error) {
+		i, _ := point["replica_intent"].(fields)
+		cid := str(point["candidate_id"])
+		if read == nil || i == nil || !configDigest.MatchString(cid) {
+			return nil, nil, errWriteBlocked
+		}
+		owner := map[string]string{}
+		markers, _ := point["owner"].(fields)
+		for k, v := range markers {
+			owner[k] = str(v)
+		}
+		row, e := read(ctx, m, ref, i, []byte(q.jwtSecret), cid, owner)
+		if e != nil {
+			return nil, nil, e
+		}
+		if row["id"] != cid || row["image"] != i["approved_image"] || !imageSHA256.MatchString(str(row["image_id"])) {
+			return nil, nil, errWriteBlocked
+		}
+		name := str(i["service"])
+		return fields{"kind": "portainer_stack", "containers": fields{name: []any{row}}}, fields{name: row["image_id"]}, nil
+	})
+}
+
 // StackDeploymentReadiness uses the submitted coordinates even after a newer source check.
 func (q *Queue) StackDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields) (fields, fields, error)) readiness.Probe {
 	return func(ctx context.Context, executor, verification fields) (fields, error) {
