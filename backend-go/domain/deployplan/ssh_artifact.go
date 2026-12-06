@@ -50,6 +50,18 @@ func splitArtifact(ref string) (string, string, string) {
 
 // SSHArtifactProof intersects aliases on the actual running image IDs. Pulling a tag can move it and must not change the pre-write review.
 func SSHArtifactProof(selected, channel Object, service, current, target string, running []string, records map[string]SSHImageRecord) (Object, error) {
+	return localArtifactProof(selected, channel, service, current, target, running, records, true)
+}
+
+// StackArtifactProof keeps selected tags among the native aliases, and a matching repository digest additionally requires the local target alias to resolve to the running image.
+func StackArtifactProof(selected, channel Object, service, current, target string, running SSHImageRecord, targetID string) (Object, error) {
+	p, e := localArtifactProof(selected, channel, service, current, target, []string{running.ID}, map[string]SSHImageRecord{canonicalImageID(running.ID): running}, false)
+	if e == nil && p["same_artifact"] == true {
+		p["same_artifact"] = canonicalImageID(targetID) == canonicalImageID(running.ID)
+	}
+	return p, e
+}
+func localArtifactProof(selected, channel Object, service, current, target string, running []string, records map[string]SSHImageRecord, excludeSelected bool) (Object, error) {
 	desired, _ := selected["target"].([]any)
 	if len(desired) != 2 {
 		return nil, ErrEvidence
@@ -82,7 +94,7 @@ func SSHArtifactProof(selected, channel Object, service, current, target string,
 		tags := map[string]bool{}
 		for _, ref := range r.RepoTags {
 			rr, t, _ := splitArtifact(ref)
-			if rr != repo || t == "" || t == tag || t == pull || !selection.Eligible("container", typ, pin, t, false) {
+			if rr != repo || t == "" || excludeSelected && (t == tag || t == pull) || !selection.Eligible("container", typ, pin, t, false) {
 				continue
 			}
 			ok, e := rules.Accepts(t)

@@ -50,6 +50,22 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		if p["config_identity"] != s.Identity {
 			return errPayloadChanged
 		}
+		if objMode(s.Executor["target_ref"]) == "portainer_stack" {
+			// Portainer deploys the entire Stack, even when the image diff names only one service.
+			bound, err := q.queueServiceBindings(ctx, tx, id, c.ID, "portainer")
+			if err != nil {
+				return err
+			}
+			services, _ := ev.Configuration["current_services"].(fields)
+			if len(services) != len(bound) {
+				return errWriteBlocked
+			}
+			for name := range bound {
+				if image, _ := services[name].(string); image == "" {
+					return errWriteBlocked
+				}
+			}
+		}
 		switch p["manual"] {
 		case false:
 			// shortcut: automatic window execution stays closed until worker window admission is connected.

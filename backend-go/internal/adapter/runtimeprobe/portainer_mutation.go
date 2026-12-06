@@ -125,7 +125,7 @@ func (s StackReview) waitNative(ctx context.Context, want StackEvidence, desired
 			return e
 		}
 		state := map[string]string{}
-		actual, e := current.captureNative(ctx, state)
+		actual, e := current.captureNative(ctx, state, nil)
 		if e != nil && e != errConverging {
 			return e
 		}

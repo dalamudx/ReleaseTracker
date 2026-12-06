@@ -3,6 +3,7 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"maps"
 	"net/url"
@@ -30,6 +31,8 @@ func TestOwnedPortainerNative(t *testing.T) {
 		Base, Key       string
 		Endpoint, Stack int64
 		Expected        StackEvidence
+		NativeHash      string `json:"native_hash"`
+		OverrideHash    string `json:"override_hash"`
 	}
 	if json.Unmarshal(b, &v) != nil || len(v.Expected.Services) != 2 {
 		t.Fatal("invalid fixture")
@@ -56,7 +59,19 @@ func TestOwnedPortainerNative(t *testing.T) {
 	if e != nil || strings.Join(plan.changed, ",") != "api,worker" {
 		t.Fatal("live file review", e)
 	}
-	got, e := plan.CaptureNative(t.Context())
+	capture, e := plan.captureConfiguration(t.Context())
+	if e != nil {
+		t.Fatal("native configuration capture", e)
+	}
+	got := capture.evidence
+	native, e := deployplan.ProtectedState([]byte("fixture-only"), capture.live)
+	if e != nil || native != v.NativeHash {
+		t.Fatal("live native configuration differs", e)
+	}
+	overrides, e := deployplan.ProtectedState([]byte("fixture-only"), capture.overrides)
+	if e != nil || overrides != v.OverrideHash {
+		t.Fatal("native overrides differ", e)
+	}
 	if e != nil || !reflect.DeepEqual(got, v.Expected) {
 		t.Fatal("native service/immutable image/engine evidence differs", e)
 	}

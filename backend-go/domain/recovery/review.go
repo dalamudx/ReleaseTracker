@@ -176,7 +176,7 @@ func configurationDiff(current, desired Object, native bool) Diff {
 			if path == "/spec/replicas" {
 				_, safe = v.(json.Number)
 			}
-			if native && (path == "/image" || path == "/create_config/image") || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
+			if strings.HasPrefix(path, "/compose/services/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 4 || native && (path == "/image" || path == "/create_config/image") || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
 				s, ok := v.(string)
 				safe = ok && !strings.ContainsAny(s, " \r\n\t") && !strings.Contains(s, "://") && (!strings.Contains(s, "@") || strings.Contains(s, "@sha256:"))
 			}

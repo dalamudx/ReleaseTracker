@@ -28,6 +28,7 @@ type StackReview struct {
 	original, patched string
 	env               []any
 	changed           []string
+	labels            map[string]any
 }
 
 func (StackReview) String() string              { return "private Portainer stack review" }
@@ -100,6 +101,7 @@ func (p *Portainer) ReviewStackImages(ctx context.Context, ref StackRef, images 
 	plan.ref = ref
 	plan.client = p
 	plan.env, _ = before["Env"].([]any)
+	plan.labels = obj(portainerOr(before["Labels"], before["labels"]))
 	return plan, nil
 }
 func stackImages(raw string, images map[string]string) (StackReview, error) {

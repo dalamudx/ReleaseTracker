@@ -11,7 +11,7 @@ import (
 )
 
 // ReadKubeAdmission only captures live evidence; the caller owns task validation and any later write authorization.
-func ReadKubeAdmission(verify func(context.Context, int64, string, string, string) string) deployplan.KubeAdmissionRead {
+func ReadKubeAdmission(verify func(context.Context, int64, string, string, string) string) deployplan.ServiceAdmissionRead {
 	return func(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		k, e := NewKubernetes(m)
 		if e != nil {

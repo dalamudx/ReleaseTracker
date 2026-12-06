@@ -4,6 +4,8 @@ Run `RT_RUN_REAL_PORTAINER_TESTS=1 backend/.venv/bin/python backend-go/compat/po
 
 The two-service fixture exercises Go's endpoint/stack identity, private Compose review, and native inventory. With both services explicitly targeted, swap their images, verify convergence, and restore the original file and environment with `pullImage=false`. Check local alias IDs before any restore write. A Portainer 2xx is never convergence. This exercise supplies a fixture checkpoint; the common approval/queue checkpoint still needs production wiring for this runtime.
 
+The same fixture separately enqueues a task bound only to `api`. The admin refreshes the plan, rejects an obsolete fingerprint and approves the current one. The next claim re-reads the binding and native evidence. The queue checkpoint refuses a whole-Stack write and leaves `mutation_started=false`; the fixture independently compares the unbound `worker` container ID, image ID and start time. This tests refusal, not a successful single-service deployment. Full-stack writes above exercise the adapter, not durable queue settlement.
+
 `portainer-stack-plan` (nine release cases) and `portainer-identity` (eleven cases) run with the frozen 1.1.19 image. Unit tests cover stale file/environment, another Compose project, truncated/inconsistent replica inventory, wrong engine, authentication failure, a moved image alias, and the difference between a listed container disappearing and an endpoint/list 404. No live Podman business socket is used by these tests.
 
 ### Partial-update boundary (Portainer 2.45.1)

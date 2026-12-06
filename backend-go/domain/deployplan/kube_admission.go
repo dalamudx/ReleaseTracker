@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-type KubeAdmissionRead func(context.Context, runtimeconn.Material, Object, []byte, BoundServices) (Evidence, error)
+type ServiceAdmissionRead func(context.Context, runtimeconn.Material, Object, []byte, BoundServices) (Evidence, error)
 
 // KubeAdmissionEvidence projects an adapter-verified snapshot and frozen targets. It neither verifies Pod artifacts nor authorizes a write.
 func KubeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {

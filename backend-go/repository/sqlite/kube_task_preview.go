@@ -9,7 +9,13 @@ import (
 )
 
 // ReviewKubeDeploymentTask reads evidence outside the transaction and rechecks the persisted task, binding and credential before returning it. It grants no write permission.
-func (q *Queue) ReviewKubeDeploymentTask(ctx context.Context, executor, task int64, read deployplan.KubeAdmissionRead) (deployplan.Evidence, error) {
+func (q *Queue) ReviewKubeDeploymentTask(ctx context.Context, executor, task int64, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
+	return q.reviewServiceDeploymentTask(ctx, executor, task, "kubernetes", "kubernetes_workload", read)
+}
+func (q *Queue) ReviewStackDeploymentTask(ctx context.Context, executor, task int64, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
+	return q.reviewServiceDeploymentTask(ctx, executor, task, "portainer", "portainer_stack", read)
+}
+func (q *Queue) reviewServiceDeploymentTask(ctx context.Context, executor, task int64, kind, mode string, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
 	if read == nil {
 		return deployplan.Evidence{}, deployplan.ErrEvidence
 	}
@@ -25,10 +31,10 @@ func (q *Queue) ReviewKubeDeploymentTask(ctx context.Context, executor, task int
 			if err != nil {
 				return err
 			}
-			if v.Executor.Executor["runtime_type"] != "kubernetes" || objMode(v.Executor.Executor["target_ref"]) != "kubernetes_workload" {
+			if v.Executor.Executor["runtime_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
 				return errSnapshotUnsupported
 			}
-			v.Bindings, err = q.queueServiceBindings(ctx, tx, executor, task, "kubernetes")
+			v.Bindings, err = q.queueServiceBindings(ctx, tx, executor, task, kind)
 			if err != nil {
 				return err
 			}

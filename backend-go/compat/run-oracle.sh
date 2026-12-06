@@ -48,6 +48,7 @@ case ${1:-} in
     workload-rollout) entry=backend-go/compat/runtime/workload_rollout.py ;;
     workload-plan) entry=backend-go/compat/runtime/workload.py ;;
     workload-snapshot) entry=backend-go/compat/runtime/workload_snapshot.py ;;
+    portainer-member) entry=backend-go/compat/runtime/stack_member.py ;;
     kube-admission) entry=backend-go/compat/runtime/kube_admission.py ;;
     helm-admission) entry=backend-go/compat/runtime/helm_admission.py ;;
     kube-artifacts) entry=backend-go/compat/runtime/kube_artifacts.py ;;
@@ -379,6 +380,9 @@ elif [[ $1 == preflight ]]; then
 elif [[ $1 == helm-admission ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/helm-admission.json"
     (cd backend-go && RT_HELM_ADMISSION="$work/helm-admission.json" go test -mod=readonly ./domain/deployplan -run '^TestReleasedHelmConfiguration$' -count=1 -v)
+elif [[ $1 == portainer-member ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/member.json"
+    (cd backend-go && RT_STACK_MEMBER="$work/member.json" go test -mod=readonly ./domain/deployplan -run '^TestReleasedStackMember$' -count=1 -v)
 elif [[ $1 == kube-admission ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/kube-admission.json"
     (cd backend-go && RT_KUBE_ADMISSION="$work/kube-admission.json" go test -mod=readonly ./domain/deployplan -run '^TestReleasedKubeAdmission$' -count=1 -v)

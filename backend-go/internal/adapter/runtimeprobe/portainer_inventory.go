@@ -48,16 +48,19 @@ func stackServiceSpec(raw string) (map[string]StackServiceEvidence, error) {
 			return nil, ErrStack
 		}
 		num := 1
-		n := deploy["replicas"]
-		if n == nil {
+		n, hasReplicas := deploy["replicas"]
+		if !hasReplicas {
 			n = v["scale"]
 		}
-		if n != nil {
+		if n != nil || hasReplicas {
 			var ok bool
 			num, ok = n.(int)
 			if !ok || num < 1 {
 				return nil, ErrStack
 			}
+		}
+		if scale, exists := v["scale"]; exists && scale != num {
+			return nil, ErrStack
 		}
 		out[name] = StackServiceEvidence{Image: image, Replicas: num}
 	}
@@ -66,9 +69,9 @@ func stackServiceSpec(raw string) (map[string]StackServiceEvidence, error) {
 
 // CaptureNative checks every listed container independently and verifies the same engine on both sides. An inspect 404 during capture is missing evidence, not a successful empty inventory.
 func (s StackReview) CaptureNative(ctx context.Context) (StackEvidence, error) {
-	return s.captureNative(ctx, nil)
+	return s.captureNative(ctx, nil, nil)
 }
-func (s StackReview) captureNative(ctx context.Context, stable map[string]string) (StackEvidence, error) {
+func (s StackReview) captureNative(ctx context.Context, stable map[string]string, inspections map[string][]byte) (StackEvidence, error) {
 	p := s.client
 	if p == nil || s.ref.Endpoint != p.endpointID {
 		return StackEvidence{}, ErrStack
@@ -92,6 +95,7 @@ func (s StackReview) captureNative(ctx context.Context, stable map[string]string
 		return StackEvidence{}, ErrStack
 	}
 	seen := map[string]bool{}
+	var totalBytes int
 	counts := map[string]int{}
 	for _, candidate := range listing {
 		id := candidate.Id
@@ -151,6 +155,13 @@ func (s StackReview) captureNative(ctx context.Context, stable map[string]string
 		expected.ImageID, expected.Healthcheck = row.Image, health
 		spec[service] = expected
 		counts[service]++
+		if inspections != nil {
+			totalBytes += len(b)
+			if totalBytes > 32<<20 {
+				return StackEvidence{}, ErrStack
+			}
+			inspections[id] = b
+		}
 	}
 	for service, want := range spec {
 		if counts[service] != want.Replicas {

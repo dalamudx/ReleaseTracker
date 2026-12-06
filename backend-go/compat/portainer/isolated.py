@@ -14,6 +14,9 @@ from unittest.mock import patch
 from releasetracker.config import RuntimeConnectionConfig
 from releasetracker.executors.portainer import PortainerRuntimeAdapter
 from releasetracker.executors import portainer_recovery
+from releasetracker.services.deployment_diff import observed_state, protected_state
+from releasetracker.services.recovery_diff import project
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "backend/tests"))
@@ -402,6 +405,13 @@ async def run(work):
                 await fixture.wait_native_stack(adapter, ref, images)
                 expected = await portainer_recovery.capture(adapter, ref, compose)
                 await portainer_recovery.preflight(adapter, ref, expected)
+                snapshot = await adapter.capture_snapshot(ref, "")
+                observed, _ = project(snapshot)
+                overrides = {}
+                state = await observed_state(adapter, ref, snapshot, observed, configuration_projection=overrides)
+                signer = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret="fixture-only"))
+                native_hash = protected_state(signer, state['native_configuration'])
+                override_hash = protected_state(signer, overrides)
                 (work / "fixture.json").write_text(
                     json.dumps(
                         dict(
@@ -410,6 +420,7 @@ async def run(work):
                             endpoint=endpoint,
                             stack=stack,
                             expected=expected,
+                            native_hash=native_hash, override_hash=override_hash,
                         )
                     )
                 )
@@ -427,6 +438,14 @@ async def run(work):
                     env={**os.environ, "RT_PORTAINER_DIR": str(work)},
                 )
                 assert await proc.wait() == 0
+                peer = await service_identity(adapter, ref, "worker")
+                proc = await asyncio.create_subprocess_exec(
+                    "go", "test", "-mod=readonly", "./repository/sqlite", "-run",
+                    "^TestOwnedPortainerQueueApproval$", "-v", "-count=1",
+                    cwd=ROOT / "backend-go", env={**os.environ, "RT_PORTAINER_DIR": str(work)},
+                )
+                assert await proc.wait() == 0
+                assert await service_identity(adapter, ref, "worker") == peer
                 # Independently confirm native containers after the Go restore, not only the Portainer response.
                 await fixture.wait_native_stack(
                     adapter,
