@@ -19,6 +19,8 @@ case ${1:-} in
     source-removal) entry=backend-go/compat/management/source_removal.py ;;
     runtime-material) entry=backend-go/compat/runtime/material.py ;;
     runtime-portainer) entry=backend-go/compat/runtime/portainer.py ;;
+    engine-images) entry=backend-go/compat/runtime/engine_images.py ;;
+    configuration-images) entry=backend-go/compat/runtime/configuration_images.py ;;
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
     deploy-stage) entry=backend-go/compat/deployplan/staging.py ;;
@@ -65,7 +67,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -80,6 +82,16 @@ trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
 "${p[@]}" pull --quiet "$image" >&2
 run=("${p[@]}" run --name oracle --pull=never --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$PWD/$entry:/oracle.py:ro")
+if [[ $1 == configuration-images ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/configuration-images.json"
+    (cd backend-go && RT_CONFIGURATION_IMAGES="$work/configuration-images.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedConfigurationImages$' -count=1 -v)
+    exit 0
+fi
+if [[ $1 == engine-images ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/engine-images.json"
+    (cd backend-go && RT_ENGINE_IMAGES="$work/engine-images.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineImages$' -count=1 -v)
+    exit 0
+fi
 if [[ $1 == benchmark ]]; then
     mkdir "$work/data"
     run+=(--cpus=1 --memory=512m --memory-swap=512m -v "$work/data:/app/backend/data:Z" -e "IMAGE_SIZE=$("${p[@]}" image inspect --format '{{.Size}}' "$image")" -e "IMAGE=$image")
@@ -201,6 +213,10 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
         (cd backend-go && TZ=UTC RT_SNAPSHOT_LOCK_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSnapshotLocks$' -count=1 -v)
     elif [[ $1 == executor-history ]]; then
         (cd backend-go && TZ=UTC RT_EXECUTOR_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedExecutorHistory' -count=1 -v)
+        if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
+            "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+            (cd backend-go && TZ=UTC RT_EXECUTOR_UI_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestExecutorConfigSPA$' -count=1 -v)
+        fi
     elif [[ $1 == tracker-management ]]; then
         (cd backend-go && TZ=UTC RT_MANAGEMENT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTracker(Pages|Commands|Edits)$' -count=1)
     elif [[ $1 == deploy-stage ]]; then

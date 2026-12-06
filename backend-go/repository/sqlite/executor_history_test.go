@@ -14,6 +14,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/route"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
+	"github.com/gin-gonic/gin"
 )
 
 func TestReleasedExecutorHistory(t *testing.T) {
@@ -26,6 +27,10 @@ func TestReleasedExecutorHistoryList(t *testing.T) {
 
 func TestReleasedExecutorHistoryDetail(t *testing.T) {
 	releasedExecutorHTTP(t, "executor-detail.json", 24)
+}
+
+func TestReleasedExecutorHistoryConfiguration(t *testing.T) {
+	releasedExecutorHTTP(t, "executor-config.json", 24)
 }
 
 func releasedExecutorHTTP(t *testing.T, filename string, count int) {
@@ -58,6 +63,16 @@ func releasedExecutorHTTP(t *testing.T, filename string, count int) {
 		t.Fatal(e)
 	}
 	r := route.New(controller.Health{}, identity.Access{Reader: p, Key: p.JWTVerificationKey()}, p, p, p, p, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if filename == "executor-config.json" {
+		q, err := OpenQueue(t.Context(), dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer q.Close()
+		live := gin.New()
+		controller.RegisterExecutorConfiguration(live, q, nil)
+		r = live
+	}
 	for _, c := range cases {
 		request := httptest.NewRequest("GET", c.URL, nil)
 		if c.Auth {

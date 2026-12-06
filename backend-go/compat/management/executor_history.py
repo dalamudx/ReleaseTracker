@@ -256,6 +256,9 @@ async def main():
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         app = FastAPI()
         app.include_router(executors.router)
+        from releasetracker.routers import runtime_connections, settings
+        app.include_router(runtime_connections.router)
+        app.include_router(settings.router)
         app.state.storage = store
         app.state.system_key_manager = keys
         cases = []
@@ -264,6 +267,10 @@ async def main():
             base_url="http://fixture",
             headers={"Authorization": "Bearer " + token.access_token},
         ) as client:
+            for name, path in [("connections", "/api/runtime-connections?skip=0&limit=1000"), ("settings", "/api/settings")]:
+                response = await client.get(path)
+                assert response.status_code == 200 and "private-list-sentinel" not in response.text
+                (root / f"executor-picker-{name}.json").write_text(response.text)
             listing = []
             for query in [
                 "",
@@ -331,6 +338,20 @@ async def main():
             assert len(details) == 24 and details[0]["body"]["latest_run"]["id"] == 24
             assert "private-list-sentinel" not in json.dumps(details)
             (root / "executor-detail.json").write_text(json.dumps(details))
+            from unittest.mock import patch
+            configs = []
+            # No network: all runtime reads fail. Only the released router decides what to return.
+            with patch.object(executors, "_get_runtime_adapter", side_effect=ValueError("private-list-sentinel")):
+                for executor_id in [*range(1, 20), 999, -1, "x", "1.0"]:
+                    response = await client.get(f"/api/executors/{executor_id}/config")
+                    configs.append(dict(url=response.request.url.path, code=response.status_code, body=response.json(), auth=True))
+                request = client.build_request("GET", "/api/executors/1/config")
+                del request.headers["Authorization"]
+                response = await client.send(request)
+                configs.append(dict(url=request.url.path, code=response.status_code, body=response.json(), auth=False))
+            assert configs[0]["body"]["current_images"] == {} and configs[-1]["code"] == 401
+            assert "private-list-sentinel" not in json.dumps(configs)
+            (root / "executor-config.json").write_text(json.dumps(configs))
             paths = [
                 "/api/executors/1/history" + query
                 for query in [

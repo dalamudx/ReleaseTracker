@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-// Engine reads version/capability information only. A successful response is not a daemon identity or permission to mutate.
+// Engine performs read-only Docker/Podman probes; responses never authorize mutations.
 type Engine struct {
 	client *http.Client
 	target string
@@ -121,35 +121,42 @@ func NewEngine(m domain.Material) (*Engine, error) {
 }
 func (e *Engine) Close() error { e.client.CloseIdleConnections(); return nil }
 func (e *Engine) Version(ctx context.Context) (string, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", e.target, nil)
+	var doc struct{ Version, APIVersion string }
+	if err := e.getJSON(ctx, e.target, &doc); err != nil {
+		return "", err
+	}
+	if doc.Version == "" || !apiVersion.MatchString(doc.APIVersion) {
+		return "", ErrResponse
+	}
+	return doc.Version, nil
+}
+
+func (e *Engine) getJSON(ctx context.Context, target string, out any) error {
+	req, err := http.NewRequestWithContext(ctx, "GET", target, nil)
 	if err != nil {
-		return "", domain.ErrMaterial
+		return domain.ErrMaterial
 	}
 	resp, err := e.client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return ctx.Err()
 		}
-		return "", ErrRequest
+		return ErrRequest
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case 401, 403:
-		return "", ErrAuth
+		return ErrAuth
 	case 404:
-		return "", ErrMissing
+		return ErrMissing
 	}
 	if resp.StatusCode != 200 {
-		return "", ErrRequest
+		return ErrRequest
 	}
 	const max = 1 << 20
 	b, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
-	var doc struct {
-		Version    string
-		APIVersion string
+	if err != nil || len(b) > max || json.Unmarshal(b, out) != nil {
+		return ErrResponse
 	}
-	if err != nil || len(b) > max || json.Unmarshal(b, &doc) != nil || doc.Version == "" || !apiVersion.MatchString(doc.APIVersion) {
-		return "", ErrResponse
-	}
-	return doc.Version, nil
+	return nil
 }

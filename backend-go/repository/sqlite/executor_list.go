@@ -55,7 +55,7 @@ func (p *Preview) Executors(ctx context.Context, skip, limit int, search string)
 	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
 }
 
-func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
+func executorSavedConfig(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
 	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
 	if err != nil {
 		return nil, err
@@ -175,6 +175,15 @@ func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error)
 		return nil, err
 	}
 	e["service_bindings"] = bindings
+	return e, nil
+}
+
+func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
+	e, err := executorSavedConfig(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	ref := e["target_ref"].(fields)
 	var connection *string
 	if err = tx.QueryRowContext(ctx, `SELECT (SELECT name FROM runtime_connections WHERE id=?)`, e["runtime_connection_id"]).Scan(&connection); err != nil {
 		return nil, err
