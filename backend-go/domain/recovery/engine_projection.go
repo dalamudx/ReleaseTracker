@@ -79,6 +79,11 @@ func liveIdentity(live Object, uid any) Object {
 	return id
 }
 
+// MatchesPodmanMember binds the live comparison to the current recorded member, not a historical ID or a reusable name.
+func (c Comparison) MatchesPodmanMember(id string) bool {
+	return id != "" && c.identity["runtime_type"] == "podman" && c.identity["container_id"] == id
+}
+
 // CompareEngineContainer compares a single inspected container, not a missing target, pod or Compose group.
 func CompareEngineContainer(live, saved Object) (Comparison, error) {
 	kind, _ := saved["runtime_type"].(string)

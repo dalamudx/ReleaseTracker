@@ -12,6 +12,9 @@ import (
 )
 
 func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (recovery.Diff, error) {
+	if v.material.Kind == "podman" && !c.MatchesPodmanMember(v.podmanMemberID) {
+		return recovery.Diff{}, recovery.ErrReview
+	}
 	ex := maps.Clone(v.executor.Executor)
 	ex["health_check"] = v.executor.Health
 	return c.Review(key, ex, v.executor.Connection, v.snapshot, id)

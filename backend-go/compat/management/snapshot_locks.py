@@ -101,6 +101,7 @@ async def main():
             live = json.loads((root / 'current.json').read_text())
             assert live['container_id'] != valid['container_id']
             await store.podman_lineage.transition(executor_id=4, expected_generation=1, expected_members=lineage['members'], new_members=[dict(lineage['members'][0], container_id=live['container_id'])], executor_run_id=1)
+            await db.execute("UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=4", (live['container_id'],))
             await db.execute('UPDATE runtime_connections SET config=? WHERE id=4', (json.dumps({'socket': (root / 'socket').read_text()}),))
             await db.commit()
             snapshot = await store.get_executor_snapshot_by_id(4, podman_ids[0])

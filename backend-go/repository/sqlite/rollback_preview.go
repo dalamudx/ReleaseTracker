@@ -49,8 +49,8 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 				if parseErr != nil || ref["mode"] != "container" {
 					return errSnapshotUnsupported
 				}
-				if runtime == "docker" && include && read != nil {
-					message, e = recovery.DockerReviewMetadata(ref, snap)
+				if include && read != nil {
+					message, e = recovery.EngineReviewMetadata(runtime, ref, snap)
 				} else {
 					message, e = recovery.EngineSnapshotValidation(runtime, ref, snap)
 				}

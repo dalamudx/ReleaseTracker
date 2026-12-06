@@ -23,6 +23,7 @@ type recoveryInputs struct {
 	snapshot         fields
 	image            *string
 	podmanGeneration int64
+	podmanMemberID   string
 }
 
 func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
@@ -48,7 +49,7 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if e != nil {
 		return v, e
 	}
-	if msg, err := recovery.DockerReviewMetadata(v.executor.Executor["target_ref"].(fields), v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
+	if msg, err := recovery.EngineReviewMetadata(kind, v.executor.Executor["target_ref"].(fields), v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
 		return v, recovery.ErrReview
 	}
 	if _, e = recovery.CapturedEngineImage(v.snapshot); e != nil {
@@ -94,7 +95,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		if message != "" {
 			return v, recovery.ErrReview
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT generation FROM podman_target_lineages WHERE executor_id=?`, executor).Scan(&v.podmanGeneration); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT generation,coalesce(json_extract(members,'$[0].container_id'),'') FROM podman_target_lineages WHERE executor_id=? AND json_array_length(members)=1`, executor).Scan(&v.podmanGeneration, &v.podmanMemberID); err != nil {
 			return v, err
 		}
 	}

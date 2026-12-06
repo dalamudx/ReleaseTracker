@@ -50,6 +50,12 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 	if strings.Contains(string(out), "private-") {
 		t.Fatal("exposed private environment")
 	}
+	execQueue(t, q, `UPDATE podman_target_lineages SET members=json_set(members,'$[0].container_id',?) WHERE executor_id=4`, strings.Repeat("f", 64))
+	p, err = q.PreviewKubeSnapshot(t.Context(), string(auth), 4, &want.ID, true, read)
+	if err != nil || p.Valid || p.Diff != nil {
+		t.Fatal("same name authorized unrecorded member", err)
+	}
+	execQueue(t, q, `UPDATE podman_target_lineages SET members=json_set(members,'$[0].container_id',(SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=4)) WHERE executor_id=4`)
 	p, err = q.PreviewKubeSnapshot(t.Context(), string(auth), 4, &want.ID, true, func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
 		c, e := read(ctx, m, ref, snap)
 		if e == nil {

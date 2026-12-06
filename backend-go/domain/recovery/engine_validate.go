@@ -7,12 +7,12 @@ func EngineSnapshotValidation(runtime string, ref, snapshot Object) (string, err
 	return validateEngineMetadata(runtime, ref, snapshot, false)
 }
 
-// DockerReviewMetadata defers a changed container ID to the daemon-bound inspect; never use it alone to authorize a write.
-func DockerReviewMetadata(ref, snapshot Object) (string, error) {
-	return validateEngineMetadata("docker", ref, snapshot, true)
+// EngineReviewMetadata defers a changed container ID to a fresh inspect; never authorize a write with metadata alone.
+func EngineReviewMetadata(runtime string, ref, snapshot Object) (string, error) {
+	return validateEngineMetadata(runtime, ref, snapshot, true)
 }
 
-func validateEngineMetadata(runtime string, ref, snapshot Object, liveDocker bool) (string, error) {
+func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect bool) (string, error) {
 	text := func(v any) string { s, _ := v.(string); return strings.TrimSpace(s) }
 	name := func(v any) string { return strings.TrimLeft(text(v), "/") }
 	if ref["mode"] != "container" || name(ref["container_name"]) == "" && text(ref["container_id"]) == "" {
@@ -41,7 +41,7 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveDocker boo
 	if target := name(ref["container_name"]); target != "" && saved != target {
 		return "snapshot container name does not match recovery target", nil
 	}
-	if id := text(ref["container_id"]); id != "" && id != snapshot["container_id"] && (!liveDocker || saved == "") {
+	if id := text(ref["container_id"]); id != "" && id != snapshot["container_id"] && (!liveInspect || saved == "") {
 		return "", ErrReview
 	}
 	if len(config) == 0 {

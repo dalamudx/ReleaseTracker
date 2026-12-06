@@ -12,7 +12,7 @@ import (
 
 // Prepare only from reviewed create_config. Never forward the opaque historical HostConfig.
 func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]any) (map[string]any, error) {
-	if msg, err := recovery.DockerReviewMetadata(ref, snap); err != nil || msg != "" {
+	if msg, err := recovery.EngineReviewMetadata("docker", ref, snap); err != nil || msg != "" {
 		return nil, ErrResponse
 	}
 	id, err := e.recoveryImage(ctx, snap)
