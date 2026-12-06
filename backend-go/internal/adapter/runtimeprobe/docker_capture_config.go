@@ -7,6 +7,66 @@ import (
 	"strings"
 )
 
+var dockerHostFields = map[string]string{
+	"Privileged":           "privileged",
+	"ReadonlyRootfs":       "read_only",
+	"AutoRemove":           "auto_remove",
+	"PublishAllPorts":      "publish_all_ports",
+	"DnsOptions":           "dns_opt",
+	"CpusetCpus":           "cpuset_cpus",
+	"CpusetMems":           "cpuset_mems",
+	"MemorySwap":           "memswap_limit",
+	"MemorySwappiness":     "mem_swappiness",
+	"OomKillDisable":       "oom_kill_disable",
+	"OomScoreAdj":          "oom_score_adj",
+	"PidMode":              "pid_mode",
+	"IpcMode":              "ipc_mode",
+	"UsernsMode":           "userns_mode",
+	"UTSMode":              "uts_mode",
+	"CgroupParent":         "cgroup_parent",
+	"CgroupnsMode":         "cgroupns",
+	"Runtime":              "runtime",
+	"VolumesFrom":          "volumes_from",
+	"Links":                "links",
+	"GroupAdd":             "group_add",
+	"StorageOpt":           "storage_opt",
+	"DeviceRequests":       "device_requests",
+	"DeviceCgroupRules":    "device_cgroup_rules",
+	"BlkioWeight":          "blkio_weight",
+	"BlkioWeightDevice":    "blkio_weight_device",
+	"BlkioDeviceReadBps":   "device_read_bps",
+	"BlkioDeviceWriteBps":  "device_write_bps",
+	"BlkioDeviceReadIOps":  "device_read_iops",
+	"BlkioDeviceWriteIOps": "device_write_iops",
+	"CpuRealtimePeriod":    "cpu_rt_period",
+	"CpuRealtimeRuntime":   "cpu_rt_runtime",
+	"CpuCount":             "cpu_count",
+	"CpuPercent":           "cpu_percent",
+	"Isolation":            "isolation",
+	"NetworkMode":          "network_mode",
+	"ExtraHosts":           "extra_hosts",
+	"Dns":                  "dns",
+	"DnsSearch":            "dns_search",
+	"Tmpfs":                "tmpfs",
+	"Ulimits":              "ulimits",
+	"SecurityOpt":          "security_opt",
+	"CapAdd":               "cap_add",
+	"CapDrop":              "cap_drop",
+	"Devices":              "devices",
+	"LogConfig":            "log_config",
+}
+
+var dockerLimitFields = map[string]string{
+	"PidsLimit":         "pids_limit",
+	"Memory":            "mem_limit",
+	"MemoryReservation": "mem_reservation",
+	"CpuShares":         "cpu_shares",
+	"NanoCpus":          "nano_cpus",
+	"CpuPeriod":         "cpu_period",
+	"CpuQuota":          "cpu_quota",
+	"ShmSize":           "shm_size",
+}
+
 // dockerCreateConfig translates inspect fields used in the released single-container review.
 func dockerCreateConfig(inspect, host map[string]any, image, name string) (map[string]any, error) {
 	cfg := obj(inspect["Config"])
@@ -64,68 +124,12 @@ func dockerCreateConfig(inspect, host map[string]any, image, name string) (map[s
 			return nil, ErrResponse
 		}
 	}
-	for src, dst := range map[string]string{
-		"Privileged":           "privileged",
-		"ReadonlyRootfs":       "read_only",
-		"AutoRemove":           "auto_remove",
-		"PublishAllPorts":      "publish_all_ports",
-		"DnsOptions":           "dns_opt",
-		"CpusetCpus":           "cpuset_cpus",
-		"CpusetMems":           "cpuset_mems",
-		"MemorySwap":           "memswap_limit",
-		"MemorySwappiness":     "mem_swappiness",
-		"OomKillDisable":       "oom_kill_disable",
-		"OomScoreAdj":          "oom_score_adj",
-		"PidMode":              "pid_mode",
-		"IpcMode":              "ipc_mode",
-		"UsernsMode":           "userns_mode",
-		"UTSMode":              "uts_mode",
-		"CgroupParent":         "cgroup_parent",
-		"CgroupnsMode":         "cgroupns",
-		"Runtime":              "runtime",
-		"VolumesFrom":          "volumes_from",
-		"Links":                "links",
-		"GroupAdd":             "group_add",
-		"StorageOpt":           "storage_opt",
-		"DeviceRequests":       "device_requests",
-		"DeviceCgroupRules":    "device_cgroup_rules",
-		"BlkioWeight":          "blkio_weight",
-		"BlkioWeightDevice":    "blkio_weight_device",
-		"BlkioDeviceReadBps":   "device_read_bps",
-		"BlkioDeviceWriteBps":  "device_write_bps",
-		"BlkioDeviceReadIOps":  "device_read_iops",
-		"BlkioDeviceWriteIOps": "device_write_iops",
-		"CpuRealtimePeriod":    "cpu_rt_period",
-		"CpuRealtimeRuntime":   "cpu_rt_runtime",
-		"CpuCount":             "cpu_count",
-		"CpuPercent":           "cpu_percent",
-		"Isolation":            "isolation",
-		"NetworkMode":          "network_mode",
-		"ExtraHosts":           "extra_hosts",
-		"Dns":                  "dns",
-		"DnsSearch":            "dns_search",
-		"Tmpfs":                "tmpfs",
-		"Ulimits":              "ulimits",
-		"SecurityOpt":          "security_opt",
-		"CapAdd":               "cap_add",
-		"CapDrop":              "cap_drop",
-		"Devices":              "devices",
-		"LogConfig":            "log_config",
-	} {
+	for src, dst := range dockerHostFields {
 		if v := host[src]; inspectNonempty(v) || src == "MemorySwappiness" && v == json.Number("0") {
 			out[dst] = v
 		}
 	}
-	for src, dst := range map[string]string{
-		"PidsLimit":         "pids_limit",
-		"Memory":            "mem_limit",
-		"MemoryReservation": "mem_reservation",
-		"CpuShares":         "cpu_shares",
-		"NanoCpus":          "nano_cpus",
-		"CpuPeriod":         "cpu_period",
-		"CpuQuota":          "cpu_quota",
-		"ShmSize":           "shm_size",
-	} {
+	for src, dst := range dockerLimitFields {
 		if n, ok := host[src].(json.Number); ok {
 			if i, err := n.Int64(); err == nil && (i > 0 || i == -1 && (src == "PidsLimit" || src == "CpuQuota")) {
 				out[dst] = n

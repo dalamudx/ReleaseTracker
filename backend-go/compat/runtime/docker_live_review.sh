@@ -9,9 +9,10 @@ docker_owned() { podman exec "$engine" docker --host=unix:///owned/docker.sock "
 for _ in {1..60}; do docker_owned info >/dev/null 2>&1 && break; sleep 1; done
 docker_owned info --format '{{.ID}}' > "$work/replay/daemon"
 # Two local images from the DinD appliance, without registry requests or host files.
+docker_owned volume create fixture-persist >/dev/null
 for version in old new; do
     podman exec "$engine" sh -ec 'cd /; tar cf - bin/busybox lib/ld-musl-* | docker --host=unix:///owned/docker.sock import --change "LABEL version=$1" - "fixture:$1"' sh "$version" >/dev/null
-    docker_owned run -d --network=none --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
+    docker_owned run -d --network=none --mount type=volume,src=fixture-persist,dst=/data,readonly --read-only --pids-limit=100 --cap-drop=NET_RAW --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
     docker_owned inspect fixture > "$work/replay/$version.json"
     if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
 done
@@ -30,6 +31,15 @@ old_id=$(jq -er '.[0].Image' "$work/replay/old.json")
 docker_owned tag fixture:old fixture:retained
 docker_owned tag fixture:new fixture:old
 image_check
+(cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
+# Exercise the prepared request under a different name; do not remove the currently reviewed container.
+created=$(curl -fsS --unix-socket "$work/socket/docker.sock" -H 'Content-Type: application/json' -d @"$work/replay/create.json" 'http://localhost/containers/create?name=restored-copy' | jq -er .Id)
+[[ $created =~ ^[0-9a-f]{64}$ ]]
+docker_owned start "$created" >/dev/null
+docker_owned inspect "$created" > "$work/replay/restored-copy.json"
+jq -e --slurpfile old "$work/replay/old.json" '.[0] as $new | $old[0][0] as $saved | $new.State.Running and $new.Image==$saved.Image and ($new.Config | del(.Image))==($saved.Config | del(.Image)) and $new.HostConfig.NetworkMode==$saved.HostConfig.NetworkMode' "$work/replay/restored-copy.json" >/dev/null
+jq -e --slurpfile old "$work/replay/old.json" '.[0] as $n | $old[0][0] as $s | $n.Mounts==$s.Mounts and ([$n.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop]==[$s.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop])' "$work/replay/restored-copy.json" >/dev/null
+docker_owned rm -f "$created" >/dev/null
 docker_owned image rm fixture:retained >/dev/null
 [[ $(docker_owned image inspect --format '{{.Id}}' fixture:old) != "$old_id" ]]
 RT_IMAGE_REMOVED=1 image_check
