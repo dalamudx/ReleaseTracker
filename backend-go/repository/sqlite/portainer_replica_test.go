@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"maps"
 	"os"
 	"path/filepath"
@@ -96,4 +98,26 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 		time.Sleep(time.Second)
 	}
 	eqQuery(t, q, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
+	var sid int64
+	if err = q.db.QueryRow(`SELECT json_extract(result,'$.snapshot_id') FROM tasks WHERE id=?`, id).Scan(&sid); err != nil {
+		t.Fatal(err)
+	}
+	token, err := os.ReadFile(filepath.Join(dir, "review-session"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preview recovery.Preview
+	if err = json.Unmarshal(liveKubeRollbackHTTP(t, q, string(token), "/preview", fields{"snapshot_id": sid, "include_diff": true}, 200), &preview); err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil || len(preview.Diff.Lines) == 0 {
+		t.Fatal("no scoped recovery fingerprint", err, preview.Validation)
+	}
+	rq := fields{"snapshot_id": sid, "review_fingerprint": *preview.Diff.Fingerprint}
+	execQueue(t, q, `UPDATE executor_service_bindings SET service='worker' WHERE executor_id=1 AND service='api'`)
+	liveKubeRollbackHTTP(t, q, string(token), "", rq, 409)
+	eqQuery(t, q, "0", `SELECT count(*) FROM tasks WHERE kind='recover'`)
+	execQueue(t, q, `UPDATE executor_service_bindings SET service='api' WHERE executor_id=1 AND service='worker'`)
+	liveKubeRollbackHTTP(t, q, string(token), "", fields{"snapshot_id": sid, "review_fingerprint": strings.Repeat("0", 64)}, 409)
+	for range 2 {
+		liveKubeRollbackHTTP(t, q, string(token), "", rq, 202)
+	}
+	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='recover' AND state='queued' AND attempts=0`)
 }

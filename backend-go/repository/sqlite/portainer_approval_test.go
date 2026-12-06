@@ -316,6 +316,9 @@ func ownedStackTask(t *testing.T, full bool) {
 		if e != nil || os.WriteFile(filepath.Join(dir, "system-secrets.json"), secret, 0600) != nil {
 			t.Fatal("copy disposable keys")
 		}
+		if e = os.WriteFile(filepath.Join(dir, "review-session"), []byte(token), 0600); e != nil {
+			t.Fatal(e)
+		}
 		return
 	}
 	if full {

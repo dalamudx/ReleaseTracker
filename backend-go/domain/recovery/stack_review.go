@@ -5,7 +5,7 @@ import "encoding/json"
 // SameStackTarget requires a standalone snapshot from the same endpoint and Stack.
 func SameStackTarget(ref, snapshot Object) bool {
 	name, _ := ref["stack_name"].(string)
-	if name == "" || snapshot["stack_name"] != name || ref["mode"] != "portainer_stack" || ref["stack_type"] != "standalone" || snapshot["runtime_type"] != "portainer" || snapshot["stack_type"] != "standalone" {
+	if name == "" || snapshot["stack_name"] != name || ref["mode"] != "portainer_stack" || ref["stack_type"] != "standalone" || snapshot["runtime_type"] != "portainer" || snapshot["stack_type"] != "standalone" && snapshot["stack_type"] != "standalone_replica" {
 		return false
 	}
 	for _, k := range []string{"endpoint_id", "stack_id"} {
@@ -24,6 +24,15 @@ func NewStackComparison(ref, current, desired Object) Comparison {
 	return Comparison{id, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
 }
 
+// The diff exposes only the selected service's image; reviewed native identity and the peer fingerprint are private.
+func NewReplicaComparison(ref Object, service string, identity Object, from, to string) Comparison {
+	compose := func(image string) Object {
+		return Object{"compose": Object{"services": Object{service: Object{"image": image}}}}
+	}
+	c := NewStackComparison(ref, compose(from), compose(to))
+	c.identity["replica"] = identity
+	return c
+}
 func (c Comparison) coversBoundStack(executor Object) bool {
 	bindings, _ := executor["service_bindings"].([]any)
 	if len(bindings) == 0 || c.identity["runtime_type"] != "portainer" {

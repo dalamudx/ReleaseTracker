@@ -87,6 +87,20 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 	if e != nil {
 		return v, e
 	}
+	if kind == "portainer" && v.snapshot["stack_type"] == "standalone_replica" {
+		delete(v.snapshot, "replica_receipt") // Only the originating task can identify the current member.
+		var sub string
+		err := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,'$.stack_submission') FROM tasks t JOIN executor_snapshots s ON s.executor_run_id=json_extract(t.result,'$.run_id') WHERE s.id=? AND s.executor_id=? AND json_extract(t.result,'$.snapshot_id')=s.id AND json_extract(t.payload,'$.executor_id')=s.executor_id AND json_extract(t.payload,'$.config_identity')=? AND t.kind='deploy' AND json_type(t.payload,'$.stack_submission.replica_intent')='object'`, id, executor, v.executor.Identity).Scan(&sub)
+		if err == nil {
+			v.snapshot["replica_receipt"], e = materialJSON(&sub)
+			if e != nil {
+				return v, e
+			}
+		} else if err != sql.ErrNoRows {
+			return v, err
+		}
+	}
+
 	if kind == "podman" {
 		message, err := podmanSnapshotLineage(ctx, tx, executor, v.snapshot)
 		if err != nil {

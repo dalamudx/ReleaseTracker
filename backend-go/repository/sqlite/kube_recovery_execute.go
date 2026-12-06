@@ -86,6 +86,20 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 			if !reflect.DeepEqual(admitted, current) {
 				return recovery.ErrReview
 			}
+			if staged, ok := op.(interface{ ReplicaCandidateID() string }); ok && staged.ReplicaCandidateID() != "" {
+				id := staged.ReplicaCandidateID()
+				if admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica" || !configDigest.MatchString(id) {
+					return errWriteBlocked
+				}
+				// Keep the create receipt before permitting the old replica to stop.
+				r, e := tx.ExecContext(now, `UPDATE tasks SET result=json_set(result,'$.replica_candidate_id',?) WHERE id=? AND json_type(result,'$.replica_candidate_id') IS NULL`, id, c.ID)
+				if e != nil {
+					return e
+				}
+				if n, e := r.RowsAffected(); e != nil || n != 1 {
+					return errWriteBlocked
+				}
+			}
 			return nil
 		})
 	}); err == nil {

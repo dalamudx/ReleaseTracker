@@ -27,6 +27,14 @@ func PrepareStackRecovery(ctx context.Context, m runtimeconn.Material, ref, snap
 	if err != nil {
 		return nil, err
 	}
+	if snapshot["stack_type"] == "standalone_replica" {
+		op, e := p.prepareReplicaRecovery(ctx, ref, snapshot)
+		if e != nil {
+			p.Close()
+			return nil, e
+		}
+		return op, nil
+	}
 	op, err := p.prepareStackRecovery(ctx, ref, snapshot)
 	if err != nil {
 		p.Close()

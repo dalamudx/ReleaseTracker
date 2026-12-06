@@ -1,4 +1,4 @@
-"""Single-replica experiment, not a general inspect-to-create translator or a queue writer."""
+"""Verify queued single-replica writes independently through native inspect and DNS."""
 
 import json
 import asyncio
@@ -39,11 +39,6 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
 
     root = f"/api/endpoints/{ref['endpoint_id']}/docker"
 
-    async def post(path, **kwargs):
-        response = await api.post(f"{root}/containers/{path}", **kwargs)
-        response.raise_for_status()
-        return response
-
     groups = await portainer_recovery.containers(adapter, ref)
     (bound,), (peer,) = groups['api'], groups['worker']
     async def get(path):
@@ -71,22 +66,14 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
     repo = fixture.OLD_IMAGE.rsplit(':', 1)[0]
     (old_pin,) = [digest for digest in old_image['RepoDigests'] if digest.startswith(repo + '@sha256:')]
     assert old_pin != pinned and '@sha256:' in old_pin
-    saved = work / 'replica-snapshot.json'
-    saved.write_text(json.dumps({
-        'Image': old_pin, 'Env': cfg['Env'], 'Cmd': cfg['Cmd'], 'Labels': labels,
-        'StopTimeout': cfg['StopTimeout'],
-        'HostConfig': {'NetworkMode': net, 'Binds': [f"{mount['Name']}:/state:rw"]},
-        'NetworkingConfig': {'EndpointsConfig': {net: {'Aliases': network['Aliases']}}},
-    }))
     cid = bound['id']
     for boots, target in enumerate((pinned, old_pin), start=2):
-        body = json.loads(saved.read_text())
         image = await get(f'/images/{target}/json')
         assert target in image['RepoDigests']
         image_id = image['Id']
         assert image_id == await docker('image', 'inspect', '--format', '{{.Id}}', target)
         assert (image_id == original['Image']) == (target == old_pin)
-        body['Labels']['com.docker.compose.image'] = image_id
+        expected_labels = {**labels, 'com.docker.compose.image': image_id}
         if boots == 2:
             proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
                 '-run', '^TestOwnedPortainerQueueApproval$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
@@ -103,32 +90,44 @@ async def replace_and_restore(work, owned, api, adapter, ref, compose, pinned):
             intent = json.loads((work / 'intent.json').read_text())
             assert intent['service'] == 'api' and intent['previous_container_id'] == cid
             assert intent['declared_image'] == fixture.OLD_IMAGE and intent['approved_image'] == target
-            body['Labels'].update(json.loads((work / 'owner.json').read_text()))
-        body['Image'] = target
-        if boots == 2:
+            expected_labels.update(json.loads((work / 'owner.json').read_text()))
             candidate = (work / 'candidate-id').read_text()
         else:
-            candidate = (await post('create', params={'name': 'rt-owned-pending'}, json=body)).json()['Id']
-            staged = await inspect(candidate)
-            assert staged['State']['Status'] == 'created' and staged['Image'] == image_id
-            assert (await inspect(cid))['State']['Running']
-            await post(f'{cid}/stop', params={'t': 1})
-            assert not (await inspect(cid))['State']['Running']
-            await post(f'{cid}/rename', params={'name': 'rt-owned-retired'})
-            await post(f'{candidate}/rename', params={'name': name})
-            await post(f'{candidate}/start')
+            async def restart_policy(policy):
+                response = await api.post(f'{root}/containers/{cid}/update', json={'RestartPolicy': policy})
+                response.raise_for_status()
+
+            prev_policy = (await inspect(cid))['HostConfig']['RestartPolicy']
+            await restart_policy({'Name': 'on-failure', 'MaximumRetryCount': 2})
+            proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
+                '-run', '^TestOwnedPortainerQueueRestore$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
+                env={**os.environ, 'RT_PORTAINER_DIR': str(work), 'RT_STACK_REPLICA_DRIFT_CHECK': '1'})
+            assert await proc.wait() == 0
+            await restart_policy(prev_policy)
+            deployed_state = (await inspect(cid))['State']
+            proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',
+                '-run', '^TestOwnedPortainerQueueRestore$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
+                env={**os.environ, 'RT_PORTAINER_DIR': str(work)})
+            assert await proc.wait() == 0
+            if os.getenv('RT_STACK_REPLICA_RESTORE_RECEIPT_FAIL') == '1':
+                assert (await inspect(cid))['State'] == deployed_state
+                assert (await inspect('rt-candidate-' + cid))['State']['Status'] == 'created'
+                assert (await inspect(peer['id'])) == held
+                assert (await docker('exec', cid, 'cat', '/state/boots')).splitlines() == ['boot'] * 2
+                assert await adapter.fetch_stack_file(endpoint_id=ref['endpoint_id'], stack_id=ref['stack_id']) == compose
+                print('Recovery receipt rejected: B still running, A unchanged, no retry', flush=True)
+                return
+            candidate = (work / 'restored-candidate-id').read_text()
+            assert candidate not in (original['Id'], cid)
         actual = await inspect(candidate)
         assert actual['Name'] == original['Name'] and actual['State']['Running'] and actual['Image'] == image_id
-        assert actual['Config']['Image'] == target and actual['Config']['Labels'] == body['Labels']
+        assert actual['Config']['Image'] == target and actual['Config']['Labels'] == expected_labels
         assert actual['Config']['Cmd'] == cfg['Cmd'] and actual['Config']['Env'] == cfg['Env']
         assert actual['Mounts'] == original['Mounts']
         endpoint = actual['NetworkSettings']['Networks'][net]
         assert endpoint['NetworkID'] == network['NetworkID'] and set(endpoint['Aliases']) == set(network['Aliases'])
         assert endpoint['IPAddress'] in (await docker('exec', peer['id'], 'getent', 'hosts', 'probe-api')).split()
         assert (await docker('exec', candidate, 'cat', '/state/boots')).splitlines() == ['boot'] * boots
-        if boots == 3:
-            removed = await api.delete(f'{root}/containers/{cid}')
-            removed.raise_for_status()
         cid = candidate
         if boots == 2:
             proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './repository/sqlite',

@@ -129,6 +129,17 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	if e != nil || !reflect.DeepEqual(again, i) || !reflect.DeepEqual(c.live, now.live) {
 		return ErrWorkloadChanged
 	}
+	return s.replaceReplica(ctx, old, old, body, img.ID, c.evidence.Engine, func(ctx context.Context) error {
+		return checkpoint(ctx, ev, snap, recoveryObject{"kind": "portainer_stack", "containers": recoveryObject{service: c.containers[service]}})
+	}, record)
+}
+
+func (s StackReview) replaceReplica(ctx context.Context, old, desired, body recoveryObject, imageID, engineID string, permit func(context.Context) error, record func(context.Context, string) error) error {
+	p := s.client
+	previous := text(old["Id"])
+	if !nativeContainerID.MatchString(previous) || !pinnedDigest.MatchString(imageID) || engineID == "" || permit == nil || record == nil {
+		return ErrStack
+	}
 	base := fmt.Sprintf("%s/%d/docker/containers/", p.target, s.ref.Endpoint)
 	get := func(id string) (recoveryObject, error) {
 		b, e := p.get(ctx, base+id+"/json")
@@ -141,7 +152,7 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		}
 		return v, nil
 	}
-	if e = checkpoint(ctx, ev, snap, recoveryObject{"kind": "portainer_stack", "containers": recoveryObject{service: c.containers[service]}}); e != nil {
+	if e := permit(ctx); e != nil {
 		return e
 	}
 	data, e := p.replicaWrite(ctx, http.MethodPost, base+"create?name=rt-candidate-"+previous, body, 201)
@@ -160,7 +171,7 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	if e != nil {
 		return e
 	}
-	if e = checkStagedReplica(old, staged, body, img.ID); e != nil {
+	if e = checkStagedReplica(desired, staged, body, imageID); e != nil {
 		return e
 	}
 	live, e := get(previous)
@@ -176,7 +187,7 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		return ErrWorkloadChanged
 	}
 	engine, e := p.StackEngineIdentity(ctx, s.ref.Endpoint)
-	if e != nil || engine != i["engine_id"] {
+	if e != nil || engine != engineID {
 		return ErrWorkloadChanged
 	}
 	name := strings.TrimPrefix(text(old["Name"]), "/")
@@ -189,7 +200,7 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		}
 	}
 	started, e := get(cid)
-	if e != nil || started["Name"] != old["Name"] || started["Image"] != img.ID || obj(started["State"])["Running"] != true {
+	if e != nil || started["Name"] != old["Name"] || started["Image"] != imageID || obj(started["State"])["Running"] != true {
 		return ErrWorkloadChanged
 	}
 	_, e = p.replicaWrite(ctx, http.MethodDelete, base+previous, nil, 204)
@@ -197,8 +208,15 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 }
 
 func checkStagedReplica(old, staged, body recoveryObject, iid string) error {
-	if obj(staged["State"])["Status"] != "created" || staged["Image"] != iid || !reflect.DeepEqual(staged["Mounts"], old["Mounts"]) {
-		return fmt.Errorf("%w: candidate state, image or mounts", ErrWorkloadChanged)
+	if obj(staged["State"])["Status"] != "created" {
+		return ErrWorkloadChanged
+	}
+	return checkReplicaConfig(old, staged, body, iid)
+}
+
+func checkReplicaConfig(old, staged, body recoveryObject, iid string) error {
+	if staged["Image"] != iid || !reflect.DeepEqual(staged["Mounts"], old["Mounts"]) {
+		return ErrWorkloadChanged
 	}
 	cfg := maps.Clone(obj(staged["Config"]))
 	want := maps.Clone(body)
