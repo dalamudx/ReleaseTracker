@@ -22,7 +22,7 @@ async def save_review(store, db, root):
         if route.endswith('/info'):
             data = {'ID': daemon}
         else:
-            assert route.endswith('/containers/fixture/json'), route
+            assert any(route.endswith(f'/containers/{key}/json') for key in ('fixture', inspect['Id'])), route
             data = inspect
         resp = requests.Response()
         resp.request, resp.url, resp.status_code = request, request.url, 200
@@ -39,6 +39,11 @@ async def save_review(store, db, root):
             sid = await store.create_executor_snapshot(ExecutorSnapshot(executor_id=1, snapshot_data=saved, trigger='pre_update', image_at_capture=saved['image']))
             snapshot = await store.get_executor_snapshot_by_id(1, sid)
             inspect = json.loads((root / 'new.json').read_text())[0]
+            assert inspect['Id'] != saved['container_id']
+            await db.execute("UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1", (inspect['Id'],))
+            await db.commit()
+            executor = await store.get_executor_config(1)
+            await adapter.validate_snapshot(executor.target_ref, saved)
             diff = await build_review(store, executor, adapter, snapshot)
             assert diff['review_fingerprint'] and diff['lines'] and 'private-' not in json.dumps(diff)
             (root / 'docker-review.json').write_text(json.dumps({'id': sid, 'diff': diff}))

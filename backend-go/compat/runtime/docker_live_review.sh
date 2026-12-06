@@ -47,5 +47,6 @@ RT_IMAGE_REMOVED=1 image_check
 podman exec -i "$engine" docker --host=unix:///owned/docker.sock image load < "$work/replay/retained.tar" >/dev/null
 (cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
+[[ $(docker_owned inspect --format '{{.Id}}' fixture) == "$(<"$work/replay/restored-id")" ]]
 (cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" RT_REPLACE_FIXTURE=1 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]

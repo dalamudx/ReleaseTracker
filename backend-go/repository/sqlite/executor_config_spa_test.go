@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -83,6 +84,18 @@ func TestDockerLiveReviewSPA(t *testing.T) {
 	controller.RegisterKubeRollback(router, q, runtimeprobe.ReadKubeRecovery)
 	runManagementSPA(t, root, router, "docker-review")
 	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='recover' AND state='queued' AND attempts=0`)
+	var database string
+	if err := q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err := OpenQueue(t.Context(), filepath.Dir(database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
 	cl, err := q.Claim(t.Context(), "recover", time.Minute, 1)
 	if err != nil || cl == nil {
 		t.Fatal("claim", err)
@@ -114,6 +127,13 @@ func TestDockerLiveReviewSPA(t *testing.T) {
 	}
 	eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, cl.ID)
 	eqQuery(t, q, "1", `SELECT count(*) FROM executors WHERE id=1 AND length(json_extract(target_ref,'$.container_id'))=64`)
+	var replacement string
+	if err := q.db.QueryRow(`SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`).Scan(&replacement); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "restored-id"), []byte(replacement), 0600); err != nil {
+		t.Fatal(err)
+	}
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshot_claims`)
 	eqQuery(t, q, "1", `SELECT count(*) FROM executor_snapshots WHERE trigger='pre_rollback' AND json_extract(snapshot_data,'$.kind')='executor_encrypted_v1'`)
 }

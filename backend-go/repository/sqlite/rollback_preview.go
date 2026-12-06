@@ -49,7 +49,11 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 				if parseErr != nil || ref["mode"] != "container" {
 					return errSnapshotUnsupported
 				}
-				message, e = recovery.EngineSnapshotValidation(runtime, ref, snap)
+				if runtime == "docker" && include && read != nil {
+					message, e = recovery.DockerReviewMetadata(ref, snap)
+				} else {
+					message, e = recovery.EngineSnapshotValidation(runtime, ref, snap)
+				}
 				if runtime == "podman" && e == nil && message == "" {
 					message, e = podmanSnapshotLineage(ctx, tx, executor, snap)
 				}

@@ -33,6 +33,15 @@ func (e *Engine) inspectDockerRecovery(ctx context.Context, ref, snapshot map[st
 	if target := strings.TrimLeft(text(ref["container_name"]), "/"); target != "" && target != name {
 		return nil, ErrResponse
 	}
+	if target := text(ref["container_id"]); target != "" && target != text(snapshot["container_id"]) {
+		saved := text(snapshot["container_name"])
+		if saved == "" {
+			saved = text(obj(snapshot["create_config"])["name"])
+		}
+		if name != strings.TrimLeft(strings.TrimSpace(saved), "/") {
+			return nil, ErrResponse
+		}
+	}
 	return container, nil
 }
 
