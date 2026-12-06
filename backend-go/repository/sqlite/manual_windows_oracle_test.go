@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 )
 
 func TestReleasedManualWindows(t *testing.T) {
@@ -45,7 +47,7 @@ func TestReleasedManualWindows(t *testing.T) {
 	}
 	defer q.Close()
 	token := fixtureApprover(t, q)
-	for _, c := range cases {
+	for index, c := range cases {
 		execQueue(t, q, `UPDATE executors SET update_mode=?,maintenance_window=? WHERE id=1`, c.Mode, c.Window)
 		e = q.transaction(t.Context(), func(tx *sql.Tx) error {
 			s, e := readExecutorSnapshot(t.Context(), tx, 1, true, false)
@@ -59,6 +61,15 @@ func TestReleasedManualWindows(t *testing.T) {
 		})
 		if e != nil {
 			t.Fatal(c.Mode, e)
+		}
+		if index == 0 && os.Getenv("RT_EXECUTOR_UI") == "1" {
+			if e = os.WriteFile(filepath.Join(root, "access"), []byte(token), 0600); e != nil {
+				t.Fatal(e)
+			}
+			router, _ := managementSPARouter(q)
+			controller.RegisterExecutorRuns(router, q)
+			runManagementSPA(t, root, router, "manual")
+			eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, c.Task)
 		}
 		receipt, e := q.RunExecutor(t.Context(), token, 1)
 		if e != nil || receipt.ID != c.Task || receipt.State != c.State {

@@ -122,6 +122,9 @@ elif [[ $1 == manual-windows ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
+    if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
+        "${run[@]}" --rm -v "$work/data:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+    fi
     (cd backend-go && TZ=UTC RT_MANUAL_WINDOWS_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedManualWindows$ -count=1 -v)
 elif [[ $1 == workload-snapshot ]]; then
     mkdir -m 700 "$work/data"

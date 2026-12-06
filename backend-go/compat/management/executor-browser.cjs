@@ -79,6 +79,19 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
       await item.getByTestId('executor-snapshot-lock').waitFor();
       return;
     }
+    if (scenario === 'manual') {
+      const [original] = JSON.parse(fs.readFileSync(path.join(root, 'manual-windows.json'), 'utf8'));
+      const row = page.locator('tr').filter({has: page.getByText(original.config.name, {exact: true})});
+      for (let click = 0; click < 2; click++) {
+        const [run] = await Promise.all([
+          page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/executors/1/run'),
+          row.getByRole('button', {name: 'Run Now', exact: true}).click(),
+        ]);
+        assert.equal(run.status(), 202);
+        assert.equal((await run.json()).task_id, original.task);
+      }
+      return;
+    }
     const row = page.locator('tr').filter({ has: page.getByText('history-1', { exact: true }) });
     await row.waitFor();
     const [config] = await Promise.all([
