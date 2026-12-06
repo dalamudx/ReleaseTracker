@@ -72,6 +72,14 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			}
 		case e != nil:
 			return e
+		case runtime == "portainer" && !recovery.SameStackTarget(before.executor.Executor["target_ref"].(fields), before.snapshot):
+			message = "Snapshot does not match the selected standalone Stack."
+		case runtime == "portainer" && !include:
+			// Do not contact the runtime or present local metadata as a verified rollback plan.
+			preview.Integrity = "verified"
+			reason := "Request a configuration diff to verify the current Stack."
+			preview.Validation = &reason
+			return nil
 		case runtime == "kubernetes":
 			message = recovery.ValidateKubeSnapshot(before.executor.Executor["target_ref"].(fields), before.snapshot)
 		}

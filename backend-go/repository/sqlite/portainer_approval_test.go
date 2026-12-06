@@ -278,6 +278,7 @@ func ownedStackTask(t *testing.T, full bool) {
 		}
 		eqQuery(t, observer, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
 		eqQuery(t, observer, "2", `SELECT count(*) FROM deployment_observations o,json_each(o.verification,'$.target.containers') g WHERE o.task_id=? AND json_extract(g.value,'$[0].id')<>json_extract(o.verification,'$.baseline.containers.'||g.key||'[0].id')`, id)
+		queueStackRollback(t, observer, token, filepath.Dir(path), dir)
 		return
 	}
 	if _, e = q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment); e != rt.ErrUnselectedStackPull {

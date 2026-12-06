@@ -39,7 +39,7 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if e = tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&kind); e != nil {
 		return v, e
 	}
-	if kind == "kubernetes" {
+	if kind == "kubernetes" || kind == "portainer" {
 		return q.loadReviewInputs(ctx, tx, executor, id, kind)
 	}
 	if kind != "docker" && kind != "podman" {
@@ -71,7 +71,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 	switch kind {
 	case "docker", "podman":
 		v.executor, e = q.engineReviewInputs(ctx, tx, executor, kind)
-	case "kubernetes":
+	case "kubernetes", "portainer":
 		v.executor, e = storedExecutorSnapshot(ctx, tx, executor, true)
 	default:
 		return v, errSnapshotUnsupported
@@ -80,7 +80,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	mode := objMode(v.executor.Executor["target_ref"])
-	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" {
+	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" || kind == "portainer" && (mode != "portainer_stack" || v.executor.Connection["enabled"] != true) {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)

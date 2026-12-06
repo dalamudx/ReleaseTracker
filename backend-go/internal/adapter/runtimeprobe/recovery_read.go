@@ -8,6 +8,14 @@ import (
 
 // ReadKubeRecovery reads private configuration for a live review, never from HTTP-supplied coordinates.
 func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot recovery.Object) (recovery.Comparison, error) {
+	if m.Kind == "portainer" {
+		op, err := PrepareStackRecovery(ctx, m, ref, snapshot)
+		if err != nil {
+			return recovery.Comparison{}, err
+		}
+		defer op.Close()
+		return op.Comparison(), nil
+	}
 	if m.Kind == "docker" || m.Kind == "podman" {
 		e, err := NewEngine(m)
 		if err != nil {

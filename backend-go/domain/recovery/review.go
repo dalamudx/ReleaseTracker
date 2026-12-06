@@ -212,6 +212,12 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 		return Diff{Scope: "workload_spec", Lines: []Line{}}, ErrReview
 	}
 	d := configurationDiff(c.current, c.desired, c.identity["runtime_type"] != "kubernetes")
+	if executor["runtime_type"] == "portainer" || c.identity["runtime_type"] == "portainer" {
+		if executor["runtime_type"] != "portainer" || !c.coversBoundStack(executor) {
+			return Diff{}, ErrReview
+		}
+		d.Scope = "stack_configuration"
+	}
 	if d.Truncated {
 		return d, nil
 	}

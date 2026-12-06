@@ -51,6 +51,10 @@ func (current StackReview) RestoreSnapshot(ctx context.Context, wire json.RawMes
 	if err != nil {
 		return err
 	}
+	return current.restoreSaved(ctx, saved, before, evidence, checkpoint)
+}
+
+func (current StackReview) restoreSaved(ctx context.Context, saved StackReview, before, evidence StackEvidence, checkpoint func(context.Context) error) error {
 	if before.Engine != evidence.Engine {
 		return ErrWorkloadChanged
 	}

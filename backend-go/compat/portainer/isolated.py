@@ -15,7 +15,9 @@ from releasetracker.config import RuntimeConnectionConfig
 from releasetracker.executors.portainer import PortainerRuntimeAdapter
 from releasetracker.executors import portainer_recovery
 from releasetracker.services.deployment_diff import observed_state, protected_state
-from releasetracker.services.recovery_diff import project
+from releasetracker.services.recovery_diff import build_review, project
+from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage.sqlite import SQLiteStorage
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -326,6 +328,24 @@ async def service_identity(adapter, ref, service):
     return identity
 
 
+async def check_queued_review(work, adapter):
+    keys = SystemKeyManager(work / "system-secrets.json")
+    await keys.initialize()
+    store = SQLiteStorage(str(work / "releases.db"), keys)
+    try:
+        await store.initialize()
+        db = await store._get_connection()
+        async with db.execute("SELECT payload FROM tasks WHERE kind='recover' AND state='queued'") as cursor:
+            (row,) = await cursor.fetchall()
+        task = json.loads(row[0])
+        executor = await store.get_executor_config(task["executor_id"])
+        snapshot = await store.get_executor_snapshot_by_id(executor.id, task["snapshot_id"])
+        review = await build_review(store, executor, adapter, snapshot)
+        assert review["scope"] == "stack_configuration" and review["lines"]
+        assert review["review_fingerprint"] == task["review_fingerprint"], "Stack confirmation differs"
+    finally:
+        await store.close()
+
 async def run(work):
     # Same immutable DinD image as the released acceptance fixture, using its original registry.
     docker = "docker.io/library/docker@" + fixture.DIND_IMAGE.split("@")[1]
@@ -497,6 +517,16 @@ async def run(work):
                     after = await _portainer_containers(adapter, ref)
                     assert set(after) == set(images)
                     assert all(rows and all(row["markers"] == owner for row in rows) for rows in after.values())
+                    await check_queued_review(work, adapter)
+                    proc = await asyncio.create_subprocess_exec(
+                        "go", "test", "-mod=readonly", "./repository/sqlite", "-run",
+                        "^TestOwnedPortainerQueueRestore$", "-count=1", "-v", cwd=ROOT / "backend-go",
+                        env={**os.environ, "RT_PORTAINER_DIR": str(work)},
+                    )
+                    assert await proc.wait() == 0
+                    await fixture.wait_native_stack(adapter, ref, images,
+                                                    {s: e["image_id"] for s, e in expected["services"].items()})
+                    assert await adapter.fetch_stack_file(endpoint_id=endpoint, stack_id=stack) == compose
             finally:
                 await adapter.close()
 

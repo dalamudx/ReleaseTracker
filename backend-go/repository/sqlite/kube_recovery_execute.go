@@ -148,6 +148,16 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 		binding["members"] = []any{v.podmanMember}
 		base = maps.Clone(base)
 		base["podman_target_lineage"] = binding
+	case "portainer":
+		if !recovery.SameStackTarget(ref, base) || !recovery.SameStackTarget(ref, v.snapshot) {
+			return 0, errWriteBlocked
+		}
+		current, _ := base["recovery_evidence"].(fields)
+		saved, _ := v.snapshot["recovery_evidence"].(fields)
+		uid = str(current["engine_id"])
+		if uid != str(saved["engine_id"]) {
+			return 0, errWriteBlocked
+		}
 	case "kubernetes":
 		if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
 			return 0, errWriteBlocked
@@ -201,15 +211,17 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 		at := q.now()
 		now := epoch(at)
 		date := at.Local().Format("2006-01-02T15:04:05.999999")
-		if verified && newID != "" {
-			// Never replace a target binding edited while Docker was verifying the new container.
+		if verified && (newID != "" || admitted.material.Kind == "portainer") {
+			// A live observation cannot settle a recovery against a binding edited during verification.
 			executor := admitted.executor.Executor["id"].(int64)
 			current, e := q.loadRecoveryInputs(ctx, tx, executor, snapshotID)
 			if e != nil || !reflect.DeepEqual(current, admitted) {
 				verified = false
 				changed = true
-			} else if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?),updated_at=? WHERE id=?`, newID, date, executor); e != nil {
-				return e
+			} else if newID != "" {
+				if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?),updated_at=? WHERE id=?`, newID, date, executor); e != nil {
+					return e
+				}
 			}
 			if verified && admitted.material.Kind == "podman" {
 				historical, _ := admitted.snapshot["podman_target_lineage"].(fields)
