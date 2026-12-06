@@ -42,5 +42,5 @@ func SSHAdmissionEvidence(m runtimeconn.Material, ref, model Object, current map
 	for name, image := range current {
 		services[name] = image
 	}
-	return Evidence{Runtime: "ssh:" + runtime, Target: target, Configuration: Object{"mode": "ssh_compose", "target": model, "current_services": services, "runtime_configuration": h.State}, Markers: markers, VersionEvidence: proofs, DesiredHash: &h.Desired, Recovery: "ssh_files"}, nil
+	return Evidence{Runtime: "ssh:" + runtime, Target: target, Configuration: Object{"mode": "ssh_compose", "target": model, "current_services": services, "runtime_configuration": h.State}, Markers: markers, VersionEvidence: proofs, ConfigurationHash: &h.Current, DesiredHash: &h.Desired, Recovery: "ssh_files"}, nil
 }

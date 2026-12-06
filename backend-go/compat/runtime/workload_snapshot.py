@@ -473,6 +473,9 @@ async def ssh_admission(store, ex, tid, images, peer):
         hash=e.evidence_hash,
         fingerprint=plan_fingerprint(task, e),
         proofs=e.version_evidence,
+        diff=e.configuration_diff,
+        current_hash=e.configuration_hash,
+        desired_hash=e.desired_configuration_hash,
     )
 
 

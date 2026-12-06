@@ -30,7 +30,7 @@ async def main():
     await keys.initialize()
     base = SQLiteStorage(str(database_path()), keys)
     await base.initialize()
-    evidence = TargetEvidence(runtime_identity="engine", target_identity="container", configuration={"current_image": "nginx:1.0.0"}, markers=({},), recovery="container_config")
+    evidence = TargetEvidence(runtime_identity="engine", target_identity="container", configuration={"current_image": "nginx:1.0.0"}, markers=({},), recovery="container_config", configuration_diff={"changes": []})
     try:
         await base.create_credential(Credential(name="fixture", type="github", token="synthetic-proof"))
         auth = AuthService(base, keys)
@@ -50,12 +50,20 @@ async def main():
     finally:
         await base.close()
     labels = ["stored", "refresh", "expired", "changed", "unavailable", "missing-plan", "deleted", "revoked", "non-admin", "approved", "blocked", "unauthenticated", "cookie", "bad-id", "bad-refresh", "repeated-refresh"]
+    approval_labels = ["fresh", "legacy", "expired", "changed", "unavailable", "missing-task", "missing-plan", "deleted", "revoked", "non-admin", "approved", "unauthenticated", "no-csrf", "bad-id", "wrong-fingerprint", "wrong-plan", "missing-review", "false-review", "string-review", "null-fingerprint", "bad-plan", "fractional-plan", "string-plan", "float-plan", "extra-fields"]
+    labels.extend("approve-" + name for name in approval_labels)
+    original_approve = DeploymentAdmissionStore.approve
+    async def fixed_approve(self, task_id, plan_id, fingerprint, actor, **kwargs):
+        return await original_approve(self, task_id, plan_id, fingerprint, actor, now=103, **kwargs)
+    DeploymentAdmissionStore.approve = fixed_approve
     original_stage = DeploymentAdmissionStore.stage
     async def fixed_stage(self, task, ev):
         return await original_stage(self, task, ev, now=103)
     DeploymentAdmissionStore.stage = fixed_stage
     tasks.time = SimpleNamespace(time=lambda: 103)
     for label in labels:
+        approval = label.startswith("approve-")
+        mode = label.removeprefix("approve-")
         folder = root / label
         folder.mkdir()
         shutil.copyfile(root / "base.db", folder / "working.db")
@@ -70,19 +78,21 @@ async def main():
                 "non-admin": "UPDATE settings SET value='999' WHERE key='system.admin_user_id'",
                 "approved": "UPDATE tasks SET approval_pending=0; UPDATE deployment_plans SET state='approved'",
                 "blocked": "UPDATE deployment_plans SET state='blocked'",
+                "legacy": "UPDATE deployment_plans SET summary=json_remove(summary,'$.configuration_diff')",
+                "missing-plan": "DELETE FROM deployment_admission_events; DELETE FROM deployment_plans",
             }
-            if label in mutations:
-                await db.executescript(mutations[label])
+            if mode in mutations:
+                await db.executescript(mutations[mode])
                 await db.commit()
             await db.execute("VACUUM INTO ?", (str(folder / "releases.db"),))
             shutil.copyfile(system_secrets_path(), folder / "system-secrets.json")
-            ev = replace(evidence, configuration={"current_image": "nginx:0.9.0"}) if label == "changed" else evidence
+            ev = replace(evidence, configuration={"current_image": "nginx:0.9.0"}) if mode == "changed" else evidence
             reads = 0
             async def collect(self, executor, task):
                 nonlocal reads
                 reads += 1
                 assert executor.id == 1 and task["id"] == 100
-                if label == "unavailable":
+                if mode == "unavailable":
                     raise RuntimeError("private-runtime-token")
                 return ev
             DeployTasks._collect_admission_evidence = collect
@@ -102,13 +112,33 @@ async def main():
                 url = "/api/tasks/100/deployment-plan?refresh=nope"
             elif label == "repeated-refresh":
                 url = "/api/tasks/100/deployment-plan?refresh=false&refresh=yes"
+            method, body = "GET", None
+            if approval:
+                method, url = "POST", "/api/tasks/100/approve"
+                if mode == "missing-task":
+                    url = "/api/tasks/404/approve"
+                elif mode == "bad-id":
+                    url = "/api/tasks/nope/approve"
+                plan = await DeploymentAdmissionStore(store).latest(100)
+                body = {"plan_id": plan["id"] if plan else 1, "fingerprint": plan["fingerprint"] if plan else "missing", "plan_reviewed": True}
+                if mode == "wrong-fingerprint": body["fingerprint"] = "old"
+                if mode == "wrong-plan": body["plan_id"] += 1
+                if mode == "missing-review": body.pop("plan_reviewed")
+                if mode == "false-review": body["plan_reviewed"] = False
+                if mode == "string-review": body["plan_reviewed"] = "true"
+                if mode == "null-fingerprint": body["fingerprint"] = None
+                if mode == "bad-plan": body["plan_id"] = "bad"
+                if mode == "fractional-plan": body["plan_id"] = 1.5
+                if mode == "string-plan": body["plan_id"] = str(body["plan_id"])
+                if mode == "float-plan": body["plan_id"] = float(body["plan_id"])
+                if mode == "extra-fields": body["unexpected"] = "ignored"
             headers = {"Authorization": "Bearer " + token.access_token}
-            if label == "cookie":
+            if mode in {"cookie", "no-csrf"}:
                 headers = {"Cookie": "releasetracker-access=" + token.access_token}
-            elif label == "unauthenticated":
+            elif mode == "unauthenticated":
                 headers = {}
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://fixture") as client:
-                response = await client.get(url, headers=headers)
+                response = await client.request(method, url, headers=headers, json=body)
             assert "private-runtime-token" not in response.text
             snapshot = {}
             for table in ["tasks", "deployment_plans", "managed_targets", "deployment_admission_events", "executor_run_history"]:
@@ -119,7 +149,7 @@ async def main():
                         if row.get(key) is not None:
                             row[key] = json.loads(row[key])
                 snapshot[table] = {"query": query, "rows": rows}
-            (folder / "check.json").write_text(json.dumps({"url": url, "code": response.status_code, "body": response.json(), "reads": reads, "evidence": asdict(ev), "snapshot": snapshot}))
+            (folder / "check.json").write_text(json.dumps({"url": url, "method": method, "request_body": body, "mode": mode, "code": response.status_code, "body": response.json(), "reads": reads, "evidence": asdict(ev), "snapshot": snapshot}))
         finally:
             await store.close()
     (root / "cases.json").write_text(json.dumps(labels))

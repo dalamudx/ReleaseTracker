@@ -1,17 +1,22 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
 	fetch "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 	"github.com/fernet/fernet-go"
+	"github.com/gin-gonic/gin"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,19 +135,47 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			review, e := deployplan.ReviewTask(cid, p, ev)
-			if e != nil {
-				t.Fatal(e)
+			initial := take(t, q, "deploy", 1, cid)
+			plan, e := q.StageDeployment(ctx, *initial, ev)
+			if e != nil || plan == nil || plan.State != "pending" || ev.ConfigurationDiff == nil {
+				t.Fatal("stage native review", plan, e)
 			}
-			execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, cid, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
-			execQueue(t, q, `UPDATE tasks SET approval_pending=1 WHERE id=?`, cid)
-			var plan int64
-			if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&plan); e != nil {
-				t.Fatal(e)
+			token := fixtureApprover(t, q)
+			reads := 0
+			read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
+				reads++
+				return q.ReviewSSHDeploymentTask(ctx, executor, task, sshruntime.ReadOwnedAdmission)
 			}
-			if e = q.ApproveReviewedDeployment(ctx, fixtureApprover(t, q), cid, plan, review.Fingerprint, ev); e != nil {
-				t.Fatal("approve", e)
+			routes := gin.New()
+			controller.RegisterDeploymentPlans(routes, q, read)
+			controller.RegisterDeploymentApproval(routes, q, read)
+			request := func(method, path, body string, want int) *httptest.ResponseRecorder {
+				t.Helper()
+				req := httptest.NewRequest(method, path, strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+token)
+				req.Header.Set("Content-Type", "application/json")
+				res := httptest.NewRecorder()
+				routes.ServeHTTP(res, req)
+				if res.Code != want {
+					t.Fatalf("native administrator request: %d %s", res.Code, res.Body.String())
+				}
+				return res
 			}
+			res := request("GET", fmt.Sprintf("/api/tasks/%d/deployment-plan?refresh=true", cid), "", 200)
+			var refreshed deployplan.Plan
+			if e = json.Unmarshal(res.Body.Bytes(), &refreshed); e != nil || refreshed.Fingerprint != plan.Fingerprint || refreshed.ID != plan.ID {
+				t.Fatal("native refreshed review changed", e)
+			}
+			path := fmt.Sprintf("/api/tasks/%d/approve", cid)
+			request("POST", path, fmt.Sprintf(`{"plan_id":%d,"fingerprint":"old","plan_reviewed":true}`, plan.ID), 409)
+			eqQuery(t, q, "queued:1:0", `SELECT state||':'||approval_pending||':'||attempts FROM tasks WHERE id=?`, cid)
+			body := fmt.Sprintf(`{"plan_id":%d,"fingerprint":%q,"plan_reviewed":true}`, plan.ID, plan.Fingerprint)
+			request("POST", path, body, 202)
+			request("POST", path, body, 202)
+			if reads != 2 {
+				t.Fatal("unexpected native evidence reads", reads)
+			}
+			eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, cid)
 			claim := take(t, q, "deploy", 1, cid)
 			if n, e := q.StartAttempt(ctx, *claim); n != 1 || e != nil {
 				t.Fatal(n, e)

@@ -210,6 +210,9 @@ for row in rows:
     after = copy.deepcopy(before)
     for name, image in row["targets"].items():
         after["compose"]["services"][name]["image"] = image
+    from releasetracker.services.recovery_diff import changed_lines
+    lines, truncated = changed_lines(before, after)
+    row["diff"] = dict(scope="ssh_files", lines=lines, truncated=truncated)
     row["proof"] = dict(
         state=protected_state(
             storage,

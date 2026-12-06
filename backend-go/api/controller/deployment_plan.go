@@ -42,24 +42,30 @@ func RegisterDeploymentPlans(r gin.IRoutes, store taskmgmt.ReviewPlans, read tas
 			return
 		}
 		plan, e := store.DeploymentPlan(c.Request.Context(), token, int64(id), refresh, read)
-		switch {
-		case e == nil:
-			c.JSON(200, plan)
-		case errors.Is(e, identity.ErrInvalid), errors.Is(e, identity.ErrExpired), errors.Is(e, identity.ErrRevoked), errors.Is(e, identity.ErrReset):
-			c.Header("WWW-Authenticate", "Bearer")
-			c.JSON(401, gin.H{"detail": e.Error()})
-		case errors.Is(e, identity.ErrForbidden):
-			c.JSON(403, gin.H{"detail": e.Error()})
-		case errors.Is(e, identity.ErrUnavailable):
-			c.JSON(503, gin.H{"detail": e.Error()})
-		case errors.Is(e, taskmgmt.ErrPlanMissing):
-			c.JSON(404, gin.H{"detail": e.Error()})
-		case errors.Is(e, taskmgmt.ErrExecutorDeleted):
-			c.JSON(410, gin.H{"detail": e.Error()})
-		case errors.Is(e, taskmgmt.ErrPlanEvidence):
-			c.JSON(409, gin.H{"detail": e.Error()})
-		default:
-			c.JSON(500, gin.H{"detail": "Task operation failed"})
+		if e != nil {
+			deploymentPlanError(c, e)
+			return
 		}
+		c.JSON(200, plan)
 	})
+}
+
+func deploymentPlanError(c *gin.Context, e error) {
+	switch {
+	case errors.Is(e, identity.ErrInvalid), errors.Is(e, identity.ErrExpired), errors.Is(e, identity.ErrRevoked), errors.Is(e, identity.ErrReset):
+		c.Header("WWW-Authenticate", "Bearer")
+		c.JSON(401, gin.H{"detail": e.Error()})
+	case errors.Is(e, identity.ErrForbidden):
+		c.JSON(403, gin.H{"detail": e.Error()})
+	case errors.Is(e, identity.ErrUnavailable):
+		c.JSON(503, gin.H{"detail": e.Error()})
+	case errors.Is(e, taskmgmt.ErrPlanMissing), errors.Is(e, taskmgmt.ErrMissing):
+		c.JSON(404, gin.H{"detail": e.Error()})
+	case errors.Is(e, taskmgmt.ErrExecutorDeleted):
+		c.JSON(410, gin.H{"detail": e.Error()})
+	case errors.Is(e, taskmgmt.ErrPlanEvidence), errors.Is(e, taskmgmt.ErrPlanChanged), errors.Is(e, taskmgmt.ErrApprovalStale), errors.Is(e, taskmgmt.ErrNotAwaitingApproval), errors.Is(e, taskmgmt.ErrTargetOwned), errors.Is(e, taskmgmt.ErrManagedChanged):
+		c.JSON(409, gin.H{"detail": e.Error()})
+	default:
+		c.JSON(500, gin.H{"detail": "Task operation failed"})
+	}
 }

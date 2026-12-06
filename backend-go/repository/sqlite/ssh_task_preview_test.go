@@ -27,6 +27,9 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 			Plan                                         int64
 			Runtime, Target, Identity, Hash, Fingerprint string
 			Proofs                                       []fields
+			Diff                                         fields
+			CurrentHash                                  string `json:"current_hash"`
+			DesiredHash                                  string `json:"desired_hash"`
 			Point                                        fields
 		}
 	}
@@ -119,6 +122,9 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 		ev, e := q.ReviewSSHDeploymentTask(t.Context(), c.Executor, c.Task, sshruntime.ReadOwnedAdmission)
 		if e != nil {
 			t.Fatal("admission", e)
+		}
+		if !sameBindingJSON(ev.ConfigurationDiff, c.Admission.Diff) || ev.ConfigurationHash == nil || *ev.ConfigurationHash != c.Admission.CurrentHash || ev.DesiredHash == nil || *ev.DesiredHash != c.Admission.DesiredHash {
+			t.Fatal("released public diff or configuration hashes differ")
 		}
 		var raw string
 		if e = q.db.QueryRow(`SELECT payload FROM tasks WHERE id=?`, c.Task).Scan(&raw); e != nil {

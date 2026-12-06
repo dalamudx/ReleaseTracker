@@ -104,6 +104,9 @@ func (s *preparedSource) read(ctx context.Context, target runtimeconn.Material, 
 			proofs = append(proofs, byRank[i])
 		}
 		*admission, e = deployplan.SSHAdmissionEvidence(target, ref, p.model(), current, review.Evidence, markers, proofs)
+		if e == nil {
+			admission.ConfigurationDiff = sshImageDiff(current, targets)
+		}
 	}
 	s.inputs, s.plan, s.rendered, s.current, s.targets = before, plan, rendered, current, targets
 	return e

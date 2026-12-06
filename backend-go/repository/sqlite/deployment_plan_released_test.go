@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,7 +26,7 @@ func TestReleasedDeploymentPlanHTTP(t *testing.T) {
 		t.Fatal(e)
 	}
 	var labels []string
-	if e = json.Unmarshal(raw, &labels); e != nil || len(labels) != 16 {
+	if e = json.Unmarshal(raw, &labels); e != nil || len(labels) != 41 {
 		t.Fatal(e, len(labels))
 	}
 	token, e := os.ReadFile(filepath.Join(root, "access"))
@@ -40,11 +41,13 @@ func TestReleasedDeploymentPlanHTTP(t *testing.T) {
 				t.Fatal(e)
 			}
 			var v struct {
-				URL         string
-				Code, Reads int
-				Body        json.RawMessage
-				Evidence    deployplan.Evidence
-				Snapshot    map[string]struct {
+				URL          string
+				Method, Mode string
+				RequestBody  json.RawMessage `json:"request_body"`
+				Code, Reads  int
+				Body         json.RawMessage
+				Evidence     deployplan.Evidence
+				Snapshot     map[string]struct {
 					Query string
 					Rows  []fields
 				}
@@ -60,20 +63,23 @@ func TestReleasedDeploymentPlanHTTP(t *testing.T) {
 			q.now = func() time.Time { return time.Unix(103, 0) }
 			calls := 0
 			r := gin.New()
-			controller.RegisterDeploymentPlans(r, q, func(_ context.Context, executor, task int64) (deployplan.Evidence, error) {
+			read := func(_ context.Context, executor, task int64) (deployplan.Evidence, error) {
 				calls++
 				if executor != 1 || task != 100 {
 					t.Fatal(executor, task)
 				}
-				if label == "unavailable" {
+				if v.Mode == "unavailable" {
 					return deployplan.Evidence{}, errors.New("private-runtime-token")
 				}
 				return v.Evidence, nil
-			})
-			req := httptest.NewRequest("GET", v.URL, nil)
-			if label == "cookie" {
+			}
+			controller.RegisterDeploymentPlans(r, q, read)
+			controller.RegisterDeploymentApproval(r, q, read)
+			req := httptest.NewRequest(v.Method, v.URL, bytes.NewReader(v.RequestBody))
+			req.Header.Set("Content-Type", "application/json")
+			if v.Mode == "cookie" || v.Mode == "no-csrf" {
 				req.Header.Set("Cookie", "releasetracker-access="+string(token))
-			} else if label != "unauthenticated" {
+			} else if v.Mode != "unauthenticated" {
 				req.Header.Set("Authorization", "Bearer "+string(token))
 			}
 			res := httptest.NewRecorder()

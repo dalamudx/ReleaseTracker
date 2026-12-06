@@ -18,6 +18,8 @@ type deploymentPlanRead struct {
 	Claim            Claim
 	Executor         int64
 	Refresh, Deleted bool
+	State            string
+	Pending          bool
 	Config           fields
 	Material         runtimeconn.Material
 	Bindings         []executorBinding
@@ -39,6 +41,7 @@ func (q *Queue) deploymentPlanRead(ctx context.Context, tx *sql.Tx, token string
 	if e = tx.QueryRowContext(ctx, `SELECT kind,state,payload,approval_pending FROM tasks WHERE id=?`, id).Scan(&kind, &state, &payload, &pending); e != nil {
 		return
 	}
+	v.State, v.Pending = state, pending
 	if kind != "deploy" || !pending {
 		return
 	}
@@ -56,13 +59,8 @@ func (q *Queue) deploymentPlanRead(ctx context.Context, tx *sql.Tx, token string
 	}
 	v.Config, e = modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, v.Executor)
 	if errors.Is(e, sql.ErrNoRows) {
-		if _, e = tx.ExecContext(ctx, `UPDATE tasks SET state='superseded',approval_pending=0,error_code='executor_deleted',message='Executor was deleted',updated_at=? WHERE id=? AND state IN ('queued','retry_wait')`, epoch(q.now()), id); e != nil {
-			return
-		}
-		if _, e = tx.ExecContext(ctx, `UPDATE deployment_plans SET state='superseded' WHERE task_id=?`, id); e != nil {
-			return
-		}
-		v.Deleted = true
+		e = q.supersedeDeletedExecutor(ctx, tx, id)
+		v.Deleted = e == nil
 		return
 	}
 	if e != nil {

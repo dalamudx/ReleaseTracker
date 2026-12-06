@@ -22,6 +22,7 @@ func TestReleasedComposeImagePlan(t *testing.T) {
 		Process           map[string]string
 		Dotenv            *string
 		Summary           map[string]any
+		Diff              map[string]any
 		Rendered, Actual  map[string]any
 		Targets           map[string]string
 		Plan, Valid       bool
@@ -40,6 +41,13 @@ func TestReleasedComposeImagePlan(t *testing.T) {
 				_, _, proof, e := p.ReviewSource([]byte("fixture-state-only"), SourceInputs{inputs}, r.Rendered, r.Targets, r.Process)
 				if e != nil || proof != r.Proof {
 					t.Fatal("private release evidence differs", e)
+				}
+				current := map[string]string{}
+				for name := range r.Targets {
+					current[name] = r.Rendered["services"].(map[string]any)[name].(map[string]any)["image"].(string)
+				}
+				if !reflect.DeepEqual(sshImageDiff(current, r.Targets), r.Diff) {
+					t.Fatal("released public image diff differs")
 				}
 			}
 			if r.Variable {
