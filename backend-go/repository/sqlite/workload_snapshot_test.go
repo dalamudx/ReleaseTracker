@@ -85,6 +85,7 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 	var cases []struct {
 		ID             int64
 		Task           int64
+		RunTask        int64 `json:"run_task"`
 		Identity       string
 		Config, Health fields
 		Resolved       any
@@ -98,6 +99,7 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer q.Close()
+	token := fixtureApprover(t, q)
 	for _, s := range cases {
 		if s.Task > 0 {
 			replayReleasedStackTask(t, q, s.Task, s.ID)
@@ -124,6 +126,12 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 		})
 		if e != nil {
 			t.Fatal(s.ID, e)
+		}
+		for range 2 {
+			receipt, err := q.RunExecutor(ctx, token, s.ID)
+			if err != nil || receipt.ID != s.RunTask || receipt.State != "queued" {
+				t.Fatal("manual run differs from released enqueue", s.ID, receipt, err)
+			}
 		}
 	}
 	stack := cases[3].ID

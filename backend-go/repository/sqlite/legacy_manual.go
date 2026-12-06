@@ -4,16 +4,16 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/taskmgmt"
 	"strings"
 )
 
 // ErrImageSourceRequired distinguishes Git-only trackers from a temporarily unconfirmed image.
-var ErrImageSourceRequired = errors.New("bind an enabled container image source before running this executor")
+var ErrImageSourceRequired = taskmgmt.ErrImageSourceRequired
 
 // ErrChooseImageSource means the operator must bind an explicit source before retrying.
-var ErrChooseImageSource = errors.New("multiple images match the selected tag; choose an explicit tracker source")
-var errNoManualTarget = errors.New("no current confirmed image for the manual deployment")
+var ErrChooseImageSource = taskmgmt.ErrChooseImageSource
+var errNoManualTarget = taskmgmt.ErrNoManualTarget
 
 func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields, resourceKey string) error {
 	id, ok := p["executor_id"].(json.Number)
@@ -24,14 +24,11 @@ func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields, resourceKey s
 	if err != nil || executor <= 0 {
 		return errNoManualTarget
 	}
-	var name, mode string
-	var source sql.NullInt64
-	var channel sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT tracker_name,json_extract(target_ref,'$.mode'),tracker_source_id,channel_name FROM executors WHERE id=? AND enabled`, executor).Scan(&name, &mode, &source, &channel)
-	if err != nil {
+	var ssh bool
+	if err = tx.QueryRowContext(ctx, `SELECT json_extract(target_ref,'$.mode')='ssh_compose' FROM executors WHERE id=?`, executor).Scan(&ssh); err != nil {
 		return err
 	}
-	if mode == "ssh_compose" {
+	if ssh {
 		s, e := readExecutorSnapshot(ctx, tx, executor, true, true)
 		if e != nil {
 			return e
@@ -40,39 +37,49 @@ func verifyLegacyManual(ctx context.Context, tx *sql.Tx, p fields, resourceKey s
 			return errPayloadChanged
 		}
 	}
-	var targets []fields
-	if mode == "container" && !source.Valid && !channel.Valid {
-		target, err := unboundManualImage(ctx, tx, name)
-		if err != nil {
-			return err
-		}
-		targets = []fields{target}
-	} else {
-		bindings, err := executorBindings(ctx, tx, executor)
-		if err != nil {
-			return err
-		}
-		// Matching source coordinates alone cannot authorize a different service using the same image.
-		if policy := servicePolicy(bindings); len(policy) > 0 && !sameBindingJSON(p["policy_bindings"], policy) {
-			return errNoManualTarget
-		}
-		ready := false
-		for _, b := range bindings {
-			if b.target == nil {
-				targets = append(targets, fields{"tracker_name": b.tracker, "source_id": b.source, "channel": b.channel, "target": nil, "chart_version": nil, "chart_digest": nil})
-				continue
-			}
-			ready = true
-			targets = append(targets, queueBindingTarget(b.target))
-		}
-		if !ready {
-			return errNoManualTarget
-		}
+	targets, policy, err := manualDeploymentTargets(ctx, tx, executor)
+	if err != nil {
+		return err
 	}
-	if !sameBindingJSON(p["targets"], targets) {
+	// Matching source coordinates alone cannot authorize a different service using the same image.
+	if !sameBindingJSON(p["targets"], targets) || len(policy) > 0 && !sameBindingJSON(p["policy_bindings"], policy) {
 		return errNoManualTarget
 	}
 	return nil
+}
+
+func manualDeploymentTargets(ctx context.Context, tx *sql.Tx, executor int64) ([]fields, []fields, error) {
+	var name, mode string
+	var source sql.NullInt64
+	var channel sql.NullString
+	if err := tx.QueryRowContext(ctx, `SELECT tracker_name,json_extract(target_ref,'$.mode'),tracker_source_id,channel_name FROM executors WHERE id=? AND enabled`, executor).Scan(&name, &mode, &source, &channel); err != nil {
+		return nil, nil, err
+	}
+	if mode == "container" && !source.Valid && !channel.Valid {
+		target, err := unboundManualImage(ctx, tx, name)
+		if err != nil {
+			return nil, nil, err
+		}
+		return []fields{target}, []fields{}, nil
+	}
+	bindings, err := executorBindings(ctx, tx, executor)
+	if err != nil {
+		return nil, nil, err
+	}
+	targets := []fields{}
+	ready := false
+	for _, b := range bindings {
+		if b.target == nil {
+			targets = append(targets, fields{"tracker_name": b.tracker, "source_id": b.source, "channel": b.channel, "target": nil, "chart_version": nil, "chart_digest": nil})
+			continue
+		}
+		ready = true
+		targets = append(targets, queueBindingTarget(b.target))
+	}
+	if !ready {
+		return nil, nil, errNoManualTarget
+	}
+	return targets, servicePolicy(bindings), nil
 }
 
 func unboundManualImage(ctx context.Context, tx *sql.Tx, name string) (fields, error) {

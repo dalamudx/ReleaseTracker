@@ -161,6 +161,8 @@ async def main():
             )
             receipt = await d.enqueue(eid, manual=True)
             cases[-1]["task"] = receipt["task_id"]
+        for case in cases:
+            case["run_task"] = (await d.enqueue(case["id"], manual=True))["task_id"]
         # The release queue consumes a persisted verified reservation; SSH I/O is separately tested with the pinned loopback pair.
         import asyncssh
         from releasetracker.services.ssh_compose_ownership import _key

@@ -76,6 +76,14 @@ func TestReleasedManualImageRequests(t *testing.T) {
 			if id, err := q.Enqueue(t.Context(), req, time.Now()); wantConflict && !errors.Is(err, ErrChooseImageSource) || !wantConflict && (err != nil || id != old) {
 				t.Fatalf("released replay: id=%d err=%v", id, err)
 			}
+			var executor int64
+			if e := q.db.QueryRow(`SELECT json_extract(payload,'$.executor_id') FROM tasks WHERE id=?`, old).Scan(&executor); e != nil {
+				t.Fatal(e)
+			}
+			receipt, runErr := q.RunExecutor(t.Context(), fixtureApprover(t, q), executor)
+			if wantConflict && !errors.Is(runErr, ErrChooseImageSource) || !wantConflict && (runErr != nil || receipt.ID != old) {
+				t.Fatal("manual API target differs from released request", receipt, runErr)
+			}
 			execQueue(t, q, `DELETE FROM task_triggers WHERE task_id IN (SELECT id FROM tasks WHERE dedupe_key=?)`, req.DedupeKey)
 			execQueue(t, q, `DELETE FROM tasks WHERE dedupe_key=?`, req.DedupeKey)
 			id, err := q.Enqueue(t.Context(), req, time.Now())

@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,44 +101,6 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 				t.Fatal("owner", e)
 			}
 			execQueue(t, q, `INSERT INTO ssh_compose_ownership(executor_id,runtime_key,project,working_dir) VALUES(1,?,?,?)`, owner.RuntimeKey, owner.Project, owner.Directory)
-			var payload []byte
-			var scope string
-			if e = q.transaction(ctx, func(tx *sql.Tx) error {
-				s, e := readExecutorSnapshot(ctx, tx, 1, true, true)
-				if e != nil {
-					return e
-				}
-				bindings, e := executorBindings(ctx, tx, 1)
-				if e != nil {
-					return e
-				}
-				if len(bindings) != 1 || bindings[0].target == nil {
-					return errNoManualTarget
-				}
-				scope = s.ResourceKey
-				payload, e = json.Marshal(fields{"executor_id": 1, "manual": true, "auto_update_policy": s.Executor["auto_update_policy"], "config_identity": s.Identity, "selection_revision": selectionRulesVersion, "targets": []fields{queueBindingTarget(bindings[0].target)}, "policy_bindings": servicePolicy(bindings), "health_check": s.Health})
-				return e
-			}); e != nil {
-				t.Fatal(e)
-			}
-			cid, e := q.Enqueue(ctx, EnqueueRequest{Kind: "deploy", ResourceKey: scope, DedupeKey: "native-ssh", TriggerMode: "manual", Payload: payload}, time.Now())
-			if e != nil {
-				t.Fatal("enqueue", e)
-			}
-			ev, e := q.ReviewSSHDeploymentTask(ctx, 1, cid, sshruntime.ReadOwnedAdmission)
-			if e != nil {
-				t.Fatal("review", e)
-			}
-			raw := string(payload)
-			p, e := materialJSON(&raw)
-			if e != nil {
-				t.Fatal(e)
-			}
-			initial := take(t, q, "deploy", 1, cid)
-			plan, e := q.StageDeployment(ctx, *initial, ev)
-			if e != nil || plan == nil || plan.State != "pending" || ev.ConfigurationDiff == nil {
-				t.Fatal("stage native review", plan, e)
-			}
 			token := fixtureApprover(t, q)
 			reads := 0
 			read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
@@ -147,6 +108,7 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 				return q.ReviewSSHDeploymentTask(ctx, executor, task, sshruntime.ReadOwnedAdmission)
 			}
 			routes := gin.New()
+			controller.RegisterExecutorRuns(routes, q)
 			controller.RegisterDeploymentPlans(routes, q, read)
 			controller.RegisterDeploymentApproval(routes, q, read)
 			request := func(method, path, body string, want int) *httptest.ResponseRecorder {
@@ -160,6 +122,34 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 					t.Fatalf("native administrator request: %d %s", res.Code, res.Body.String())
 				}
 				return res
+			}
+			queued := request("POST", "/api/executors/1/run", "", 202)
+			var receipt struct {
+				ID int64 `json:"task_id"`
+			}
+			if e = json.Unmarshal(queued.Body.Bytes(), &receipt); e != nil || receipt.ID == 0 {
+				t.Fatal("manual receipt", e)
+			}
+			if repeated := request("POST", "/api/executors/1/run", "", 202); repeated.Body.String() != queued.Body.String() {
+				t.Fatal("manual run not reused")
+			}
+			cid := receipt.ID
+			var raw, scope string
+			if e = q.db.QueryRow(`SELECT payload,resource_key FROM tasks WHERE id=?`, cid).Scan(&raw, &scope); e != nil {
+				t.Fatal(e)
+			}
+			p, e := materialJSON(&raw)
+			if e != nil {
+				t.Fatal(e)
+			}
+			ev, e := q.ReviewSSHDeploymentTask(ctx, 1, cid, sshruntime.ReadOwnedAdmission)
+			if e != nil {
+				t.Fatal("review", e)
+			}
+			initial := take(t, q, "deploy", 1, cid)
+			plan, e := q.StageDeployment(ctx, *initial, ev)
+			if e != nil || plan == nil || plan.State != "pending" || ev.ConfigurationDiff == nil {
+				t.Fatal("stage native review", plan, e)
 			}
 			res := request("GET", fmt.Sprintf("/api/tasks/%d/deployment-plan?refresh=true", cid), "", 200)
 			var refreshed deployplan.Plan

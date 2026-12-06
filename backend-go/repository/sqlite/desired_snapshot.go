@@ -335,9 +335,13 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		return s, errSnapshotUnsupported
 	}
 	conn["secrets"] = secrets
-	bindings, err := executorBindings(ctx, tx, id)
-	if err != nil {
-		return s, err
+	var bindings []executorBinding
+	// Legacy unbound manual requests retain an empty source identity; target admission is checked separately.
+	if !(rollback && ref["mode"] == "container" && e["tracker_source_id"] == nil && e["channel_name"] == nil) {
+		bindings, err = executorBindings(ctx, tx, id)
+		if err != nil {
+			return s, err
+		}
 	}
 	policy := []any{}
 	sources := []any{}
