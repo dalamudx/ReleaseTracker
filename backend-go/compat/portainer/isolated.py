@@ -328,6 +328,69 @@ async def service_identity(adapter, ref, service):
     return identity
 
 
+async def no_repull_scope(owned, api, adapter, ref, compose, pinned):
+    """Measure two non-forced Stack PUTs on a disposable endpoint."""
+    async def docker(*args):
+        return (await fixture.podman("exec", owned.engine_name, "docker", *args)).stdout.strip()
+
+    old = fixture.OLD_IMAGE
+    old_pin = await docker("image", "inspect", "--format", "{{index .RepoDigests 0}}", old)
+    assert "@sha256:" in old_pin and old_pin != pinned
+    original = await service_identity(adapter, ref, "worker")
+    api_before = await service_identity(adapter, ref, "api")
+    assert original[1] == api_before[1]
+    # Positive API control: both services declare the same tag; recreate only the bound container.
+    saved = "rt-owned-no-repull:before"
+    await docker("tag", old, saved)
+    for image, expect_old in [(fixture.NEW_IMAGE, False), (saved, True)]:
+        await docker("tag", image, old)
+        res = await api.post(f"/api/docker/{ref['endpoint_id']}/containers/{api_before[0]}/recreate",
+                             json={"PullImage": False})
+        res.raise_for_status()
+        expected_id = res.json()["Id"]
+        await fixture.wait_native_stack(adapter, ref, {"api": old, "worker": old})
+        selected = await service_identity(adapter, ref, "api")
+        assert selected[0] == expected_id and selected[0] != api_before[0]
+        assert selected[1] != api_before[1] and (selected[1] == original[1]) == expect_old
+        assert await service_identity(adapter, ref, "worker") == original
+        assert await adapter.fetch_stack_file(endpoint_id=ref["endpoint_id"], stack_id=ref["stack_id"]) == compose
+        api_before = selected
+    print("Container recreate API: shared tag forward and back, only selected changed; Stack file unchanged", flush=True)
+    for moved, previous, target in [(False, old, pinned), (True, pinned, old_pin)]:
+        if moved:
+            await docker("tag", fixture.NEW_IMAGE, old)
+        before = await service_identity(adapter, ref, "worker")
+        assert before[1] == original[1]
+        stanza = f"  api:\n    image: {previous}\n"
+        assert compose.count(stanza) == 1
+        compose = compose.replace(stanza, f"  api:\n    image: {target}\n")
+        res = await api.put(
+            f"/api/stacks/{ref['stack_id']}", params={"endpointId": ref["endpoint_id"]},
+            json={"stackFileContent": compose, "env": [], "prune": False, "repullImageAndRedeploy": False},
+        )
+        res.raise_for_status()
+        async with asyncio.timeout(60):
+            while True:
+                status = await api.get(f"/api/stacks/{ref['stack_id']}")
+                status.raise_for_status()
+                if status.json()["Status"] == 1:  # Portainer StackStatusActive
+                    break
+                await asyncio.sleep(0.5)
+        await fixture.wait_native_stack(adapter, ref, {"api": target, "worker": old})
+        assert await adapter.fetch_stack_file(endpoint_id=ref["endpoint_id"], stack_id=ref["stack_id"]) == compose
+        selected = await service_identity(adapter, ref, "api")
+        held = await service_identity(adapter, ref, "worker")
+        assert selected[0] != api_before[0] and selected[1] != api_before[1]
+        assert (selected[1] == original[1]) == moved
+        print(f"no-repull moved_alias={moved}: selected_image_changed=True; peer unchanged "
+              f"id={held[0] == before[0]} image={held[1] == before[1]} start={held[2] == before[2]}", flush=True)
+        if moved:
+            assert held[1] == api_before[1] and all(a != b for a, b in zip(held, before, strict=True))
+        else:
+            assert held == before
+        api_before = selected
+
+
 async def check_queued_review(work, adapter):
     keys = SystemKeyManager(work / "system-secrets.json")
     await keys.initialize()
@@ -347,8 +410,8 @@ async def check_queued_review(work, adapter):
         await store.close()
 
 async def run(work):
-    # Same immutable DinD image as the released acceptance fixture, using its original registry.
-    docker = "docker.io/library/docker@" + fixture.DIND_IMAGE.split("@")[1]
+    # Use the same manifest digest through the mirror already used by the nested engine.
+    docker = "docker.m.daocloud.io/library/docker@" + fixture.DIND_IMAGE.split("@")[1]
     # Keep a slow public registry pull outside the fixture's shorter daemon-start timeout.
     await fixture.podman("pull", docker, timeout=300)
     with patch.object(fixture, "DIND_IMAGE", docker):
@@ -392,7 +455,8 @@ async def run(work):
                 )
             ).stdout.strip()
             assert "@sha256:" in pinned
-            images = {"api": fixture.OLD_IMAGE, "worker": pinned}
+            no_repull = os.getenv("RT_STACK_NO_REPULL_PROBE") == "1"
+            images = {"api": fixture.OLD_IMAGE, "worker": fixture.OLD_IMAGE if no_repull else pinned}
             compose = "services:\n" + "".join(
                 f'  {name}:\n    image: {image}\n    command: ["sleep", "infinity"]\n    stop_grace_period: 1s\n'
                 for name, image in images.items()
@@ -423,6 +487,9 @@ async def run(work):
             }
             try:
                 await fixture.wait_native_stack(adapter, ref, images)
+                if no_repull:
+                    await no_repull_scope(owned, api, adapter, ref, compose, pinned)
+                    return
                 expected = await portainer_recovery.capture(adapter, ref, compose)
                 await portainer_recovery.preflight(adapter, ref, expected)
                 snapshot = await adapter.capture_snapshot(ref, "")
