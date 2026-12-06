@@ -2,6 +2,10 @@ package runtimeprobe
 
 // Controller counters indicate convergence, not image identity. The caller must still verify every owned Pod.
 func (d workloadDocument) rollout(gen int64) (int, string, string) {
+	return d.rolloutLimit(gen, 100)
+}
+
+func (d workloadDocument) rolloutLimit(gen int64, limit int) (int, string, string) {
 	n := 1
 	if d.Spec.Replicas != nil {
 		n = *d.Spec.Replicas
@@ -19,7 +23,7 @@ func (d workloadDocument) rollout(gen int64) (int, string, string) {
 			return n, "unsupported", "OnDelete or partitioned rollouts require manual verification"
 		}
 	}
-	if n > 100 {
+	if n > limit {
 		return n, "unknown", "Replica evidence unavailable"
 	}
 	if n <= 0 {

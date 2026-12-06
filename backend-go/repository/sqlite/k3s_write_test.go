@@ -120,7 +120,15 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("review", e)
 	}
 	finger := plan.Fingerprint()
-	ev := deployplan.Evidence{Runtime: "fixture:" + ns, Target: before.UID, Recovery: "workload_images", Configuration: fields{"workload_patch": finger, "current_services": fields{"web": src}}, DesiredHash: &finger}
+	admissionRef := fields{"mode": "kubernetes_workload", "namespace": ns, "name": "fixture", "kind": kind}
+	snapshot, e := k.WorkloadAdmissionSnapshot(ctx, ref)
+	if e != nil {
+		t.Fatal("capture admission snapshot", e)
+	}
+	ev, e := deployplan.KubeAdmissionEvidence(material, admissionRef, snapshot, map[string]string{"web": dst}, []fields{}, nil, []byte(q.jwtSecret))
+	if e != nil || ev.ConfigurationHash == nil || ev.DesiredHash == nil || *ev.ConfigurationHash == *ev.DesiredHash {
+		t.Fatal("live admission evidence", e)
+	}
 	review, e := deployplan.ReviewTask(cid, p, ev)
 	if e != nil {
 		t.Fatal(e)
@@ -211,6 +219,14 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		var outcome, reason string
 		q.db.QueryRow(`SELECT coalesce(outcome,''),coalesce(json_extract(result,'$.message'),'') FROM deployment_observations WHERE task_id=?`, cid).Scan(&outcome, &reason)
 		t.Fatalf("fixture not settled: %s %s", outcome, reason)
+	}
+	currentSnapshot, e := observer.WorkloadAdmissionSnapshot(ctx, ref)
+	if e != nil {
+		t.Fatal("capture converged tagged workload", e)
+	}
+	currentEvidence, e := deployplan.KubeAdmissionEvidence(material, admissionRef, currentSnapshot, map[string]string{"web": dst}, []fields{}, nil, []byte(q.jwtSecret))
+	if e != nil || currentEvidence.PreRolloutHash == nil || *currentEvidence.ConfigurationHash != *currentEvidence.DesiredHash {
+		t.Fatal("converged artifact-backed admission", e)
 	}
 	eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)
 	eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)

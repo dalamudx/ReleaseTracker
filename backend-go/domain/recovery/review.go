@@ -116,12 +116,10 @@ type Diff struct {
 }
 
 // Values outside the small public allowlist are masked; the MAC still covers original private values.
-func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (Diff, error) {
+// ConfigurationDiff is the shared redacted comparison for deployment and recovery previews.
+func ConfigurationDiff(current, desired Object) Diff {
 	d := Diff{Scope: "workload_spec", Lines: []Line{}}
-	if len(key) == 0 || id <= 0 || c.uid == "" || c.current == nil || c.desired == nil {
-		return d, ErrReview
-	}
-	if _, ok := c.desired["images"]; ok {
+	if _, ok := desired["images"]; ok {
 		d.Scope = "container_images"
 	}
 	var visit func(a any, hasA bool, b any, hasB bool, path string)
@@ -171,6 +169,10 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 				s, ok := v.(string)
 				safe = ok && !strings.ContainsAny(s, " \r\n\t") && !strings.Contains(s, "://") && (!strings.Contains(s, "@") || strings.Contains(s, "@sha256:"))
 			}
+			if (strings.HasPrefix(path, "/spec/template/spec/containers/") || strings.HasPrefix(path, "/spec/template/spec/initContainers/")) && strings.HasSuffix(path, "/imagePullPolicy") && strings.Count(path, "/") == 6 {
+				s, ok := v.(string)
+				safe = ok && slices.Contains([]string{"Always", "IfNotPresent", "Never"}, s)
+			}
 			value := "[REDACTED]"
 			if safe {
 				value = string(b)
@@ -184,7 +186,15 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 			emit("+", b)
 		}
 	}
-	visit(c.current, true, c.desired, true, "")
+	visit(current, true, desired, true, "")
+	return d
+}
+
+func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (Diff, error) {
+	if len(key) == 0 || id <= 0 || c.uid == "" || c.current == nil || c.desired == nil {
+		return Diff{Scope: "workload_spec", Lines: []Line{}}, ErrReview
+	}
+	d := ConfigurationDiff(c.current, c.desired)
 	if d.Truncated {
 		return d, nil
 	}

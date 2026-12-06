@@ -41,6 +41,10 @@ case ${1:-} in
     workload-rollout) entry=backend-go/compat/runtime/workload_rollout.py ;;
     workload-plan) entry=backend-go/compat/runtime/workload.py ;;
     workload-snapshot) entry=backend-go/compat/runtime/workload_snapshot.py ;;
+    kube-admission) entry=backend-go/compat/runtime/kube_admission.py ;;
+    kube-artifacts) entry=backend-go/compat/runtime/kube_artifacts.py ;;
+    kube-snapshot) entry=backend-go/compat/runtime/kube_snapshot.py ;;
+    kube-version-evidence) entry=backend-go/compat/runtime/kube_version_evidence.py ;;
     manual-windows) entry=backend-go/compat/management/manual_windows.py ;;
     recovery-snapshot) entry=backend-go/compat/runtime/recovery_snapshot.py ;;
     recovery-workload) entry=backend-go/compat/runtime/recovery_workload.py ;;
@@ -60,7 +64,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -308,6 +312,18 @@ elif [[ $1 == preflight ]]; then
         fingerprint "$dir" > "$work/after"; cmp "$work/before" "$work/after"
         printf '%s: %s; files unchanged\n' "$name" "${reason:-ready}"
     done
+elif [[ $1 == kube-admission ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/kube-admission.json"
+    (cd backend-go && RT_KUBE_ADMISSION="$work/kube-admission.json" go test -mod=readonly ./domain/deployplan -run '^TestReleasedKubeAdmission$' -count=1 -v)
+elif [[ $1 == kube-version-evidence ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/kube-version-evidence.json"
+    (cd backend-go && RT_KUBE_VERSION_EVIDENCE="$work/kube-version-evidence.json" go test -mod=readonly ./domain/deployplan -run '^TestReleasedKubeVersionEvidence$' -count=1 -v)
+elif [[ $1 == kube-snapshot ]]; then
+    (cd backend-go && RT_KUBE_SNAPSHOT_EXPORT="$work/fixtures.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestWorkloadAdmissionSnapshot$' -count=1)
+    "${run[@]}" --rm -v "$work/fixtures.json:/fixtures.json:ro" "$image" python /oracle.py
+elif [[ $1 == kube-artifacts ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/kube-artifacts.json"
+    (cd backend-go && RT_KUBE_ARTIFACTS="$work/kube-artifacts.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedKubeArtifacts$' -count=1 -v)
 else
     "${run[@]}" --rm "$image" python /oracle.py
 fi
