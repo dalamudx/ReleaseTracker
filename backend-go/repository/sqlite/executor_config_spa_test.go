@@ -74,6 +74,14 @@ func TestSnapshotManagementSPA(t *testing.T) {
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshots WHERE locked`)
 	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
 }
+func TestDockerLiveReviewSPA(t *testing.T) {
+	q, root, _ := mutationFixture(t, "RT_DOCKER_REVIEW_DB")
+	router, _ := managementSPARouter(q)
+	controller.RegisterSnapshotReads(router, q)
+	controller.RegisterKubeRollback(router, q, runtimeprobe.ReadKubeRecovery)
+	runManagementSPA(t, root, router, "docker-review")
+	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+}
 func managementSPARouter(q *Queue) (*gin.Engine, identity.Access) {
 	p := &Preview{db: q.db}
 	access := identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}

@@ -57,7 +57,7 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
       return;
     }
     await page.goto(origin + '/executors');
-    if (scenario === 'snapshots') {
+    if (scenario === 'snapshots' || scenario === 'docker-review') {
       const row = page.locator('tr').filter({has: page.getByText('fixture-1', {exact: true})}).first();
       await row.getByRole('button', {name: 'View execution history', exact: true}).click();
       const prefix = '/api/executors/1/snapshots';
@@ -66,6 +66,32 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         page.getByRole('tab', {name: 'Snapshots', exact: true}).click(),
       ]);
       const {items} = await list.json();
+      if (scenario === 'docker-review') {
+        const expected = JSON.parse(fs.readFileSync(path.join(root, 'docker-review.json'), 'utf8'));
+        const pos = items.findIndex(s => s.id === expected.id);
+        assert.notEqual(pos, -1);
+        const [response] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback/preview'),
+          page.getByTestId('executor-snapshot-item').nth(pos).getByTestId('executor-snapshot-rollback').click(),
+        ]);
+        const preview = await response.json();
+        assert.equal(preview.snapshot_valid, true, preview.validation_error);
+        // Go masks hostnames as well as other non-image configuration. The MAC covers the originals.
+        assert.equal(preview.configuration_diff.review_fingerprint, expected.diff.review_fingerprint);
+        const hostnames = expected.diff.lines.filter(l => l.path === '/create_config/hostname');
+        assert.equal(hostnames.length, 2);
+        for (const line of hostnames) {
+          assert.match(line.value, /^"[a-f0-9]{12}"$/);
+          Object.assign(line, {redacted: true, value: '***REDACTED***'});
+        }
+        assert.deepEqual(preview.configuration_diff, expected.diff);
+        const dialog = page.getByRole('alertdialog');
+        await dialog.getByTestId('recovery-configuration-diff').waitFor();
+        assert.ok(!(await dialog.innerText()).includes('private-'));
+        await dialog.getByRole('textbox').fill('fixture-1');
+        assert.ok(await dialog.getByTestId('executor-rollback-confirm').isEnabled());
+        return;
+      }
       const item = page.getByTestId('executor-snapshot-item').first();
       const id = items[0].id;
       for (const action of ['lock', 'unlock']) {

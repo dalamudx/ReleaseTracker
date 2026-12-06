@@ -85,6 +85,14 @@ async def main():
         for data in [podman, dict(podman, podman_target_lineage=None), dict(podman, pod_id='fixture-pod')]:
             await store.create_executor_snapshot(ExecutorSnapshot(executor_id=4, snapshot_data=data))
             podman_ids.append((await (await db.execute('SELECT max(id) FROM executor_snapshots')).fetchone())[0])
+        if Path('/docker_review_oracle.py').is_file():
+            import sys
+            sys.path.insert(0, '/')
+            from docker_review_oracle import save_review
+            await save_review(store, db, root)
+            await db.execute('VACUUM INTO ?', (str(root / 'releases.db'),))
+            shutil.copyfile(system_secrets_path(), root / 'system-secrets.json')
+            return
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         # Simulate corruption after successful startup; the initial paired database remains valid.

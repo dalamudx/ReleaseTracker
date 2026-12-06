@@ -1,0 +1,46 @@
+"""Build the released review from two actual isolated DinD container inspections."""
+import json
+from unittest.mock import patch
+from urllib.parse import urlsplit
+
+import docker
+import requests
+from releasetracker.executors.docker import DockerRuntimeAdapter
+from releasetracker.models import ExecutorSnapshot
+from releasetracker.services.recovery_diff import build_review, capture_current
+
+
+async def save_review(store, db, root):
+    await db.execute("UPDATE runtime_connections SET config=? WHERE id=1", (json.dumps({'socket': (root / 'socket').read_text()}),))
+    await db.commit()
+    executor = await store.get_executor_config(1)
+    conn = await store.get_runtime_connection(1)
+    daemon = (root / 'daemon').read_text().strip()
+    def send(session, request, **kwargs):
+        route = urlsplit(request.url).path
+        assert request.method == 'GET'
+        if route.endswith('/info'):
+            data = {'ID': daemon}
+        else:
+            assert route.endswith('/containers/fixture/json'), route
+            data = inspect
+        resp = requests.Response()
+        resp.request, resp.url, resp.status_code = request, request.url, 200
+        resp.headers['Content-Type'] = 'application/json'
+        resp._content = json.dumps(data).encode()
+        return resp
+    with patch.object(requests.Session, 'send', send):
+        client = docker.DockerClient(base_url='http://fixture.invalid:2375', version='1.41')
+        adapter = DockerRuntimeAdapter(conn, client=client)
+        try:
+            inspect = json.loads((root / 'old.json').read_text())[0]
+            saved = await capture_current(adapter, executor.target_ref)
+            sid = await store.create_executor_snapshot(ExecutorSnapshot(executor_id=1, snapshot_data=saved, trigger='pre_update', image_at_capture=saved['image']))
+            snapshot = await store.get_executor_snapshot_by_id(1, sid)
+            inspect = json.loads((root / 'new.json').read_text())[0]
+            diff = await build_review(store, executor, adapter, snapshot)
+            assert diff['review_fingerprint'] and diff['lines'] and 'private-' not in json.dumps(diff)
+            (root / 'docker-review.json').write_text(json.dumps({'id': sid, 'diff': diff}))
+        finally:
+            await adapter.close()
+            client.close()

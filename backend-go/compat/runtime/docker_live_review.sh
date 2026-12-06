@@ -1,0 +1,22 @@
+# Sourced by run-oracle.sh; the released process receives inspect JSON, never a daemon socket.
+[[ ${RT_RUN_DOCKER_ACCEPTANCE:-0} == 1 ]] || { echo 'Set RT_RUN_DOCKER_ACCEPTANCE=1 for dedicated DinD' >&2; exit 2; }
+dind=docker.io/library/docker@sha256:686d2c5464787b0ca42420e0aa03a94fc9781ff9bf8b5ff947614b9fa4c3c3e0
+mkdir -m 700 "$work/socket" "$work/data" "$work/replay"
+engine=$(podman run --pull=never -d --privileged --network=none -v "$work/socket:/owned:Z" -e DOCKER_TLS_CERTDIR= "$dind" dockerd --host=unix:///owned/docker.sock --bridge=none --iptables=false)
+[[ $engine =~ ^[0-9a-f]{64}$ ]]
+trap 'rc=$?; podman rm -f -v "$engine" >/dev/null && ! podman container exists "$engine" && cleanup || exit 1; exit "$rc"' EXIT
+docker_owned() { podman exec "$engine" docker --host=unix:///owned/docker.sock "$@"; }
+for _ in {1..60}; do docker_owned info >/dev/null 2>&1 && break; sleep 1; done
+docker_owned info --format '{{.ID}}' > "$work/replay/daemon"
+# Two local images from the DinD appliance, without registry requests or host files.
+for version in old new; do
+    podman exec "$engine" sh -ec 'cd /; tar cf - bin/busybox lib/ld-musl-* | docker --host=unix:///owned/docker.sock import --change "LABEL version=$1" - "fixture:$1"' sh "$version" >/dev/null
+    docker_owned run -d --network=none --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
+    docker_owned inspect fixture > "$work/replay/$version.json"
+    if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
+done
+printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
+"${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
+"${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+(cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
+[[ $(docker_owned inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(jq -r '.[0].Id' "$work/replay/new.json") true" ]]
