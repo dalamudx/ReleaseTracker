@@ -81,15 +81,7 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 				if e != nil || !reflect.DeepEqual(m, before.Material) {
 					return errPayloadChanged
 				}
-				r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,'$.stack_submission.candidate_id',?) WHERE `+owned+` AND json_type(result,'$.mutation_started')='true' AND json_extract(result,'$.run_id')=? AND json_type(payload,'$.stack_submission.candidate_id') IS NULL AND json_extract(result,'$.stack_replica_intent.previous_container_id')<>?`, cid, c.ID, c.Owner, epoch(q.now()), run, cid)
-				if e != nil {
-					return e
-				}
-				n, e := r.RowsAffected()
-				if e != nil || n != 1 {
-					return errLeaseLost
-				}
-				return nil
+				return q.recordStackCandidate(ctx, tx, c, run, 1, cid)
 			})
 			recorded = e == nil
 			return e
@@ -103,6 +95,35 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 		err = errWriteBlocked
 	}
 	return
+}
+
+// recordStackCandidate stores the create acknowledgement before the original member can be stopped.
+func (q *Queue) recordStackCandidate(ctx context.Context, tx *sql.Tx, c Claim, run int64, slot int, cid string) error {
+	if slot < 1 || !configDigest.MatchString(cid) {
+		return errWriteBlocked
+	}
+	r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=CASE WHEN json_type(result,'$.stack_replica_intent.members') IS NULL
+  THEN json_set(payload,'$.stack_submission.candidate_id',:cid)
+  ELSE json_set(payload,'$.stack_submission.candidate_ids',json_insert(coalesce(json_extract(payload,'$.stack_submission.candidate_ids'),'[]'),'$[#]',:cid)) END
+WHERE `+owned+` AND kind='deploy' AND json_type(result,'$.mutation_started')='true' AND json_extract(result,'$.run_id')=:run
+AND json_type(payload,'$.stack_submission')='object' AND (
+  (json_type(result,'$.stack_replica_intent.members') IS NULL AND :slot=1 AND json_extract(result,'$.stack_replica_intent.previous_container_id')<>:cid AND json_type(payload,'$.stack_submission.candidate_id') IS NULL)
+  OR (json_type(result,'$.stack_replica_intent.members')='array'
+    AND json_extract(result,'$.stack_replica_intent.members['||(:slot-1)||'].replica')=CAST(:slot AS TEXT)
+    AND coalesce(json_array_length(payload,'$.stack_submission.candidate_ids'),0)=:slot-1
+    AND NOT EXISTS(SELECT 1 FROM json_each(result,'$.stack_replica_intent.members') WHERE json_extract(value,'$.previous_container_id')=:cid)
+    AND NOT EXISTS(SELECT 1 FROM json_each(payload,'$.stack_submission.candidate_ids') WHERE value=:cid)))`, sql.Named("cid", cid), c.ID, c.Owner, epoch(q.now()), sql.Named("run", run), sql.Named("slot", slot))
+	if e != nil {
+		return e
+	}
+	n, e := r.RowsAffected()
+	if e != nil {
+		return e
+	}
+	if n != 1 {
+		return errLeaseLost
+	}
+	return nil
 }
 func stackOwner(ctx context.Context, tx *sql.Tx, task int64) (map[string]string, error) {
 	var installation, target string

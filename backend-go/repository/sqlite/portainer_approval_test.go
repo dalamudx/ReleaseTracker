@@ -169,6 +169,33 @@ func TestStackTaskWriteScope(t *testing.T) {
 		})
 	}
 }
+func TestStackCandidateReceiptsAreOrdered(t *testing.T) {
+	q, _, id := boundStackTask(t, "http://127.0.0.1:1234", "fixture", 1, 2)
+	ctx := t.Context()
+	cl := take(t, q, "deploy", 1, id)
+	old1, old2 := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	cid1, cid2 := strings.Repeat("c", 64), strings.Repeat("d", 64)
+	execQueue(t, q, `UPDATE tasks SET result=json_object('mutation_started',json('true'),'run_id',1,'stack_replica_intent',json_object('members',json_array(json_object('replica','1','previous_container_id',?),json_object('replica','2','previous_container_id',?)))),payload=json_set(payload,'$.stack_submission',json('{}')) WHERE id=?`, old1, old2, id)
+	record := func(slot int, cid string, want bool) {
+		t.Helper()
+		e := q.transaction(ctx, func(tx *sql.Tx) error { return q.recordStackCandidate(ctx, tx, *cl, 1, slot, cid) })
+		if (e == nil) != want {
+			t.Fatalf("slot %d saved=%t, want %t: %v", slot, e == nil, want, e)
+		}
+	}
+	record(2, cid2, false)
+	record(1, old2, false)
+	record(1, cid1, true)
+	record(1, cid1, false)
+	record(2, cid1, false)
+	execQueue(t, q, `CREATE TRIGGER abort_receipt BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT,'fixture'); END`)
+	record(2, cid2, false)
+	eqQuery(t, q, "1:"+cid1, `SELECT json_array_length(payload,'$.stack_submission.candidate_ids')||':'||json_extract(payload,'$.stack_submission.candidate_ids[0]') FROM tasks WHERE id=?`, id)
+	execQueue(t, q, `DROP TRIGGER abort_receipt`)
+	record(2, cid2, true)
+	record(3, strings.Repeat("e", 64), false)
+	eqQuery(t, q, cid1+":"+cid2, `SELECT json_extract(payload,'$.stack_submission.candidate_ids[0]')||':'||json_extract(payload,'$.stack_submission.candidate_ids[1]') FROM tasks WHERE id=?`, id)
+}
 func TestOwnedPortainerQueueApproval(t *testing.T) { ownedStackTask(t, false) }
 func TestOwnedPortainerQueueSubmit(t *testing.T)   { ownedStackTask(t, true) }
 func ownedStackTask(t *testing.T, full bool) {
