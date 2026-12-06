@@ -51,7 +51,11 @@ func TestPartialStackPullGuard(t *testing.T) {
 			t.Fatal(e)
 		}
 		s.client = &Portainer{}
-		if e = s.Restore(t.Context(), s, StackEvidence{}, StackEvidence{}, func(context.Context) error { t.Fatal("restore reached write boundary"); return nil }); e != ErrUnselectedStackPull {
+		wire, err := s.snapshotBytes(StackEvidence{1, "fixture", map[string]StackServiceEvidence{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e = s.RestoreSnapshot(t.Context(), wire, []string{"selected"}, StackEvidence{}, func(context.Context) error { t.Fatal("restore reached write boundary"); return nil }); e != ErrUnselectedStackPull {
 			t.Fatal("partial restore", e)
 		}
 		if e = s.SubmitImages(t.Context(), StackEvidence{}, func(context.Context) error { t.Fatal("reached write boundary"); return nil }); e != ErrUnselectedStackPull {

@@ -101,7 +101,14 @@ func TestOwnedPortainerNative(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = plan.Restore(ctx, current, want, got, gate); e != nil {
+	restored, e := os.ReadFile(filepath.Join(dir, "go-stack-snapshot.json"))
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = current.RestoreSnapshot(ctx, restored, []string{"api"}, want, denied); e != ErrUnselectedStackPull {
+		t.Fatal("partial restore", e)
+	}
+	if e = current.RestoreSnapshot(ctx, restored, []string{"api", "worker"}, want, gate); e != nil {
 		t.Fatal("stack rollback", e)
 	}
 	if e = plan.WaitRestored(ctx, got); e != nil || count != 2 {

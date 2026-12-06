@@ -42,20 +42,21 @@ func (s StackReview) SubmitImages(ctx context.Context, before StackEvidence, che
 	return s.put(ctx, s.original, s.patched, s.env, s.env, before, true, checkpoint)
 }
 
-// Restore checks saved aliases against native image IDs before restoring the original bytes without pulling.
-func (s StackReview) Restore(ctx context.Context, current StackReview, before, original StackEvidence, checkpoint func(context.Context) error) error {
-	if s.client == nil || s.client != current.client || s.ref != current.ref || original.Engine != before.Engine || checkpoint == nil {
+// RestoreSnapshot uses the selected snapshot bytes, not an update plan retained in memory.
+func (current StackReview) RestoreSnapshot(ctx context.Context, wire json.RawMessage, bound []string, before StackEvidence, checkpoint func(context.Context) error) error {
+	if current.client == nil || checkpoint == nil {
 		return ErrStack
 	}
-	if e := s.requireWholeStack(); e != nil {
-		return e
+	saved, evidence, err := current.savedStack(wire, bound)
+	if err != nil {
+		return err
 	}
-	if current.original != s.patched || !reflect.DeepEqual(current.env, s.env) {
+	if before.Engine != evidence.Engine {
 		return ErrWorkloadChanged
 	}
-	return s.put(ctx, current.original, s.original, current.env, s.env, before, false, func(ctx context.Context) error {
-		if e := s.VerifyLocalImages(ctx, original); e != nil {
-			return e
+	return current.put(ctx, current.original, saved.original, current.env, saved.env, before, false, func(ctx context.Context) error {
+		if err := saved.VerifyLocalImages(ctx, evidence); err != nil {
+			return err
 		}
 		return checkpoint(ctx)
 	})

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"io"
 	"net/url"
 	"regexp"
 	"strings"
@@ -26,7 +27,8 @@ type StackEvidence struct {
 
 func stackServiceSpec(raw string) (map[string]StackServiceEvidence, error) {
 	var d map[string]any
-	if yaml.Unmarshal([]byte(raw), &d) != nil || d["include"] != nil {
+	decoder := yaml.NewDecoder(strings.NewReader(raw))
+	if decoder.Decode(&d) != nil || decoder.Decode(new(any)) != io.EOF || d["include"] != nil {
 		return nil, ErrStack
 	}
 	services := obj(d["services"])
