@@ -61,7 +61,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
 	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: kind}
 	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": kind, "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx"}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(refJSON))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',10,'stable','2026-01-01','2026-01-01')`)
 	wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
@@ -120,33 +120,26 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("review", e)
 	}
 	finger := plan.Fingerprint()
-	admissionRef := fields{"mode": "kubernetes_workload", "namespace": ns, "name": "fixture", "kind": kind}
-	snapshot, e := k.WorkloadAdmissionSnapshot(ctx, ref)
-	if e != nil {
-		t.Fatal("capture admission snapshot", e)
-	}
-	ev, e := deployplan.KubeAdmissionEvidence(material, admissionRef, snapshot, map[string]string{"web": dst}, []fields{}, nil, []byte(q.jwtSecret))
+	readAdmission := rt.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil))
+	ev, e := q.ReviewKubeDeploymentTask(ctx, 1, cid, readAdmission)
 	if e != nil || ev.ConfigurationHash == nil || ev.DesiredHash == nil || *ev.ConfigurationHash == *ev.DesiredHash {
 		t.Fatal("live admission evidence", e)
 	}
-	review, e := deployplan.ReviewTask(cid, p, ev)
-	if e != nil {
-		t.Fatal(e)
+	admissionRef := ev.Configuration["target"].(fields)
+	review, e := q.StageDeployment(ctx, *cl, ev)
+	if e != nil || review == nil || review.State != "pending" || review.Summary["configuration_diff"] == nil {
+		t.Fatal("stage live admission", review, e)
 	}
-	execQueue(t, q, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(?,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, cid, review.Fingerprint, review.IdentityKey, review.EvidenceHash, epoch(time.Now().Add(time.Hour)))
 	if _, e = q.VerifyDeploymentApproval(ctx, *cl, ev); e == nil {
 		t.Fatal("pending plan permitted")
 	}
 	token := fixtureApprover(t, q)
 	recoveryID, earlier := fixtureRecoveryPreview(t, q, token, before)
-	execQueue(t, q, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,approval_pending=1 WHERE id=?`, cid)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {
 		t.Fatal(e)
 	}
-	if e = q.ApproveReviewedDeployment(ctx, token, cid, planID, review.Fingerprint, ev); e != nil {
-		t.Fatal(e)
-	}
+	approveLiveKubeTask(t, q, token, cid, planID, review.Fingerprint)
 	cl = take(t, q, "deploy", 1, cid)
 	if n, e := q.StartAttempt(ctx, *cl); n != 1 || e != nil {
 		t.Fatal(n, e)
@@ -161,8 +154,11 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		if actual != finger {
 			return errPlanChanged
 		}
-		var e error
-		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, baseline)
+		fresh, e := q.ReviewKubeDeploymentTask(ctx, 1, cid, readAdmission)
+		if e != nil {
+			return e
+		}
+		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, fresh, baseline)
 		return e
 	})
 	if e != nil {

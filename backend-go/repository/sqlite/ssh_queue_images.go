@@ -31,8 +31,12 @@ func sshProofSubjects(p fields) (map[string][]deployplan.SSHProofSubject, error)
 	return out, nil
 }
 
-// sshQueueImages resolves only the persisted task's currently authorized bindings. A rendered peer is not selected just because it uses the same source, tag or image ID.
 func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task int64) (deployplan.BoundServices, error) {
+	return q.queueServiceBindings(ctx, tx, executor, task, "ssh")
+}
+
+// Resolve only persisted, currently authorized service bindings; a shared image never selects another service.
+func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, task int64, kind string) (deployplan.BoundServices, error) {
 	var raw, scope string
 	if e := tx.QueryRowContext(ctx, `SELECT payload,resource_key FROM tasks WHERE id=? AND kind='deploy' AND json_extract(payload,'$.executor_id')=? AND state IN ('queued','retry_wait','running','awaiting_approval')`, task, executor).Scan(&raw, &scope); e != nil {
 		return nil, e
@@ -41,7 +45,7 @@ func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task
 	if e != nil {
 		return nil, e
 	}
-	if s.Executor["runtime_type"] != "ssh" {
+	if s.Executor["runtime_type"] != kind {
 		return nil, errSSHOwner
 	}
 	p, e := materialJSON(&raw)

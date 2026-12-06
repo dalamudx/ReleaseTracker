@@ -133,6 +133,9 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 				t.Fatal("manual run differs from released enqueue", s.ID, receipt, err)
 			}
 		}
+		if s.Config["runtime_type"] == "kubernetes" {
+			testKubeQueueEvidence(t, q, s.ID, s.RunTask)
+		}
 	}
 	stack := cases[3].ID
 	for _, patch := range []string{`'$.endpoint_id',8`, `'$.stack_id',0`, `'$.stack_type','swarm'`} {
