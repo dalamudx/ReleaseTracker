@@ -19,4 +19,12 @@ printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
 (cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
+image_check() { (cd backend-go && RT_DOCKER_IMAGE_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryImage$' -count=1 -v); }
+old_id=$(jq -er '.[0].Image' "$work/replay/old.json")
+docker_owned tag fixture:old fixture:retained
+docker_owned tag fixture:new fixture:old
+image_check
+docker_owned image rm fixture:retained >/dev/null
+[[ $(docker_owned image inspect --format '{{.Id}}' fixture:old) != "$old_id" ]]
+RT_IMAGE_REMOVED=1 image_check
 [[ $(docker_owned inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(jq -r '.[0].Id' "$work/replay/new.json") true" ]]

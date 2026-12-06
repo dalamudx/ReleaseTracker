@@ -35,6 +35,7 @@ async def save_review(store, db, root):
         try:
             inspect = json.loads((root / 'old.json').read_text())[0]
             saved = await capture_current(adapter, executor.target_ref)
+            (root / 'saved.json').write_text(json.dumps(saved))
             sid = await store.create_executor_snapshot(ExecutorSnapshot(executor_id=1, snapshot_data=saved, trigger='pre_update', image_at_capture=saved['image']))
             snapshot = await store.get_executor_snapshot_by_id(1, sid)
             inspect = json.loads((root / 'new.json').read_text())[0]
