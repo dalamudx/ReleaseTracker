@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
@@ -19,7 +20,6 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 	router, _ := managementSPARouter(q)
 	controller.RegisterSnapshotReads(router, q)
 	controller.RegisterKubeRollback(router, q, runtimeprobe.ReadKubeRecovery)
-	runManagementSPA(t, root, router, "podman-review")
 	b, err := os.ReadFile(filepath.Join(root, "review.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -67,4 +67,82 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 		t.Fatal("generation change returned stale evidence", err)
 	}
 	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+	execQueue(t, q, `UPDATE podman_target_lineages SET generation=generation-1 WHERE executor_id=4`)
+	runManagementSPA(t, root, router, "podman-review")
+	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='recover' AND state='queued' AND attempts=0`)
+	var database string
+	if err = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	if err = q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	q, err = OpenQueue(t.Context(), filepath.Dir(database))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	cl, err := q.Claim(t.Context(), "recover", time.Minute, 1)
+	if err != nil || cl == nil {
+		t.Fatal("claim", err)
+	}
+	for _, failure := range []string{"concurrent-member-edit", "transition-insert-fails"} {
+		t.Run(failure, func(t *testing.T) {
+			fork, e := OpenQueue(t.Context(), cloneFetchSnapshot(t, q, root))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer fork.Close()
+			var previous string
+			if e = fork.db.QueryRow(`SELECT target_ref FROM executors WHERE id=4`).Scan(&previous); e != nil {
+				t.Fatal(e)
+			}
+			prepare := func(ctx context.Context, m runtimeconn.Material, ref, snap, member fields) (recovery.Prepared, error) {
+				op, e := runtimeprobe.PreparePodmanRecovery(ctx, m, ref, snap, member)
+				if e != nil {
+					return nil, e
+				}
+				return editedDockerBinding{op, func() {
+					if failure == "concurrent-member-edit" {
+						execQueue(t, fork, `UPDATE podman_target_lineages SET members=json_set(members,'$[0].container_id',?) WHERE executor_id=4`, strings.Repeat("d", 64))
+					} else {
+						execQueue(t, fork, `CREATE TRIGGER inject_failure BEFORE INSERT ON podman_target_lineage_transitions BEGIN SELECT RAISE(ABORT,'fixture'); END`)
+					}
+				}}, nil
+			}
+			e = fork.ExecuteClaimedPodmanRecovery(t.Context(), *cl, prepare)
+			if e == nil {
+				t.Fatal("unsafe settlement")
+			}
+			eqQuery(t, fork, previous, `SELECT target_ref FROM executors WHERE id=4`)
+			eqQuery(t, fork, "0", `SELECT count(*) FROM podman_target_lineage_transitions WHERE executor_id=4 AND to_generation=3`)
+			if failure == "concurrent-member-edit" {
+				eqQuery(t, fork, "needs_attention", `SELECT state FROM tasks WHERE id=?`, cl.ID)
+			} else {
+				eqQuery(t, fork, "running", `SELECT state FROM tasks WHERE id=?`, cl.ID)
+			}
+		})
+	}
+	if err = q.ExecuteClaimedPodmanRecovery(t.Context(), *cl, runtimeprobe.PreparePodmanRecovery); err != nil {
+		var phase string
+		q.db.QueryRow(`SELECT state||':'||coalesce(json_extract(result,'$.phase'),'none') FROM tasks WHERE id=?`, cl.ID).Scan(&phase)
+		t.Fatal("restore", phase, err)
+	}
+	eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, cl.ID)
+	eqQuery(t, q, "1", `SELECT count(*) FROM podman_target_lineages p JOIN executors e ON e.id=p.executor_id JOIN podman_target_lineage_transitions t ON t.executor_id=e.id AND t.to_generation=p.generation WHERE e.id=4 AND p.generation=3 AND t.executor_run_id IS NOT NULL AND t.new_members=p.members AND json_extract(p.members,'$[0].container_id')=json_extract(e.target_ref,'$.container_id')`)
+	var safety int64
+	if err = q.db.QueryRow(`SELECT json_extract(result,'$.pre_rollback_snapshot_id') FROM tasks WHERE id=?`, cl.ID).Scan(&safety); err != nil {
+		t.Fatal(err)
+	}
+	p, err = q.PreviewKubeSnapshot(t.Context(), string(auth), 4, &safety, true, read)
+	if err != nil || !p.Valid || p.Diff == nil || p.Diff.Fingerprint == nil {
+		t.Fatal("pre-rollback snapshot not reviewable", err)
+	}
+	var id string
+	if err = q.db.QueryRow(`SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=4`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(root, "restored-id"), []byte(id), 0600); err != nil {
+		t.Fatal(err)
+	}
 }

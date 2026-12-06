@@ -23,7 +23,7 @@ type recoveryInputs struct {
 	snapshot         fields
 	image            *string
 	podmanGeneration int64
-	podmanMemberID   string
+	podmanMember     fields
 }
 
 func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
@@ -42,7 +42,7 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if kind == "kubernetes" {
 		return q.loadReviewInputs(ctx, tx, executor, id, kind)
 	}
-	if kind != "docker" {
+	if kind != "docker" && kind != "podman" {
 		return v, errSnapshotUnsupported
 	}
 	v, e = q.loadReviewInputs(ctx, tx, executor, id, kind)
@@ -95,8 +95,13 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		if message != "" {
 			return v, recovery.ErrReview
 		}
-		if err := tx.QueryRowContext(ctx, `SELECT generation,coalesce(json_extract(members,'$[0].container_id'),'') FROM podman_target_lineages WHERE executor_id=? AND json_array_length(members)=1`, executor).Scan(&v.podmanGeneration, &v.podmanMemberID); err != nil {
+		var raw string
+		if err := tx.QueryRowContext(ctx, `SELECT generation,json_extract(members,'$[0]') FROM podman_target_lineages WHERE executor_id=? AND json_array_length(members)=1`, executor).Scan(&v.podmanGeneration, &raw); err != nil {
 			return v, err
+		}
+		v.podmanMember, e = materialJSON(&raw)
+		if e != nil || !configDigest.MatchString(str(v.podmanMember["container_id"])) {
+			return v, recovery.ErrReview
 		}
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT image_at_capture FROM executor_snapshots WHERE id=? AND executor_id=?`, id, executor).Scan(&v.image); e != nil {

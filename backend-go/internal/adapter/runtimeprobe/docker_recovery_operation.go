@@ -54,10 +54,14 @@ func (o *dockerRecovery) write(ctx context.Context, permit func(context.Context)
 	if err := o.e.verifySnapshotDaemon(ctx, o.snap); err != nil {
 		return nil, err
 	}
+	return o.e.recoveryWrite(ctx, permit, method, path, body, status)
+}
+
+func (e *Engine) recoveryWrite(ctx context.Context, permit func(context.Context) error, method, path string, body []byte, status int) ([]byte, error) {
 	if err := permit(ctx); err != nil {
 		return nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(o.e.target, "/version")+path, nil)
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(e.target, "/version")+path, nil)
 	if err != nil {
 		return nil, ErrResponse
 	}
@@ -68,14 +72,14 @@ func (o *dockerRecovery) write(ctx context.Context, permit func(context.Context)
 	}
 	req.Close = true
 	// An empty idempotent request may be replayed by net/http after a stale connection. Never reuse a connection for a mutation.
-	transport, ok := o.e.client.Transport.(*http.Transport)
+	transport, ok := e.client.Transport.(*http.Transport)
 	if !ok {
 		return nil, ErrResponse
 	}
 	wire := transport.Clone()
 	wire.DisableKeepAlives = true
 	defer wire.CloseIdleConnections()
-	client := *o.e.client
+	client := *e.client
 	client.Transport = wire
 	resp, err := client.Do(req)
 	if err != nil {
@@ -156,6 +160,10 @@ func (o *dockerRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, e
 	if err != nil {
 		return false, err
 	}
+	return o.verifyLive(live, inspect)
+}
+
+func (o *dockerRecovery) verifyLive(live, inspect map[string]any) (bool, error) {
 	got, err := recovery.ProjectEngineContainer(live)
 	if err != nil {
 		return false, err

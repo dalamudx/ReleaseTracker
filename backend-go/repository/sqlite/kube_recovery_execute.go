@@ -11,6 +11,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/fernet/fernet-go"
+	"maps"
 	"reflect"
 	"time"
 )
@@ -23,6 +24,27 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 	if prepare == nil {
 		return recovery.ErrReview
 	}
+	return q.executeClaimedRecovery(ctx, c, func(ctx context.Context, v recoveryInputs) (recovery.Prepared, error) {
+		if v.material.Kind == "podman" {
+			return nil, recovery.ErrReview
+		}
+		return prepare(ctx, v.material, v.executor.Executor["target_ref"].(fields), v.snapshot)
+	})
+}
+
+func (q *Queue) ExecuteClaimedPodmanRecovery(ctx context.Context, c Claim, prepare func(context.Context, runtimeconn.Material, fields, fields, fields) (recovery.Prepared, error)) error {
+	if prepare == nil {
+		return recovery.ErrReview
+	}
+	return q.executeClaimedRecovery(ctx, c, func(ctx context.Context, v recoveryInputs) (recovery.Prepared, error) {
+		if v.material.Kind != "podman" {
+			return nil, recovery.ErrReview
+		}
+		return prepare(ctx, v.material, v.executor.Executor["target_ref"].(fields), v.snapshot, v.podmanMember)
+	})
+}
+
+func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare func(context.Context, recoveryInputs) (recovery.Prepared, error)) error {
 	var op recovery.Prepared
 	var run int64
 	var cfg fields
@@ -33,9 +55,9 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 			op.Close()
 		}
 	}()
-	err := q.admitKubeRollback(ctx, c, func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
+	err := q.admitKubeRollback(ctx, c, func(ctx context.Context, v recoveryInputs) (recovery.Comparison, error) {
 		var e error
-		op, e = prepare(ctx, m, ref, snap)
+		op, e = prepare(ctx, v)
 		if e != nil || op == nil {
 			if e == nil {
 				e = recovery.ErrReview
@@ -89,7 +111,7 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 		}
 	}
 	var newID string
-	if err == nil && admitted.material.Kind == "docker" {
+	if err == nil && (admitted.material.Kind == "docker" || admitted.material.Kind == "podman") {
 		result, ok := op.(interface{ RestoredContainerID() string })
 		if !ok || !configDigest.MatchString(result.RestoredContainerID()) {
 			err = errWriteBlocked
@@ -119,6 +141,18 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 		if !configDigest.MatchString(uid) {
 			return 0, errWriteBlocked
 		}
+	case "podman":
+		msg, e := recovery.EngineSnapshotValidation("podman", ref, base)
+		uid = str(base["container_id"])
+		if e != nil || msg != "" || uid != str(v.podmanMember["container_id"]) || !configDigest.MatchString(uid) {
+			return 0, errWriteBlocked
+		}
+		saved, _ := v.snapshot["podman_target_lineage"].(fields)
+		binding := maps.Clone(saved)
+		binding["generation"] = v.podmanGeneration
+		binding["members"] = []any{v.podmanMember}
+		base = maps.Clone(base)
+		base["podman_target_lineage"] = binding
 	case "kubernetes":
 		if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
 			return 0, errWriteBlocked
@@ -195,6 +229,32 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 				changed = true
 			} else if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?),updated_at=? WHERE id=?`, newID, date, executor); e != nil {
 				return e
+			}
+			if verified && admitted.material.Kind == "podman" {
+				historical, _ := admitted.snapshot["podman_target_lineage"].(fields)
+				members, _ := historical["members"].([]any)
+				if len(members) != 1 {
+					return errWriteBlocked
+				}
+				m, _ := members[0].(fields)
+				markerState := str(m["marker_state"])
+				if markerState == "" {
+					markerState = "managed"
+				}
+				if markerState != "managed" && markerState != "approved_unmanaged" {
+					return errWriteBlocked
+				}
+				_, e = tx.ExecContext(ctx, `INSERT INTO podman_target_lineage_transitions(executor_id,executor_run_id,from_generation,to_generation,old_members,new_members,created_at) SELECT executor_id,?,generation,generation+1,members,json_set(members,'$[0].container_id',?,'$[0].marker_state',?),? FROM podman_target_lineages WHERE executor_id=? AND generation=?`, run, newID, markerState, now, executor, admitted.podmanGeneration)
+				if e != nil {
+					return e
+				}
+				r, e := tx.ExecContext(ctx, `UPDATE podman_target_lineages SET generation=generation+1,members=(SELECT new_members FROM podman_target_lineage_transitions WHERE executor_id=? AND to_generation=?),updated_at=? WHERE executor_id=? AND generation=?`, executor, admitted.podmanGeneration+1, now, executor, admitted.podmanGeneration)
+				if e != nil {
+					return e
+				}
+				if n, e := r.RowsAffected(); e != nil || n != 1 {
+					return errWriteBlocked
+				}
 			}
 		}
 		state, status, outcome, msg := "needs_attention", "failed", "failed", "Recovery submission or rollout unconfirmed"

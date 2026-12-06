@@ -12,7 +12,7 @@ import (
 )
 
 func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (recovery.Diff, error) {
-	if v.material.Kind == "podman" && !c.MatchesPodmanMember(v.podmanMemberID) {
+	if v.material.Kind == "podman" && !c.MatchesPodmanMember(str(v.podmanMember["container_id"])) {
 		return recovery.Diff{}, recovery.ErrReview
 	}
 	ex := maps.Clone(v.executor.Executor)
@@ -22,9 +22,14 @@ func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (rec
 
 // VerifyClaimedKubeRollback is a read-only admission check, not a mutation receipt. It never refreshes a queued task's authority or promotes unreviewed legacy requests.
 func (q *Queue) VerifyClaimedKubeRollback(ctx context.Context, c Claim, read recovery.Read) error {
-	return q.admitKubeRollback(ctx, c, read, nil)
+	if read == nil {
+		return recovery.ErrReview
+	}
+	return q.admitKubeRollback(ctx, c, func(ctx context.Context, v recoveryInputs) (recovery.Comparison, error) {
+		return read(ctx, v.material, v.executor.Executor["target_ref"].(fields), v.snapshot)
+	}, nil)
 }
-func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read recovery.Read, checkpoint func(*sql.Tx, recoveryInputs, int64) error) error {
+func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read func(context.Context, recoveryInputs) (recovery.Comparison, error), checkpoint func(*sql.Tx, recoveryInputs, int64) error) error {
 	if read == nil || c.Kind != "recover" {
 		return recovery.ErrReview
 	}
@@ -63,7 +68,7 @@ func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read recovery.Re
 	if e != nil {
 		return e
 	}
-	comp, e := read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
+	comp, e := read(ctx, before)
 	if e != nil {
 		return e
 	}

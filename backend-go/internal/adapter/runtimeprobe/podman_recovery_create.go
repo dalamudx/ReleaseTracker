@@ -56,7 +56,7 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			env := map[string]any{}
 			for _, entry := range list {
 				key, val, ok := strings.Cut(text(entry), "=")
-				if !ok || key == "" {
+				if !ok || key == "" || env[key] != nil {
 					return nil, ErrResponse
 				}
 				env[key] = val

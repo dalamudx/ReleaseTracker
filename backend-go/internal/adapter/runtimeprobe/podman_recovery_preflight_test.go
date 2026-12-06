@@ -63,7 +63,7 @@ func TestPodmanRecoveryPreflight(t *testing.T) {
 			}))
 			defer srv.Close()
 			e := Engine{target: srv.URL + "/libpod/version", client: srv.Client()}
-			id, err := e.podmanRecoveryPreflight(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, snap, member)
+			_, id, err := e.podmanRecoveryPreflight(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, snap, member)
 			ok := c == "managed" || c == "approved-unmanaged"
 			if (err == nil) != ok || ok && id != image || !ok && id != "" {
 				t.Fatal("incorrect preflight", id, err)

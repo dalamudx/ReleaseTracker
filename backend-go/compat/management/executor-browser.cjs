@@ -93,9 +93,8 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         assert.ok(!(await dialog.innerText()).includes('private-'));
         await dialog.getByRole('textbox').fill(executor);
         assert.ok(await dialog.getByTestId('executor-rollback-confirm').isEnabled());
-        if (podman) return; // This fixture only exercises review; no recovery write.
         const [submitted] = await Promise.all([
-          page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback' && r.request().method() === 'POST'),
+          page.waitForResponse(r => new URL(r.url()).pathname === api + '/rollback' && r.request().method() === 'POST'),
           dialog.getByTestId('executor-rollback-confirm').click(),
         ]);
         assert.equal(submitted.status(), 202, await submitted.text());

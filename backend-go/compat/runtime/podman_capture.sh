@@ -5,13 +5,18 @@ service_pid=$!
 trap 'rc=$?; kill "$service_pid" 2>/dev/null || :; wait "$service_pid" 2>/dev/null || :; "${p[@]}" rm --ignore -f -t 1 fixture restored >/dev/null && cleanup || exit 1; exit "$rc"' EXIT
 versions=(current)
 if [[ $1 == podman-live-review ]]; then versions=(saved current); fi
+fixture_image=$image
 for version in "${versions[@]}"; do
-    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$image" 300)
+    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$fixture_image" 300)
     curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
     curl -fsS --unix-socket "$work/native.sock" 'http://localhost/v4.0.0/libpod/info' > "$work/info.json"
     "${run[@]}" --rm -v "$work/info.json:/info.json:ro" -v "$work/native.json:/native.json:ro" "$image" python /oracle.py > "$work/engine-capture.json"
     jq -e '.[] | select(.name=="isolated-native") | .snapshot' "$work/engine-capture.json" > "$work/replay/$version.json"
-    if [[ $version == saved ]]; then "${p[@]}" rm -f -t 1 "$fixture" >/dev/null; fi
+    if [[ $version == saved ]]; then
+        fixture_image=localhost/rt-podman-review:current
+        "${p[@]}" commit --pause=false --change 'LABEL review.image=current' "$fixture" "$fixture_image" >/dev/null
+        "${p[@]}" rm -f -t 1 "$fixture" >/dev/null
+    fi
 done
 (cd backend-go && RT_ENGINE_CAPTURE="$work/engine-capture.json" RT_CAPTURE_SOCKET="$work/native.sock" RT_NATIVE_CREATE="$work/create.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineCapture$' -count=1 -v)
 # Exercise the rendered spec on a sibling; leave the recorded member untouched for the UI review.
@@ -29,6 +34,8 @@ if [[ $1 == podman-live-review ]]; then
     printf 'unix://%s/native.sock' "$work" > "$work/replay/socket"
     "${p[@]}" run --name oracle --rm --pull=never --network=none --no-healthcheck --cap-drop=ALL -v "$PWD/backend-go/compat/management/snapshot_locks.py:/oracle.py:ro" -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+    [[ $(jq -er .recovery_evidence.image_id "$work/replay/current.json") != $(jq -er .recovery_evidence.image_id "$work/replay/saved.json") ]]
     (cd backend-go && TZ=UTC RT_PODMAN_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestPodmanLiveRecoveryReview$' -count=1 -v)
-    [[ $("${p[@]}" inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$fixture true" ]]
+    [[ $("${p[@]}" inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(<"$work/replay/restored-id") true" && $(<"$work/replay/restored-id") != "$fixture" ]]
+    "${p[@]}" inspect fixture | jq -e --slurpfile saved "$work/replay/saved.json" '.[0] as $live | ($live.Image|ltrimstr("sha256:"))==($saved[0].recovery_evidence.image_id|ltrimstr("sha256:")) and ($live.Config.Env|index("REVIEW=private-saved")!=null)' >/dev/null
 fi
