@@ -1,29 +1,46 @@
 package runtimeprobe
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/url"
 	"strings"
 )
 
 // ContainerImage is a display reference, not an immutable image identity or a deployment target.
 func (e *Engine) ContainerImage(ctx context.Context, ref map[string]any) (string, error) {
+	container, err := e.inspectContainer(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+	return e.containerImage(ctx, container)
+}
+
+func (e *Engine) inspectContainer(ctx context.Context, ref map[string]any) (map[string]any, error) {
 	if ref["mode"] != "container" {
-		return "", ErrResponse
+		return nil, ErrResponse
 	}
 	id := text(ref["container_id"])
 	if id == "" {
 		id = text(ref["container_name"])
 	}
 	if strings.TrimSpace(id) == "" {
-		return "", ErrResponse
+		return nil, ErrResponse
 	}
 	base := strings.TrimSuffix(e.target, "/version")
-	var container map[string]any
-	if err := e.getJSON(ctx, base+"/containers/"+url.PathEscape(id)+"/json", &container); err != nil {
-		return "", err
+	var raw json.RawMessage
+	if err := e.getJSON(ctx, base+"/containers/"+url.PathEscape(id)+"/json", &raw); err != nil {
+		return nil, err
 	}
-	return e.containerImage(ctx, container)
+	// Inspect limits may exceed the exact integer range of float64 and feed review fingerprints.
+	var container map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&container) != nil || container == nil {
+		return nil, ErrResponse
+	}
+	return container, nil
 }
 
 func (e *Engine) containerImage(ctx context.Context, container map[string]any) (string, error) {

@@ -77,6 +77,10 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			preview.Integrity = "invalid"
 			preview.Validation = &message
 		}
+		if runtime == "docker" && preview.Valid && include && read != nil {
+			before, e = q.loadReviewInputs(ctx, tx, executor, preview.ID, runtime)
+			return e
+		}
 		if (runtime == "docker" || runtime == "podman") && preview.Valid && include {
 			// A local validation is not a comparison with the running container.
 			unavailable := "Current recovery configuration could not be compared. Refresh and retry."
@@ -93,7 +97,10 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		comparison, readErr = read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
 	}
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		after, _, e := q.recoveryInputs(ctx, tx, token, executor, preview.ID)
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+			return e
+		}
+		after, e := q.loadReviewInputs(ctx, tx, executor, preview.ID, str(before.executor.Executor["runtime_type"]))
 		if e != nil {
 			return e
 		}

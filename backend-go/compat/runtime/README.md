@@ -29,7 +29,7 @@ The Go adapter tests also verify TLS, native Podman routing, read-only methods, 
 
 `docker-identity` compares native Docker snapshot daemon IDs and Docker-compatible Podman IDs against ten released 1.1.19 cases. The compatibility ID binds the configured socket, TLS setting, API version and credential ID to host/storage evidence; the volatile `/info` ID is not used. Native libpod target-lineage records are separate. Matching the daemon alone does not prove container ownership or authorize a restore.
 
-`engine-capture` replays released SDK container inspections for Docker and Podman. The 16 cases compare allocated volume names and published ports, including refusal when the identity is missing. These are read-only fixture comparisons, not evidence that a container was restored.
+`engine-capture` compares 20 released SDK inspections for Docker and Podman: allocated volumes and published ports, and the private Docker create/network configuration used by the recovery diff. An isolated Unix HTTP fixture also checks the configured container ID, daemon identity before and after inspect, preservation of large integers, and masking of changed environment values in a preview. These checks do not perform or authorize a container restore.
 
 **Approved change from 1.1.19:** the Go backend requires TLS for direct Docker/Podman TCP connections to an IP address. The server certificate must chain to a trusted CA and list the dialed IP in an **IP SAN**. A DNS SAN (even one spelling the IP) is not a substitute. There is no alternate server-name setting or plaintext fallback. Reissue a DNS-only certificate with the correct IP SAN or switch the endpoint itself to a matching DNS name. This does not change Unix sockets or Kubernetes CA mounts.
 

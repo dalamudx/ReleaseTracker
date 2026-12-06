@@ -1,0 +1,70 @@
+package runtimeprobe
+
+import (
+	"context"
+	"encoding/json"
+	"strconv"
+	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
+)
+
+// dockerReviewSnapshot projects only inputs used by the recovery diff; it is not a restore payload.
+func dockerReviewSnapshot(inspect map[string]any, image string, identity map[string]any) (map[string]any, error) {
+	host, err := captureHostConfig(inspect)
+	if err != nil {
+		return nil, err
+	}
+	id, name := text(inspect["Id"]), strings.TrimLeft(text(inspect["Name"]), "/")
+	cfg, err := dockerCreateConfig(inspect, host, image, name)
+	if err != nil {
+		return nil, err
+	}
+	imageID := text(inspect["Image"])
+	if imageID == "" {
+		imageID = text(inspect["ImageID"])
+	}
+	imageID = strings.TrimPrefix(imageID, "sha256:")
+	if !nativeContainerID.MatchString(imageID) {
+		return nil, ErrResponse
+	}
+	network := map[string]any{}
+	if mode := text(host["NetworkMode"]); mode != "" {
+		network["network_mode"] = mode
+	}
+	if nets := obj(obj(inspect["NetworkSettings"])["Networks"]); len(nets) > 0 {
+		endpoints := map[string]any{}
+		dropped := 0
+		for name, v := range nets {
+			if obj(v) == nil {
+				continue
+			}
+			if strings.TrimSpace(name) == "" {
+				dropped++
+				continue
+			}
+			endpoints[name] = v
+		}
+		network["endpoints"] = endpoints
+		if dropped > 0 {
+			network["dropped_empty_network_count"] = json.Number(strconv.Itoa(dropped))
+		}
+	}
+	return map[string]any{"runtime_type": "docker", "container_id": id, "container_name": name, "image": image, "engine_identity": identity, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}, nil
+}
+
+func (e *Engine) reviewDockerContainer(ctx context.Context, ref, snapshot map[string]any) (recovery.Comparison, error) {
+	inspect, err := e.inspectDockerRecovery(ctx, ref, snapshot)
+	if err != nil {
+		return recovery.Comparison{}, err
+	}
+	image, err := e.containerImage(ctx, inspect)
+	if err != nil {
+		return recovery.Comparison{}, err
+	}
+	live, err := dockerReviewSnapshot(inspect, image, obj(snapshot["engine_identity"]))
+	if err != nil {
+		return recovery.Comparison{}, err
+	}
+	return recovery.CompareEngineContainer(live, snapshot)
+}

@@ -23,7 +23,7 @@ func TestReleasedEngineCapture(t *testing.T) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if d.Decode(&cases) != nil || len(cases) != 16 {
+	if d.Decode(&cases) != nil || len(cases) != 20 {
 		t.Fatal("invalid capture oracle")
 	}
 	for _, c := range cases {
@@ -36,6 +36,17 @@ func TestReleasedEngineCapture(t *testing.T) {
 			}
 			if (err != nil) != (c.Snapshot == nil) || err == nil && !reflect.DeepEqual(got, c.Snapshot["host_config"]) {
 				t.Fatal("captured host configuration differs", err)
+			}
+			if c.Kind == "docker" && c.Snapshot != nil {
+				got, err := dockerReviewSnapshot(c.Container, text(c.Snapshot["image"]), obj(c.Snapshot["engine_identity"]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, key := range []string{"runtime_type", "image", "container_name", "container_id", "engine_identity", "create_config", "recovery_evidence", "network_config"} {
+					if !reflect.DeepEqual(got[key], c.Snapshot[key]) {
+						t.Errorf("release differs in %s", key)
+					}
+				}
 			}
 		})
 	}

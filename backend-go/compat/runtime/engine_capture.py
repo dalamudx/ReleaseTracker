@@ -29,8 +29,14 @@ async def main():
             ('allocated-port', {'PortBindings': {'80/tcp': [{'HostIp': '127.0.0.1', 'HostPort': '0'}]}}, [], published, True),
             ('wrong-port-ip', {'PortBindings': {'80/tcp': [{'HostIp': '::1', 'HostPort': '0'}]}}, [], published, False),
             ('publish-all', {'PublishAllPorts': True}, [], published, True),
+            ('configuration', {'ReadonlyRootfs': True, 'PidsLimit': -1, 'MemorySwappiness': 0, 'MemorySwap': -1, 'MaskedPaths': [], 'CpuQuota': -1, 'Memory': 9007199254740993, 'Dns': ['192.0.2.2'], 'Ulimits': [{'Name': 'nofile', 'Hard': 100, 'Soft': 90}], 'Init': False}, [], {}, True),
+            ('networks', {'NetworkMode': 'bridge'}, [], {}, True),
         ]:
             container = {'Id': cid, 'Name': '/fixture', 'Image': 'sha256:' + 'b' * 64, 'Config': {'Image': 'nginx:1', 'Env': ['A=fixture']}, 'HostConfig': host, 'Mounts': mounts, 'NetworkSettings': {'Ports': ports}}
+            if name == 'configuration':
+                container['Config'].update(Cmd=['sleep', '10'], Entrypoint=[], Tty=False, OpenStdin=True, AttachStdin=False, StdinOnce=False, Labels={'a': 'fixture'}, User='101', Hostname='fixture', WorkingDir='/work', ExposedPorts={'8080/tcp': {}}, StopTimeout=0, Healthcheck={'Test': ['NONE']})
+            if name == 'networks':
+                container['NetworkSettings']['Networks'] = {'fixture': {'Aliases': ['z', cid[:12]], 'IPAMConfig': {'IPv4Address': '192.0.2.5'}}, '': {}}
             def send(session, request, **kwargs):
                 route = urlsplit(request.url).path
                 assert request.method == 'GET'

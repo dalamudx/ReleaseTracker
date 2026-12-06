@@ -33,14 +33,26 @@ func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, ex
 	return v, u.Username, e
 }
 func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id int64) (v recoveryInputs, e error) {
+	return q.loadReviewInputs(ctx, tx, executor, id, "kubernetes")
+}
+
+func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id int64, kind string) (v recoveryInputs, e error) {
 	if executor <= 0 || id <= 0 {
 		return v, recovery.ErrReview
 	}
-	v.executor, e = storedExecutorSnapshot(ctx, tx, executor, true)
+	switch kind {
+	case "docker":
+		v.executor, e = q.dockerReviewInputs(ctx, tx, executor)
+	case "kubernetes":
+		v.executor, e = storedExecutorSnapshot(ctx, tx, executor, true)
+	default:
+		return v, errSnapshotUnsupported
+	}
 	if e != nil {
 		return v, e
 	}
-	if v.executor.Executor["runtime_type"] != "kubernetes" || objMode(v.executor.Executor["target_ref"]) != "kubernetes_workload" {
+	mode := objMode(v.executor.Executor["target_ref"])
+	if v.executor.Executor["runtime_type"] != kind || kind == "docker" && mode != "container" || kind == "kubernetes" && mode != "kubernetes_workload" {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)

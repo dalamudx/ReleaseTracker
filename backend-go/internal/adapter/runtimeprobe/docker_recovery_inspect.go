@@ -1,0 +1,49 @@
+package runtimeprobe
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+)
+
+// inspectDockerRecovery reads only the configured target, on the daemon recorded by the snapshot.
+// This result is private inspect input, not a validated restore plan.
+func (e *Engine) inspectDockerRecovery(ctx context.Context, ref, snapshot map[string]any) (map[string]any, error) {
+	identity := obj(snapshot["engine_identity"])
+	expected := text(identity["daemon_id"])
+	if ref["mode"] != "container" || snapshot["runtime_type"] != "docker" || !daemonID.MatchString(expected) || identity["kind"] != "docker" || len(identity) != 3 || identity["schema"] != json.Number("1") {
+		return nil, ErrResponse
+	}
+	verify := func() error {
+		id, err := e.DockerDaemonID(ctx)
+		if err != nil {
+			return err
+		}
+		if id != expected {
+			return ErrResponse
+		}
+		return nil
+	}
+	if err := verify(); err != nil {
+		return nil, err
+	}
+	container, err := e.inspectContainer(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	if err := verify(); err != nil {
+		return nil, err
+	}
+	id := text(container["Id"])
+	name := strings.TrimLeft(text(container["Name"]), "/")
+	if !nativeContainerID.MatchString(id) || name == "" {
+		return nil, ErrResponse
+	}
+	if target := text(ref["container_id"]); target != "" && !strings.HasPrefix(id, target) {
+		return nil, ErrResponse
+	}
+	if target := strings.TrimLeft(text(ref["container_name"]), "/"); target != "" && target != name {
+		return nil, ErrResponse
+	}
+	return container, nil
+}
