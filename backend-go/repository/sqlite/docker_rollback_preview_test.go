@@ -66,7 +66,7 @@ func TestDockerRollbackPreviewReadsSelectedContainer(t *testing.T) {
 		t.Fatal("unsafe review")
 	}
 	if _, err = q.SubmitKubeRollback(t.Context(), token, 1, 1, *p.Diff.Fingerprint, runtimeprobe.ReadKubeRecovery); err == nil || reads.Load() != 3 {
-		t.Fatal("preview enabled an unimplemented writer")
+		t.Fatal("snapshot without immutable image evidence authorized recovery")
 	}
 	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
 }

@@ -47,6 +47,7 @@ func PrepareDockerRecovery(ctx context.Context, m runtimeconn.Material, ref, sna
 func (o *dockerRecovery) Close() error                    { return o.e.Close() }
 func (o *dockerRecovery) Baseline() recovery.Object       { return o.base }
 func (o *dockerRecovery) Comparison() recovery.Comparison { return o.comp }
+func (o *dockerRecovery) RestoredContainerID() string     { return o.created }
 
 // Mutations use Engine's authenticated transport but never HTTP retry semantics (especially DELETE).
 func (o *dockerRecovery) write(ctx context.Context, permit func(context.Context) error, method, path string, body []byte, status int) ([]byte, error) {

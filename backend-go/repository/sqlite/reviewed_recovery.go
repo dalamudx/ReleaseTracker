@@ -33,7 +33,33 @@ func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, ex
 	return v, u.Username, e
 }
 func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id int64) (v recoveryInputs, e error) {
-	return q.loadReviewInputs(ctx, tx, executor, id, "kubernetes")
+	var kind string
+	if e = tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&kind); e != nil {
+		return v, e
+	}
+	if kind == "kubernetes" {
+		return q.loadReviewInputs(ctx, tx, executor, id, kind)
+	}
+	if kind != "docker" {
+		return v, errSnapshotUnsupported
+	}
+	v, e = q.loadReviewInputs(ctx, tx, executor, id, kind)
+	if e != nil {
+		return v, e
+	}
+	if msg, err := recovery.EngineSnapshotValidation(kind, v.executor.Executor["target_ref"].(fields), v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
+		return v, recovery.ErrReview
+	}
+	if _, e = recovery.CapturedDockerImage(v.snapshot); e != nil {
+		return v, e
+	}
+	base, e := storedExecutorSnapshot(ctx, tx, executor, true)
+	if e != nil {
+		return v, e
+	}
+	v.executor.Identity = base.Identity
+	v.executor.ResourceKey = base.ResourceKey
+	return v, nil
 }
 
 func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id int64, kind string) (v recoveryInputs, e error) {

@@ -19,7 +19,6 @@ done
 printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
-(cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
 volume_check() { (cd backend-go && RT_DOCKER_VOLUME_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryVolumes$' -count=1 -v); }
 docker_owned volume create fixture-data >/dev/null
 volume_check
@@ -46,5 +45,7 @@ docker_owned image rm fixture:retained >/dev/null
 RT_IMAGE_REMOVED=1 image_check
 [[ $(docker_owned inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(jq -r '.[0].Id' "$work/replay/new.json") true" ]]
 podman exec -i "$engine" docker --host=unix:///owned/docker.sock image load < "$work/replay/retained.tar" >/dev/null
+(cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
+[[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
 (cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" RT_REPLACE_FIXTURE=1 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]

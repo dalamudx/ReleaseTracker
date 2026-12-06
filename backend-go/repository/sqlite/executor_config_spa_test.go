@@ -16,6 +16,8 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/route"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"github.com/gin-gonic/gin"
@@ -80,8 +82,56 @@ func TestDockerLiveReviewSPA(t *testing.T) {
 	controller.RegisterSnapshotReads(router, q)
 	controller.RegisterKubeRollback(router, q, runtimeprobe.ReadKubeRecovery)
 	runManagementSPA(t, root, router, "docker-review")
-	eqQuery(t, q, "0", `SELECT count(*) FROM tasks`)
+	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='recover' AND state='queued' AND attempts=0`)
+	cl, err := q.Claim(t.Context(), "recover", time.Minute, 1)
+	if err != nil || cl == nil {
+		t.Fatal("claim", err)
+	}
+	t.Run("edited-binding", func(t *testing.T) {
+		ctx := t.Context()
+		fork, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, root))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer fork.Close()
+		prepare := func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Prepared, error) {
+			op, e := runtimeprobe.PrepareDockerRecovery(ctx, m, ref, snap)
+			if e != nil {
+				return nil, e
+			}
+			return editedDockerBinding{op, func() {
+				execQueue(t, fork, `UPDATE executors SET target_ref=json_object('mode','container','container_name','new-binding') WHERE id=1`)
+			}}, nil
+		}
+		if e = fork.ExecuteClaimedKubeRecovery(ctx, *cl, prepare); e != recovery.ErrReview {
+			t.Fatal("did not reject rebinding", e)
+		}
+		eqQuery(t, fork, "needs_attention", `SELECT state FROM tasks WHERE id=?`, cl.ID)
+		eqQuery(t, fork, "new-binding", `SELECT json_extract(target_ref,'$.container_name') FROM executors WHERE id=1 AND json_extract(target_ref,'$.container_id') IS NULL`)
+	})
+	if err = q.ExecuteClaimedKubeRecovery(t.Context(), *cl, runtimeprobe.PrepareDockerRecovery); err != nil {
+		t.Fatal("recovery", err)
+	}
+	eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, cl.ID)
+	eqQuery(t, q, "1", `SELECT count(*) FROM executors WHERE id=1 AND length(json_extract(target_ref,'$.container_id'))=64`)
+	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshot_claims`)
+	eqQuery(t, q, "1", `SELECT count(*) FROM executor_snapshots WHERE trigger='pre_rollback' AND json_extract(snapshot_data,'$.kind')='executor_encrypted_v1'`)
 }
+
+// Exercise local settlement after a concurrent edit without issuing a second remote mutation.
+type editedDockerBinding struct {
+	recovery.Prepared
+	edit func()
+}
+
+func (o editedDockerBinding) Submit(ctx context.Context, permit func(context.Context) error) error {
+	return permit(ctx)
+}
+func (o editedDockerBinding) Verify(context.Context, fields) (bool, error) {
+	o.edit()
+	return true, nil
+}
+func (o editedDockerBinding) RestoredContainerID() string { return strings.Repeat("a", 64) }
 func managementSPARouter(q *Queue) (*gin.Engine, identity.Access) {
 	p := &Preview{db: q.db}
 	access := identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}

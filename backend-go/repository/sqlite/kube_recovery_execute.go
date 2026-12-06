@@ -88,7 +88,16 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 			}
 		}
 	}
-	if e := q.finishKubeRecovery(ctx, c, run, err == nil); e != nil {
+	var newID string
+	if err == nil && admitted.material.Kind == "docker" {
+		result, ok := op.(interface{ RestoredContainerID() string })
+		if !ok || !configDigest.MatchString(result.RestoredContainerID()) {
+			err = errWriteBlocked
+		} else {
+			newID = result.RestoredContainerID()
+		}
+	}
+	if e := q.finishKubeRecovery(ctx, c, run, err == nil, admitted, snapshotID, newID); e != nil {
 		return e
 	}
 	return err
@@ -99,12 +108,27 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	date := at.Local().Format("2006-01-02T15:04:05.999999")
 	executor := v.executor.Executor["id"].(int64)
 	ref := v.executor.Executor["target_ref"].(fields)
-	if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
+	var uid string
+	switch v.material.Kind {
+	case "docker":
+		msg, e := recovery.EngineSnapshotValidation("docker", ref, base)
+		if e != nil || msg != "" || !reflect.DeepEqual(base["engine_identity"], v.snapshot["engine_identity"]) {
+			return 0, errWriteBlocked
+		}
+		uid = str(base["container_id"])
+		if !configDigest.MatchString(uid) {
+			return 0, errWriteBlocked
+		}
+	case "kubernetes":
+		if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
+			return 0, errWriteBlocked
+		}
+		workload, _ := base["workload"].(fields)
+		meta, _ := workload["metadata"].(fields)
+		uid = str(meta["uid"])
+	default:
 		return 0, errWriteBlocked
 	}
-	workload, _ := base["workload"].(fields)
-	meta, _ := workload["metadata"].(fields)
-	uid := str(meta["uid"])
 	if uid == "" {
 		return 0, errWriteBlocked
 	}
@@ -156,11 +180,23 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	}
 	return run, e
 }
-func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool) error {
-	return q.transaction(ctx, func(tx *sql.Tx) error {
+func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool, admitted recoveryInputs, snapshotID int64, newID string) error {
+	var changed bool
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		at := q.now()
 		now := epoch(at)
 		date := at.Local().Format("2006-01-02T15:04:05.999999")
+		if verified && newID != "" {
+			// Never replace a target binding edited while Docker was verifying the new container.
+			executor := admitted.executor.Executor["id"].(int64)
+			current, e := q.loadRecoveryInputs(ctx, tx, executor, snapshotID)
+			if e != nil || !reflect.DeepEqual(current, admitted) {
+				verified = false
+				changed = true
+			} else if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?),updated_at=? WHERE id=?`, newID, date, executor); e != nil {
+				return e
+			}
+		}
 		state, status, outcome, msg := "needs_attention", "failed", "failed", "Recovery submission or rollout unconfirmed"
 		var code any = "recovery_failed"
 		if verified {
@@ -202,4 +238,8 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 		}
 		return e
 	})
+	if err == nil && changed {
+		return recovery.ErrReview
+	}
+	return err
 }

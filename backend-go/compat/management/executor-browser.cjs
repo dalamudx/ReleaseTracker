@@ -90,6 +90,11 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
         assert.ok(!(await dialog.innerText()).includes('private-'));
         await dialog.getByRole('textbox').fill('fixture-1');
         assert.ok(await dialog.getByTestId('executor-rollback-confirm').isEnabled());
+        const [submitted] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === '/api/executors/1/rollback' && r.request().method() === 'POST'),
+          dialog.getByTestId('executor-rollback-confirm').click(),
+        ]);
+        assert.equal(submitted.status(), 202, await submitted.text());
         return;
       }
       const item = page.getByTestId('executor-snapshot-item').first();
