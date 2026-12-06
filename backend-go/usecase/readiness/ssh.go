@@ -120,6 +120,24 @@ func SSHNativeResult(current, verification Object) Object {
 			return nativeResult("superseded", "SSH project target images changed", nil)
 		}
 	}
+	return containerResults(current, verification, expected, immutable, counts, nil, false)
+}
+
+// StackNativeResult checks replacements against the approved task's ownership labels and independently verified image IDs.
+func StackNativeResult(current, verification, expected, immutable, owner Object) Object {
+	if current["kind"] != "portainer_stack" || len(expected) == 0 {
+		return nativeResult("unknown", "native readiness observation unavailable", nil)
+	}
+	for _, key := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
+		if text(owner["releasetracker.io/"+key]) == "" {
+			owner = nil
+			break
+		}
+	}
+	return containerResults(current, verification, expected, immutable, object(object(verification["readiness_context"])["counts"]), owner, true)
+}
+
+func containerResults(current, verification, expected, immutable, counts, owner Object, stack bool) Object {
 	target := object(verification["target"])
 	baseline := object(verification["baseline"])
 	groups := object(current["containers"])
@@ -156,6 +174,63 @@ func SSHNativeResult(current, verification Object) Object {
 		old := map[string]bool{}
 		for _, v := range before {
 			old[text(object(v)["id"])] = true
+		}
+		if stack {
+			if len(owner) == 0 {
+				rows = append(rows, nativeService(name, "unknown", "submitted deployment markers unavailable"))
+				continue
+			}
+			matches := true
+			for _, v := range now {
+				c := object(v)
+				if old[text(c["id"])] {
+					continue
+				}
+				for k, want := range owner {
+					if text(object(c["markers"])[k]) != text(want) {
+						matches = false
+						break
+					}
+				}
+			}
+			if !matches {
+				rows = append(rows, nativeService(name, "superseded", "replacement is not from the submitted deployment"))
+				continue
+			}
+			if text(immutable[name]) == "" {
+				rows = append(rows, nativeService(name, "unknown", "submitted immutable image unverified"))
+				continue
+			}
+			original := map[string]bool{}
+			for _, v := range submitted {
+				original[text(object(v)["id"])] = true
+			}
+			if skipped && len(before) > 0 && maps.Equal(original, old) {
+				waiting := int64(len(now)) != count
+				for _, v := range now {
+					id := text(object(v)["id"])
+					waiting = waiting || id == "" || old[id]
+				}
+				if waiting {
+					rows = append(rows, nativeService(name, "pending", "waiting for all replacement container identities"))
+					continue
+				}
+				for _, v := range before {
+					matches = matches && text(object(v)["image_id"]) == text(immutable[name])
+				}
+				for _, v := range now {
+					c := object(v)
+					matches = matches && text(c["image_id"]) == text(immutable[name]) && text(c["image"]) == image
+				}
+				if !matches {
+					rows = append(rows, nativeService(name, "superseded", "replacement is not from the submitted deployment"))
+					continue
+				}
+				enrolled[name] = now
+				changed = true
+				rows = append(rows, nativeService(name, "pending", "target identities enrolled; awaiting durable verification"))
+				continue
+			}
 		}
 		awaiting := len(submitted) == 0
 		if !skipped {

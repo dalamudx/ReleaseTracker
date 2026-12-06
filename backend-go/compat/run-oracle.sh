@@ -37,6 +37,7 @@ case ${1:-} in
     ssh-artifact) entry=backend-go/compat/ssh/artifact.py ;;
     ssh-readiness) entry=backend-go/compat/ssh/readiness.py ;;
     ssh-readiness-probe) entry=backend-go/compat/ssh/readiness_probe.py ;;
+    portainer-readiness-probe) entry=backend-go/compat/portainer/readiness_probe.py ;;
     ssh-override) entry=backend-go/compat/ssh/override.py ;;
     ssh-discovery) entry=backend-go/compat/ssh/discovery.py ;;
     ssh-project) entry=backend-go/compat/ssh/project.py ;;
@@ -194,6 +195,9 @@ elif [[ $1 == ssh-recovery ]]; then
 elif [[ $1 == ssh-image-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_SSH_IMAGE_PLAN="$work/plan.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedComposeImagePlan$ -count=1)
+elif [[ $1 == portainer-readiness-probe ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/probe.json"
+    (cd backend-go && RT_STACK_PROBE="$work/probe.json" go test -mod=readonly ./usecase/readiness -run '^TestReleasedStackProbe$' -count=1 -v)
 elif [[ $1 == ssh-readiness-probe ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/probe.json"
     (cd backend-go && RT_SSH_PROBE="$work/probe.json" go test -mod=readonly ./usecase/readiness -run "TestReleasedSSHProbe|TestSSHIdentityEnrollmentRequiresDurability" -count=1 -v)
