@@ -70,3 +70,34 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 	}
 	return NormalizeConfiguration(Object{"create_config": config, "networks": Object{"network_mode": networks["network_mode"], "endpoints": out}}), nil
 }
+
+func liveIdentity(live Object, uid any) Object {
+	id := Object{"uid": uid, "members": []any{}}
+	for _, key := range []string{"runtime_type", "mode", "container_id", "container_name", "pod_id", "endpoint_id", "stack_id", "stack_name", "engine_identity"} {
+		id[key] = live[key]
+	}
+	return id
+}
+
+// CompareEngineContainer compares a single inspected container, not a missing target, pod or Compose group.
+func CompareEngineContainer(live, saved Object) (Comparison, error) {
+	kind, _ := saved["runtime_type"].(string)
+	id, _ := live["container_id"].(string)
+	if kind != "docker" && kind != "podman" || live["runtime_type"] != kind || id == "" {
+		return Comparison{}, ErrReview
+	}
+	for _, snapshot := range []Object{live, saved} {
+		if mode := snapshot["mode"]; mode != nil && mode != "container" || snapshot["snapshots"] != nil || kind == "podman" && snapshot["pod_id"] != nil && snapshot["pod_id"] != "" {
+			return Comparison{}, ErrReview
+		}
+	}
+	observed, err := ProjectEngineContainer(live)
+	if err != nil {
+		return Comparison{}, err
+	}
+	desired, err := ProjectEngineContainer(saved)
+	if err != nil {
+		return Comparison{}, err
+	}
+	return Comparison{liveIdentity(live, nil), observed, desired}, nil
+}

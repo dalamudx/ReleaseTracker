@@ -21,12 +21,16 @@ type Object = map[string]any
 var ErrReview = errors.New("Refresh the configuration diff and confirm again.")
 
 type Comparison struct {
-	uid              string
+	identity         Object
 	current, desired Object
 }
 
 func NewComparison(uid string, current, desired Object) Comparison {
-	return Comparison{uid, current, desired}
+	if uid == "" {
+		return Comparison{}
+	}
+	identity := liveIdentity(Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes"}, uid)
+	return Comparison{identity, current, desired}
 }
 func (Comparison) String() string     { return "private recovery comparison" }
 func (c Comparison) GoString() string { return c.String() }
@@ -118,9 +122,16 @@ type Diff struct {
 // Values outside the small public allowlist are masked; the MAC still covers original private values.
 // ConfigurationDiff is the shared redacted comparison for deployment and recovery previews.
 func ConfigurationDiff(current, desired Object) Diff {
+	return configurationDiff(current, desired, false)
+}
+
+func configurationDiff(current, desired Object, native bool) Diff {
 	d := Diff{Scope: "workload_spec", Lines: []Line{}}
 	if _, ok := desired["images"]; ok {
 		d.Scope = "container_images"
+	}
+	if native {
+		d.Scope = "container_configuration"
 	}
 	var visit func(a any, hasA bool, b any, hasB bool, path string)
 	visit = func(a any, hasA bool, b any, hasB bool, path string) {
@@ -165,7 +176,7 @@ func ConfigurationDiff(current, desired Object) Diff {
 			if path == "/spec/replicas" {
 				_, safe = v.(json.Number)
 			}
-			if strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
+			if native && (path == "/image" || path == "/create_config/image") || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
 				s, ok := v.(string)
 				safe = ok && !strings.ContainsAny(s, " \r\n\t") && !strings.Contains(s, "://") && (!strings.Contains(s, "@") || strings.Contains(s, "@sha256:"))
 			}
@@ -174,6 +185,12 @@ func ConfigurationDiff(current, desired Object) Diff {
 				safe = ok && slices.Contains([]string{"Always", "IfNotPresent", "Never"}, s)
 			}
 			value := "[REDACTED]"
+			if native {
+				value = "***REDACTED***"
+				if path == "/networks/network_mode" && v == nil || path == "/networks/endpoints" && string(b) == "{}" {
+					safe = true
+				}
+			}
 			if safe {
 				value = string(b)
 			}
@@ -191,14 +208,14 @@ func ConfigurationDiff(current, desired Object) Diff {
 }
 
 func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (Diff, error) {
-	if len(key) == 0 || id <= 0 || c.uid == "" || c.current == nil || c.desired == nil {
+	if len(key) == 0 || id <= 0 || c.identity == nil || c.current == nil || c.desired == nil {
 		return Diff{Scope: "workload_spec", Lines: []Line{}}, ErrReview
 	}
-	d := ConfigurationDiff(c.current, c.desired)
+	d := configurationDiff(c.current, c.desired, c.identity["runtime_type"] != "kubernetes")
 	if d.Truncated {
 		return d, nil
 	}
-	binding := Object{"executor": executor, "connection": conn, "snapshot_id": id, "snapshot": snap, "live_identity": Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "uid": c.uid, "container_id": nil, "container_name": nil, "pod_id": nil, "endpoint_id": nil, "stack_id": nil, "stack_name": nil, "engine_identity": nil, "members": []any{}}, "current": c.current, "desired": c.desired}
+	binding := Object{"executor": executor, "connection": conn, "snapshot_id": id, "snapshot": snap, "live_identity": c.identity, "current": c.current, "desired": c.desired}
 	raw, e := legacyjson.SnapshotBytes(binding)
 	if e != nil {
 		return Diff{}, ErrReview
