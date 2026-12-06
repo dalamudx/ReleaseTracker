@@ -152,7 +152,7 @@ func (o *dockerRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, e
 	if err != nil {
 		return false, err
 	}
-	live, err := dockerReviewSnapshot(inspect, image, obj(o.snap["engine_identity"]))
+	live, err := engineReviewSnapshot("docker", inspect, image, obj(o.snap["engine_identity"]))
 	if err != nil {
 		return false, err
 	}

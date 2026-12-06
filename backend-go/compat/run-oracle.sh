@@ -92,8 +92,13 @@ if [[ $1 == docker-live-review ]]; then
     exit 0
 fi
 if [[ $1 == engine-capture ]]; then
-    "${run[@]}" --rm "$image" python /oracle.py > "$work/engine-capture.json"
-    (cd backend-go && RT_ENGINE_CAPTURE="$work/engine-capture.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineCapture$' -count=1 -v)
+    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e REVIEW=fixture-only --entrypoint /bin/sleep -d "$image" 300)
+    "${p[@]}" system service -t 0 "unix://$work/native.sock" >"$work/service.log" 2>&1 &
+    service_pid=$!
+    trap 'rc=$?; kill "$service_pid" 2>/dev/null || :; wait "$service_pid" 2>/dev/null || :; "${p[@]}" rm -f -t 1 "$fixture" >/dev/null && cleanup || exit 1; exit "$rc"' EXIT
+    curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
+    "${run[@]}" --rm -v "$work/native.json:/native.json:ro" "$image" python /oracle.py > "$work/engine-capture.json"
+    (cd backend-go && RT_ENGINE_CAPTURE="$work/engine-capture.json" RT_CAPTURE_SOCKET="$work/native.sock" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineCapture$' -count=1 -v)
     exit 0
 fi
 if [[ $1 == podman-lineage ]]; then

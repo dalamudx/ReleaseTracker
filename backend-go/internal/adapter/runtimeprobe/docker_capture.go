@@ -9,8 +9,8 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 )
 
-// dockerReviewSnapshot projects only inputs used by the recovery diff; it is not a restore payload.
-func dockerReviewSnapshot(inspect map[string]any, image string, identity map[string]any) (map[string]any, error) {
+// engineReviewSnapshot projects only inputs used in a single-container review, never a restore payload.
+func engineReviewSnapshot(kind string, inspect map[string]any, image string, identity map[string]any) (map[string]any, error) {
 	host, err := captureHostConfig(inspect)
 	if err != nil {
 		return nil, err
@@ -50,7 +50,21 @@ func dockerReviewSnapshot(inspect map[string]any, image string, identity map[str
 			network["dropped_empty_network_count"] = json.Number(strconv.Itoa(dropped))
 		}
 	}
-	return map[string]any{"runtime_type": "docker", "container_id": id, "container_name": name, "image": image, "engine_identity": identity, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}, nil
+	out := map[string]any{"runtime_type": kind, "container_id": id, "container_name": name, "image": image, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}
+	switch kind {
+	case "docker":
+		out["engine_identity"] = identity
+	case "podman":
+		if inspectNonempty(inspect["Pod"]) {
+			return nil, ErrResponse
+		}
+		if err := podmanReviewConfig(cfg, host); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, ErrResponse
+	}
+	return out, nil
 }
 
 func (e *Engine) reviewDockerContainer(ctx context.Context, ref, snapshot map[string]any) (recovery.Comparison, error) {
@@ -70,5 +84,5 @@ func (e *Engine) dockerRecoveryBaseline(ctx context.Context, ref, snapshot map[s
 	if err != nil {
 		return nil, err
 	}
-	return dockerReviewSnapshot(inspect, image, obj(snapshot["engine_identity"]))
+	return engineReviewSnapshot("docker", inspect, image, obj(snapshot["engine_identity"]))
 }

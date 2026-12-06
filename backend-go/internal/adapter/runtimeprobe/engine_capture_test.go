@@ -6,6 +6,8 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
 func TestReleasedEngineCapture(t *testing.T) {
@@ -23,11 +25,26 @@ func TestReleasedEngineCapture(t *testing.T) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if d.Decode(&cases) != nil || len(cases) != 20 {
+	if d.Decode(&cases) != nil || len(cases) != 23 {
 		t.Fatal("invalid capture oracle")
 	}
 	for _, c := range cases {
 		t.Run(c.Kind+"/"+c.Name, func(t *testing.T) {
+			if c.Name == "isolated-native" {
+				e, err := NewEngine(runtimeconn.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + os.Getenv("RT_CAPTURE_SOCKET")}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer e.Close()
+				c.Container, err = e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": c.Snapshot["container_id"]})
+				if err != nil {
+					t.Fatal(err)
+				}
+				image, err := e.containerImage(t.Context(), c.Container)
+				if err != nil || image != c.Snapshot["image"] {
+					t.Fatal("native image differs", err)
+				}
+			}
 			before, _ := json.Marshal(c.Container)
 			got, err := captureHostConfig(c.Container)
 			after, _ := json.Marshal(c.Container)
@@ -37,8 +54,8 @@ func TestReleasedEngineCapture(t *testing.T) {
 			if (err != nil) != (c.Snapshot == nil) || err == nil && !reflect.DeepEqual(got, c.Snapshot["host_config"]) {
 				t.Fatal("captured host configuration differs", err)
 			}
-			if c.Kind == "docker" && c.Snapshot != nil {
-				got, err := dockerReviewSnapshot(c.Container, text(c.Snapshot["image"]), obj(c.Snapshot["engine_identity"]))
+			if c.Snapshot != nil {
+				got, err := engineReviewSnapshot(c.Kind, c.Container, text(c.Snapshot["image"]), obj(c.Snapshot["engine_identity"]))
 				if err != nil {
 					t.Fatal(err)
 				}

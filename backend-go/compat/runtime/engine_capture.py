@@ -1,6 +1,7 @@
 """Capture 1.1.19 recovery configuration using SDK inspect responses, never a daemon."""
 import asyncio
 import json
+from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -30,9 +31,15 @@ async def main():
             ('wrong-port-ip', {'PortBindings': {'80/tcp': [{'HostIp': '::1', 'HostPort': '0'}]}}, [], published, False),
             ('publish-all', {'PublishAllPorts': True}, [], published, True),
             ('configuration', {'ReadonlyRootfs': True, 'PidsLimit': -1, 'MemorySwappiness': 0, 'MemorySwap': -1, 'MaskedPaths': [], 'CpuQuota': -1, 'Memory': 9007199254740993, 'Dns': ['192.0.2.2'], 'Ulimits': [{'Name': 'nofile', 'Hard': 100, 'Soft': 90}], 'Init': False}, [], {}, True),
+            ('native-options', {'Binds': ['/srv/config:config:ro,Z,rslave', 'data:/data:rw,z', 'cache:/cache'], 'Ulimits': [{'Name': 'RLIMIT_NOFILE', 'Hard': 512, 'Soft': 128}], 'Runtime': 'crun', 'ReadonlyPaths': ['/proc/sys'], 'LogConfig': {'Type': 'journald', 'Config': {'options': {'size': '1m'}}, 'Tag': 'fixture'}}, [], {}, True),
             ('networks', {'NetworkMode': 'bridge'}, [], {}, True),
+            *([('isolated-native', {}, [], {}, True)] if kind == 'podman' else []),
         ]:
             container = {'Id': cid, 'Name': '/fixture', 'Image': 'sha256:' + 'b' * 64, 'Config': {'Image': 'nginx:1', 'Env': ['A=fixture']}, 'HostConfig': host, 'Mounts': mounts, 'NetworkSettings': {'Ports': ports}}
+            if name == 'isolated-native':
+                container = json.loads(Path('/native.json').read_text())
+                cid = container['Id']
+                ref = {'mode': 'container', 'container_id': cid, 'container_name': 'fixture'}
             if name == 'configuration':
                 container['Config'].update(Cmd=['sleep', '10'], Entrypoint=[], Tty=False, OpenStdin=True, AttachStdin=False, StdinOnce=False, Labels={'a': 'fixture'}, User='101', Hostname='fixture', WorkingDir='/work', ExposedPorts={'8080/tcp': {}}, StopTimeout=0, Healthcheck={'Test': ['NONE']})
             if name == 'networks':
@@ -66,7 +73,7 @@ async def main():
                     client.close()
                 assert (snapshot is not None) == valid, (kind, name)
                 if valid:
-                    assert snapshot['recovery_evidence']['image_id'] == container['Image']
+                    assert snapshot['recovery_evidence']['image_id'].removeprefix('sha256:') == container['Image'].removeprefix('sha256:')
                 rows.append(dict(kind=kind, name=name, container=container, snapshot=snapshot))
     print(json.dumps(rows))
 
