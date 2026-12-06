@@ -37,7 +37,45 @@ func TestOwnedPortainerTwoReplicas(t *testing.T) {
 		t.Fatal("not loopback")
 	}
 	ctx := t.Context()
-	p, e := NewPortainer(runtimeconn.Material{Kind: "portainer", Config: recoveryObject{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: recoveryObject{"api_key": v.Key}})
+	m := runtimeconn.Material{Kind: "portainer", Config: recoveryObject{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: recoveryObject{"api_key": v.Key}}
+	owner := map[string]string{}
+	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
+		owner["releasetracker.io/"+k] = "fixture"
+	}
+	if os.Getenv("RT_STACK_MULTI_OBSERVE") == "1" {
+		b, e := os.ReadFile(filepath.Join(dir, "native-intent.json"))
+		intent, e2 := stackJSON(b)
+		if e != nil || e2 != nil {
+			t.Fatal("fixture intent")
+		}
+		ids := []string{}
+		for n := 1; n <= 2; n++ {
+			b, e = os.ReadFile(filepath.Join(dir, "candidate-"+strconv.Itoa(n)))
+			if e != nil && !(n == 2 && os.IsNotExist(e) && os.Getenv("RT_STACK_MULTI_RECEIPT_FAIL") == "1") {
+				t.Fatal(e)
+			}
+			ids = append(ids, string(b))
+		}
+		ref := recoveryObject{"stack_name": "rt-owned-stack", "endpoint_id": v.Endpoint, "stack_id": v.Stack}
+		read := func(ids []string) ([]recoveryObject, error) {
+			return ReadStackReplicaReplacements(ctx, m, ref, intent, []byte("fixture"), ids, owner)
+		}
+		rows, e := read(ids)
+		if ids[1] == "" {
+			if e == nil || rows != nil {
+				t.Fatal("accepted missing receipt")
+			}
+			return
+		}
+		if e != nil || len(rows) != 2 || rows[0]["id"] != ids[0] || rows[1]["id"] != ids[1] {
+			t.Fatal("verify reviewed slots", e)
+		}
+		if rows, e = read([]string{ids[1], ids[0]}); e == nil || rows != nil {
+			t.Fatal("accepted transposed receipts")
+		}
+		return
+	}
+	p, e := NewPortainer(m)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -77,9 +115,10 @@ func TestOwnedPortainerTwoReplicas(t *testing.T) {
 		}
 		members[n-1] = old
 	}
-	owner := map[string]string{}
-	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
-		owner["releasetracker.io/"+k] = "fixture"
+	i, e := s.replicaIntent(stackConfiguration{evidence: inv, inspections: raw}, "api", inv.Services["api"].Image, digest, []byte("fixture"))
+	b, e2 := json.Marshal(i)
+	if e != nil || i == nil || e2 != nil || os.WriteFile(filepath.Join(dir, "native-intent.json"), b, 0600) != nil {
+		t.Fatal("save reviewed intent", e)
 	}
 	rejected := errors.New("fixture receipt rejected")
 	for i, old := range members {

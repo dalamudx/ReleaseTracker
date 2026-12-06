@@ -47,6 +47,10 @@ async def verify_replacements(work, owned, api, adapter, ref, key, compose, pinn
         '-run', '^TestOwnedPortainerTwoReplicas$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
         env={**os.environ, 'RT_PORTAINER_DIR': str(work)})
     assert await proc.wait() == 0
+    proc = await asyncio.create_subprocess_exec('go', 'test', '-mod=readonly', './internal/adapter/runtimeprobe',
+        '-run', '^TestOwnedPortainerTwoReplicas$', '-count=1', '-v', cwd=Path(__file__).resolve().parents[2],
+        env={**os.environ, 'RT_PORTAINER_DIR': str(work), 'RT_STACK_MULTI_OBSERVE': '1'})
+    assert await proc.wait() == 0
     failure = os.getenv('RT_STACK_MULTI_RECEIPT_FAIL') == '1'
     for slot, previous in old.items():
         receipt = work / ('candidate-' + slot)

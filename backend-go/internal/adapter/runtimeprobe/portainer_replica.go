@@ -68,9 +68,31 @@ func (s StackReview) replicaIntent(c stackConfiguration, service, declared, dige
 // ReadStackReplicaReplacement is read-only. The create acknowledgement must supply the exact new ID;
 // never enroll an arbitrary container discovered after an ambiguous write.
 func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, ref, intent recoveryObject, key []byte, candidate string, owner map[string]string) (recoveryObject, error) {
-	previous := text(intent["previous_container_id"])
-	if !nativeContainerID.MatchString(candidate) || !nativeContainerID.MatchString(previous) || previous == candidate || !pinnedDigest.MatchString(text(intent["previous_image_id"])) {
+	rows, err := ReadStackReplicaReplacements(ctx, m, ref, intent, key, []string{candidate}, owner)
+	if err != nil {
+		return nil, err
+	}
+	return rows[0], nil
+}
+
+// ReadStackReplicaReplacements matches each returned container ID to its reviewed Compose slot.
+func ReadStackReplicaReplacements(ctx context.Context, m runtimeconn.Material, ref, intent recoveryObject, key []byte, candidates []string, owner map[string]string) ([]recoveryObject, error) {
+	members, multi := intent["members"].([]any)
+	if !multi {
+		members = []any{intent}
+	}
+	if len(members) == 0 || len(candidates) != len(members) || multi && len(members) < 2 {
 		return nil, ErrWorkloadChanged
+	}
+	ids := map[string]bool{}
+	for n, v := range members {
+		member := obj(v)
+		old := text(member["previous_container_id"])
+		cid := candidates[n]
+		if member["replica"] != strconv.Itoa(n+1) || !nativeContainerID.MatchString(old) || !nativeContainerID.MatchString(cid) || ids[old] || ids[cid] || cid == old || !pinnedDigest.MatchString(text(member["previous_image_id"])) {
+			return nil, ErrWorkloadChanged
+		}
+		ids[old], ids[cid] = true, true
 	}
 	p, err := NewPortainer(m)
 	if err != nil {
@@ -86,7 +108,7 @@ func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, re
 	decl := spec[service]
 	pin := text(intent["approved_image"])
 	repo, digest, ok := strings.Cut(pin, "@")
-	if err != nil || !ok || !pinnedDigest.MatchString(digest) || len(spec) < 2 || decl.Replicas != 1 || decl.Image != intent["declared_image"] || repo != imageRepository(decl.Image) {
+	if err != nil || !ok || !pinnedDigest.MatchString(digest) || len(spec) < 2 || decl.Replicas != len(candidates) || decl.Image != intent["declared_image"] || repo != imageRepository(decl.Image) {
 		return nil, ErrWorkloadChanged
 	}
 	decl.Image = pin
@@ -97,27 +119,42 @@ func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, re
 		return nil, err
 	}
 	observed, err := s.replicaIntent(stackConfiguration{evidence: inv, inspections: raw}, service, text(intent["declared_image"]), digest, key)
-	if err != nil || observed == nil || observed["previous_container_id"] != candidate {
+	if err != nil || observed == nil {
 		return nil, ErrWorkloadChanged
 	}
-	image := text(observed["previous_image_id"])
-	observed["previous_container_id"], observed["previous_image_id"] = previous, intent["previous_image_id"]
-	if !reflect.DeepEqual(observed, intent) {
-		return nil, ErrWorkloadChanged
-	}
-	v, err := stackJSON(raw[candidate])
-	if err != nil {
-		return nil, err
-	}
-	row, err := stackBaselineMember(v)
-	if err != nil {
-		return nil, err
-	}
-	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
-		k = "releasetracker.io/" + k
-		if owner[k] == "" || obj(row["markers"])[k] != owner[k] {
+	rows := make([]recoveryObject, len(candidates))
+	for n, cid := range candidates {
+		member := obj(members[n])
+		now := observed
+		if multi {
+			slots, ok := observed["members"].([]any)
+			if !ok || len(slots) != len(members) {
+				return nil, ErrWorkloadChanged
+			}
+			now = obj(slots[n])
+		}
+		if now["previous_container_id"] != cid || now["previous_image_id"] != inv.Services[service].ImageID {
 			return nil, ErrWorkloadChanged
 		}
+		now["previous_container_id"], now["previous_image_id"] = member["previous_container_id"], member["previous_image_id"]
+		v, e := stackJSON(raw[cid])
+		if e != nil {
+			return nil, e
+		}
+		row, e := stackBaselineMember(v)
+		if e != nil {
+			return nil, e
+		}
+		for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
+			k = "releasetracker.io/" + k
+			if owner[k] == "" || obj(row["markers"])[k] != owner[k] {
+				return nil, ErrWorkloadChanged
+			}
+		}
+		rows[n] = row
+	}
+	if !reflect.DeepEqual(observed, intent) {
+		return nil, ErrWorkloadChanged
 	}
 	path, err := p.imageInspectPath(pin)
 	if err != nil {
@@ -128,7 +165,7 @@ func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, re
 		return nil, err
 	}
 	var img deployplan.SSHImageRecord
-	if json.Unmarshal(b, &img) != nil || img.ID != image || !img.HasRepositoryDigest(pin, digest) {
+	if json.Unmarshal(b, &img) != nil || img.ID != inv.Services[service].ImageID || !img.HasRepositoryDigest(pin, digest) {
 		return nil, ErrWorkloadChanged
 	}
 	again, err := p.ReviewStackImages(ctx, s.ref, nil)
@@ -139,5 +176,5 @@ func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, re
 	if err != nil || engine != inv.Engine {
 		return nil, ErrWorkloadChanged
 	}
-	return row, nil
+	return rows, nil
 }
