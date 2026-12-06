@@ -339,10 +339,21 @@ async def no_repull_scope(owned, api, adapter, ref, compose, pinned):
     original = await service_identity(adapter, ref, "worker")
     api_before = await service_identity(adapter, ref, "api")
     assert original[1] == api_before[1]
+    # A native container is an independent oracle for the platform image behind the index digest.
+    control = await docker("create", "--pull=never", pinned, "true")
+    try:
+        approved = await docker("inspect", "--format", "{{.Image}}", control)
+    finally:
+        await docker("rm", control)
+    assert approved != original[1]
     # Positive API control: both services declare the same tag; recreate only the bound container.
     saved = "rt-owned-no-repull:before"
     await docker("tag", old, saved)
     for image, expect_old in [(fixture.NEW_IMAGE, False), (saved, True)]:
+        if expect_old:
+            # Move the alias after the last read of the approved image, before the second recreate.
+            current = await docker("image", "inspect", "--format", "{{json .RepoDigests}}", old)
+            assert pinned in json.loads(current)
         await docker("tag", image, old)
         res = await api.post(f"/api/docker/{ref['endpoint_id']}/containers/{api_before[0]}/recreate",
                              json={"PullImage": False})
@@ -351,11 +362,26 @@ async def no_repull_scope(owned, api, adapter, ref, compose, pinned):
         await fixture.wait_native_stack(adapter, ref, {"api": old, "worker": old})
         selected = await service_identity(adapter, ref, "api")
         assert selected[0] == expected_id and selected[0] != api_before[0]
-        assert selected[1] != api_before[1] and (selected[1] == original[1]) == expect_old
+        assert selected[1] == (original[1] if expect_old else approved)
         assert await service_identity(adapter, ref, "worker") == original
         assert await adapter.fetch_stack_file(endpoint_id=ref["endpoint_id"], stack_id=ref["stack_id"]) == compose
         api_before = selected
     print("Container recreate API: shared tag forward and back, only selected changed; Stack file unchanged", flush=True)
+    print("Recreate: stable alias ran approved digest; after alias moved, the same request ran the other image", flush=True)
+    # Stage an independent candidate using only the Portainer API while the shared alias is back at old.
+    engine = f"/api/endpoints/{ref['endpoint_id']}/docker/containers"
+    res = await api.post(f"{engine}/create", json={"Image": pinned, "Cmd": ["sleep", "infinity"]})
+    res.raise_for_status()
+    candidate = res.json()["Id"]
+    try:
+        (await api.post(f"{engine}/{candidate}/start")).raise_for_status()
+        assert await docker("inspect", "--format", "{{.State.Running}} {{.Image}}", candidate) == "true " + approved
+        assert await service_identity(adapter, ref, "worker") == original
+        assert await service_identity(adapter, ref, "api") == api_before
+        assert await adapter.fetch_stack_file(endpoint_id=ref["endpoint_id"], stack_id=ref["stack_id"]) == compose
+    finally:
+        (await api.delete(f"{engine}/{candidate}", params={"force": "1", "v": "1"})).raise_for_status()
+    print("Portainer Engine API: separate candidate ran approved digest with moved alias; both services unchanged", flush=True)
     for moved, previous, target in [(False, old, pinned), (True, pinned, old_pin)]:
         if moved:
             await docker("tag", fixture.NEW_IMAGE, old)
@@ -415,7 +441,11 @@ async def run(work):
     # Keep a slow public registry pull outside the fixture's shorter daemon-start timeout.
     await fixture.podman("pull", docker, timeout=300)
     with patch.object(fixture, "DIND_IMAGE", docker):
-        async with fixture.isolated_portainer() as owned:
+        ce_2454 = os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        version = "2.45.4" if ce_2454 else "2.45.1"
+        image = ("docker.m.daocloud.io/portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639"
+                 if ce_2454 else fixture.PORTAINER_IMAGE)
+        async with fixture.isolated_portainer(image=image, version=version) as owned:
             api = owned.api
             password = secrets.token_urlsafe(32)
             auth = {"Username": "rt-admin", "Password": password}
@@ -455,7 +485,7 @@ async def run(work):
                 )
             ).stdout.strip()
             assert "@sha256:" in pinned
-            no_repull = os.getenv("RT_STACK_NO_REPULL_PROBE") == "1"
+            no_repull = ce_2454 or os.getenv("RT_STACK_NO_REPULL_PROBE") == "1"
             images = {"api": fixture.OLD_IMAGE, "worker": fixture.OLD_IMAGE if no_repull else pinned}
             compose = "services:\n" + "".join(
                 f'  {name}:\n    image: {image}\n    command: ["sleep", "infinity"]\n    stop_grace_period: 1s\n'

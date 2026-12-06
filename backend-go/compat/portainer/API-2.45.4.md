@@ -1,0 +1,56 @@
+# Portainer CE / BE 2.45.4：ReleaseTracker 服务级更新方案
+
+**状态：接口分析与实施建议，不是 4.8 的完成证明。** 目标是同一个 Docker Standalone Stack 只绑定 B 时，B 达到批准的不可变镜像目标；A 的声明、容器 ID、镜像 ID、启动时间都不变。声明需要变更时，还要证明下一次正常部署不会将 B 恢复成旧声明。所有运行时操作必须通过 Portainer API。
+
+## 两份文档实际说了什么
+
+核对了官方 [CE 入口](https://api-docs.portainer.io/?edition=ce&version=2.45.4) 和 [BE 入口](https://api-docs.portainer.io/?edition=ee&version=2.45.4) 选择的规范，`info.version` 均为 `2.45.4`，服务器前缀为 `/api`。下表省略此前缀。根索引按精确路径字符串计（不是 HTTP 方法数）：CE 224、BE 379、共有 222。BE 增量包括环境快照、镜像状态、GitOps、策略、可观察性和审计；这不是多了 157 种部署方式。两版均支持 API key 或 JWT，仍受环境及资源权限限制。
+
+| 接口及对象 | CE 2.45.4 | BE 2.45.4 | 对 B-only 更新的意义 |
+|---|---|---|---|
+| `GET /stacks/{id}`、`GET /stacks/{id}/file` | 当前 Stack 和声明 | 文件还可指定 `version` 或 `commitHash`，两者同传以 commit 为准 | 用来识别现场、比较声明。文件路由只列 GET；未列只保存文件不部署的 PUT/PATCH。 |
+| `PUT /stacks/{id}`，文件型 Stack | 请求体公开 `StackFileContent`、`Env`、`Prune`、`RepullImageAndRedeploy` 和弃用的 `PullImage`。文档引用的请求类型名带 Swarm；CE 源码另有 Compose 处理分支。 | 另有 `Registries`、`Webhook` 和 `RollbackTo`（目前仅上一版本）；`Prune` 注明仅适用于 Swarm。 | 两版都没有服务名列表、排除服务、按容器 ID 部署或只保存声明的参数。`Prune` 不是“别重建其他服务”。 |
+| `POST /stacks/{id}/git`、`PUT /stacks/{id}/git/redeploy`、Stack webhook | 修改 Git 配置，或拉取并部署 Stack；与提交 Git 文件是不同操作 | 支持额外的 Git 认证类型 / provider；Stack webhook 产品文档另有传 tag、环境变量等示例 | 一个变量只被 B 引用，不能保证部署只触及 B。Git 工作流也不能当作普通文件 Stack 的逐服务提交。 |
+| `PUT /endpoints/{id}/forceupdateservice` | `ServiceID`、`PullImage` | 同样的请求字段 | CE 对应代码调用 Docker Swarm `ServiceInspect`、`ServiceUpdate`。这是 Swarm Service，不是 Compose YAML 中一个同名 service，也不写 Stack 文件。 |
+| `/endpoints/{id}/docker/...` | 经鉴权的 Docker Engine API 代理 | 同左 | 属于 Portainer API，不需也不应直接连接宿主 socket。适合按原生 ID 核实容器、镜像、标签和副本；引擎容器变了，不代表 Portainer 保存的 Compose 变了。代理不逐条出现在 OpenAPI 索引中。 |
+| `POST /docker/{endpoint}/containers/{id}/recreate` | 根规范未列，但 2.45.4 CE 源码注册此路由；载荷只有 `PullImage`，没有目标 tag、digest 或部署标签字段 | 规范同样未列；不能由 CE 源码推定 BE 的许可、权限或行为 | 2.45.1 CE 已做同标签正反实测，B 被重建而 A 与文件不变。两版 2.45.4 仍应分开实测；不能通过对业务容器发一次 POST 来探测能力。 |
+| `POST /webhooks/{id}`，资源 webhook | 创建文档只描述 `1=service`；CE 源码对 Service webhook 走 Swarm | 创建/重绑文档另描述 `2=container`，有 `PUT /webhooks/{id}/reassign`。但规范枚举未列 2，执行摘要也只写 service。官方产品手册明确说明 BE 容器 webhook 支持同标签更新和 `?tag=…` | **BE 最有价值的候选。** 可按容器更新，与整栈 webhook 不同。未找到它同时回写 standalone Stack 声明的契约；多副本、容器替换后的归属、是否写回文件均须验证。 |
+| 镜像状态、环境快照、历史与恢复 | 可走代理读实际状态；ReleaseTracker 有独立恢复快照 | 另有容器/Swarm 服务 `image_status`、Stack `images_status`、环境快照和历史文件；`RollbackTo` 针对 Stack 文件版本 | 用于诊断或定位差异，不替代实时 inspect、镜像摘要或带指纹的指定快照恢复。不能拿全栈回滚恢复部分绑定。 |
+
+**请求被接受不等于部署成功。** 官方 FAQ 说明 Docker Standalone/Swarm 的整栈创建、更新和 Git redeploy 异步执行；PUT 的 `200` 只是受理。`Status=3` 观察，`1` 再核对实际容器，`2` 已停止，`4` 失败。同栈已有部署可能返回 `409`，先只读复核，不能紧接着重发，更不能把连接中断当作可安全重试。
+
+## 建议：按变更范围选择写法，不按 edition 分叉整个执行器
+
+1. **保留全绑定路径。** 现有提交、恢复前快照和重启观察复用。只有所有可能被整栈写入触及的服务都在本次授权内，才走 Stack PUT。按已验证的服务端版本使用 `RepullImageAndRedeploy`，准备替换弃用字段；这项清理和逐服务能力分别验收。BE 的 registry/webhook 配置做一次更新前后保持不变的对照，不能默认填空或重置。
+2. **优先验证部分绑定、声明不变、同标签换 digest。** 使用现有的 endpoint、Stack、项目、服务和实际副本身份，将写入限定到 B 的原生容器。CE 首选验证 recreate；BE 先验证同一能力，再比较容器 webhook。上次正控是人工预置了本地镜像：它证明调用范围，不证明生产任务能够准确选择批准的镜像。必须证明实际拉取或本地已有的镜像与批准 digest 匹配，且容器真正运行该镜像。若请求只能按可变标签解析，需测写前后标签再次漂移；不能以事后发现错误充当写前的镜像授权。必要时评估通过 Portainer 的 Engine 代理按不可变镜像创建 B，但须完整保留配置、网络、卷、归属和快照恢复，不能因 recreate 不合用就静默降级。
+3. **部分绑定且必须改声明，先验证 BE，不先改 Portainer。** 在专属 BE Stack 只对 B 触发官方容器 webhook：先检验容器和 A，再用新的读取请求检查 Stack 文件及 `Env` 中 B 的有效镜像引用。若声明也更新，在同一测试 Stack 正常重部署，检查是否仍是新目标。若只更新容器，就记录为“运行时换标签”，不作为 Stack 更新开放。CE 没有查到同等的持久逐服务接口。两个版本均不得用整栈 PUT 补写文件、写私有目录、改用 SSH，或让未绑定服务承担回滚副作用。
+4. **明确现有代码需要改变哪里。** `internal/adapter/runtimeprobe/portainer_mutation.go` 的整栈保护保留，不在它上面加例外。`portainer_admission.go` 的证据和 `repository/sqlite/portainer_submit.go` 的写入检查点要区分“目标服务”与“只读基线服务”。目前 `portainer_readiness.go` 要求提交目标数等于整栈服务数；部分绑定应只给 B 授权，用 A 的基线检查隔离，不把 A 填成部署目标。原生 recreate 不能写新的任务标签；必须用可验证的替换容器身份、归属证据和持久回执建立关联，不能删掉原归属检查来让测试通过。多副本逐个替换时记录每个副本的进度，断连只观察、不重发；不能证明发生了什么时进入 `needs_attention`。路径均相对于 `backend-go/`。
+5. **BE 不引入默认 webhook 权限。** 应用 API 凭证和可直接触发更新的 webhook URL 分开保管。仅在已有明确授权且实测必要时使用后者，不能将 URL 放进日志、计划摘要或任务结果，不要自动创建或重绑。按实际 endpoint 类型、凭证权限和已验证版本选能力，`403` 不触发更高权限回退。Portainer→Podman 与 Swarm 分开认证，Docker Standalone 的结论不外推。
+
+## 最短验收与决策点
+
+| 场景 | 判定标准 |
+|---|---|
+| 2.45.4 CE、BE，各建专属文件型 Stack，A/B 共用可变标签，只有 B 绑定 | 正常更新及同标签换摘要分别验证。在动作前后独立核对 A 的有效配置、容器 ID、镜像 ID、启动时间，以及 B 各副本实际镜像。确认没有第二条整栈写请求。 |
+| BE webhook 把 B 从旧 tag 改到新 tag | 读取 B 的容器、存储的 Compose 和 Env；重部署后的 B 仍是新目标。只有容器变化不能通过。未获许可的 BE 环境明确记作未测。 |
+| 改绑、同标签再次漂移、两副本中途失败、写请求确认丢失 | 旧审批不能作用于新绑定；不能写未经批准的镜像或重发不确定请求；重开数据库能恢复核验。恢复也只允许触及 B。 |
+| 整栈、Git、异步和既有回归 | 全绑定流程不退化；`409` 和 `200` 不误判成功；部分绑定永不走全栈 PUT。定向实机通过后再跑一次全量回归，不反复跑无关用例。 |
+
+**决策门槛：** 先做同标签与 BE 换标签这两项隔离试验，再决定哪些写入方式接入持久队列。若两版均没有办法在保持 A 不变时持久修改 B 的声明，再考虑上游提供带服务选择和声明版本前置条件的 API，或由管理员明确选择独立 Stack；拆栈不是现有共享 Stack 的验收结果。此前拒绝有风险的写入是保护，不是 4.8 已完成。
+
+### 证据入口
+
+- 根规范及模块：[CE 根](https://api-docs.portainer.io/versions/ce/2.45.4/openapi.yaml) · [BE 根](https://api-docs.portainer.io/versions/ee/2.45.4/openapi.yaml) · [CE Stack](https://api-docs.portainer.io/versions/ce/2.45.4/stacks.yaml) · [BE Stack](https://api-docs.portainer.io/versions/ee/2.45.4/stacks.yaml) · [CE webhooks](https://api-docs.portainer.io/versions/ce/2.45.4/webhooks.yaml) · [BE webhooks](https://api-docs.portainer.io/versions/ee/2.45.4/webhooks.yaml)。同目录的 `docker.yaml` 和 `endpoints.yaml` 分别定义原生辅助路由和 force-update 等接口。
+- CE 2.45.4 源码：[recreate](https://github.com/portainer/portainer/blob/2.45.4/api/http/handler/docker/containers/recreate.go) · [Swarm force-update](https://github.com/portainer/portainer/blob/2.45.4/api/http/handler/endpoints/endpoint_force_update_service.go) · [Stack 更新](https://github.com/portainer/portainer/blob/2.45.4/api/http/handler/stacks/stack_update.go)。
+- 产品文档：[BE 容器 webhook](https://docs.portainer.io/user/docker/containers/webhooks) · [Stack webhook](https://docs.portainer.io/user/docker/stacks/webhooks) · [异步部署与 409](https://docs.portainer.io/faqs/troubleshooting/stacks-deployments-and-updates/why-did-my-api-client-start-getting-409-errors-after-upgrading)。产品手册不是对应版本的实机结果。
+- CE 2.45.1 的实测见 [README](README.md)，提交 `7d9acda7`。BE 2.45.4 尚未实测：这次没有提供可用于专属环境的 BE 许可。没有更改生产写入路径。
+
+### CE 2.45.4 隔离验证结果
+
+用 `RT_RUN_REAL_PORTAINER_TESTS=1 RT_STACK_CE_2454_PROBE=1 backend/.venv/bin/python backend-go/compat/portainer/isolated.py` 可复跑。测试固定 CE 镜像摘要，并要求 `/api/status` 返回 `2.45.4`。
+
+- A、B 声明同一个标签。只调用 B 的 `recreate`，标签稳定时 B 实际运行的镜像 ID 与指定仓库摘要对应的原生镜像 ID 相同。再在最后一次读取后把本地标签移回旧镜像，仍然只替换 B，但 B 运行的是旧镜像。两次 A 的容器、镜像、启动时间和 Stack 文件都没有变化。这是受控的标签变更，不是生产事故；证明裸 `recreate` 能限制容器范围，不能把写入绑定到审批摘要。
+- 在同一版本再次验证，仅修改 B 声明、关闭强制重部署的 Stack PUT 仍不能保证 A 不变。未移动 A 的本地标签时它保持不变；移动后其容器、镜像和启动时间全部变化。保留部分绑定的整栈写入拦截。
+- 用经鉴权的 Portainer Engine 代理创建并启动**独立**候选容器，创建请求使用 `repo@sha256:…` 而不是已移回旧镜像的标签。独立 Docker inspect 确认候选容器正在运行指定摘要对应的镜像；A、B 的原生身份及 Stack 文件都未变。这不是 B 的替换、配置保真、接管或恢复证明。
+
+下一项 CE 验收只针对 B：在旧 B 停止之前验证候选的配置、网络及挂载与审批对应，不能让候选与旧容器同时使用业务可写卷；替换后检查 Compose 的服务/副本归属、实际镜像和快照恢复。新容器的请求镜像引用可能是摘要，而 Stack 声明仍是标签；两者需分别记录并验证，不因为字符串不同误报失败，也不能因为标签相同误报成功。

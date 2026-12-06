@@ -38,7 +38,7 @@ class IsolatedPortainer:
 
 
 @asynccontextmanager
-async def isolated_portainer():
+async def isolated_portainer(*, image=PORTAINER_IMAGE, version="2.45.1"):
     name = "rt-owned-portainer-" + uuid.uuid4().hex[:10]
     try:
         await podman(
@@ -66,8 +66,8 @@ async def isolated_portainer():
             if time.monotonic() >= deadline:
                 raise AssertionError("Owned DinD did not become ready")
             await asyncio.sleep(1)
-        for image in (PORTAINER_IMAGE, OLD_IMAGE, NEW_IMAGE):
-            await podman("exec", name, "docker", "pull", image, timeout=180)
+        for dependency in (image, OLD_IMAGE, NEW_IMAGE):
+            await podman("exec", name, "docker", "pull", dependency, timeout=180)
         # This socket is INSIDE the new disposable DinD, never a host volume.
         await podman(
             "exec",
@@ -81,7 +81,7 @@ async def isolated_portainer():
             "9000:9000",
             "-v",
             "/var/run/docker.sock:/var/run/docker.sock",
-            PORTAINER_IMAGE,
+            image,
             "--http-enabled",
             "--no-setup-token",
         )
@@ -96,7 +96,7 @@ async def isolated_portainer():
                     if time.monotonic() >= deadline:
                         raise
                     await asyncio.sleep(1)
-            assert status.json()["Version"] == "2.45.1"
+            assert status.json()["Version"] == version
             yield IsolatedPortainer(name, base, api)
     finally:
         original = sys.exc_info()[1]
