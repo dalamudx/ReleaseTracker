@@ -94,3 +94,38 @@ func TestReleasedDeploymentPlanHTTP(t *testing.T) {
 		})
 	}
 }
+
+func TestDeploymentReviewSPA(t *testing.T) {
+	for _, action := range []string{"approve", "reject"} {
+		t.Run(action, func(t *testing.T) {
+			q, root, _ := mutationFixture(t, "RT_PLAN_UI_DB")
+			raw, err := os.ReadFile(filepath.Join(root, "approve-fresh", "check.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var fixture struct{ Evidence deployplan.Evidence }
+			if err = json.Unmarshal(raw, &fixture); err != nil {
+				t.Fatal(err)
+			}
+			q.now = func() time.Time { return time.Unix(103, 0) }
+			router, _ := managementSPARouter(q)
+			read := func(_ context.Context, executor, task int64) (deployplan.Evidence, error) {
+				if executor != 1 || task != 100 {
+					return deployplan.Evidence{}, errors.New("unexpected review target")
+				}
+				return fixture.Evidence, nil
+			}
+			controller.RegisterDeploymentPlans(router, q, read)
+			controller.RegisterDeploymentApproval(router, q, read)
+			controller.RegisterTaskCommands(router, q)
+			runManagementSPA(t, root, router, action)
+			task, plan := "queued", "approved"
+			if action == "reject" {
+				task, plan = "cancelled", "cancelled"
+			}
+			eqQuery(t, q, task+":0:0", `SELECT state||':'||approval_pending||':'||attempts FROM tasks WHERE id=100`)
+			eqQuery(t, q, plan, `SELECT state FROM deployment_plans WHERE task_id=100`)
+			eqQuery(t, q, "0", `SELECT count(*) FROM executor_run_history`)
+		})
+	}
+}

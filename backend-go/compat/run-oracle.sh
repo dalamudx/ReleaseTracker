@@ -208,8 +208,16 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == task-commands ]]; then
-        (cd backend-go && TZ=UTC RT_TASK_COMMANDS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTaskCommands$' -count=1 -v)
+        (cd backend-go && TZ=UTC RT_TASK_COMMANDS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedTask(Commands|Detail)$' -count=1 -v)
+        if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
+            "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+            (cd backend-go && TZ=UTC RT_TASK_UI_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestTaskCommandsSPA$' -count=1 -v)
+        fi
     elif [[ $1 == snapshot-locks ]]; then
+        if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
+            "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+            (cd backend-go && TZ=UTC RT_SNAPSHOT_UI_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestSnapshotManagementSPA$' -count=1 -v)
+        fi
         (cd backend-go && TZ=UTC RT_SNAPSHOT_LOCK_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSnapshotLocks$' -count=1 -v)
     elif [[ $1 == executor-history ]]; then
         (cd backend-go && TZ=UTC RT_EXECUTOR_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedExecutorHistory' -count=1 -v)
@@ -223,6 +231,12 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
         (cd backend-go && RT_STAGE_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedDeploymentStage$ -count=1 -v)
     elif [[ $1 == deploy-plan-http ]]; then
         (cd backend-go && TZ=UTC RT_PLAN_HTTP_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedDeploymentPlanHTTP$ -count=1 -v)
+        if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
+            cp "$work/replay/base.db" "$work/replay/releases.db"
+            cp "$work/replay/stored/system-secrets.json" "$work/replay/"
+            "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+            (cd backend-go && TZ=UTC RT_PLAN_UI_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDeploymentReviewSPA$' -count=1 -v)
+        fi
     elif [[ $1 == deploy-approval ]]; then
         (cd backend-go && RT_APPROVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedApprovalCheck$ -count=1)
     elif [[ $1 == runtime-kube ]]; then

@@ -10,6 +10,7 @@ import (
 )
 
 const effectiveState = `CASE WHEN approval_pending=1 AND state='queued' THEN 'awaiting_approval' ELSE state END`
+const publicTaskColumns = `id,kind,target_label,` + effectiveState + `,max_retries,attempts,due_at,created_at,updated_at,error_code,message,result,cleared_at,approval_pending,payload`
 
 func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.Item, int, error) {
 	where := "cleared_at IS NULL"
@@ -50,36 +51,43 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 			return nil, 0, err
 		}
 	}
-	rows, err := p.db.QueryContext(ctx, `SELECT id,kind,target_label,`+effectiveState+`,max_retries,attempts,due_at,created_at,updated_at,error_code,message,result,cleared_at,approval_pending,payload FROM tasks WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
+	rows, err := p.db.QueryContext(ctx, `SELECT `+publicTaskColumns+` FROM tasks WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer rows.Close()
 	items := []tasklist.Item{}
 	for rows.Next() {
-		var v tasklist.Item
-		var result sql.NullString
-		var payload []byte
-		if err := rows.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload); err != nil {
+		v, err := scanPublicTask(rows)
+		if err != nil {
 			return nil, 0, err
-		}
-		if result.String != "" {
-			v.Result = json.RawMessage(result.String)
-			if !json.Valid(v.Result) {
-				return nil, 0, errors.New("invalid task result")
-			}
-		}
-		var fields map[string]json.RawMessage
-		if err := json.Unmarshal(payload, &fields); err != nil || fields == nil {
-			return nil, 0, errors.New("invalid task target")
-		}
-		v.Target = map[string]json.RawMessage{}
-		for _, k := range []string{"tracker_id", "tracker_name", "source_ids", "executor_id", "snapshot_id"} {
-			if val, ok := fields[k]; ok {
-				v.Target[k] = val
-			}
 		}
 		items = append(items, v)
 	}
 	return items, total, rows.Err()
+}
+
+func scanPublicTask(row interface{ Scan(...any) error }) (v tasklist.Item, err error) {
+	var result sql.NullString
+	var payload []byte
+	if err = row.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload); err != nil {
+		return v, err
+	}
+	if result.String != "" {
+		v.Result = json.RawMessage(result.String)
+		if !json.Valid(v.Result) {
+			return v, errors.New("invalid task result")
+		}
+	}
+	var fields map[string]json.RawMessage
+	if err = json.Unmarshal(payload, &fields); err != nil || fields == nil {
+		return v, errors.New("invalid task target")
+	}
+	v.Target = map[string]json.RawMessage{}
+	for _, k := range []string{"tracker_id", "tracker_name", "source_ids", "executor_id", "snapshot_id"} {
+		if val, ok := fields[k]; ok {
+			v.Target[k] = val
+		}
+	}
+	return v, nil
 }

@@ -17,11 +17,68 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
     await ctx.addCookies(cookies.map(([key, value]) => ({ name: 'releasetracker-' + key, value, url: origin, httpOnly: key !== 'csrf' })));
     await ctx.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());
     page = await ctx.newPage();
+    page.on('pageerror', error => console.error('SPA:', error.message));
     page.on('response', r => { const pathname = new URL(r.url()).pathname; if (pathname.startsWith('/api/')) console.error(r.status(), pathname); });
     const me = await ctx.request.get(origin + '/api/auth/me');
     assert.equal(me.status(), 200, 'fixture cookie must authenticate through Go');
     page.setDefaultTimeout(8000);
+    const scenario = process.argv[4];
+    if (scenario === 'approve' || scenario === 'reject') {
+      const planPath = '/api/tasks/100/deployment-plan';
+      const stored = page.waitForResponse(r => new URL(r.url()).pathname === planPath);
+      await page.goto(origin + '/tasks?task=100');
+      assert.equal((await stored).status(), 200);
+      await page.getByRole('button', {name: 'Refresh plan', exact: true}).waitFor();
+      const [review] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === planPath && new URL(r.url()).searchParams.get('refresh') === 'true'),
+        page.getByRole('button', {name: 'Refresh plan', exact: true}).click(),
+      ]);
+      assert.equal(review.status(), 200);
+      const plan = await review.json();
+      const approve = scenario === 'approve';
+      const [result] = await Promise.all([
+        page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/tasks/100/' + (approve ? 'approve' : 'cancel')),
+        page.getByRole('button', {name: approve ? 'Approve and continue' : 'Cancel', exact: true}).click(),
+      ]);
+      assert.equal(result.status(), approve ? 202 : 200);
+      if (approve) assert.deepEqual(result.request().postDataJSON(), {plan_id: plan.id, fingerprint: plan.fingerprint, plan_reviewed: true});
+      return;
+    }
+    if (process.argv[4] === 'tasks') {
+      for (const [id, action, label, code] of [[1, 'cancel', 'Cancel', 200], [10, 'retry', 'Retry fetch', 202]]) {
+        const url = '/api/tasks/' + id;
+        const detail = page.waitForResponse(r => new URL(r.url()).pathname === url);
+        await page.goto(origin + '/tasks?task=' + id);
+        assert.equal((await detail).status(), 200);
+        const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === url + '/' + action);
+        await page.getByRole('button', { name: label, exact: true }).click();
+        assert.equal((await response).status(), code);
+      }
+      return;
+    }
     await page.goto(origin + '/executors');
+    if (scenario === 'snapshots') {
+      const row = page.locator('tr').filter({has: page.getByText('fixture-1', {exact: true})}).first();
+      await row.getByRole('button', {name: 'View execution history', exact: true}).click();
+      const prefix = '/api/executors/1/snapshots';
+      const [list] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === prefix),
+        page.getByRole('tab', {name: 'Snapshots', exact: true}).click(),
+      ]);
+      const {items} = await list.json();
+      const item = page.getByTestId('executor-snapshot-item').first();
+      const id = items[0].id;
+      for (const action of ['lock', 'unlock']) {
+        const [change] = await Promise.all([
+          page.waitForResponse(r => new URL(r.url()).pathname === `${prefix}/${id}/${action}` && r.request().method() === 'POST'),
+          item.getByTestId('executor-snapshot-' + action).click(),
+        ]);
+        assert.equal(change.status(), 200);
+        assert.equal((await change.json()).locked, action === 'lock');
+      }
+      await item.getByTestId('executor-snapshot-lock').waitFor();
+      return;
+    }
     const row = page.locator('tr').filter({ has: page.getByText('history-1', { exact: true }) });
     await row.waitFor();
     const [config] = await Promise.all([
@@ -33,6 +90,27 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
     assert.equal(body.current_image, 'nginx:ui-fixture');
     assert.deepEqual(body.current_images, { container: 'nginx:ui-fixture' });
     await page.getByRole('dialog').locator('input[value="history-1"]').waitFor();
+    await page.keyboard.press('Escape');
+    const historyPath = '/api/executors/1/history';
+    const [history] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === historyPath),
+      row.getByRole('button', {name: 'View execution history', exact: true}).click(),
+    ]);
+    assert.equal((await history.json()).total, 24);
+    const search = page.getByPlaceholder('Search execution history by image or message');
+    const [filtered] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === historyPath && new URL(r.url()).searchParams.get('search') === 'needle'),
+      search.fill('needle'),
+    ]);
+    const historyCases = JSON.parse(fs.readFileSync(path.join(root, 'executor-history.json'), 'utf8'));
+    const expected = historyCases.find(c => c.url === historyPath + '?search=needle' && c.auth);
+    assert.equal((await filtered.json()).total, expected.body.total);
+    await page.getByRole('button', {name: 'Clear records', exact: true}).click();
+    const [cleared] = await Promise.all([
+      page.waitForResponse(r => new URL(r.url()).pathname === historyPath && r.request().method() === 'DELETE'),
+      page.getByRole('alertdialog').getByRole('button', {name: 'Clear records', exact: true}).click(),
+    ]);
+    assert.equal((await cleared.json()).deleted, 11);
   } catch (error) {
     console.error((await page?.locator('body').innerText())?.slice(-2500));
     throw error;

@@ -30,6 +30,13 @@ type Item struct {
 	ApprovalPending bool                       `json:"approval_pending"`
 	Target          map[string]json.RawMessage `json:"target"`
 }
+type Detail struct {
+	Item
+	AttemptHistory json.RawMessage `json:"attempt_history"`
+	Triggers       json.RawMessage `json:"triggers"`
+	Blockers       json.RawMessage `json:"blockers"`
+}
 type Reader interface {
 	ListTasks(context.Context, Filter) ([]Item, int, error)
+	TaskDetail(context.Context, int64) (*Detail, error)
 }

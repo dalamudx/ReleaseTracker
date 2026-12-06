@@ -17,6 +17,7 @@ from releasetracker.routers import tasks
 from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.deploy_tasks import DeployTasks
 from releasetracker.services.deployment_plan import TargetEvidence
+from releasetracker.services.recovery_diff import changed_lines
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
 from releasetracker.storage.sqlite_deployment_admission import DeploymentAdmissionStore
@@ -30,7 +31,8 @@ async def main():
     await keys.initialize()
     base = SQLiteStorage(str(database_path()), keys)
     await base.initialize()
-    evidence = TargetEvidence(runtime_identity="engine", target_identity="container", configuration={"current_image": "nginx:1.0.0"}, markers=({},), recovery="container_config", configuration_diff={"changes": []})
+    lines, truncated = changed_lines({"image": "nginx:1.0.0"}, {"image": "nginx:1.1.0"})
+    evidence = TargetEvidence(runtime_identity="engine", target_identity="container", configuration={"current_image": "nginx:1.0.0"}, markers=({},), recovery="container_config", configuration_diff={"scope": "container_config", "lines": lines, "truncated": truncated})
     try:
         await base.create_credential(Credential(name="fixture", type="github", token="synthetic-proof"))
         auth = AuthService(base, keys)

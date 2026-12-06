@@ -121,6 +121,11 @@ async def main():
         )
         assert failed["task_id"] == 10
         await db.execute("UPDATE tasks SET state='failed' WHERE id=10")
+        await db.execute("UPDATE tasks SET kind='deploy',attempts=1 WHERE id=6")
+        await db.execute("UPDATE tasks SET kind='recover',owner='private-owner' WHERE id=3")
+        await db.execute("INSERT INTO executor_run_history(id,executor_id,started_at,status,created_at) VALUES(1,1,'2026-01-01','health_checking','2026-01-01')")
+        await db.execute("INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(3,1,1,'*','{}','{}','{}',1,20000,2)")
+        await db.execute("INSERT INTO task_attempts(task_id,attempt,owner,started_at,finished_at,state,result) VALUES(10,1,'private-owner',2,3,'failed','{\"known\":true}')")
         await db.commit()
         await db.execute("VACUUM INTO ?", (str(root / "releases.db"),))
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
@@ -237,6 +242,18 @@ async def main():
             base_url="http://fixture",
             headers={"Authorization": "Bearer " + token.access_token},
         ) as client:
+            details = []
+            for task_id in [1, 3, 6, 8, 10, -1, 999, 'x', '1.0']:
+                path = f'/api/tasks/{task_id}'
+                response = await client.get(path)
+                details.append(dict(url=path, code=response.status_code, body=response.json()))
+            assert details[3]['body']['blockers'] == [
+                dict(task_id=3, target_label='fixture', reason='readiness'),
+                dict(task_id=6, target_label='fixture', reason='mutation'),
+            ]
+            assert details[4]['body']['attempt_history'][0]['result'] == {'known': True}
+            assert 'private-owner' not in json.dumps(details)
+            (root / 'task-detail.json').write_text(json.dumps(details))
             for id, mode, action, expected, mutation in sequence:
                 if mutation:
                     await db.executescript(mutation)
