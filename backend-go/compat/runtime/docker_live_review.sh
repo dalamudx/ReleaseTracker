@@ -40,7 +40,11 @@ docker_owned inspect "$created" > "$work/replay/restored-copy.json"
 jq -e --slurpfile old "$work/replay/old.json" '.[0] as $new | $old[0][0] as $saved | $new.State.Running and $new.Image==$saved.Image and ($new.Config | del(.Image))==($saved.Config | del(.Image)) and $new.HostConfig.NetworkMode==$saved.HostConfig.NetworkMode' "$work/replay/restored-copy.json" >/dev/null
 jq -e --slurpfile old "$work/replay/old.json" '.[0] as $n | $old[0][0] as $s | $n.Mounts==$s.Mounts and ([$n.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop]==[$s.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop])' "$work/replay/restored-copy.json" >/dev/null
 docker_owned rm -f "$created" >/dev/null
+docker_owned image save fixture:retained > "$work/replay/retained.tar"
 docker_owned image rm fixture:retained >/dev/null
 [[ $(docker_owned image inspect --format '{{.Id}}' fixture:old) != "$old_id" ]]
 RT_IMAGE_REMOVED=1 image_check
 [[ $(docker_owned inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(jq -r '.[0].Id' "$work/replay/new.json") true" ]]
+podman exec -i "$engine" docker --host=unix:///owned/docker.sock image load < "$work/replay/retained.tar" >/dev/null
+(cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" RT_REPLACE_FIXTURE=1 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
+[[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]

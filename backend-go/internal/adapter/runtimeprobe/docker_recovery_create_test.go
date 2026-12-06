@@ -2,7 +2,10 @@ package runtimeprobe
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"os"
 	"path/filepath"
@@ -65,6 +68,38 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 	body, err := e.dockerRecoveryCreate(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, snap)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if os.Getenv("RT_REPLACE_FIXTURE") == "1" {
+		prepare := func() recovery.Prepared {
+			t.Helper()
+			op, err := PrepareDockerRecovery(t.Context(), runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}}, map[string]any{"mode": "container", "container_name": "fixture"}, snap)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { op.Close() })
+			return op
+		}
+		denied := errors.New("denied")
+		op := prepare()
+		if err := op.Submit(t.Context(), func(context.Context) error { return denied }); !errors.Is(err, denied) {
+			t.Fatal("write without permit", err)
+		}
+		op = prepare()
+		calls := 0
+		allow := func(context.Context) error { calls++; return nil }
+		if err := op.Submit(t.Context(), allow); err != nil || calls != 3 {
+			t.Fatal("replace", calls, err)
+		}
+		if op.Submit(t.Context(), allow) == nil || calls != 3 {
+			t.Fatal("replayed write")
+		}
+		for _, stable := range []bool{false, true} {
+			ok, err := op.Verify(t.Context(), nil)
+			if err != nil || ok != stable {
+				t.Fatal("verify", ok, err)
+			}
+		}
+		return
 	}
 	b, err := json.Marshal(body)
 	if err != nil {

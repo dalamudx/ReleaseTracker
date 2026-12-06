@@ -54,17 +54,21 @@ func dockerReviewSnapshot(inspect map[string]any, image string, identity map[str
 }
 
 func (e *Engine) reviewDockerContainer(ctx context.Context, ref, snapshot map[string]any) (recovery.Comparison, error) {
-	inspect, err := e.inspectDockerRecovery(ctx, ref, snapshot)
-	if err != nil {
-		return recovery.Comparison{}, err
-	}
-	image, err := e.containerImage(ctx, inspect)
-	if err != nil {
-		return recovery.Comparison{}, err
-	}
-	live, err := dockerReviewSnapshot(inspect, image, obj(snapshot["engine_identity"]))
+	live, err := e.dockerRecoveryBaseline(ctx, ref, snapshot)
 	if err != nil {
 		return recovery.Comparison{}, err
 	}
 	return recovery.CompareEngineContainer(live, snapshot)
+}
+
+func (e *Engine) dockerRecoveryBaseline(ctx context.Context, ref, snapshot map[string]any) (map[string]any, error) {
+	inspect, err := e.inspectDockerRecovery(ctx, ref, snapshot)
+	if err != nil {
+		return nil, err
+	}
+	image, err := e.containerImage(ctx, inspect)
+	if err != nil {
+		return nil, err
+	}
+	return dockerReviewSnapshot(inspect, image, obj(snapshot["engine_identity"]))
 }
