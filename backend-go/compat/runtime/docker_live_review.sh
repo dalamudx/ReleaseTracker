@@ -19,6 +19,12 @@ printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
 (cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
+volume_check() { (cd backend-go && RT_DOCKER_VOLUME_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryVolumes$' -count=1 -v); }
+docker_owned volume create fixture-data >/dev/null
+volume_check
+docker_owned volume rm fixture-data >/dev/null
+RT_VOLUME_REMOVED=1 volume_check
+[[ -z $(docker_owned volume ls -q --filter name=fixture-data) ]]
 image_check() { (cd backend-go && RT_DOCKER_IMAGE_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryImage$' -count=1 -v); }
 old_id=$(jq -er '.[0].Image' "$work/replay/old.json")
 docker_owned tag fixture:old fixture:retained
