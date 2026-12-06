@@ -178,7 +178,8 @@ elif [[ $1 == portainer-stack-plan ]]; then
     (cd backend-go && RT_STACK_PLAN="$work/stack.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedStackPlan$ -count=1)
 elif [[ $1 == helm-recreated ]]; then
     [[ ${RT_HELM_FACTS:-} =~ ^/data/temp/pi-task\.[a-zA-Z0-9]+/release-facts.json$ && -f $RT_HELM_FACTS && ! -L $RT_HELM_FACTS ]] || exit 2
-    "${run[@]}" --rm -v "$RT_HELM_FACTS:/helm-facts.json:ro" "$image" python /oracle.py
+    mkdir "$work/scratch"
+    "${run[@]}" --rm -v "$RT_HELM_FACTS:/helm-facts.json:ro" -v "$work/scratch:/data/temp/oracle:Z" -e TMPDIR=/data/temp/oracle -e TMP=/data/temp/oracle -e TEMP=/data/temp/oracle -e PYTHONDONTWRITEBYTECODE=1 "$image" python /oracle.py
 elif [[ $1 == workload-digest ]]; then
     "${run[@]}" --rm "$image" python /oracle.py
 elif [[ $1 == workload-plan ]]; then

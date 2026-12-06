@@ -57,11 +57,22 @@ func TestHelmReleaseQueue(t *testing.T) {
 	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
 	takeover := os.Getenv("RT_HELM_RECREATED") == "1"
 	initialRevision := 3
+
+	versionOnly := os.Getenv("RT_HELM_NO_INDEX_DIGEST") == "1"
+	if versionOnly {
+		initialRevision = 5
+	}
 	if takeover {
 		initialRevision = 2
 		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version','1.1.0','$.chart_revision',2,'$.chart_digest',?) WHERE id=1`, "sha256:"+sum)
 	}
 	index := `{"apiVersion":"v1","entries":{"rt-chart":[{"name":"rt-chart","version":"1.1.0","appVersion":"2.3.0","digest":"` + sum + `"}]}}`
+
+	indexDigest := sum
+	if versionOnly {
+		index = strings.Replace(index, `,"digest":"`+sum+`"`, "", 1)
+		indexDigest = ""
+	}
 	fid, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "fixture", Mode: "manual"}, time.Now())
 	if e != nil {
 		t.Fatal(e)
@@ -87,7 +98,7 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	target := p["targets"].([]any)[0].(fields)
-	if target["chart_version"] != "1.1.0" || strings.TrimPrefix(str(target["chart_digest"]), "sha256:") != sum {
+	if target["chart_version"] != "1.1.0" || strings.TrimPrefix(str(target["chart_digest"]), "sha256:") != indexDigest {
 		t.Fatal("chart target differs from package")
 	}
 	m, e := q.RuntimeMaterial(ctx, 1)
@@ -163,6 +174,14 @@ func TestHelmReleaseQueue(t *testing.T) {
 			return err
 		}
 		base, _ := json.Marshal(fields{"kind": "helm_release", "release": fields{"version": before.Facts.Revision}})
+
+		if versionOnly {
+			if _, err := q.CheckpointDeploymentWrite(ctx, *cl, run, ev, base); err != errWriteBlocked {
+				t.Fatal("missing archive commitment reached write", err)
+			}
+			eqQuery(t, q, "0", `SELECT json_extract(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
+			base, _ = json.Marshal(fields{"kind": "helm_release", "release": fields{"version": before.Facts.Revision}, "submitted_chart_digest": "sha256:" + sum})
+		}
 		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, base)
 		return e
 	})
@@ -210,5 +229,5 @@ func TestHelmReleaseQueue(t *testing.T) {
 	if _, e = r.Rollback(ctx, after, before, func(context.Context, helmrelease.Snapshot) error { return nil }); e != nil {
 		t.Fatal(e)
 	}
-	t.Log("bound Helm index -> approved task -> verified archive -> revision 4, waiting without replay; isolated cleanup rollback to revision 5")
+	t.Logf("bound Helm index (version-only=%v) -> administrator approval -> verified archive -> revision %d, waiting without replay; isolated cleanup rollback to revision %d", versionOnly, initialRevision+1, initialRevision+2)
 }

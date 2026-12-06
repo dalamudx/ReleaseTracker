@@ -40,6 +40,11 @@ RT_HELM_NS=$ns RT_HELM_DIR=$work go test -mod=readonly ./internal/adapter/helmre
 RT_HELM_NS=$ns RT_HELM_DIR=$work go test -mod=readonly ./repository/sqlite -run '^TestHelmReleaseQueue$' -count=1 -v
 "${k[@]}" -n "$ns" get configmap fixture -o json | jq -e '.data=={"version":"1.0.0","setting":"operator"}' >/dev/null
 helm --kubeconfig "$work/bound.json" -n "$ns" history fixture -o json | jq -e '[.[].revision]==[1,2,3,4,5]' >/dev/null
+
+# A valid index may omit the digest; the verified archive is still committed before the write.
+RT_HELM_NO_INDEX_DIGEST=1 RT_HELM_NS=$ns RT_HELM_DIR=$work go test -mod=readonly ./repository/sqlite -run '^TestHelmReleaseQueue$' -count=1 -v
+"${k[@]}" -n "$ns" get configmap fixture -o json | jq -e '.data=={"version":"1.0.0","setting":"operator"}' >/dev/null
+helm --kubeconfig "$work/bound.json" -n "$ns" history fixture -o json | jq -e '[.[].revision]==[1,2,3,4,5,6,7]' >/dev/null
 # Reinstall only the release created above. Helm will reuse revision 2 for a different archive of the same chart version.
 h=(helm --kubeconfig "$work/bound.json" -n "$ns")
 "${h[@]}" uninstall fixture >/dev/null

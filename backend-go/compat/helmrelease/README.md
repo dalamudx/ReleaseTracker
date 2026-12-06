@@ -25,3 +25,10 @@ The live fixture exercises this reader before and after an upgrade, including th
 The queue fixture now uses `ReviewHelmDeploymentTask`: it loads the task's current binding, selected chart, connection and installed receipt together, reads the live release outside the transaction, and checks the stored inputs again. Manual and automatic tests reject changed bindings, sources, connections, receipts, payloads and cancelled tasks; failed reads discard partial evidence. A missing optional index digest stays unknown rather than preventing a read-only preview. This does not authorize an unverified archive write.
 
 For a new version and a same-name reinstallation, the real fixture stages the live evidence, refreshes and approves it through administrator HTTP routes, then rereads evidence at the write checkpoint. Stale review fingerprints fail, repeated approval does not start an attempt, and takeover still requires its separate package confirmation. Reopening the database retains the native receipt and does not replay the upgrade. The ConfigMap-only fixture verifies Helm submission, not application health or the full frontend management workflow.
+
+
+## Index entries without a digest
+
+Four isolated 1.1.19 CLI cases establish the optional-digest behavior: an absent or empty index digest skips an unchanged chart version, while a new version records the SHA-256 of the downloaded archive. The Go live queue fixture also runs with an index that omits the digest. Before mutation, its checkpoint must persist `submitted_chart_digest` for the verified archive; a missing commitment leaves `mutation_started` false. The submission receipt must match that commitment and the selected chart version. Invalid index digests, conflicting commitments and substituted receipts are rejected. Reopening the database retains the receipt and observation without another upgrade.
+
+This case verifies a new-version submission on the dedicated ConfigMap-only release. It does not establish business workload readiness or the complete frontend workflow.

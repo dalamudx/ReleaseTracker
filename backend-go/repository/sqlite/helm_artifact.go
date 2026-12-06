@@ -28,6 +28,28 @@ func helmReceipt(target fields) deployplan.HelmArtifact {
 	}
 	return deployplan.HelmArtifact{RecordUID: str(target["revision_uid"]), Version: str(target["chart_version"]), Digest: helmDigest(target["chart_digest"]), Revision: rev}
 }
+
+// A digest absent from the index must be bound to the verified archive before mutation.
+func helmSubmittedDigest(payload, baseline fields) (string, error) {
+	targets, _ := payload["targets"].([]any)
+	if len(targets) != 1 {
+		return "", errWriteBlocked
+	}
+	target, _ := targets[0].(fields)
+	expected := helmDigest(target["chart_digest"])
+	if raw := target["chart_digest"]; raw != nil && raw != "" && expected == "" {
+		return "", errStaleDesired
+	}
+	submitted, present := baseline["submitted_chart_digest"]
+	if expected == "" {
+		expected = helmDigest(submitted)
+	}
+	if expected == "" || present && helmDigest(submitted) != expected {
+		return "", errWriteBlocked
+	}
+	return expected, nil
+}
+
 func validateHelmReceipt(payload, baseline, target fields) error {
 	v := helmReceipt(target)
 	prev := helmReceipt(baseline)
@@ -39,7 +61,11 @@ func validateHelmReceipt(payload, baseline, target fields) error {
 		return errWriteBlocked
 	}
 	t, _ := targets[0].(fields)
-	if str(t["chart_version"]) != v.Version || helmDigest(t["chart_digest"]) != v.Digest {
+	digest, e := helmSubmittedDigest(payload, baseline)
+	if e != nil {
+		return e
+	}
+	if str(t["chart_version"]) != v.Version || digest != v.Digest {
 		return errStaleDesired
 	}
 	return nil

@@ -76,10 +76,16 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		if !ok {
 			return errWriteBlocked
 		}
-		if enabled || len(baseline) > 0 {
+		if enabled || len(baseline) > 0 || objMode(s.Executor["target_ref"]) == "helm_release" {
 			var b fields
 			if json.Unmarshal(baseline, &b) != nil || len(b) == 0 || b["error"] != nil {
 				return errWriteBlocked
+			}
+
+			if objMode(s.Executor["target_ref"]) == "helm_release" {
+				if _, e = helmSubmittedDigest(p, b); e != nil {
+					return e
+				}
 			}
 		}
 		if e = q.verifyHelmTakeover(ctx, tx, c.ID, id, plan, p, s, baseline, live); e != nil {
