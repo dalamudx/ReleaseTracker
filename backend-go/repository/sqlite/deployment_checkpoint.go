@@ -16,6 +16,9 @@ func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int6
 	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil, nil)
 }
 func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint) (DeploymentWrite, error) {
+	return q.checkpointRuntimeWrite(ctx, c, run, ev, baseline, live, ssh, nil)
+}
+func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint, stack *stackWritePoint) (DeploymentWrite, error) {
 	var receipt DeploymentWrite
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		if run <= 0 {
@@ -57,7 +60,7 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 				return err
 			}
 			services, _ := ev.Configuration["current_services"].(fields)
-			if len(services) != len(bound) {
+			if stack == nil || len(services) != len(bound) {
 				return errWriteBlocked
 			}
 			for name := range bound {
@@ -115,6 +118,14 @@ func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int6
 		conf, e := json.Marshal(s.Executor)
 		if e != nil {
 			return e
+		}
+		if stack != nil {
+			if objMode(s.Executor["target_ref"]) != "portainer_stack" {
+				return errWriteBlocked
+			}
+			if e = q.saveStackWritePoint(ctx, tx, id, run, c, ev, stack); e != nil {
+				return e
+			}
 		}
 		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf)}
 		now := epoch(q.now())

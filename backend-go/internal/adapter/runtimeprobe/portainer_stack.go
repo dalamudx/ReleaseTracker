@@ -28,6 +28,7 @@ type StackReview struct {
 	original, patched string
 	env               []any
 	changed           []string
+	selected          int // Each selected service is validated against this Compose document.
 	labels            map[string]any
 }
 
@@ -104,6 +105,52 @@ func (p *Portainer) ReviewStackImages(ctx context.Context, ref StackRef, images 
 	plan.labels = obj(portainerOr(before["Labels"], before["labels"]))
 	return plan, nil
 }
+
+// Mark only a fully selected deployment, never a preview or historical restore.
+func (s *StackReview) markDeployment(owner map[string]string) error {
+	if e := s.requireWholeStack(); e != nil {
+		return e
+	}
+	if len(owner) != 4 || owner["releasetracker.io/managed-by"] == "" || owner["releasetracker.io/target-id"] == "" || owner["releasetracker.io/schema"] != "1" || owner["releasetracker.io/deployment-id"] == "" {
+		return ErrStack
+	}
+	var doc map[string]any
+	if yaml.Unmarshal([]byte(s.patched), &doc) != nil {
+		return ErrStack
+	}
+	for _, item := range obj(doc["services"]) {
+		svc := obj(item)
+		if svc == nil {
+			return ErrStack
+		}
+		labels := obj(svc["labels"])
+		if labels == nil {
+			labels = map[string]any{}
+			items, ok := svc["labels"].([]any)
+			if !ok && svc["labels"] != nil {
+				return ErrStack
+			}
+			for _, item := range items {
+				label, ok := item.(string)
+				k, v, _ := strings.Cut(label, "=")
+				if !ok || k == "" {
+					return ErrStack
+				}
+				labels[k] = v
+			}
+		}
+		for k, v := range owner {
+			labels[k] = v
+		}
+		svc["labels"] = labels
+	}
+	b, e := yaml.Marshal(doc)
+	if e != nil {
+		return ErrStack
+	}
+	s.patched = string(b)
+	return nil
+}
 func stackImages(raw string, images map[string]string) (StackReview, error) {
 	var doc map[string]any
 	d := yaml.NewDecoder(strings.NewReader(raw))
@@ -114,7 +161,7 @@ func stackImages(raw string, images map[string]string) (StackReview, error) {
 	if !ok {
 		return StackReview{}, ErrStack
 	}
-	plan := StackReview{original: raw, patched: raw}
+	plan := StackReview{original: raw, patched: raw, selected: len(images)}
 	for _, name := range slices.Sorted(maps.Keys(images)) {
 		svc, ok := services[name].(map[string]any)
 		next := strings.TrimSpace(images[name])

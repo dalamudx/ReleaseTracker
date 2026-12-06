@@ -15,30 +15,36 @@ func (q *Queue) ReviewKubeDeploymentTask(ctx context.Context, executor, task int
 func (q *Queue) ReviewStackDeploymentTask(ctx context.Context, executor, task int64, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
 	return q.reviewServiceDeploymentTask(ctx, executor, task, "portainer", "portainer_stack", read)
 }
+
+type serviceTaskInputs struct {
+	Executor deploymentSnapshot
+	Material runtimeconn.Material
+	Bindings deployplan.BoundServices
+}
+
+func (q *Queue) serviceTaskInputs(ctx context.Context, tx *sql.Tx, executor, task int64, kind, mode string) (v serviceTaskInputs, err error) {
+	v.Executor, err = storedExecutorSnapshot(ctx, tx, executor, true)
+	if err != nil {
+		return
+	}
+	if v.Executor.Executor["runtime_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
+		return v, errSnapshotUnsupported
+	}
+	v.Bindings, err = q.queueServiceBindings(ctx, tx, executor, task, kind)
+	if err != nil {
+		return
+	}
+	v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["runtime_connection_id"].(int64))
+	return
+}
 func (q *Queue) reviewServiceDeploymentTask(ctx context.Context, executor, task int64, kind, mode string, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
 	if read == nil {
 		return deployplan.Evidence{}, deployplan.ErrEvidence
 	}
-	type inputs struct {
-		Executor deploymentSnapshot
-		Material runtimeconn.Material
-		Bindings deployplan.BoundServices
-	}
-	load := func() (v inputs, e error) {
+	load := func() (v serviceTaskInputs, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
 			var err error
-			v.Executor, err = storedExecutorSnapshot(ctx, tx, executor, true)
-			if err != nil {
-				return err
-			}
-			if v.Executor.Executor["runtime_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
-				return errSnapshotUnsupported
-			}
-			v.Bindings, err = q.queueServiceBindings(ctx, tx, executor, task, kind)
-			if err != nil {
-				return err
-			}
-			v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["runtime_connection_id"].(int64))
+			v, err = q.serviceTaskInputs(ctx, tx, executor, task, kind, mode)
 			return err
 		})
 		return

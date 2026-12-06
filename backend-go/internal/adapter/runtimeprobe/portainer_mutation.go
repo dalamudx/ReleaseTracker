@@ -22,7 +22,7 @@ func (s StackReview) requireWholeStack() error {
 	if e != nil {
 		return e
 	}
-	if len(s.changed) != len(services) {
+	if s.selected != len(services) {
 		return ErrUnselectedStackPull
 	}
 	return nil

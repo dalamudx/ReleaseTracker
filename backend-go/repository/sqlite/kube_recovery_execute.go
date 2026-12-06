@@ -2,15 +2,10 @@ package sqlite
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
-	"github.com/fernet/fernet-go"
 	"maps"
 	"reflect"
 	"time"
@@ -166,16 +161,6 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	if uid == "" {
 		return 0, errWriteBlocked
 	}
-	b, e := legacyjson.SnapshotBytes(base)
-	if e != nil || len(b) > maxSnapshotBytes {
-		return 0, errSnapshotIntegrity
-	}
-	token, e := fernet.EncryptAndSign(b, q.key)
-	if e != nil {
-		return 0, errSnapshotIntegrity
-	}
-	envelope, _ := json.Marshal(fields{"kind": "executor_encrypted_v1", "secret": string(token)})
-	hash := sha256.Sum256(b)
 	// The marker, attempt, run, exclusive claim and encrypted safety snapshot must all exist, or none may authorize the PATCH.
 	r, e := tx.ExecContext(ctx, beginRecoveryAttemptSQL, now, "deployment-mutations", c.ID, c.Owner, now, executor, executor, executor, executor)
 	if e != nil {
@@ -198,11 +183,7 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	if _, e = tx.ExecContext(ctx, `INSERT INTO executor_snapshot_claims(snapshot_id,executor_id,executor_run_id,claimed_at) VALUES(?,?,?,?)`, id, executor, run, date); e != nil {
 		return 0, e
 	}
-	r, e = tx.ExecContext(ctx, `INSERT INTO executor_snapshots(executor_id,executor_run_id,trigger,snapshot_data,unredacted_persisted,created_at,updated_at,snapshot_format_version,snapshot_size_bytes,snapshot_sha256) VALUES(?,?,'pre_rollback',?,1,?,?,1,?,?)`, executor, run, string(envelope), date, date, len(b), hex.EncodeToString(hash[:]))
-	if e != nil {
-		return 0, e
-	}
-	safety, e := r.LastInsertId()
+	safety, e := q.insertEncryptedSnapshot(ctx, tx, executor, run, "pre_rollback", date, nil, base)
 	if e != nil {
 		return 0, e
 	}

@@ -2,9 +2,13 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/fernet/fernet-go"
 	"net/url"
@@ -15,6 +19,9 @@ import (
 )
 
 func boundStackTask(t *testing.T, base, key string, endpoint, stack int64) (*Queue, string, int64) {
+	return stackTaskFixture(t, base, key, endpoint, stack, "")
+}
+func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, digest string) (*Queue, string, int64) {
 	t.Helper()
 	q, token, _ := runExecutorFixture(t)
 	secret, e := fernet.EncryptAndSign([]byte(key), q.key)
@@ -28,6 +35,18 @@ func boundStackTask(t *testing.T, base, key string, endpoint, stack int64) (*Que
 	execQueue(t, q, `UPDATE runtime_connections SET type='portainer',config=?,credential_id=99 WHERE id=1`, string(cfg))
 	execQueue(t, q, `UPDATE executors SET runtime_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='replace_tag_on_current_image' WHERE id=1`, string(ref))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
+	if digest != "" {
+		execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'worker',10,'stable','now','now'); UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','docker.m.daocloud.io','$.image','library/alpine') WHERE id=10;UPDATE executors SET image_selection_mode='use_tracker_image_and_tag' WHERE id=1`)
+		if e = q.transaction(t.Context(), func(tx *sql.Tx) error {
+			c := selection.Candidate{Release: discovery.Release{Tag: "3.21", Name: "3.21", Version: "3.21", Commit: &digest}, Kind: "container", Digest: &digest}
+			if e := saveCandidates(t.Context(), tx, 10, "container", []string{"3.21"}, []selection.Candidate{c}, "2026-01-02"); e != nil {
+				return e
+			}
+			return refreshSourceSelections(t.Context(), tx, 10, "2026-01-02")
+		}); e != nil {
+			t.Fatal(e)
+		}
+	}
 	r, e := q.RunExecutor(t.Context(), token, 1)
 	if e != nil {
 		t.Fatal("enqueue", e)
@@ -86,6 +105,26 @@ func TestStackTaskWriteScope(t *testing.T) {
 				t.Fatal(e)
 			}
 			_, e = q.CheckpointDeploymentWrite(ctx, *cl, run, ev, json.RawMessage(`{"fixture":true}`))
+			if e != errWriteBlocked {
+				t.Fatal("generic write accepted a Stack task", e)
+			}
+			apply := func(ctx context.Context, _ runtimeconn.Material, ref fields, _ []byte, _ deployplan.BoundServices, _ map[string]string, point deployplan.StackCheckpoint) error {
+				members := fields{}
+				for name, img := range tc.current {
+					members[name] = fields{"image": img, "image_id": "sha256:" + strings.Repeat("a", 64)}
+				}
+				return point(ctx, ev, fields{"runtime_type": "portainer", "stack_type": "standalone", "project_name": ref["stack_name"], "stack_name": ref["stack_name"], "stack_id": ref["stack_id"], "endpoint_id": ref["endpoint_id"], "stack_file": "services: {}", "recovery_evidence": fields{"engine_id": "fixture", "services": members}}, fields{"kind": "portainer_stack", "containers": fields{}})
+			}
+			if tc.allowed {
+				execQueue(t, q, `CREATE TRIGGER reject_stack_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture'); END`)
+				if _, e = q.SubmitStackDeployment(ctx, *cl, run, apply); e == nil {
+					t.Fatal("write allowed without safety snapshot")
+				}
+				eqQuery(t, q, "false", `SELECT json_type(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
+				eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshots WHERE executor_run_id=?`, run)
+				execQueue(t, q, `DROP TRIGGER reject_stack_snapshot`)
+			}
+			_, e = q.SubmitStackDeployment(ctx, *cl, run, apply)
 			if tc.allowed {
 				if e != nil {
 					t.Fatal(e)
@@ -100,7 +139,9 @@ func TestStackTaskWriteScope(t *testing.T) {
 		})
 	}
 }
-func TestOwnedPortainerQueueApproval(t *testing.T) {
+func TestOwnedPortainerQueueApproval(t *testing.T) { ownedStackTask(t, false) }
+func TestOwnedPortainerQueueSubmit(t *testing.T)   { ownedStackTask(t, true) }
+func ownedStackTask(t *testing.T, full bool) {
 	dir := os.Getenv("RT_PORTAINER_DIR")
 	if dir == "" {
 		t.Skip("requires dedicated Portainer")
@@ -113,8 +154,8 @@ func TestOwnedPortainerQueueApproval(t *testing.T) {
 		t.Fatal(e)
 	}
 	var v struct {
-		Base, Key       string
-		Endpoint, Stack int64
+		Base, Key, Digest string
+		Endpoint, Stack   int64
 	}
 	if json.Unmarshal(b, &v) != nil {
 		t.Fatal("invalid fixture")
@@ -123,7 +164,14 @@ func TestOwnedPortainerQueueApproval(t *testing.T) {
 	if e != nil || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.Scheme != "http" {
 		t.Fatal("invalid fixture endpoint")
 	}
-	q, token, id := boundStackTask(t, v.Base, v.Key, v.Endpoint, v.Stack)
+	digest := ""
+	if full {
+		digest = v.Digest
+		if digest == "" {
+			t.Fatal("fixture digest missing")
+		}
+	}
+	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest)
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)
 	}
@@ -135,7 +183,7 @@ func TestOwnedPortainerQueueApproval(t *testing.T) {
 	}
 	b, e = json.Marshal(ev.ConfigurationDiff)
 	if e != nil || !strings.Contains(string(b), "/compose/services/api/image") || strings.Contains(string(b), "/worker/") {
-		t.Fatal("not a single-service change")
+		t.Fatal("expected only api image to change; worker already has the target digest")
 	}
 	plan, e := q.StageDeployment(ctx, *cl, ev)
 	if e != nil || plan == nil || plan.State != "pending" {
@@ -157,6 +205,35 @@ func TestOwnedPortainerQueueApproval(t *testing.T) {
 	run, e := q.PrepareDeploymentRun(ctx, *cl, fresh)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if full {
+		w, e := q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment)
+		if e != nil || w.task != id {
+			t.Fatal("Stack queue submit", e)
+		}
+		eqQuery(t, q, "1", `SELECT count(*) FROM tasks t JOIN executor_snapshots s ON s.id=json_extract(t.result,'$.snapshot_id') WHERE t.id=? AND s.executor_run_id=? AND s.trigger='pre_update' AND json_extract(s.snapshot_data,'$.kind')='executor_encrypted_v1' AND json_type(t.result,'$.mutation_started')='true' AND t.state='running'`, id, run)
+		if _, e = q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment); e == nil {
+			t.Fatal("replayed submission")
+		}
+		var installation, target string
+		if e = q.db.QueryRow(`SELECT i.installation_id,p.target_id FROM managed_deployment_identity i JOIN deployment_plans p ON p.task_id=? WHERE i.singleton=1 AND p.state='approved'`, id).Scan(&installation, &target); e != nil {
+			t.Fatal(e)
+		}
+		expected, _ := json.Marshal(fields{"releasetracker.io/managed-by": installation, "releasetracker.io/target-id": target, "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": fmt.Sprint(id)})
+		if e = os.WriteFile(filepath.Join(dir, "stack-owner.json"), expected, 0600); e != nil {
+			t.Fatal(e)
+		}
+		var baseline string
+		if e = q.db.QueryRow(`SELECT json_extract(payload,'$.readiness_baseline') FROM tasks WHERE id=?`, id).Scan(&baseline); e != nil {
+			t.Fatal(e)
+		}
+		if e = os.WriteFile(filepath.Join(dir, "stack-baseline.json"), []byte(baseline), 0600); e != nil {
+			t.Fatal(e)
+		}
+		return
+	}
+	if _, e = q.SubmitStackDeployment(ctx, *cl, run, rt.SubmitStackDeployment); e != rt.ErrUnselectedStackPull {
+		t.Fatal("partial deployment reached submit", e)
 	}
 	if _, e = q.CheckpointDeploymentWrite(ctx, *cl, run, fresh, json.RawMessage(`{"fixture":true}`)); e != errWriteBlocked {
 		t.Fatal("partial Stack reached write checkpoint", e)

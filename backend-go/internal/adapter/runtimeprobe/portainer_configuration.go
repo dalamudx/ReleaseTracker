@@ -16,6 +16,7 @@ import (
 )
 
 type stackConfiguration struct {
+	containers                         map[string][]recoveryObject
 	evidence                           StackEvidence
 	observed, desired, live, overrides recoveryObject
 	images                             map[string]recoveryObject
@@ -62,6 +63,7 @@ func (s StackReview) captureConfiguration(ctx context.Context) (stackConfigurati
 		env = []any{}
 	}
 	capture := stackConfiguration{observed: recovery.NormalizeConfiguration(recoveryObject{"compose": doc, "env": env}), desired: recovery.NormalizeConfiguration(recoveryObject{"compose": patched, "env": env}), live: recoveryObject{}, overrides: recoveryObject{}, images: map[string]recoveryObject{}}
+	capture.containers = map[string][]recoveryObject{}
 	raw := map[string][]byte{}
 	capture.evidence, e = s.captureNative(ctx, nil, raw)
 	if e != nil {
@@ -101,6 +103,11 @@ func (s StackReview) captureConfiguration(ctx context.Context) (stackConfigurati
 			return zero, ErrStack
 		}
 		capture.live[id] = live
+		row, e := stackBaselineMember(inspect)
+		if e != nil {
+			return zero, e
+		}
+		capture.containers[service] = append(capture.containers[service], row)
 		groups[service] = append(groups[service], member{sortKey, override})
 	}
 	for service, rows := range groups {

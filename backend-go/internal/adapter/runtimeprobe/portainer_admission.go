@@ -8,12 +8,26 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"maps"
 	"net/url"
+	"reflect"
 	"slices"
 	"strings"
 )
 
 // ReadStackAdmission reads the named Stack and native containers. A partial desired state can be reviewed, but it is never permission to submit a Stack PUT.
 func ReadStackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
+	return stackAdmission(ctx, m, ref, key, bindings, nil, nil)
+}
+
+// SubmitStackDeployment uses only the queue-selected coordinates. It does not settle the task on HTTP acknowledgement.
+func SubmitStackDeployment(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint) error {
+	if checkpoint == nil {
+		return ErrStack
+	}
+	_, err := stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint)
+	return err
+}
+
+func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	p, e := NewPortainer(m)
 	if e != nil {
@@ -41,7 +55,7 @@ func ReadStackAdmission(ctx context.Context, m runtimeconn.Material, ref map[str
 	if e != nil {
 		return zero, e
 	}
-	s.patched = patch.patched
+	s.patched, s.changed, s.selected = patch.patched, patch.changed, patch.selected
 	c, e := s.captureConfiguration(ctx)
 	if e != nil {
 		return zero, e
@@ -138,5 +152,40 @@ func ReadStackAdmission(ctx context.Context, m runtimeconn.Material, ref map[str
 	if e != nil {
 		return zero, e
 	}
-	return deployplan.StackAdmissionEvidence(m, ref, c.observed, c.desired, c.live, c.overrides, inventory, targets, markers, proofs, key)
+	ev, e := deployplan.StackAdmissionEvidence(m, ref, c.observed, c.desired, c.live, c.overrides, inventory, targets, markers, proofs, key)
+	if e != nil || checkpoint == nil {
+		return ev, e
+	}
+	if len(s.changed) == 0 {
+		return zero, ErrStack
+	}
+	wire, e := s.snapshotBytes(c.evidence)
+	if e != nil {
+		return zero, e
+	}
+	snapshot, e := stackJSON(wire)
+	if e != nil {
+		return zero, e
+	}
+	if e = s.markDeployment(owner); e != nil {
+		return zero, e
+	}
+	e = s.SubmitImages(ctx, c.evidence, func(ctx context.Context) error {
+		now, e := p.ReviewStackImages(ctx, r, nil)
+		if e != nil {
+			return e
+		}
+		if now.original != s.original || !reflect.DeepEqual(now.env, s.env) || !reflect.DeepEqual(now.labels, s.labels) {
+			return ErrWorkloadChanged
+		}
+		fresh, e := now.captureConfiguration(ctx)
+		if e != nil {
+			return e
+		}
+		if !reflect.DeepEqual(fresh.live, c.live) || !reflect.DeepEqual(fresh.evidence, c.evidence) {
+			return ErrWorkloadChanged
+		}
+		return checkpoint(ctx, ev, snapshot, deployplan.Object{"kind": "portainer_stack", "containers": fresh.containers})
+	})
+	return ev, e
 }

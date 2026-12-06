@@ -421,6 +421,7 @@ async def run(work):
                             stack=stack,
                             expected=expected,
                             native_hash=native_hash, override_hash=override_hash,
+                            digest=pinned.split("@", 1)[1],
                         )
                     )
                 )
@@ -480,6 +481,22 @@ async def run(work):
                     )
                     await partial_pull(owned, api, adapter, endpoint)
                     await scoped_compose(owned, adapter, endpoint)
+                else:
+                    from releasetracker.services.deployment_readiness_probes import _portainer_containers
+                    before = await _portainer_containers(adapter, ref)
+                    proc = await asyncio.create_subprocess_exec(
+                        "go", "test", "-mod=readonly", "./repository/sqlite", "-run",
+                        "^TestOwnedPortainerQueueSubmit$", "-count=1", "-v", cwd=ROOT / "backend-go",
+                        env={**os.environ, "RT_PORTAINER_DIR": str(work)},
+                    )
+                    assert await proc.wait() == 0
+                    assert json.loads((work / "stack-baseline.json").read_bytes()) == {"kind": "portainer_stack", "containers": before}
+                    await fixture.wait_native_stack(adapter, ref, dict.fromkeys(images, pinned),
+                                                    dict.fromkeys(images, expected["services"]["worker"]["image_id"]))
+                    owner = json.loads((work / "stack-owner.json").read_bytes())
+                    after = await _portainer_containers(adapter, ref)
+                    assert set(after) == set(images)
+                    assert all(rows and all(row["markers"] == owner for row in rows) for rows in after.values())
             finally:
                 await adapter.close()
 
