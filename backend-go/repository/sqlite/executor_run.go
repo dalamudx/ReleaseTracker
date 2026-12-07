@@ -42,7 +42,8 @@ func (q *Queue) RunExecutor(ctx context.Context, token string, executor int64) (
 		if e != nil {
 			return e
 		}
-		s.Health, e = readinessOnlySnapshot(ctx, tx, health, false)
+		ref, _ := s.Executor["target_ref"].(fields)
+		s.Health, e = readinessOnlySnapshot(ctx, tx, health, str(ref["mode"]), false)
 		if e != nil {
 			return e
 		}

@@ -45,7 +45,8 @@ func (q *Queue) RecheckReadiness(ctx context.Context, token string, task int64) 
 		if e != nil {
 			return e
 		}
-		health, e := readinessOnlySnapshot(ctx, tx, raw, false)
+		ref, _ := snap.Executor["target_ref"].(fields)
+		health, e := readinessOnlySnapshot(ctx, tx, raw, str(ref["mode"]), false)
 		if e != nil {
 			return e
 		}

@@ -292,7 +292,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	}
 	delete(e, "health_check")
 
-	s.Health, err = readinessOnlySnapshot(ctx, tx, health, rollback)
+	s.Health, err = readinessOnlySnapshot(ctx, tx, health, str(ref["mode"]), rollback)
 	if err != nil {
 		return s, err
 	}
@@ -415,10 +415,11 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 }
 
 // Never silently replace a configured health probe with the default profile.
-func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly bool) (fields, error) {
+func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode string, storedOnly bool) (fields, error) {
 	manualTCP := m["strategy"] == "manual_tcp"
 	manualHTTP := m["strategy"] == "manual_http"
-	manual := manualTCP || manualHTTP
+	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && slices.Contains([]string{"container", "docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
+	active := manualTCP || manualHTTP || native
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -447,7 +448,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 				return nil, errSnapshotUnsupported
 			}
 		case string:
-			if v != d && !(manual && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
+			if v != d && !(active && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
@@ -457,22 +458,24 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 		}
 		out[k] = v
 	}
-	if out["use_default_strategy"] != false {
+	if out["use_default_strategy"] != false && !native {
 		return nil, errSnapshotUnsupported
 	}
 	if _, ok := m["readiness_enabled"]; !ok {
 		for _, k := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
 			if _, ok := m[k]; ok {
-				out["readiness_enabled"] = manual
+				out["readiness_enabled"] = active
 				break
 			}
 		}
 	}
-	if manual {
+	if active {
 		seconds := func(key string) int64 { n, _ := out[key].(json.Number); v, _ := n.Int64(); return v }
 		if out["readiness_enabled"] != true || seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds") {
 			return nil, errSnapshotUnsupported
 		}
+	}
+	if manualTCP || manualHTTP {
 		if manualTCP {
 			host, port, ok := readiness.ManualTCPEndpoint(out["tcp"])
 			if !ok {

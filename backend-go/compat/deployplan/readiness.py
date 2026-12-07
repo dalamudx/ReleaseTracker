@@ -64,12 +64,12 @@ async def main():
         await compare_finalization(store, db, row)
         await compare_recheck(store, db, row)
         await compare_recheck_settlements(store)
+        await compare_health_profiles(store)
     finally:
         await store.close()
 
 
 async def compare_transitions(store, db, original):
-    from pathlib import Path
     from unittest.mock import AsyncMock
     from copy import deepcopy
 
@@ -273,7 +273,6 @@ async def compare_transitions(store, db, original):
 async def compare_finalization(store, db, original):
     from datetime import datetime
     from types import SimpleNamespace, MethodType
-    from pathlib import Path
     from releasetracker.executor_scheduler import ExecutorScheduler
     from releasetracker.config import ExecutorConfig
 
@@ -593,6 +592,54 @@ async def compare_recheck_settlements(store):
         finally:
             await scratch.close()
     (root / "recheck-settlements.json").write_text(json.dumps(cases))
+
+
+async def compare_health_profiles(store):
+    from releasetracker.config import ExecutorConfig
+    from releasetracker.services.deployment_readiness import snapshot_readiness_profile
+
+    results = []
+    for runtime, ref in [
+        ("docker", {"mode": "container", "container_name": "fixture"}),
+        (
+            "kubernetes",
+            {"mode": "helm_release", "release_name": "fixture", "namespace": "fixture"},
+        ),
+    ]:
+        for strategy in ["default", "runtime_native", "auto", "http", "tcp"] + (
+            ["helm_status"] if runtime == "kubernetes" else []
+        ):
+            profile = {
+                "strategy": strategy,
+                "interval_seconds": 2,
+                "attempt_timeout_seconds": 2,
+                "probe_window_seconds": 5,
+                "failure_policy": "mark_degraded",
+            }
+            if strategy == "default":
+                profile = {"use_default_strategy": True}
+            if strategy == "http":
+                profile["http"] = {"path": "/ready"}
+            if strategy == "tcp":
+                profile["tcp"] = {"port": 8080}
+            executor = ExecutorConfig(
+                name="probe-fixture",
+                runtime_type=runtime,
+                runtime_connection_id=1,
+                tracker_name="fixture",
+                target_ref=ref,
+                health_check=profile,
+            )
+            frozen = await snapshot_readiness_profile(store, executor)
+            results.append(
+                dict(
+                    mode=ref["mode"],
+                    requested=strategy,
+                    stored=executor.health_check.model_dump(mode="json"),
+                    frozen=frozen,
+                )
+            )
+    (database_path().parent / "health-profiles.json").write_text(json.dumps(results))
 
 
 asyncio.run(main())

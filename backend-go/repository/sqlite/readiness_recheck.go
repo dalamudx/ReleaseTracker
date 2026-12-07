@@ -14,8 +14,8 @@ func (q *Queue) BeginReadinessRecheck(ctx context.Context, c Claim) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
 		now := epoch(q.now())
 		var executor, run, parent int64
-		var conf, verification, final, scope, payload string
-		err := tx.QueryRowContext(ctx, `SELECT o.executor_id,o.run_id,o.task_id,o.executor_config,o.verification,o.finalization,o.resource_scope,t.payload FROM tasks t JOIN deployment_observations o ON o.task_id=json_extract(t.payload,'$.observation_task_id') JOIN tasks p ON p.id=o.task_id JOIN executor_run_history r ON r.id=o.run_id WHERE t.id=? AND t.owner=? AND t.lease_until>? AND t.state='running' AND t.kind='recover' AND t.result IS NULL AND json_extract(t.payload,'$.action')='readiness_recheck' AND t.dedupe_key='readiness-recheck:'||o.run_id AND json_extract(t.payload,'$.executor_id')=o.executor_id AND o.task_id<t.id AND o.state IN ('completed','blocked') AND o.outcome!='healthy' AND p.kind IN ('deploy','recover') AND json_extract(p.payload,'$.executor_id')=o.executor_id AND json_extract(p.result,'$.run_id')=o.run_id AND r.executor_id=o.executor_id AND json_extract(o.executor_config,'$.id')=o.executor_id`, c.ID, c.Owner, now).Scan(&executor, &run, &parent, &conf, &verification, &final, &scope, &payload)
+		var conf, verification, final, scope, payload, mode string
+		err := tx.QueryRowContext(ctx, `SELECT o.executor_id,o.run_id,o.task_id,o.executor_config,o.verification,o.finalization,o.resource_scope,t.payload,coalesce(json_extract(o.executor_config,'$.target_ref.mode'),'') FROM tasks t JOIN deployment_observations o ON o.task_id=json_extract(t.payload,'$.observation_task_id') JOIN tasks p ON p.id=o.task_id JOIN executor_run_history r ON r.id=o.run_id WHERE t.id=? AND t.owner=? AND t.lease_until>? AND t.state='running' AND t.kind='recover' AND t.result IS NULL AND json_extract(t.payload,'$.action')='readiness_recheck' AND t.dedupe_key='readiness-recheck:'||o.run_id AND json_extract(t.payload,'$.executor_id')=o.executor_id AND o.task_id<t.id AND o.state IN ('completed','blocked') AND o.outcome!='healthy' AND p.kind IN ('deploy','recover') AND json_extract(p.payload,'$.executor_id')=o.executor_id AND json_extract(p.result,'$.run_id')=o.run_id AND r.executor_id=o.executor_id AND json_extract(o.executor_config,'$.id')=o.executor_id`, c.ID, c.Owner, now).Scan(&executor, &run, &parent, &conf, &verification, &final, &scope, &payload, &mode)
 		if errors.Is(err, sql.ErrNoRows) {
 			return errWriteBlocked
 		}
@@ -30,7 +30,7 @@ func (q *Queue) BeginReadinessRecheck(ctx context.Context, c Claim) error {
 		if !ok || len(p) != 5 {
 			return errPayloadChanged
 		}
-		health, err := readinessOnlySnapshot(ctx, tx, profile, true)
+		health, err := readinessOnlySnapshot(ctx, tx, profile, mode, true)
 		if err != nil {
 			return err
 		}
