@@ -212,6 +212,68 @@ func seedQueuedDeploy(t *testing.T, q *Queue, resource, payload string, at time.
 	}
 	return id
 }
+func TestConcurrentDeployAndRecoverScopes(t *testing.T) {
+	engine := "deployment-mutations:engine:" + strings.Repeat("a", 64)
+	other := "deployment-mutations:engine:" + strings.Repeat("b", 64)
+	for _, tc := range []struct {
+		name, recoverKey string
+		executor, want   int
+	}{
+		{"same-engine", engine, 2, 1}, {"different-engines", other, 2, 2}, {"same-executor", other, 1, 1},
+		{"unknown-domain", "deployment-mutations", 2, 1}, {"different-families", "deployment-mutations:cluster:" + strings.Repeat("b", 64), 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			deploy, dir := newTestQueue(t)
+			recoverQueue, err := OpenQueue(ctx, dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recoverQueue.Close()
+			at := time.Unix(100, 0)
+			deploy.now = func() time.Time { return at }
+			recoverQueue.now = deploy.now
+			d := seedQueuedDeploy(t, deploy, engine, `{"executor_id":1}`, at)
+			r := addWork(t, recoverQueue, taskReq("recover", tc.recoverKey, fmt.Sprintf(`{"executor_id":%d}`, tc.executor)), at)
+			start := make(chan struct{})
+			type outcome struct {
+				claim *Claim
+				err   error
+			}
+			results := make(chan outcome, 2)
+			for kind, q := range map[string]*Queue{"deploy": deploy, "recover": recoverQueue} {
+				go func() { <-start; c, e := q.Claim(ctx, kind, time.Minute, 3); results <- outcome{c, e} }()
+			}
+			close(start)
+			var claims []*Claim
+			for range 2 {
+				v := <-results
+				if v.err != nil {
+					t.Fatal(v.err)
+				}
+				if v.claim != nil {
+					claims = append(claims, v.claim)
+				}
+			}
+			if len(claims) != tc.want {
+				t.Fatalf("claimed %d tasks, want %d", len(claims), tc.want)
+			}
+			if tc.want == 1 {
+				winner := claims[0]
+				kind, id := "recover", r
+				if winner.Kind == "recover" {
+					kind, id = "deploy", d
+				}
+				take(t, recoverQueue, kind, 3, 0)
+				if ok, err := deploy.Finish(ctx, *winner, Completion{State: "skipped"}); !ok || err != nil {
+					t.Fatal(ok, err)
+				}
+				take(t, recoverQueue, kind, 3, id)
+			}
+			eqQuery(t, deploy, "0", `SELECT sum(attempts) FROM tasks`)
+		})
+	}
+}
 func TestQueueClaimFencesAndNeutralDeferral(t *testing.T) {
 	q, _ := newTestQueue(t)
 	now := time.Unix(100, 0)
