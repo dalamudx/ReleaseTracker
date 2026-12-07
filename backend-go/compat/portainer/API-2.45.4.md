@@ -99,3 +99,14 @@
 `RT_STACK_CE_2454_PROBE=1` 在独立文件型 Stack 上先经 Portainer Engine API 把 `api` 换成**新标签**，保留 Compose 项目、服务、编号和网络别名，确认它运行新镜像 ID、`worker` 的完整 inspect 不变。然后用 Portainer 正常重部署刚读回的原 Compose 文件（不拉取、不强制、不裁剪）。`api` 容器再次被替换，实际镜像 ID 和标签均回到旧值；`worker` 仍未变化。因此，运行时换标签不能作为能够经受重部署的换标签更新接入队列。这里的整栈请求只用于专属环境的反例验证，不是部分绑定任务的写入路径。
 
 另一项已有对照表明，直接修改 Stack 声明又可能重建未绑定的 `worker`。这两项反例排除了已测 CE 路径，不是所有 Portainer API 均不可行的证明，也不能推出 BE webhook 的行为。BE 路径需要获许可的专属 2.45.4 实例验证。
+
+### 单独复测：只改 `api` 的标签，普通 Stack 更新是否重建 `worker`？
+
+用 `RT_RUN_REAL_PORTAINER_TESTS=1 RT_STACK_BATCH_PROBE=stable backend/.venv/bin/python backend-go/compat/portainer/isolated.py`，再将 `stable` 换为 `moved`。每组启动全新的 CE 2.45.4、Docker 引擎和 Stack，不先执行容器重建。两组发送相同的 `PUT /api/stacks/{id}`：只把 `api` 从 Alpine 3.20 改为 3.21；`worker` 声明保持 3.20，`repullImageAndRedeploy=false`、`prune=false`。均为 HTTP 200，以下结果按 Docker inspect 核实，而不是从返回码推断。
+
+| 请求前 `worker` 的本地 3.20 标签 | `api` 结果 | `worker` 容器 ID（缩写） | `worker` 实际镜像 ID 和启动时间 |
+|---|---|---|---|
+| 仍指向正在运行的镜像 | 更新到 3.21 | `fa398e6b` → `fa398e6b` | 均未变 |
+| 人工重标到 3.21 镜像，原容器仍运行旧镜像 | 更新到 3.21 | `7746a080` → `86a121a8` | `d9e853e8` → `bc214871`，启动时间也改变 |
+
+结论：本次普通 Stack 更新**不是无条件重建所有容器**。本地标签未变时，未修改的服务保留原容器；本地标签已改变时，即使 YAML 中该服务完全未动，也可能被重建。第二行测试的是本地镜像变化，不是仅远端仓库发布新摘要，也不是 BE 或 Swarm 的批量更新入口。

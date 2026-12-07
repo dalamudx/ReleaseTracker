@@ -328,6 +328,39 @@ async def service_identity(adapter, ref, service):
     return identity
 
 
+async def check_stack_batch(owned, api, adapter, ref, compose, moved):
+    """Send the same tag-only Stack edit on fresh engines, varying only worker's local tag."""
+    async def docker(*args):
+        return (await fixture.podman('exec', owned.engine_name, 'docker', *args)).stdout.strip()
+
+    old, new = fixture.OLD_IMAGE, fixture.NEW_IMAGE
+    by_service = {s: await service_identity(adapter, ref, s) for s in ('api', 'worker')}
+    initial = by_service['worker']
+    assert by_service['api'][1] == initial[1]
+    if moved:
+        await docker('tag', new, old)
+    local = await docker('image', 'inspect', '--format', '{{.Id}}', old)
+    target = await docker('image', 'inspect', '--format', '{{.Id}}', new)
+    assert target != initial[1] and local == (target if moved else initial[1])
+    assert await service_identity(adapter, ref, 'worker') == initial  # Retag alone never restarts a container.
+    stanza = f'  api:\n    image: {old}\n'
+    assert compose.count(stanza) == 1
+    updated = compose.replace(stanza, f'  api:\n    image: {new}\n')
+    res = await api.put(f"/api/stacks/{ref['stack_id']}", params={'endpointId': ref['endpoint_id']},
+                        json={'stackFileContent': updated, 'env': [], 'prune': False, 'repullImageAndRedeploy': False})
+    res.raise_for_status()
+    await fixture.wait_native_stack(adapter, ref, {'api': new, 'worker': old})
+    assert await adapter.fetch_stack_file(endpoint_id=ref['endpoint_id'], stack_id=ref['stack_id']) == updated
+    selected = await service_identity(adapter, ref, 'api')
+    after = await service_identity(adapter, ref, 'worker')
+    print(f'local_tag_moved={moved} http={res.status_code} local={local} api={by_service["api"]} -> {selected} '
+          f'worker={initial} -> {after}', flush=True)
+    for observed in (selected, after):
+        native = json.loads(await docker('container', 'inspect', observed[0]))[0]
+        assert native['State']['Running'] and (native['Id'], native['Image'], native['State']['StartedAt']) == observed
+    assert selected[0] != by_service['api'][0] and selected[1] == target
+    assert after[1] == local and (after[0] != initial[0]) == moved and (after[2] != initial[2]) == moved
+
 async def no_repull_scope(owned, api, adapter, ref, compose, pinned):
     """Measure two non-forced Stack PUTs on a disposable endpoint."""
     async def docker(*args):
@@ -475,7 +508,9 @@ async def run(work):
     with patch.object(fixture, "DIND_IMAGE", docker):
         replica_probe = os.getenv("RT_STACK_REPLICA_PROBE") == "1"
         multi_probe = os.getenv('RT_STACK_MULTI_REPLICA_PROBE') == '1'
-        ce_2454 = replica_probe or multi_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        batch = os.getenv('RT_STACK_BATCH_PROBE', '')
+        assert batch in ('', 'stable', 'moved')
+        ce_2454 = bool(batch) or replica_probe or multi_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
         version = "2.45.4" if ce_2454 else "2.45.1"
         image = ("docker.m.daocloud.io/portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639"
                  if ce_2454 else fixture.PORTAINER_IMAGE)
@@ -566,6 +601,9 @@ async def run(work):
                         Stack=stack, Digest=pinned.split('@')[1], ReplicaTag=fixture.OLD_IMAGE.rsplit(':', 1)[1])))
                     (work / 'fixture.json').chmod(0o600)
                     await replace_and_restore(work, owned, api, adapter, ref, compose, pinned)
+                    return
+                if batch:
+                    await check_stack_batch(owned, api, adapter, ref, compose, batch == 'moved')
                     return
                 if no_repull:
                     await no_repull_scope(owned, api, adapter, ref, compose, pinned)
