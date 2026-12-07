@@ -141,3 +141,15 @@ RT_K3S_PHASE=forward go test -mod=readonly ./repository/sqlite -run '^TestIsolat
 verify_pod "$new" 1.28
 RT_K3S_PHASE=claimed-rollback go test -mod=readonly ./repository/sqlite -run '^TestIsolatedK3sRollback$' -v -count=1
 verify_pod "$old" 1.27
+if [[ $kind == Deployment ]]; then
+    # Never pull the unique nonexistent image. The kubelet supplies an actual ErrImageNeverPull status.
+    fixture=("${k[@]}" --kubeconfig="$work/access.json" -n "$ns")
+    image="docker.io/library/nginx@sha256:$(openssl rand -hex 32)"
+    before=$("${fixture[@]}" get deployment fixture -o json | jq -c '.metadata|{uid,generation}')
+    start=$(date +%s)
+    patch=$(jq -cn --arg i "$image" '{spec:{template:{metadata:{labels:{diagnosis:"never"}},spec:{containers:[{name:"web",image:$i,imagePullPolicy:"Never"}]}}}}')
+    after=$("${fixture[@]}" patch deployment fixture --type=strategic -p "$patch" -o json | jq -c '.metadata|{uid,generation}')
+    jq -n --argjson b "$before" --argjson a "$after" --argjson at "$start" --arg i "$image" '{baseline:{workloads:{"Deployment/fixture":{metadata:$b}}},target:{kind:"kubernetes_workload",workloads:{"Deployment/fixture":{metadata:$a}},submitted_images:{web:$i}},submitted_at:$at,target_digests:{web:($i|split("@")[1])},services:[{service:"web",to_version:$i}]}' > "$work/diagnosis.json"
+    RT_K3S_POD_DIAGNOSIS=1 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestIsolatedK3sPodDiagnosis$' -count=1 -v
+    "${fixture[@]}" get pods -l diagnosis=never -o json | jq -er 'any(.items[].status.containerStatuses[]?; .name=="web" and .state.waiting.reason=="ErrImageNeverPull")'
+fi

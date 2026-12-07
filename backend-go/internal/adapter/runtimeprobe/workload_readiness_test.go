@@ -15,7 +15,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 	type obj = map[string]any
 	dig := "sha256:" + strings.Repeat("1", 64)
 	image := "nginx@" + dig
-	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"stateful-owned", "healthy"}, {"stateful-foreign", "pending"}, {"daemon-owned", "healthy"}, {"daemon-foreign", "pending"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
+	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"pull-blob", "pending"}, {"pull-incomplete", "pending"}, {"pull-denied", "pending"}, {"pull-auth", "unhealthy"}, {"pull-foreign", "pending"}, {"pull-old", "pending"}, {"pull-sidecar", "pending"}, {"pull-oom", "unhealthy"}, {"stateful-owned", "healthy"}, {"stateful-foreign", "pending"}, {"daemon-owned", "healthy"}, {"daemon-foreign", "pending"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
 		t.Run(v.mode, func(t *testing.T) {
 			kind, path := "Deployment", "deployments"
 			if strings.HasPrefix(v.mode, "stateful-") {
@@ -47,6 +47,11 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					}
 					out = obj{"apiVersion": "apps/v1", "kind": kind, "metadata": obj{"name": "fixture", "namespace": "test", "uid": uid, "generation": gen, "resourceVersion": "12"}, "spec": obj{"replicas": 1, "selector": obj{"matchLabels": obj{"app": "fixture"}}, "template": obj{"spec": obj{"containers": []obj{container}}}}, "status": obj{"observedGeneration": 2, "replicas": 1, "readyReplicas": 1, "updatedReplicas": 1, "availableReplicas": 1, "conditions": []obj{{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"}}}}
 					status := out.(obj)["status"].(obj)
+					if strings.HasPrefix(v.mode, "pull-") {
+						status["readyReplicas"] = 0
+						status["availableReplicas"] = 0
+						out.(obj)["spec"].(obj)["strategy"] = obj{"type": "Recreate"}
+					}
 					status["currentRevision"] = "r2"
 					status["updateRevision"] = "r2"
 					for _, key := range []string{"desiredNumberScheduled", "updatedNumberScheduled", "numberReady", "numberAvailable"} {
@@ -62,8 +67,12 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					}
 					out = obj{"metadata": obj{}, "items": []obj{{"metadata": obj{"uid": "rs", "namespace": "test", "ownerReferences": owner("Deployment", id)}}}}
 				case strings.HasSuffix(r.URL.Path, "/pods"):
+					if v.mode == "pull-denied" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
 					rs := "rs"
-					if v.mode == "foreign-pod" {
+					if v.mode == "foreign-pod" || v.mode == "pull-foreign" {
 						rs = "different"
 					}
 					parent := "ReplicaSet"
@@ -75,7 +84,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 						}
 					}
 					created := now
-					if v.mode == "old-pod" {
+					if v.mode == "old-pod" || v.mode == "pull-old" {
 						created = now.Add(-time.Hour)
 					}
 					id := "nginx@" + dig
@@ -89,11 +98,24 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 						id = "nginx@sha256:other"
 					}
 					status := obj{"name": "web", "imageID": id, "ready": true, "restartCount": 0}
+					if strings.HasPrefix(v.mode, "pull-") {
+						msg := "failed to resolve reference: blob unknown (fixture-private)"
+						if v.mode == "pull-auth" {
+							msg = "unauthorized: fixture-private"
+						}
+						status["state"] = obj{"waiting": obj{"reason": "ErrImagePull", "message": msg}}
+						if v.mode == "pull-sidecar" {
+							status["name"] = "unknown"
+						}
+						if v.mode == "pull-oom" {
+							status["state"] = obj{"terminated": obj{"reason": "OOMKilled"}}
+						}
+					}
 					if v.mode == "missing-restarts" {
 						delete(status, "restartCount")
 					}
 					meta := obj{}
-					if v.mode == "ambiguous-list" {
+					if v.mode == "ambiguous-list" || v.mode == "pull-incomplete" {
 						meta["continue"] = "more"
 					}
 					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner(parent, rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "containerStatuses": []obj{status}}}}}
@@ -146,6 +168,12 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 				}
 			}
 			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": kind, "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
+			if strings.HasPrefix(v.mode, "pull-") {
+				raw, _ := json.Marshal(res)
+				if strings.Contains(string(raw), "fixture-private") || (res["retryable_pull"] == true) != (v.mode == "pull-blob") || (res["service_interruption_risk"] == true) != (v.mode == "pull-blob") || v.mode == "pull-auth" && res["message"] != "invalid_image" || v.mode == "pull-oom" && res["message"] != "oom_killed" {
+					t.Fatal(res)
+				}
+			}
 			if e != nil || res["outcome"] != v.outcome {
 				t.Fatal(e, res)
 			}

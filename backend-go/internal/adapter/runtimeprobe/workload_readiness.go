@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -140,10 +141,14 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 		}
 	}
 	n, outcome, reason := doc.rollout(gen)
-	if outcome != "healthy" {
+	diagnose := !restoring && kind == "Deployment" && outcome == "pending"
+	if outcome != "healthy" && !diagnose {
 		return result(outcome, reason), nil
 	}
 	if len(doc.Spec.Selector.MatchExpressions) != 0 || len(doc.Spec.Selector.MatchLabels) == 0 {
+		if diagnose {
+			return result(outcome, reason), nil
+		}
 		return result("unknown", "Workload selector evidence unavailable"), nil
 	}
 	labels := []string{}
@@ -162,9 +167,15 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 			Items    []struct{ Metadata podMeta }
 		}
 		if e = k.getJSON(ctx, "/apis/apps/v1/namespaces/"+ns+"/replicasets"+query, &sets); e != nil {
+			if diagnose && ctx.Err() == nil {
+				return result(outcome, reason), nil
+			}
 			return nil, e
 		}
 		if sets.Items == nil || len(sets.Items) > 100 || sets.Metadata.Continue != "" {
+			if diagnose {
+				return result(outcome, reason), nil
+			}
 			return result("unknown", "ReplicaSet list incomplete"), nil
 		}
 		for _, s := range sets.Items {
@@ -188,16 +199,57 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 				ContainerStatuses     []struct {
 					Name, ImageID string
 					Ready         bool
+					State         podContainerState
 					RestartCount  *int
 				}
 			}
 		}
 	}
 	if e = k.getJSON(ctx, "/api/v1/namespaces/"+ns+"/pods"+query, &pods); e != nil {
+		if diagnose && ctx.Err() == nil {
+			return result(outcome, reason), nil
+		}
 		return nil, e
 	}
 	if pods.Items == nil || len(pods.Items) > 100 || pods.Metadata.Continue != "" {
+		if diagnose {
+			return result(outcome, reason), nil
+		}
 		return result("unknown", "Pod list incomplete"), nil
+	}
+	if diagnose {
+		res := result(outcome, reason)
+		for _, pod := range pods.Items {
+			m := pod.Metadata
+			if m.Namespace != ns || m.UID == "" || m.DeletionTimestamp != nil || !owned[m.owner(parent)] || m.CreationTimestamp.IsZero() || float64(m.CreationTimestamp.UnixMilli())/1000 < submitted-30 {
+				continue
+			}
+			got := map[string]string{}
+			for _, c := range pod.Spec.Containers {
+				got[c.Name] = c.Image
+			}
+			if len(got) != len(pod.Spec.Containers) || !maps.Equal(got, expected) {
+				continue
+			}
+			for _, c := range pod.Status.ContainerStatuses {
+				if _, ok := expected[c.Name]; !ok {
+					continue
+				}
+				code := c.State.diagnosis()
+				if code == "" {
+					continue
+				}
+				if code != "image_pull_retrying" {
+					return result("unhealthy", code), nil
+				}
+				res["message"] = code
+				res["retryable_pull"] = true
+				if doc.Spec.Strategy.Type == "Recreate" {
+					res["service_interruption_risk"] = true
+				}
+			}
+		}
+		return res, nil
 	}
 	bound := map[string]int64{}
 	bindings, _ := cfg["service_bindings"].([]any)

@@ -83,6 +83,7 @@ type workloadDocument struct {
 	}
 	Spec struct {
 		Replicas       *int
+		Strategy       struct{ Type string }
 		UpdateStrategy struct {
 			Type          string
 			RollingUpdate struct{ Partition int }
