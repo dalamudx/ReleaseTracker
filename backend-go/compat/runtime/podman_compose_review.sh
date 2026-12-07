@@ -29,3 +29,8 @@ jq -es --slurpfile first "$work/replay/pod.json" 'all(.[]; sort == ($first[0].Sh
 jq -e --arg id "$pod" '(.members|map(.name))==["worker","api-1","api-2"] and .members[0].relation.pod_id==null and all(.members[1:][]; .relation.pod_id==$id and .relation.pod_name=="review")' "$work/expected.json" >/dev/null
 printf 'Distinct released deployment-state HMACs on order-only replay: '; jq -er .distinct_states "$work/expected.json"
 (cd backend-go && RT_NATIVE_COMPOSE_DIR="$work" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanComposeRelations$' -count=1 -v)
+(cd backend-go && RT_ENGINE_KIND=podman RT_COMPOSE_REVIEW_SOCKET="unix://$work/native.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
+for name in worker api-1 api-2; do
+    id=$(jq -er --arg name "$name" '.[]|select(.Names|index($name))|.Id' "$work/replay/list.json")
+    get "containers/$id/json" | jq -e --slurpfile saved "$work/replay/$id.json" '[.Id,.Image,.State.StartedAt]==($saved[0]|[.Id,.Image,.State.StartedAt])' >/dev/null
+done

@@ -22,8 +22,8 @@ func ContainerAdmissionReader(clients *pool.Pool[*Engine], executor int64) deplo
 	}
 }
 func (e *Engine) containerAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
-	if m.Kind == "docker" && ref["mode"] == "docker_compose" {
-		return e.dockerComposeAdmission(ctx, m, ref, key, bindings)
+	if (m.Kind == "docker" || m.Kind == "podman") && ref["mode"] == "docker_compose" {
+		return e.composeAdmission(ctx, m, ref, key, bindings)
 	}
 	b, ok := bindings[""]
 	if !ok || len(bindings) != 1 || ref["mode"] != "container" {

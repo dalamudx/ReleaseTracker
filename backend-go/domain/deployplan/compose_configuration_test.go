@@ -27,7 +27,7 @@ func TestReleasedComposeConfigurations(t *testing.T) {
 		Targets                                  map[string]string
 		Markers, Proofs                          []Object
 	}
-	if e = d.Decode(&cases); e != nil || len(cases) != 16 {
+	if e = d.Decode(&cases); e != nil || len(cases) != 19 {
 		t.Fatal("incomplete oracle", e)
 	}
 	for _, c := range cases {

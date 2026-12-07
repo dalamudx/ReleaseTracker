@@ -42,7 +42,7 @@ func TestDedicatedDockerAdmissionState(t *testing.T) {
 		t.Fatal("live Docker admission state differs", err)
 	}
 	ref = map[string]any{"mode": "docker_compose", "project": "review"}
-	snap, err := e.dockerComposeReview(t.Context(), ref)
+	snap, err := e.composeReview(t.Context(), ref)
 	if err != nil {
 		t.Fatal(err)
 	}

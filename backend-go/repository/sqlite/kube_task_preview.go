@@ -24,9 +24,13 @@ func (q *Queue) ReviewContainerDeploymentTask(ctx context.Context, executor, tas
 	return q.reviewServiceDeploymentTask(ctx, executor, task, kind, "container", read)
 }
 
-func (q *Queue) ReviewDockerComposeTask(ctx context.Context, executor, task int64, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
-	return q.reviewServiceDeploymentTask(ctx, executor, task, "docker", "docker_compose", read)
+func (q *Queue) ReviewComposeTask(ctx context.Context, executor, task int64, kind string, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
+	if kind != "docker" && kind != "podman" {
+		return deployplan.Evidence{}, errSnapshotUnsupported
+	}
+	return q.reviewServiceDeploymentTask(ctx, executor, task, kind, "docker_compose", read)
 }
+
 type serviceTaskInputs struct {
 	Executor deploymentSnapshot
 	Material runtimeconn.Material

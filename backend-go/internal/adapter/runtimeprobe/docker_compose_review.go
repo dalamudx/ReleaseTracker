@@ -2,57 +2,85 @@ package runtimeprobe
 
 import (
 	"context"
+	"encoding/json"
 	"path"
 	"sort"
 	"strings"
 )
 
-// dockerComposeReview captures an approval sample, not a restore payload.
-func (e *Engine) dockerComposeReview(ctx context.Context, ref map[string]any) (map[string]any, error) {
+// composeReview captures an approval sample, never a restore payload. Unlike display reads,
+// it inspects immutable IDs and does not fall back to a list summary or a reused name.
+func (e *Engine) composeReview(ctx context.Context, ref map[string]any) (map[string]any, error) {
 	project := text(ref["project"])
-	if ref["mode"] != "docker_compose" || strings.TrimSpace(project) == "" || strings.HasSuffix(e.target, "/libpod/version") {
+	if ref["mode"] != "docker_compose" || strings.TrimSpace(project) == "" {
 		return nil, ErrResponse
 	}
-	daemon, err := e.DockerDaemonID(ctx)
-	if err != nil {
+	base := strings.TrimSuffix(e.target, "/version")
+	podman := strings.HasSuffix(base, "/libpod")
+	kind := "docker"
+	var identity map[string]any
+	if podman {
+		kind = "podman"
+	} else {
+		id, err := e.DockerDaemonID(ctx)
+		if err != nil {
+			return nil, err
+		}
+		identity = map[string]any{"schema": json.Number("1"), "kind": kind, "daemon_id": id}
+	}
+	var listed []struct{ ID string }
+	if err := e.getJSON(ctx, base+"/containers/json?all=true", &listed); err != nil {
 		return nil, err
 	}
-	identity := map[string]any{"schema": 1, "kind": "docker", "daemon_id": daemon}
 	var rows []map[string]any
-	ids := map[string]bool{}
-	names := map[string]bool{}
+	ids, names := map[string]bool{}, map[string]bool{}
 	images := map[string]string{}
-	err = e.visitContainers(ctx, func(summary, c, labels map[string]any, _ bool) error {
-		service := strings.TrimSpace(text(labels["com.docker.compose.service"]))
-		if labels["com.docker.compose.project"] != project || service == "" {
-			return nil
+	for _, summary := range listed {
+		id := summary.ID
+		if !nativeContainerID.MatchString(id) {
+			return nil, ErrResponse
 		}
-		id := text(c["Id"])
-		if !nativeContainerID.MatchString(id) || id != summary["Id"] || ids[id] {
-			return ErrResponse
+		c, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": id})
+		if err != nil {
+			return nil, err
+		}
+		if c["Id"] != id || obj(c["Config"]) == nil {
+			return nil, ErrResponse
+		}
+		labels := engineComposeLabels(c, podman)
+		owner := text(labels["com.docker.compose.project"])
+		if podman && owner == "" {
+			owner = text(labels["io.podman.compose.project"])
+		}
+		service := strings.TrimSpace(text(labels["com.docker.compose.service"]))
+		if owner != project || service == "" {
+			continue
 		}
 		image, err := e.containerImage(ctx, c)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if prev, ok := images[service]; ok && prev != image {
-			return ErrResponse
+			return nil, ErrResponse
 		}
-		row, err := engineReviewSnapshot("docker", c, image, identity)
+		var relation map[string]any
+		if podman {
+			relation, err = e.composePodRelation(ctx, c, labels)
+			if err != nil {
+				return nil, err
+			}
+		}
+		row, err := engineMemberReview(kind, c, image, identity, relation)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		name := text(row["container_name"])
-		if names[name] {
-			return ErrResponse
+		if name == "" || names[name] || ids[id] {
+			return nil, ErrResponse
 		}
 		ids[id], names[name], images[service] = true, true, image
 		row["compose_project"], row["compose_service"] = project, service
 		rows = append(rows, row)
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	if len(rows) == 0 {
 		return nil, ErrResponse
@@ -65,15 +93,14 @@ func (e *Engine) dockerComposeReview(ctx context.Context, ref map[string]any) (m
 			}
 		}
 	}
-	members := orderedComposeMembers(rows)
-	end, err := e.DockerDaemonID(ctx)
-	if err != nil {
-		return nil, err
+	snap := map[string]any{"mode": "docker_compose", "runtime_type": kind, "project": project, "snapshots": orderedComposeMembers(rows)}
+	if !podman {
+		snap["engine_identity"] = identity
+		if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
+			return nil, err
+		}
 	}
-	if end != daemon {
-		return nil, ErrResponse
-	}
-	return map[string]any{"runtime_type": "docker", "mode": "docker_compose", "project": project, "engine_identity": identity, "snapshots": members}, nil
+	return snap, nil
 }
 
 // The released adapter uses stable service/name order to break ties, and for the entire group on cycles.

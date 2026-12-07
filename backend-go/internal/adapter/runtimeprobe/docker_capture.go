@@ -11,6 +11,10 @@ import (
 
 // engineReviewSnapshot projects only inputs used in a single-container review, never a restore payload.
 func engineReviewSnapshot(kind string, inspect map[string]any, image string, identity map[string]any) (map[string]any, error) {
+	return engineMemberReview(kind, inspect, image, identity, nil)
+}
+
+func engineMemberReview(kind string, inspect map[string]any, image string, identity, relation map[string]any) (map[string]any, error) {
 	host, err := captureHostConfig(inspect)
 	if err != nil {
 		return nil, err
@@ -57,10 +61,15 @@ func engineReviewSnapshot(kind string, inspect map[string]any, image string, ide
 	case "docker":
 		out["engine_identity"] = identity
 	case "podman":
-		if inspectNonempty(inspect["Pod"]) {
-			return nil, ErrResponse
+		if relation == nil {
+			if inspectNonempty(inspect["Pod"]) {
+				return nil, ErrResponse
+			}
+			relation = podRelation(inspect)
+		} else {
+			out["pod_id"], out["pod_name"] = relation["pod_id"], relation["pod_name"]
 		}
-		out["pod_relation_payload"] = podRelation(inspect)
+		out["pod_relation_payload"] = relation
 		if err := podmanReviewConfig(cfg, host); err != nil {
 			return nil, err
 		}

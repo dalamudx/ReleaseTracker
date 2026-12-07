@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
@@ -46,20 +47,41 @@ func TestDedicatedPodmanComposeRelations(t *testing.T) {
 	if len(rows) != len(expected.Members) || expected.CanonicalHash == "" {
 		t.Fatal("incomplete reference state")
 	}
+	snap, err := e.composeReview(t.Context(), map[string]any{"mode": "docker_compose", "project": "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := snap["snapshots"].([]any)
+	if len(members) != len(rows) {
+		t.Fatal("unexpected group size")
+	}
 	for i, m := range expected.Members {
-		c, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": m.ID})
+		row := obj(members[i])
+		if row["container_id"] != m.ID || row["container_name"] != m.Name {
+			t.Fatal("unexpected group member", i)
+		}
+		r := obj(row["pod_relation_payload"])
+		if !reflect.DeepEqual(r, m.Relation) {
+			t.Fatalf("member %s relation differs: %v, want %v", m.Name, r, m.Relation)
+		}
+		for field, artifact := range map[string]string{"recovery_evidence": "recovery", "host_config": "preserved_host_config"} {
+			if !reflect.DeepEqual(row[field], obj(rows[i])[artifact]) {
+				t.Fatal("artifact differs", m.Name, field)
+			}
+		}
+		config, err := recovery.ProjectEngineContainer(row)
 		if err != nil {
 			t.Fatal(err)
 		}
-		r, err := e.composePodRelation(t.Context(), c, engineComposeLabels(c, true))
-		if err != nil || !reflect.DeepEqual(r, m.Relation) {
-			t.Fatalf("member %s relation differs: %v (%v), want %v", m.Name, r, err, m.Relation)
+		obj(config["create_config"])["image"] = row["image"]
+		want := obj(obj(expected.State["configuration"])["containers"])[m.Name]
+		if !reflect.DeepEqual(config, want) {
+			t.Fatal("member configuration differs", m.Name)
 		}
-		obj(rows[i])["pod_relation"] = r
 	}
-	hash, err := deployplan.ProtectedState([]byte("fixture"), expected.State)
-	if err != nil || hash != expected.CanonicalHash {
-		t.Fatal("live relations differ from canonical released state", err)
+	ev, err := deployplan.ComposeAdmissionEvidence(runtimeconn.Material{Kind: "podman"}, map[string]any{"mode": "docker_compose", "project": "review"}, snap, map[string]string{"api": "fixture:new"}, nil, nil, []byte("fixture"))
+	if err != nil || ev.Configuration["runtime_configuration"] != expected.CanonicalHash {
+		t.Fatal("full native Compose state differs", err)
 	}
 }
 

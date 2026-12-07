@@ -29,7 +29,7 @@ docker_owned inspect review-api-2 review-worker-1 review-api-1 > "$work/replay/c
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
 (cd backend-go && RT_DOCKER_ADMISSION_DIR="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedDockerAdmissionState$' -count=1 -v)
-(cd backend-go && RT_DOCKER_COMPOSE_REVIEW_SOCKET="unix://$work/socket/docker.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedDockerComposeTaskApproval$' -count=1 -v)
+(cd backend-go && RT_ENGINE_KIND=docker RT_COMPOSE_REVIEW_SOCKET="unix://$work/socket/docker.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
 for name in review-api-1 review-api-2 review-worker-1; do
     [[ $(docker_owned inspect --format '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$name") == "$(jq -er --arg n "/$name" '.[]|select(.Name==$n)|[.Id,.Image,.State.StartedAt]|join(" ")' "$work/replay/compose.json")" ]]
 done

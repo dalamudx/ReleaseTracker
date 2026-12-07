@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from dataclasses import asdict
+from releasetracker.executors.podman import PodmanRuntimeAdapter
 from releasetracker.services.deploy_tasks import DeployTasks
 from releasetracker.services.deployment_plan import plan_fingerprint
 
@@ -12,7 +13,10 @@ from releasetracker.services.deployment_plan import plan_fingerprint
 async def main():
     cases = []
     for kind in ('docker', 'podman'):
-        for case in ('one-service', 'both-services', 'alias', 'same', 'private-change', 'masked-name', 'recreated', 'reordered'):
+        scenarios = ['one-service', 'both-services', 'alias', 'same', 'private-change', 'masked-name', 'recreated', 'reordered']
+        if kind == 'podman':
+            scenarios.extend(['pod-infra', 'pod-no-infra', 'pod-default-infra'])
+        for case in scenarios:
             members = []
             for i, service in enumerate(('api', 'api', 'worker'), 1):
                 members.append(dict(runtime_type=kind, compose_project='demo', compose_service=service,
@@ -28,11 +32,27 @@ async def main():
                 members[1]['container_id'] = 'f' * 64
             if case == 'reordered':
                 members.reverse()
+            if case.startswith('pod-'):
+                for row in members[:2]:
+                    relation = {'pod_id': 'b' * 64, 'pod_name': 'fixture', 'pod_shared_namespaces': []}
+                    if case != 'pod-default-infra':
+                        relation['pod_create_infra'] = case == 'pod-infra'
+                    if case == 'pod-infra':
+                        relation['pod_shared_namespaces'] = ['ipc', 'net']
+                    row.update(pod_id=relation['pod_id'], pod_name='fixture', pod_relation_payload=relation)
+                    row['create_config'].update(hostname=row['container_name'], dns=['192.0.2.1'], dns_search=['fixture.invalid'],
+                                                shm_size=4096, extra_hosts={'service': '192.0.2.2'},
+                                                ports={'8080/tcp': [['127.0.0.1', 8000], ['', 8001]], '99/udp': ['', 8002]})
+                    row['network_config'] = {'endpoints': {'app': {'Aliases': [row['container_id'][:12], 'shared', row['container_name']],
+                                                                   'IPAddress': '192.0.2.3', 'IPAMConfig': {'IPv6Address': '2001:db8::1'}}}}
             conn = SimpleNamespace(type=kind, config={'socket': 'unix:///fixture'}, credential_id=None, enabled=True)
             store = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret='fixture'), get_runtime_connection=AsyncMock(return_value=conn))
             marks = [{'releasetracker.io/managed-by': 'fixture'}]
             adapter = SimpleNamespace(validate_target_ref=AsyncMock(), get_managed_markers=AsyncMock(return_value=marks),
                                       fetch_compose_service_images=AsyncMock(return_value={'api': 'alpine:1', 'worker': 'alpine:1'}))
+            if case.startswith('pod-'):
+                # Pure projection from the released adapter; it needs no client or socket.
+                adapter._pod_create_payload_from_snapshots = object.__new__(PodmanRuntimeAdapter)._pod_create_payload_from_snapshots
             executor = SimpleNamespace(id=1, runtime_connection_id=1, target_ref=ref)
             proofs = [dict(service=s, source_id=i, channel_name='stable', target=[image.split(':')[-1], None],
                            same_artifact=case == 'same', aliases=['stable'] if case == 'alias' else []) for i, (s, image) in enumerate(targets.items(), 1)]

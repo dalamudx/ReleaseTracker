@@ -10,10 +10,10 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
-func (e *Engine) dockerComposeAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
+func (e *Engine) composeAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
 	read := func() (deployplan.Evidence, error) {
 		var zero deployplan.Evidence
-		snap, err := e.dockerComposeReview(ctx, ref)
+		snap, err := e.composeReview(ctx, ref)
 		if err != nil {
 			return zero, err
 		}
