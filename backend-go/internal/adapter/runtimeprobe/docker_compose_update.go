@@ -6,9 +6,10 @@ import (
 	"reflect"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
-// Preflight every selected replica before stopping any member of the project.
+// Select every bound replica in dependency order, without touching the engine.
 func (e *Engine) dockerComposeUpdateMembers(ctx context.Context, project map[string]any, bindings deployplan.BoundServices) ([]dockerComposeMember, error) {
 	if project["runtime_type"] != "docker" || project["mode"] != "docker_compose" || len(bindings) == 0 {
 		return nil, ErrResponse
@@ -39,9 +40,6 @@ func (e *Engine) dockerComposeUpdateMembers(ctx context.Context, project map[str
 		snap := maps.Clone(row)
 		delete(snap, "compose_service")
 		delete(snap, "compose_project")
-		if _, err = e.dockerUpdateCreate(ctx, snap, pin); err != nil {
-			return nil, err
-		}
 		members = append(members, dockerComposeMember{service, snap, target, pin})
 		seen[service] = true
 	}
@@ -49,6 +47,32 @@ func (e *Engine) dockerComposeUpdateMembers(ctx context.Context, project map[str
 		return nil, ErrWorkloadChanged
 	}
 	return members, nil
+}
+
+// SubmitDockerCompose derives the write set from database bindings and checkpoints the group before pulling images.
+func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string, string) error) error {
+	if m.Kind != "docker" || ref["mode"] != "docker_compose" || point == nil || record == nil {
+		return ErrResponse
+	}
+	e, err := NewEngine(m)
+	if err != nil {
+		return err
+	}
+	defer e.Close()
+	sample, err := e.composeAdmission(ctx, m, ref, key, bindings)
+	if err != nil {
+		return err
+	}
+	groups := map[string]any{}
+	for _, raw := range sample.snapshot["snapshots"].([]any) {
+		member := obj(raw)
+		name := text(member["compose_service"])
+		rows, _ := groups[name].([]any)
+		groups[name] = append(rows, map[string]any{"id": member["container_id"], "image": member["image"], "image_id": obj(member["recovery_evidence"])["image_id"]})
+	}
+	base := map[string]any{"kind": "docker_compose", "containers": groups}
+	permit := func(ctx context.Context) error { return point(ctx, sample.evidence, sample.snapshot, base) }
+	return e.replaceDockerCompose(ctx, sample.snapshot, bindings, owner, permit, record)
 }
 
 // Work only from the reviewed member IDs. A missing receipt stops the batch without retrying a write.
@@ -67,6 +91,18 @@ func (e *Engine) replaceDockerCompose(ctx context.Context, project map[string]an
 	members, err := e.dockerComposeUpdateMembers(ctx, live, bindings)
 	if err != nil {
 		return err
+	}
+	pulled := map[string]bool{}
+	for _, member := range members {
+		if !pulled[member.pin] {
+			if err := e.pullDockerUpdateImage(ctx, member.snapshot, member.pin, permit); err != nil {
+				return err
+			}
+			pulled[member.pin] = true
+		}
+		if _, err := e.dockerUpdateCreate(ctx, member.snapshot, member.pin); err != nil {
+			return err
+		}
 	}
 	for _, member := range members {
 		old := text(member.snapshot["container_id"])

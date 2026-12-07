@@ -51,9 +51,24 @@ func TestDedicatedDockerComposeSelectedMembers(t *testing.T) {
 	}
 	delete(bindings, "missing")
 	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/deployment-id": "group-run", "releasetracker.io/target-id": "group-target", "releasetracker.io/schema": "1"}
+	if mode == "deny" {
+		denied := errors.New("write not authorized")
+		err := SubmitDockerCompose(ctx, dedicatedDockerMaterial(t, dir), ref, []byte("fixture"), bindings, owner, func(context.Context, deployplan.Evidence, map[string]any, map[string]any) error { return denied }, func(context.Context, string, string) error { t.Fatal("unexpected candidate"); return nil })
+		if !errors.Is(err, denied) {
+			t.Fatal("checkpoint refusal", err)
+		}
+		return
+	}
 	receipts := 0
 	refused := errors.New("receipt not saved")
-	err = e.replaceDockerCompose(ctx, group, bindings, owner, func(context.Context) error { return nil }, func(_ context.Context, old, cid string) error {
+	permits := 0
+	err = SubmitDockerCompose(ctx, dedicatedDockerMaterial(t, dir), ref, []byte("fixture"), bindings, owner, func(_ context.Context, ev deployplan.Evidence, snap, base map[string]any) error {
+		permits++
+		if ev.Recovery != "compose_config" || len(snap["snapshots"].([]any)) != 3 || len(obj(base["containers"])) != 2 {
+			t.Fatal("wrong checkpoint")
+		}
+		return nil
+	}, func(_ context.Context, old, cid string) error {
 		if receipts >= len(members) || members[receipts].snapshot["container_id"] != old || !nativeContainerID.MatchString(cid) || old == cid {
 			t.Fatal("wrong receipt identity")
 		}
@@ -63,6 +78,9 @@ func TestDedicatedDockerComposeSelectedMembers(t *testing.T) {
 		}
 		return nil
 	})
+	if permits == 0 {
+		t.Fatal("missing checkpoint")
+	}
 	if receipts != 2 || mode == "reject-second" && !errors.Is(err, refused) || mode == "success" && err != nil {
 		t.Fatal("replacement", receipts, err)
 	}

@@ -60,6 +60,7 @@ for mode in reject-second success; do
     compose_fixture
     before=$(compose_state review-api-1 review-api-2 review-worker-1)
     compose_test ''
+    compose_test deny
     [[ $(compose_state review-api-1 review-api-2 review-worker-1) == "$before" ]]
     worker=$(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]')
     old2=$(compose_state review-api-2)

@@ -11,8 +11,8 @@ import (
 )
 
 func (e *Engine) composeAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
-	read := func() (deployplan.Evidence, error) {
-		var zero deployplan.Evidence
+	read := func() (containerSample, error) {
+		var zero containerSample
 		snap, err := e.composeReview(ctx, ref)
 		if err != nil {
 			return zero, err
@@ -48,7 +48,11 @@ func (e *Engine) composeAdmission(ctx context.Context, m runtimeconn.Material, r
 		for _, rank := range slices.Sorted(maps.Keys(byRank)) {
 			proofs = append(proofs, byRank[rank])
 		}
-		return deployplan.ComposeAdmissionEvidence(m, ref, snap, targets, markers, proofs, key)
+		ev, err := deployplan.ComposeAdmissionEvidence(m, ref, snap, targets, markers, proofs, key)
+		if err != nil {
+			return zero, err
+		}
+		return containerSample{snapshot: snap, evidence: ev}, nil
 	}
 	first, err := read()
 	if err != nil {
@@ -58,8 +62,8 @@ func (e *Engine) composeAdmission(ctx context.Context, m runtimeconn.Material, r
 	if err != nil {
 		return containerSample{}, err
 	}
-	if !reflect.DeepEqual(first, second) {
+	if !reflect.DeepEqual(first.evidence, second.evidence) || m.Kind == "docker" && !reflect.DeepEqual(first.snapshot, second.snapshot) {
 		return containerSample{}, ErrResponse
 	}
-	return containerSample{evidence: second}, nil
+	return second, nil
 }
