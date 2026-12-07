@@ -11,6 +11,8 @@ for version in "${versions[@]}"; do
     curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
     "${p[@]}" create --name fixture-group --network=none --label com.docker.compose.project=group --label com.docker.compose.service=api --entrypoint /bin/true "$fixture_image" >/dev/null
     (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=podman RT_ENGINE_CONTAINER="$fixture" RT_ENGINE_IMAGE="$(jq -er '.Config.Image // .ImageName' "$work/native.json")" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
+    "${p[@]}" tag "$fixture_image" localhost/rt-proof:1.0
+    (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ARTIFACT_IMAGE_ID="$(jq -er '.Image' "$work/native.json")" RT_ARTIFACT_TAG=localhost/rt-proof:1.0 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedEngineArtifact$' -count=1 -v)
     [[ $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == created || $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == configured ]]
     "${p[@]}" rm fixture-group >/dev/null
     curl -fsS --unix-socket "$work/native.sock" 'http://localhost/v4.0.0/libpod/info' > "$work/info.json"

@@ -19,6 +19,8 @@ done
 printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
 docker_owned create --network=none --name fixture-group --label com.docker.compose.project=group --label com.docker.compose.service=api fixture:new /bin/busybox true >/dev/null
 (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=docker RT_ENGINE_CONTAINER="$(jq -er '.[0].Id' "$work/replay/new.json")" RT_ENGINE_IMAGE=fixture:new go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
+docker_owned tag fixture:new rt-proof:1.0
+(cd backend-go && RT_ENGINE_KIND=docker RT_ENGINE_TARGET_DIR="$work" RT_ARTIFACT_IMAGE_ID="$(jq -er '.[0].Image' "$work/replay/new.json")" RT_ARTIFACT_TAG=rt-proof:1.0 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedEngineArtifact$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.State.Status}}' fixture-group) == created ]]
 docker_owned rm fixture-group >/dev/null
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
