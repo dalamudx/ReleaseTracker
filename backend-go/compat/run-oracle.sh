@@ -35,6 +35,7 @@ case ${1:-} in
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
     ssh-image-plan) entry=backend-go/compat/ssh/image_plan.py ;;
     ssh-artifact) entry=backend-go/compat/ssh/artifact.py ;;
+    engine-artifact) entry=backend-go/compat/runtime/engine_artifact.py ;;
     ssh-readiness) entry=backend-go/compat/ssh/readiness.py ;;
     ssh-readiness-probe) entry=backend-go/compat/ssh/readiness_probe.py ;;
     portainer-readiness-probe) entry=backend-go/compat/portainer/readiness_probe.py ;;
@@ -74,7 +75,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -204,6 +205,9 @@ elif [[ $1 == ssh-readiness-probe ]]; then
 elif [[ $1 == ssh-readiness ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/readiness.json"
     (cd backend-go && RT_SSH_BASELINE="$work/readiness.json" go test -mod=readonly ./internal/adapter/sshruntime -run ^TestReleasedSSHBaseline$ -count=1 -v)
+elif [[ $1 == engine-artifact ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/artifact.json"
+    (cd backend-go && RT_ENGINE_ARTIFACT="$work/artifact.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedEngineArtifact$ -count=1 -v)
 elif [[ $1 == ssh-artifact ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/artifact.json"
     (cd backend-go && RT_SSH_ARTIFACT="$work/artifact.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedSSHArtifact$ -count=1 -v)

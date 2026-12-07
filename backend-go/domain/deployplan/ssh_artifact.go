@@ -55,11 +55,23 @@ func SSHArtifactProof(selected, channel Object, service, current, target string,
 
 // StackArtifactProof keeps selected tags among the native aliases, and a matching repository digest additionally requires the local target alias to resolve to the running image.
 func StackArtifactProof(selected, channel Object, service, current, target string, running SSHImageRecord, targetID string) (Object, error) {
-	p, e := localArtifactProof(selected, channel, service, current, target, []string{running.ID}, map[string]SSHImageRecord{canonicalImageID(running.ID): running}, false)
-	if e == nil && p["same_artifact"] == true {
-		p["same_artifact"] = canonicalImageID(targetID) == canonicalImageID(running.ID)
+	return EngineArtifactProof(selected, channel, service, current, target, []string{running.ID}, map[string]SSHImageRecord{canonicalImageID(running.ID): running}, targetID)
+}
+
+// EngineArtifactProof checks the local target alias against every running member, without pulling it.
+func EngineArtifactProof(selected, channel Object, service, current, target string, running []string, records map[string]SSHImageRecord, targetID string) (Object, error) {
+	p, err := localArtifactProof(selected, channel, service, current, target, running, records, false)
+	if err != nil {
+		return nil, err
 	}
-	return p, e
+	if service == "" {
+		p["service"] = nil
+	}
+	if p["same_artifact"] == true {
+		ids := p["image_ids"].([]any)
+		p["same_artifact"] = len(ids) == 1 && ids[0] == canonicalImageID(targetID)
+	}
+	return p, nil
 }
 
 // HasRepositoryDigest matches the manifest within its repository, not the local image configuration ID.
