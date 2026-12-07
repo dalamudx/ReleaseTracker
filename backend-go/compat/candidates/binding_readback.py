@@ -20,7 +20,7 @@ from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
 
 
-async def capture_request(store, executor, revision, label):
+async def capture_request(store, executor, revision, label, *, manual=False):
     """Capture the released request before persistence, not by reading an existing task."""
     from unittest.mock import AsyncMock, patch
     from releasetracker.services.deployment_readiness import snapshot_readiness_profile
@@ -34,7 +34,7 @@ async def capture_request(store, executor, revision, label):
     )
     capture = AsyncMock(return_value={"id": 1, "state": "queued"})
     with patch.object(store.tasks, "enqueue", capture):
-        await service.enqueue(executor.id, manual=False, desired_revision=revision)
+        await service.enqueue(executor.id, manual=manual, desired_revision=revision)
     assert capture.await_count == 1, label
     request = capture.await_args.kwargs.copy()
     request["payload"] = json.dumps(request["payload"], sort_keys=True)
@@ -278,6 +278,7 @@ async def extra_bindings(store):
                 db=0,
                 executor_id=eid,
                 manual=manual,
+                manual_request=(await capture_request(store, executor, None, name, manual=True))['request'],
                 tracker=tracker,
                 desired=desired.desired_target,
                 revision=desired.desired_state_revision,
@@ -414,6 +415,7 @@ async def run():
                     revision=current.desired_state_revision,
                     targets=current.desired_target["binding_targets"],
                     manual=manual,
+                    manual_request=(await capture_request(store, executor, None, phase, manual=True))['request'],
                     executor_id=executor.id,
                 )
             )

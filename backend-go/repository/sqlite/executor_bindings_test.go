@@ -24,10 +24,14 @@ func TestReleasedExecutorBindings(t *testing.T) {
 		DB              int
 		Executor        int64 `json:"executor_id"`
 		Manual, Targets []fields
-		Tracker         string
-		Previous        json.RawMessage
-		PriorRevision   string `json:"previous_revision"`
-		Handoff         dispatchFixture
+		ManualRequest   struct {
+			Payload string
+			Scope   string `json:"resource_key"`
+		} `json:"manual_request"`
+		Tracker       string
+		Previous      json.RawMessage
+		PriorRevision string `json:"previous_revision"`
+		Handoff       dispatchFixture
 	}
 	if err = json.Unmarshal(raw, &cases); err != nil || len(cases) != 7 {
 		t.Fatal(err, len(cases))
@@ -66,8 +70,19 @@ func TestReleasedExecutorBindings(t *testing.T) {
 				if len(bindings) != len(c.Manual) {
 					t.Fatalf("bindings %d vs %d", len(bindings), len(c.Manual))
 				}
-				if err := verifyLegacyManual(t.Context(), tx, fields{"executor_id": json.Number(fmt.Sprint(c.Executor)), "manual": true, "targets": c.Manual}, "deployment-mutations"); err != nil {
+				p, err := materialJSON(&c.ManualRequest.Payload)
+				if err != nil {
 					return err
+				}
+				assertBindingJSON(t, c.Manual, p["targets"])
+				if err := verifyLegacyManual(t.Context(), tx, p, c.ManualRequest.Scope); err != nil {
+					return err
+				}
+				if bindings[0].service.Valid {
+					delete(p, "policy_bindings")
+					if err := verifyLegacyManual(t.Context(), tx, p, c.ManualRequest.Scope); err == nil {
+						t.Fatal("accepted missing released service bindings")
+					}
 				}
 				for j, b := range bindings {
 					m := c.Manual[j]
