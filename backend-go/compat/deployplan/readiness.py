@@ -63,6 +63,7 @@ async def main():
         await compare_transitions(store, db, row)
         await compare_finalization(store, db, row)
         await compare_recheck(store, db, row)
+        await compare_recheck_settlements(store)
     finally:
         await store.close()
 
@@ -473,6 +474,125 @@ async def compare_recheck(store, db, original):
             }
         )
     )
+
+
+async def compare_recheck_settlements(store):
+    from shutil import copyfile
+    from releasetracker.config import ExecutorConfig
+
+    root = database_path().parent
+    cases = []
+    for label, outcome, newer in [
+        ("current", "healthy", False),
+        ("failed", "unhealthy", False),
+        ("obsolete", "healthy", True),
+    ]:
+        path = root / ("recheck-source-" + label + ".db")
+        copyfile(root / "recheck.db", path)
+        scratch = SQLiteStorage(str(path), store.system_key_manager)
+        try:
+            db = await scratch._get_connection()
+            row = dict(
+                await (
+                    await db.execute(
+                        "SELECT * FROM deployment_observations ORDER BY task_id DESC LIMIT 1"
+                    )
+                ).fetchone()
+            )
+            child, run, executor = (
+                row[k] for k in ("task_id", "run_id", "executor_id")
+            )
+            parent = json.loads(row["finalization"])["recheck_of"]
+            finish = int(row["started_at"]) + 10
+            sample = {
+                "outcome": outcome,
+                "message": "Fixture result",
+                "services": [],
+                "strategy": "runtime_native",
+                "performed": True,
+            }
+            await db.execute(
+                "UPDATE deployment_observations SET state='finalizing',outcome=?,result=? WHERE task_id=?",
+                (outcome, json.dumps(sample), child),
+            )
+            if newer:
+                await db.execute(
+                    "INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) SELECT id+1,executor_id,'success',started_at,created_at,'{}' FROM executor_run_history WHERE id=?",
+                    (run,),
+                )
+            await db.commit()
+            file = f"recheck-settle-{label}.db"
+            await db.execute("VACUUM INTO ?", (str(root / file),))
+            await DeploymentReadiness(
+                scratch, None, None, clock=lambda: finish
+            )._finalize(
+                row, ExecutorConfig.model_validate_json(row["executor_config"]), sample
+            )
+            queries = {
+                "child": (
+                    "SELECT state,result,error_code,message FROM tasks WHERE id=?",
+                    child,
+                ),
+                "parent": (
+                    "SELECT state,result,error_code,message FROM tasks WHERE id=?",
+                    parent,
+                ),
+                "attempt": (
+                    "SELECT state,result FROM task_attempts WHERE task_id=?",
+                    child,
+                ),
+                "prior_attempt": (
+                    "SELECT state,result FROM task_attempts WHERE task_id=?",
+                    parent,
+                ),
+                "run": (
+                    "SELECT status,message,diagnostics FROM executor_run_history WHERE id=?",
+                    run,
+                ),
+                "executor": (
+                    "SELECT last_result,last_error,last_version FROM executor_status WHERE executor_id=?",
+                    executor,
+                ),
+                "intent": (
+                    "SELECT final_result,payload,notify_health_result FROM executor_notification_intents WHERE run_id=? AND final_result LIKE 'readiness_%'",
+                    run,
+                ),
+                "observation": (
+                    "SELECT state,outcome FROM deployment_observations WHERE task_id=?",
+                    child,
+                ),
+            }
+            if newer:
+                queries["newer_run"] = (
+                    "SELECT status,message,diagnostics FROM executor_run_history WHERE id=?",
+                    run + 1,
+                )
+            want = {}
+            for k, (sql, arg) in queries.items():
+                record = await (await db.execute(sql, (arg,))).fetchone()
+                want[k] = (
+                    None
+                    if record is None
+                    else {
+                        f: json.loads(v)
+                        if f in ("result", "diagnostics", "payload")
+                        else v
+                        for f, v in dict(record).items()
+                    }
+                )
+            assert (want["intent"] is None) == newer
+            cases.append(
+                dict(
+                    label=label,
+                    file=file,
+                    finish=finish,
+                    queries=queries,
+                    expected=want,
+                )
+            )
+        finally:
+            await scratch.close()
+    (root / "recheck-settlements.json").write_text(json.dumps(cases))
 
 
 asyncio.run(main())

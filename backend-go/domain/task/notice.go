@@ -56,7 +56,11 @@ func ReadinessNotice(meta object, services []any, health object) object {
 		}
 		rows = append(rows, object{"service": noticeText(s["service"]), "from_version": noticeText(s["from_version"]), "to_version": noticeText(s["to_version"]), "status": noticeEnum(s["status"], "success", "failed", "skipped", "healthy", "unhealthy", "pending", "timeout"), "method": noticeEnum(s["method"], methods...)})
 	}
-	out["services"] = rows
+	if meta["entity"] == "executor_health_recheck" {
+		out["message"] = "Read-only readiness recheck: " + status
+	} else {
+		out["services"] = rows
+	}
 	h := object{"performed": true, "scope": "runtime readiness only; business health not verified", "strategy": "runtime_native", "failure_policy": noticeEnum(health["failure_policy"], "mark_failed", "mark_degraded")}
 	outcome := noticeEnum(health["outcome"], "healthy", "unhealthy", "error", "unknown", "timeout", "unsupported", "superseded")
 	detail, _ := health["probe_diagnostics"].(object)

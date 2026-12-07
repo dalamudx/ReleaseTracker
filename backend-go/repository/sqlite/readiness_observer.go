@@ -22,7 +22,7 @@ func (q *Queue) applicationProbe(p readiness.Probe) readiness.Probe {
 // A recovery task can own an observation only through a finished parent from the same run.
 const observableReadiness = ` FROM deployment_observations o JOIN tasks t ON t.id=o.task_id JOIN executor_run_history r ON r.id=o.run_id
 LEFT JOIN deployment_observations parent ON parent.task_id=json_extract(t.payload,'$.observation_task_id') AND parent.task_id<t.id AND parent.executor_id=o.executor_id AND parent.run_id=o.run_id
-WHERE o.state='waiting' AND t.state='running' AND t.owner IS NULL AND t.lease_until IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.payload,'$.executor_id')=o.executor_id AND r.executor_id=o.executor_id AND (
+WHERE t.state='running' AND t.owner IS NULL AND t.lease_until IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.payload,'$.executor_id')=o.executor_id AND r.executor_id=o.executor_id AND (
 (t.kind='deploy' AND json_type(t.payload,'$.observation_task_id') IS NULL AND json_type(o.finalization,'$.recheck_of') IS NULL AND r.status='health_checking') OR
 (t.kind='recover' AND json_extract(t.payload,'$.action')='readiness_recheck' AND json_type(t.result,'$.readiness_recheck')='true' AND json_extract(o.finalization,'$.recheck_of')=parent.task_id AND parent.state IN ('completed','blocked') AND parent.outcome!='healthy' AND EXISTS(SELECT 1 FROM tasks p WHERE p.id=parent.task_id AND p.kind IN ('deploy','recover') AND json_extract(p.payload,'$.executor_id')=parent.executor_id AND json_extract(p.result,'$.run_id')=parent.run_id)))`
 
@@ -34,7 +34,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	var due float64
 	var parent *int64
 	var o readiness.Observation
-	e := q.db.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.verification,o.result,o.started_at,o.deadline,o.due_at,o.stable_since,parent.task_id`+observableReadiness+` AND o.due_at<=? ORDER BY o.due_at,o.task_id LIMIT 1`, epoch(q.now())).Scan(&id, &run, &executor, &conf, &verification, &previous, &o.Started, &o.Deadline, &due, &o.Stable, &parent)
+	e := q.db.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.verification,o.result,o.started_at,o.deadline,o.due_at,o.stable_since,parent.task_id`+observableReadiness+` AND o.state='waiting' AND o.due_at<=? ORDER BY o.due_at,o.task_id LIMIT 1`, epoch(q.now())).Scan(&id, &run, &executor, &conf, &verification, &previous, &o.Started, &o.Deadline, &due, &o.Stable, &parent)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}
@@ -67,7 +67,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	e = q.transaction(ctx, func(tx *sql.Tx) error {
 		// Revalidate task and parent ownership after the remote read.
 		var live int64
-		err := tx.QueryRowContext(ctx, `SELECT o.task_id`+observableReadiness+` AND o.task_id=? AND parent.task_id IS ?`, id, parent).Scan(&live)
+		err := tx.QueryRowContext(ctx, `SELECT o.task_id`+observableReadiness+` AND o.state='waiting' AND o.task_id=? AND parent.task_id IS ?`, id, parent).Scan(&live)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
