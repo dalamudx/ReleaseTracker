@@ -48,11 +48,7 @@ func TestReleasedEngineCapture(t *testing.T) {
 				if err != nil || image != c.Snapshot["image"] {
 					t.Fatal("native image differs", err)
 				}
-				live, err := e.readContainerReview(t.Context(), map[string]any{"mode": "container", "container_id": c.Container["Id"], "container_name": "fixture"})
-				if err != nil {
-					t.Fatal(err)
-				}
-				ev, err := deployplan.ContainerAdmissionEvidence(runtimeconn.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_name": "fixture"}, live, "fixture:next", nil, nil, nil, []byte("fixture"))
+				ev, err := fixtureContainerAdmission(t, e, runtimeconn.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_id": c.Container["Id"], "container_name": "fixture"}, "next")
 				if err != nil || c.State == "" || ev.Configuration["runtime_configuration"] != c.State {
 					t.Fatal("live admission state differs", err)
 				}

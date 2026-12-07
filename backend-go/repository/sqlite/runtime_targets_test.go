@@ -59,6 +59,9 @@ func TestDedicatedEngineTargetHTTP(t *testing.T) {
 	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'test',?,1,?,'now','now')`, kind, string(cfg))
 	verifyRuntimeTargetHTTP(t, q, token, []fields{{"runtime_type": kind, "name": "fixture", "image": image, "target_ref": fields{"mode": "container", "container_name": "fixture", "container_id": id}}, {"runtime_type": kind, "name": "group", "image": image, "target_ref": fields{"mode": "docker_compose", "project": "group", "service_count": float64(1), "services": []any{fields{"service": "api", "replica_count": float64(1), "image": image}}}}})
 	eqQuery(t, q, "0", `SELECT COUNT(*) FROM tasks`)
+	t.Run("bound task review", func(t *testing.T) {
+		testLiveContainerTask(t, kind, string(cfg), "fixture", id, image, kind == "podman")
+	})
 }
 func TestRuntimeTargetHTTP(t *testing.T) {
 	q, _ := newTestQueue(t)
