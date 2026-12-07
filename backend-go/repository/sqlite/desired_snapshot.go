@@ -394,6 +394,15 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		}
 		sources = append(sources, m)
 	}
+	if selected, err := strList(s.Health["services"]); err != nil {
+		return s, errSnapshotUnsupported
+	} else {
+		for _, name := range selected {
+			if !slices.ContainsFunc(bindings, func(b executorBinding) bool { return b.service.Valid && b.service.String == name }) {
+				return s, errSnapshotUnsupported
+			}
+		}
+	}
 	e["service_bindings"] = policy
 	raw, err := legacyjson.Sorted(fields{"executor": e, "connection": conn, "sources": sources}, true)
 	if err != nil {
@@ -419,7 +428,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 	manualTCP := m["strategy"] == "manual_tcp"
 	manualHTTP := m["strategy"] == "manual_http"
 	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && slices.Contains([]string{"container", "docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
-	auto := mode == "container" && m["strategy"] == "auto"
+	auto := (mode == "container" || mode == "docker_compose") && m["strategy"] == "auto"
 	active := manualTCP || manualHTTP || native || auto
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
@@ -453,7 +462,23 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
-			if v != nil && !(manualTCP && k == "tcp" || manualHTTP && k == "http") {
+			if auto && mode == "docker_compose" && k == "services" && v != nil {
+				names, err := strList(v)
+				if err != nil || len(names) < 1 || len(names) > 64 {
+					return nil, errSnapshotUnsupported
+				}
+				normalized := make([]any, 0, len(names))
+				seen := map[string]bool{}
+				for _, name := range names {
+					key := strings.ToLower(strings.TrimSpace(name))
+					if key == "" || seen[key] {
+						return nil, errSnapshotUnsupported
+					}
+					seen[key] = true
+					normalized = append(normalized, key)
+				}
+				v = normalized
+			} else if v != nil && !(manualTCP && k == "tcp" || manualHTTP && k == "http") {
 				return nil, errSnapshotUnsupported
 			}
 		}

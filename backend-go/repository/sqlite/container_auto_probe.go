@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"net/url"
 	"reflect"
+	"slices"
+	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/healthprobe"
@@ -18,23 +20,83 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 	ref, _ := executor["target_ref"].(fields)
 	target, _ := verification["target"].(fields)
 	members, _ := target["containers"].(fields)
-	rows, _ := members["container"].([]any)
-	if ref["mode"] != "container" || target["kind"] != "container" || len(rows) != 1 {
+	if target["kind"] != ref["mode"] || members == nil {
 		return "", readiness.ErrObservation
 	}
-	row, _ := rows[0].(fields)
+	services := []string{"container"}
+	var singleID string
+	switch ref["mode"] {
+	case "container":
+		rows, _ := members["container"].([]any)
+		if len(rows) != 1 {
+			return "", readiness.ErrObservation
+		}
+		row, _ := rows[0].(fields)
+		singleID = str(row["id"])
+	case "docker_compose":
+		services = nil
+		bound := map[string]bool{}
+		bindings, _ := executor["service_bindings"].([]any)
+		for _, v := range bindings {
+			b, _ := v.(fields)
+			bound[str(b["service"])] = true
+		}
+		profile, _ := executor["health_check"].(fields)
+		requested, err := strList(profile["services"])
+		if err != nil {
+			return "", err
+		}
+		rows, _ := verification["services"].([]any)
+		for _, v := range rows {
+			r, _ := v.(fields)
+			s := str(r["service"])
+			if s == "" || !bound[s] || slices.Contains(services, s) {
+				return "", readiness.ErrObservation
+			}
+			if len(requested) > 0 && !slices.ContainsFunc(requested, func(name string) bool { return strings.EqualFold(s, name) }) {
+				continue
+			}
+			images, _ := members[s].([]any)
+			for _, v := range images {
+				c, _ := v.(fields)
+				if str(r["to_version"]) == "" || r["to_version"] != c["image"] {
+					return "", readiness.ErrObservation
+				}
+			}
+			services = append(services, s)
+		}
+		if len(services) == 0 || len(requested) > 0 && len(services) != len(requested) {
+			return "", readiness.ErrObservation
+		}
+	default:
+		return "", readiness.ErrObservation
+	}
 	load := func() (m runtimeconn.Material, err error) {
 		err = q.transaction(ctx, func(tx *sql.Tx) error {
 			var raw, kind string
-			var conn int64
-			err := tx.QueryRowContext(ctx, `SELECT target_ref,runtime_type,runtime_connection_id FROM executors WHERE id=? AND enabled=1`, executor["id"]).Scan(&raw, &kind, &conn)
+			var conn, id int64
+			err := tx.QueryRowContext(ctx, `SELECT id,target_ref,runtime_type,runtime_connection_id FROM executors WHERE id=? AND enabled=1`, executor["id"]).Scan(&id, &raw, &kind, &conn)
 			if err != nil {
 				return err
 			}
 			saved, err := materialJSON(&raw)
+			if err != nil || saved == nil {
+				return readiness.ErrObservation
+			}
 			// Named container snapshots omit the lookup ID; a different live binding is not equivalent.
-			if id, ok := saved["container_id"].(string); ok && id != "" && id == str(row["id"]) && str(ref["container_name"]) != "" && ref["container_id"] == nil {
+			if id, ok := saved["container_id"].(string); ok && id != "" && id == singleID && str(ref["container_name"]) != "" && ref["container_id"] == nil {
 				delete(saved, "container_id")
+			}
+			if ref["mode"] == "docker_compose" {
+				bindings, err := savedServiceBindings(ctx, tx, id)
+				if err != nil || !sameBindingJSON(bindings, executor["service_bindings"]) {
+					return readiness.ErrObservation
+				}
+				for _, key := range []string{"services", "config_files"} {
+					if saved[key] == nil {
+						saved[key] = []any{}
+					}
+				}
 			}
 			if err != nil || (kind != "docker" && kind != "podman") || kind != executor["runtime_type"] || !sameBindingJSON(conn, executor["runtime_connection_id"]) || !sameBindingJSON(saved, ref) {
 				return readiness.ErrObservation
@@ -57,7 +119,7 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 	}
 	defer engine.Close()
 	unchanged := func() bool { after, err := load(); return err == nil && reflect.DeepEqual(before, after) }
-	mode, port, err := engine.SubmittedAutoPort(ctx, ref, row)
+	mode, ports, err := engine.SubmittedAutoPorts(ctx, ref, members, services)
 	if err != nil || !unchanged() {
 		return "", readiness.ErrObservation
 	}
@@ -71,19 +133,25 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 		return "", readiness.ErrObservation
 	}
 	u, err := url.Parse(str(before.Config["socket"]))
-	if err != nil || port < 1 {
+	if err != nil || len(ports) == 0 {
 		return "", readiness.ErrObservation
 	}
 	host := u.Hostname()
 	if u.Scheme == "unix" {
 		host = "127.0.0.1"
 	}
-	reason := healthprobe.TCPAttempt(ctx, host, port)
+	reason := "probe_passed"
+	for _, port := range ports {
+		r := healthprobe.TCPAttempt(ctx, host, port)
+		if reason == "probe_passed" {
+			reason = r
+		}
+	}
 	if !unchanged() {
 		return "", readiness.ErrObservation
 	}
-	m, p, err := engine.SubmittedAutoPort(ctx, ref, row)
-	if err != nil || mode != m || port != p || !unchanged() {
+	m, p, err := engine.SubmittedAutoPorts(ctx, ref, members, services)
+	if err != nil || mode != m || !slices.Equal(ports, p) || !unchanged() {
 		return "", readiness.ErrObservation
 	}
 	return reason, nil

@@ -37,13 +37,21 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 		image = str(ins["ImageName"])
 	}
 	dir := filepath.Join(filepath.Dir(os.Getenv("RT_AUTO_INSPECT")), "queue")
-	if os.Getenv("RT_AUTO_EXPECTED") == "probe_passed" {
+	if phase := os.Getenv("RT_AUTO_EXPECTED"); phase != "probe_connection_refused" {
 		q, err := OpenQueue(t.Context(), dir)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer q.Close()
-		q.now = func() time.Time { return time.Unix(1002, 0).UTC() }
+		at := int64(1002)
+		if phase == "rebound" {
+			at = 1004
+			execQueue(t, q, `UPDATE executor_service_bindings SET service='worker' WHERE executor_id=1`)
+		}
+		if phase == "probe_passed" {
+			at = 1006
+		}
+		q.now = func() time.Time { return time.Unix(at, 0).UTC() }
 		if _, err = q.RecoverExpired(t.Context(), true); err != nil {
 			t.Fatal(err)
 		}
@@ -51,6 +59,14 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 			t.Fatal("redeployment", c, e)
 		}
 		observeHealthyNative(t, q)
+		if phase == "extra_replica" || phase == "rebound" {
+			eqQuery(t, q, "waiting:unknown", `SELECT state||':'||outcome FROM deployment_observations`)
+			eqQuery(t, q, "1:1", `SELECT count(*)||':'||max(attempts) FROM tasks`)
+			if phase == "rebound" {
+				execQueue(t, q, `UPDATE executor_service_bindings SET service='api' WHERE executor_id=1`)
+			}
+			return
+		}
 		if ok, e := q.FinalizeReadiness(t.Context()); !ok || e != nil {
 			t.Fatal(ok, e)
 		}
@@ -63,6 +79,15 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 	execQueue(t, q, `UPDATE executors SET runtime_type=?,target_ref=json_object('mode','container','container_name',?) WHERE id=1`, kind, name)
 	executor := fields{"id": 1, "name": name, "runtime_type": kind, "runtime_connection_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": fields{"strategy": "auto", "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}}
 	target := fields{"kind": "container", "containers": fields{"container": []any{fields{"id": ins["Id"], "image_id": ins["Image"], "image": image, "restart_count": ins["RestartCount"]}}}}
+	if os.Getenv("RT_AUTO_MODE") == "compose" {
+		execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"readiness"}' WHERE id=1; INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
+		executor["target_ref"] = fields{"mode": "docker_compose", "project": "readiness", "config_files": []any{}, "services": []any{}}
+		executor["service_bindings"] = []any{fields{"service": "api", "tracker_source_id": 10, "channel_name": "stable"}}
+		members := target["containers"].(fields)
+		members["api"] = members["container"]
+		delete(members, "container")
+		target["kind"] = "docker_compose"
+	}
 	seedAutoObservation(t, q, executor, target, image)
 	q.now = func() time.Time { return time.Unix(1000, 0).UTC() }
 	observeHealthyNative(t, q)
@@ -197,7 +222,11 @@ func observeHealthyNative(t *testing.T, q *Queue) {
 func seedAutoObservation(t *testing.T, q *Queue, cfg, target fields, image string) {
 	t.Helper()
 	conf, _ := json.Marshal(cfg)
-	ver, _ := json.Marshal(fields{"target": target, "to_version": image})
+	v := fields{"target": target, "to_version": image}
+	if target["kind"] == "docker_compose" {
+		v["services"] = []any{fields{"service": "api", "to_version": image}}
+	}
+	ver, _ := json.Marshal(v)
 	execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,result,due_at,created_at,updated_at,max_retries,attempts) VALUES(100,'deploy','readiness:100','auto-fixture','observer','{"executor_id":1}','running','{"run_id":100,"mutation_complete":true}',1000,1000,1000,0,1);INSERT INTO task_attempts(task_id,attempt,owner,started_at,state) VALUES(100,1,'fixture',1000,'running');INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) VALUES(100,1,'health_checking','1970-01-01T00:16:40','1970-01-01T00:16:40','{}')`)
 	execQueue(t, q, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(100,100,1,'*',?,?,'{}',1000,1100,1000)`, string(conf), string(ver))
 }

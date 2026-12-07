@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -35,45 +36,105 @@ func (e *Engine) autoContainer(ctx context.Context, id string) (map[string]any, 
 	return c, nil
 }
 
-// SubmittedAutoPort never follows a container name or mutable image tag after submission.
-func (e *Engine) SubmittedAutoPort(ctx context.Context, ref, submitted map[string]any) (string, int, error) {
-	id := text(submitted["id"])
-	name := strings.TrimPrefix(text(ref["container_name"]), "/")
-	image := text(submitted["image_id"])
-	if ref["mode"] != "container" || (name == "" && ref["container_id"] != id) || !nativeContainerID.MatchString(strings.TrimPrefix(image, "sha256:")) {
-		return "", 0, ErrResponse
+// SubmittedAutoPorts checks only immutable submitted members of the selected services.
+func (e *Engine) SubmittedAutoPorts(ctx context.Context, ref, groups map[string]any, services []string) (string, []int, error) {
+	members := map[string][]map[string]any{}
+	compose := ref["mode"] == "docker_compose"
+	if !compose && ref["mode"] != "container" || len(services) == 0 {
+		return "", nil, ErrResponse
 	}
-	c, err := e.autoContainer(ctx, id)
-	if err != nil {
-		return "", 0, err
+	base := strings.TrimSuffix(e.target, "/version")
+	podman := strings.HasSuffix(base, "/libpod")
+	for _, service := range services {
+		rows, _ := groups[service].([]any)
+		if len(rows) == 0 {
+			return "", nil, ErrResponse
+		}
+		expected := map[string]map[string]any{}
+		for _, r := range rows {
+			row := obj(r)
+			id := text(row["id"])
+			if !nativeContainerID.MatchString(id) || expected[id] != nil {
+				return "", nil, ErrResponse
+			}
+			expected[id] = row
+		}
+		if compose {
+			project := text(ref["project"])
+			if project == "" || service == "" {
+				return "", nil, ErrResponse
+			}
+			filters, _ := json.Marshal(map[string][]string{"label": {"com.docker.compose.service=" + service}})
+			var listed []struct{ ID string }
+			if err := e.getJSON(ctx, base+"/containers/json?all=true&filters="+url.QueryEscape(string(filters)), &listed); err != nil {
+				return "", nil, err
+			}
+			for _, c := range listed {
+				ins, err := e.autoContainer(ctx, c.ID)
+				if err != nil {
+					return "", nil, err
+				}
+				labels := engineComposeLabels(ins, podman)
+				owner := text(labels["com.docker.compose.project"])
+				if owner == "" && podman {
+					owner = text(labels["io.podman.compose.project"])
+				}
+				if owner != project || labels["com.docker.compose.service"] != service || strings.EqualFold(text(labels["com.docker.compose.oneoff"]), "true") {
+					continue
+				}
+				if !healthySubmitted(ins, expected[c.ID]) {
+					return "", nil, ErrResponse
+				}
+				delete(expected, c.ID)
+				members[service] = append(members[service], ins)
+			}
+			if len(expected) != 0 {
+				return "", nil, ErrResponse
+			}
+		} else {
+			if service != "container" || len(expected) != 1 {
+				return "", nil, ErrResponse
+			}
+			for id, row := range expected {
+				name := strings.TrimPrefix(text(ref["container_name"]), "/")
+				if name == "" && ref["container_id"] != id {
+					return "", nil, ErrResponse
+				}
+				c, err := e.autoContainer(ctx, id)
+				if err != nil {
+					return "", nil, err
+				}
+				if !healthySubmitted(c, row) || name != "" && strings.TrimPrefix(text(c["Name"]), "/") != name {
+					return "", nil, ErrResponse
+				}
+				members[service] = []map[string]any{c}
+			}
+		}
 	}
+	mode, ports, err := engineAutoPorts(members, services)
+	if errors.Is(err, errAutoProbeTarget) {
+		return "host_unresolvable", nil, nil
+	}
+	return mode, ports, err
+}
+
+func healthySubmitted(c, submitted map[string]any) bool {
+	image := strings.TrimPrefix(text(submitted["image_id"]), "sha256:")
 	cfg, state := obj(c["Config"]), obj(c["State"])
-	if strings.TrimPrefix(text(c["Image"]), "sha256:") != strings.TrimPrefix(image, "sha256:") || text(submitted["image"]) == "" || cfg["Image"] != submitted["image"] || (name != "" && strings.TrimPrefix(text(c["Name"]), "/") != name) || state["Running"] != true || state["Dead"] == true {
-		return "", 0, ErrResponse
+	if !nativeContainerID.MatchString(image) || strings.TrimPrefix(text(c["Image"]), "sha256:") != image || text(submitted["image"]) == "" || cfg["Image"] != submitted["image"] || state["Running"] != true || state["Dead"] == true {
+		return false
 	}
 	health := obj(state["Health"])
 	if health == nil {
 		health = obj(state["Healthcheck"])
 	}
+	if health != nil {
+		return health["Status"] == "healthy"
+	}
 	check, _ := obj(cfg["Healthcheck"])["Test"].([]any)
-	if health != nil && health["Status"] != "healthy" || health == nil && len(check) != 0 && check[0] != "NONE" {
-		return "", 0, ErrResponse
-	}
-	if health == nil {
-		before, ok := submitted["restart_count"].(json.Number)
-		now, valid := c["RestartCount"].(json.Number)
-		if !ok || !valid || now != before {
-			return "", 0, ErrResponse
-		}
-	}
-	mode, ports, err := engineAutoPorts(map[string][]map[string]any{"": {c}}, nil)
-	if errors.Is(err, errAutoProbeTarget) {
-		return "host_unresolvable", 0, nil
-	}
-	if len(ports) == 1 {
-		return mode, ports[0], err
-	}
-	return mode, 0, err
+	before, ok := submitted["restart_count"].(json.Number)
+	now, valid := c["RestartCount"].(json.Number)
+	return (len(check) == 0 || check[0] == "NONE") && ok && valid && now == before
 }
 
 // engineAutoPorts selects a strategy from inspected members, not a health verdict.

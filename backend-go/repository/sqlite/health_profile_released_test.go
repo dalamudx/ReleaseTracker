@@ -41,7 +41,7 @@ func TestReleasedReadinessProfiles(t *testing.T) {
 			}
 			e = q.transaction(ctx, func(tx *sql.Tx) error {
 				got, err := readinessOnlySnapshot(ctx, tx, saved, v.Mode, false)
-				if want["strategy"] == "runtime_native" || want["strategy"] == "helm_status" || v.Mode == "container" && want["strategy"] == "auto" {
+				if want["strategy"] == "runtime_native" || want["strategy"] == "helm_status" || (v.Mode == "container" || v.Mode == "docker_compose") && want["strategy"] == "auto" {
 					if err != nil || !sameBindingJSON(got, want) {
 						t.Fatalf("frozen profile differs: %v %v want %v", got, err, want)
 					}

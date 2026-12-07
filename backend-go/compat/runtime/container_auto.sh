@@ -3,6 +3,10 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 kind=${1:?docker or podman}
+export RT_AUTO_MODE=${2:-container}
+[[ $RT_AUTO_MODE == container || $RT_AUTO_MODE == compose ]]
+labels=(--label com.docker.compose.project=readiness --label com.docker.compose.service=api)
+worker=(--label com.docker.compose.project=readiness --label com.docker.compose.service=worker)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
 export TMPDIR=$work TMP=$work TEMP=$work GOTMPDIR=$work
 p=(podman --root "$work/graph" --runroot "$work/run" --tmpdir "$work/libpod" --events-backend none)
@@ -10,7 +14,7 @@ engine= pid=
 cleanup() {
     if [[ -n $engine ]]; then podman rm -f -v "$engine" >/dev/null && ! podman container exists "$engine" || return 1; fi
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi
-    if [[ $kind == podman ]]; then "${p[@]}" rm --ignore -f -t 1 auto-probe >/dev/null || return 1; fi
+    if [[ $kind == podman ]]; then "${p[@]}" rm --ignore -f -t 1 auto-probe auto-worker auto-extra >/dev/null || return 1; fi
     if findmnt -rn -o TARGET | grep -F "$work/" >/dev/null; then echo "mounts remain under $work" >&2; return 1; fi
     rm -rf -- "$work" && test ! -e "$work"
 }
@@ -27,7 +31,7 @@ case $kind in
     owned() { podman exec "$engine" docker --host=unix:///owned/engine.sock "$@"; }
     for _ in {1..45}; do owned info >/dev/null 2>&1 && break; sleep 1; done
     podman exec "$engine" sh -ec 'cd /; tar cf - bin/busybox lib/ld-musl-* | docker --host=unix:///owned/engine.sock import - auto-fixture:local' >/dev/null
-    owned run -d --name auto-probe -p 127.0.0.1::8080 auto-fixture:local /bin/busybox sleep 240 >/dev/null
+    run_fixture() { owned run -d --name "$1" -p 127.0.0.1::8080 "${@:2}" auto-fixture:local /bin/busybox sleep 240 >/dev/null; }
     ;;
  podman)
     [[ $(readlink /proc/self/ns/net) != "$(readlink /proc/1/ns/net)" ]] || { echo 'run podman acceptance with unshare -n' >&2;exit 2; }
@@ -37,16 +41,30 @@ case $kind in
     podman save "$image" -o "$work/appliance.tar"; "${p[@]}" load -i "$work/appliance.tar" >/dev/null
     owned() { "${p[@]}" "$@"; }
     owned system service -t 0 "unix://$work/socket/engine.sock" >"$work/service.log" 2>&1 & pid=$!
-    owned run -d --pull=never --name auto-probe --no-healthcheck -p 127.0.0.1::8080 --entrypoint /bin/busybox "$image" sleep 240 >/dev/null
+    run_fixture() { owned run -d --pull=never --name "$1" --no-healthcheck -p 127.0.0.1::8080 "${@:2}" --entrypoint /bin/busybox "$image" sleep 240 >/dev/null; }
     ;;
  *) exit 2;;
 esac
+run_fixture auto-probe "${labels[@]}"
+if [[ $RT_AUTO_MODE == compose ]]; then
+    run_fixture auto-worker "${worker[@]}"
+    owned inspect auto-worker | jq -e '.[0]' > "$work/worker.json"
+fi
 owned inspect auto-probe | jq -e '.[0]' > "$work/inspect.json"
 jq -c '{healthcheck:.Config.Healthcheck,stateHealth:.State.Health,stateHealthcheck:.State.Healthcheck,ports:.NetworkSettings.Ports}' "$work/inspect.json"
 port=$(jq -er '.NetworkSettings.Ports["8080/tcp"][0].HostPort' "$work/inspect.json")
 probe() { (cd backend-go && RT_AUTO_EXPECTED="$1" RT_AUTO_SOCKET="unix://$work/socket/engine.sock" RT_AUTO_INSPECT="$work/inspect.json" RT_ENGINE_KIND="$kind" "${ns[@]}" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedContainerAutoProbe$' -count=1 -v); }
 probe probe_connection_refused
-owned exec -d auto-probe /bin/busybox nc -lk -p 8080 -e /bin/busybox
+owned exec -d auto-probe /bin/busybox nc -lk -p 8080 -e /bin/busybox cat
 "${ns[@]}" bash -c 'for _ in {1..20}; do if (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; then exit 0; fi; sleep 0.2; done; exit 1' -- "$port"
+if [[ $RT_AUTO_MODE == compose ]]; then
+    run_fixture auto-extra "${labels[@]}"
+    probe extra_replica
+    owned rm -f auto-extra >/dev/null
+    probe rebound
+fi
 probe probe_passed
 owned inspect auto-probe | jq -e --slurpfile old "$work/inspect.json" '.[0] as $n | $old[0] as $o | $n.Id==$o.Id and $n.Image==$o.Image and $n.State.StartedAt==$o.State.StartedAt and $n.State.Running' >/dev/null
+if [[ $RT_AUTO_MODE == compose ]]; then
+    owned inspect auto-worker | jq -e --slurpfile old "$work/worker.json" '.[0] as $n | $old[0] as $o | $n.Id==$o.Id and $n.Image==$o.Image and $n.State.StartedAt==$o.State.StartedAt and $n.Config==$o.Config' >/dev/null
+fi

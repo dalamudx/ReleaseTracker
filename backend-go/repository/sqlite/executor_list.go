@@ -155,6 +155,15 @@ func executorSavedConfig(ctx context.Context, tx *sql.Tx, id int64) (fields, err
 		e["maintenance_window"] = nil
 		e["health_check"] = executorReadHealth(fields{}, "")
 	}
+	bindings, err := savedServiceBindings(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	e["service_bindings"] = bindings
+	return e, nil
+}
+
+func savedServiceBindings(ctx context.Context, tx *sql.Tx, id int64) ([]fields, error) {
 	bindings := []fields{}
 	rows, err := tx.QueryContext(ctx, `SELECT service,tracker_source_id,channel_name FROM executor_service_bindings WHERE executor_id=? ORDER BY service ASC`, id)
 	if err != nil {
@@ -174,8 +183,7 @@ func executorSavedConfig(ctx context.Context, tx *sql.Tx, id int64) (fields, err
 	if err != nil {
 		return nil, err
 	}
-	e["service_bindings"] = bindings
-	return e, nil
+	return bindings, nil
 }
 
 func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
