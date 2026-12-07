@@ -49,6 +49,32 @@ fi
 docker_owned inspect update-source | jq -e --arg id "$(cat "$work/replay/updated-id")" --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg target "$repo:approved" --slurpfile before "$work/replay/before-update.json" '.[0] as $n | $before[0][0] as $o | $n.Id==$id and $n.Id!=$o.Id and $n.State.Running and $n.Image==$iid and $n.Config.Image==$target and $n.Mounts==$o.Mounts and $n.Config.Env==$o.Config.Env and $n.Config.Labels["releasetracker.io/deployment-id"]=="run"' >/dev/null
 [[ -z $(docker_owned ps -aq --filter "id=${original%% *}") ]]
 echo 'Docker mTLS replacement: moved tag and rejected receipt protected source; acknowledged candidate replaced original by exact ID.'
+compose_fixture() {
+    for member in api-1 api-2 worker-1; do
+        docker_owned run -d --name "review-$member" --network none --label com.docker.compose.project=review-group --label "com.docker.compose.service=${member%-*}" --label "com.docker.compose.container-number=${member##*-}" fixture:old /bin/busybox sleep 300 >/dev/null
+    done
+}
+compose_state() { docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$@"; }
+compose_test() { RT_COMPOSE_REPLACE="$1" RT_DOCKER_UPDATE_DIR="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_APPROVED_PIN="$pin" nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDedicatedDockerComposeSelectedMembers$' -test.v; }
+for mode in reject-second success; do
+    compose_fixture
+    before=$(compose_state review-api-1 review-api-2 review-worker-1)
+    compose_test ''
+    [[ $(compose_state review-api-1 review-api-2 review-worker-1) == "$before" ]]
+    worker=$(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]')
+    old2=$(compose_state review-api-2)
+    compose_test "$mode"
+    [[ $(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]') == "$worker" ]]
+    slots=(1)
+    if [[ $mode == reject-second ]]; then
+        [[ $(compose_state review-api-2) == "$old2" && $(docker_owned inspect -f '{{.State.Status}}' "rt-candidate-${old2%% *}") == created ]]
+        docker_owned rm "rt-candidate-${old2%% *}" >/dev/null
+    else slots+=(2); fi
+    for slot in "${slots[@]}"; do
+        docker_owned inspect "review-api-$slot" | jq -e --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg slot "$slot" --arg pin "$pin" '.[0]|.State.Running and .Image==$iid and .Config.Image==$pin and .Config.Labels["com.docker.compose.container-number"]==$slot and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["releasetracker.io/deployment-id"]=="group-run"' >/dev/null
+    done
+    docker_owned rm -f review-api-1 review-api-2 review-worker-1 >/dev/null
+done
 (cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
 for failure in 1 rebind 0 rollback; do
     src=$(docker_owned run -d --name queue-source --network none -e REVIEW=preserved fixture:old /bin/busybox sleep 300)
