@@ -19,6 +19,7 @@ var ErrObservation = errors.New("invalid_readiness_observation")
 
 type Probe func(context.Context, Object, Object) (Object, error)
 type Observation struct {
+	Recheck                          bool
 	Executor, Verification, Previous Object
 	Started, Deadline                float64
 	Stable                           *float64
@@ -131,9 +132,11 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 	elapsed := max(0, tenths(at-o.Started))
 	result["elapsed_seconds"] = elapsed
 	result["duration_seconds"] = elapsed
-	update := number(v["update_duration_seconds"])
-	result["update_duration_seconds"] = update
-	result["total_duration_seconds"] = tenths(update + elapsed)
+	if !o.Recheck {
+		update := number(v["update_duration_seconds"])
+		result["update_duration_seconds"] = update
+		result["total_duration_seconds"] = tenths(update + elapsed)
+	}
 	result["performed"] = true
 	result["strategy"] = "runtime_native"
 	result["native_health_absent"] = false

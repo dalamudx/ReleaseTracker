@@ -62,6 +62,7 @@ async def main():
         )
         await compare_transitions(store, db, row)
         await compare_finalization(store, db, row)
+        await compare_recheck(store, db, row)
     finally:
         await store.close()
 
@@ -415,6 +416,59 @@ async def compare_finalization(store, db, original):
     (root / "final.json").write_text(json.dumps(cases))
     print(
         f"{len(cases)} released settlements and sanitized intents, no notifier invoked"
+    )
+
+
+async def compare_recheck(store, db, original):
+    from unittest.mock import AsyncMock
+
+    # The preceding released settlement ended in a blocked observation.
+    parent = await store.tasks.get(original["task_id"])
+    observer = DeploymentReadiness(store, None, None)
+    receipt = await observer.enqueue_recheck(parent)
+    assert receipt == await observer.enqueue_recheck(parent)
+    claim = await store.tasks.claim("recover")
+    assert claim["id"] == receipt["task_id"]
+    await store.tasks.start_attempt(claim)
+    await observer.begin_recheck(claim)
+    child = claim["id"]
+    row = dict(
+        await (
+            await db.execute(
+                "SELECT * FROM deployment_observations WHERE task_id=?", (child,)
+            )
+        ).fetchone()
+    )
+    assert row["run_id"] == original["run_id"]
+    root = database_path().parent
+    await db.execute("VACUUM INTO ?", (str(root / "recheck.db"),))
+    at = row["started_at"] + 1
+    sample = {"outcome": "pending", "message": "Replica not ready", "services": []}
+    observer.clock = lambda: at
+    observer.probe = AsyncMock(return_value=sample)
+    await observer._observe(row)
+    p = await store.tasks.get(parent["id"])
+    c = await store.tasks.get(child)
+    run = await store.get_executor_run(original["run_id"])
+    expected = c["result"]["health_check"]
+    assert (
+        p["result"]["health_recheck"] == run.diagnostics["health_recheck"] == expected
+    )
+    assert (
+        p["result"]["health_check"] == parent["result"]["health_check"]
+        and p["state"] == parent["state"]
+    )
+    (root / "recheck.json").write_text(
+        json.dumps(
+            {
+                "at": at,
+                "parent": parent["id"],
+                "child": child,
+                "run": original["run_id"],
+                "sample": sample,
+                "expected": expected,
+            }
+        )
     )
 
 

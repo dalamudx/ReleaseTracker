@@ -212,7 +212,7 @@ elif [[ $1 == readiness-handoff ]]; then
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)
     "${run[@]}" --rm -e TZ=UTC -v "$work/data:/app/backend/data:Z" "$image" python /oracle.py
     (cd backend-go && RT_READINESS_CASES="$work/data/readiness-steps.json" go test -mod=readonly ./usecase/readiness -run ^TestReleasedTransitions$ -count=1)
-    (cd backend-go && TZ=UTC RT_FINALIZE_DIR="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedReadinessFinalization$ -count=1)
+    (cd backend-go && TZ=UTC RT_FINALIZE_DIR="$work/data" go test -mod=readonly ./repository/sqlite -run '^TestReleasedReadiness(Recheck|Finalization)$' -count=1 -v)
 elif [[ $1 == pod-diagnosis ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/pod-diagnosis.json"
     (cd backend-go && RT_POD_DIAGNOSIS="$work/pod-diagnosis.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedPodDiagnosis$' -count=1 -v)
