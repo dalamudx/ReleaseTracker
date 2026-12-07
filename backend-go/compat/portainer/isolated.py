@@ -18,6 +18,7 @@ from releasetracker.services.deployment_diff import observed_state, protected_st
 from releasetracker.services.recovery_diff import build_review, project
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
+from dataclasses import asdict
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -626,6 +627,7 @@ async def run(work):
                             endpoint=endpoint,
                             stack=stack,
                             expected=expected,
+                            targets=[asdict(target) for target in await adapter.discover_targets()],
                             native_hash=native_hash, override_hash=override_hash,
                             digest=pinned.split("@", 1)[1],
                         )

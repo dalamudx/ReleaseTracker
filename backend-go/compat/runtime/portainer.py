@@ -23,6 +23,20 @@ async def main():
         {"Id": 9, "Name": "  "},
         {"Id": 1, "Name": "same", "Type": None, "type": 5},
     ]
+    stack = {
+        "id": "3",
+        "name": " alpha ",
+        "type": "STANDALONE",
+        "project_path": " /test ",
+        "entryPoint": "compose.yaml",
+    }
+    other = {
+        "Id": 7,
+        "Name": "other",
+        "Type": 2,
+        "EndpointId": 1,
+        "GitConfig": {"URL": "fixture"},
+    }
     for label, steps in [
         ("mixed", [(200, entries)]),
         ("empty", [(200, [])]),
@@ -32,6 +46,42 @@ async def main():
         ("retry", [("timeout", None), (200, entries)]),
         ("unavailable", [(503, {})]),
         ("missing", [(404, {})]),
+        (
+            "targets-mixed",
+            [
+                (
+                    200,
+                    [
+                        None,
+                        {},
+                        {**stack, "EndpointId": 2},
+                        {**stack, "Type": 1},
+                        other,
+                        stack,
+                    ],
+                ),
+                (
+                    200,
+                    {
+                        "StackFileContent": "services: {z: {image: old}, a: {image: new}}"
+                    },
+                ),
+                (
+                    200,
+                    {
+                        "fileContent": "services: {' x ': {image: same}, x: {image: same}, build: {}, off: {image: skip}}"
+                    },
+                ),
+            ],
+        ),
+        ("targets-empty", [(200, [])]),
+        ("targets-yaml", [(200, [stack]), (200, {"FileContent": "services: ["})]),
+        (
+            "targets-file-error",
+            [(200, [stack, other]), (200, {"fileContent": "services: {}"}), (403, {})],
+        ),
+        ("targets-no-content", [(200, [stack]), (200, {})]),
+        ("targets-shape", [(200, {})]),
     ]:
         calls = []
 
@@ -61,15 +111,29 @@ async def main():
             ),
         ):
             try:
-                items = [asdict(x) for x in await adapter.discover_endpoints()]
+                read = (
+                    adapter.discover_targets
+                    if label.startswith("targets-")
+                    else adapter.discover_endpoints
+                )
+                items = [asdict(x) for x in await read()]
             except Exception:
-                assert label in {"connect", "shape", "auth", "unavailable", "missing"}
+                assert label in {
+                    "connect",
+                    "shape",
+                    "auth",
+                    "unavailable",
+                    "missing",
+                    "targets-file-error",
+                    "targets-no-content",
+                    "targets-shape",
+                }
             finally:
                 await adapter.close()
         assert len(calls) == len(steps)
         result.append(dict(label=label, steps=steps, calls=calls, items=items))
     Path("/replay/portainer.json").write_text(json.dumps(result))
-    print(f"{len(result)} released Portainer endpoint conversations")
+    print(f"{len(result)} released Portainer endpoint and target conversations")
 
 
 asyncio.run(main())

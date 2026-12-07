@@ -62,13 +62,21 @@ func (p *Portainer) StackImages(ctx context.Context, ref StackRef) (map[string]*
 	if portainerText(portainerOr(git["URL"], git["url"]), false) != nil {
 		return nil, ErrStack
 	}
-	b, err = p.get(ctx, base+"/file"+query)
+	raw, err := p.stackDisplayFile(ctx, base+"/file"+query)
 	if err != nil {
 		return nil, err
 	}
+	return stackDisplayImages(raw), nil
+}
+
+func (p *Portainer) stackDisplayFile(ctx context.Context, path string) (string, error) {
+	b, err := p.get(ctx, path)
+	if err != nil {
+		return "", err
+	}
 	var file map[string]any
 	if json.Unmarshal(b, &file) != nil {
-		return nil, ErrResponse
+		return "", ErrResponse
 	}
 	var content any
 	for _, key := range []string{"StackFileContent", "stackFileContent", "FileContent", "fileContent"} {
@@ -76,13 +84,26 @@ func (p *Portainer) StackImages(ctx context.Context, ref StackRef) (map[string]*
 	}
 	raw := portainerText(content, false)
 	if raw == nil {
-		return nil, ErrResponse
+		return "", ErrResponse
 	}
-	return stackDisplayImages(*raw), nil
+	return *raw, nil
 }
 
 func stackDisplayImages(raw string) map[string]*string {
 	images := map[string]*string{}
+	for _, row := range stackDisplayServices(raw) {
+		images[row.Service] = row.Image
+	}
+	return images
+}
+
+type stackServiceDisplay struct {
+	Service string  `json:"service"`
+	Image   *string `json:"image"`
+}
+
+func stackDisplayServices(raw string) []stackServiceDisplay {
+	images := []stackServiceDisplay{}
 	decoder := yaml.NewDecoder(strings.NewReader(raw))
 	var node yaml.Node
 	if decoder.Decode(&node) != nil || decoder.Decode(new(any)) != io.EOF {
@@ -111,7 +132,7 @@ func stackDisplayImages(raw string) map[string]*string {
 		case map[any]any:
 			image = config["image"]
 		}
-		images[name] = portainerText(image, false)
+		images = append(images, stackServiceDisplay{name, portainerText(image, false)})
 	}
 	return images
 }

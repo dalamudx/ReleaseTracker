@@ -138,11 +138,9 @@ func (p *Portainer) Endpoints(ctx context.Context) ([]Endpoint, error) {
 	if e != nil {
 		return nil, e
 	}
-	var entries []any
-	d := json.NewDecoder(strings.NewReader(string(b)))
-	d.UseNumber()
-	if d.Decode(&entries) != nil || entries == nil || d.Decode(new(any)) != io.EOF {
-		return nil, ErrResponse
+	entries, e := portainerList(b)
+	if e != nil {
+		return nil, e
 	}
 	out := []Endpoint{}
 	for _, item := range entries {
@@ -170,6 +168,15 @@ func (p *Portainer) Endpoints(ctx context.Context) ([]Endpoint, error) {
 	}
 	slices.SortStableFunc(out, func(a, b Endpoint) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
 	return out, nil
+}
+func portainerList(b []byte) ([]any, error) {
+	var entries []any
+	d := json.NewDecoder(strings.NewReader(string(b)))
+	d.UseNumber()
+	if d.Decode(&entries) != nil || entries == nil || d.Decode(new(any)) != io.EOF {
+		return nil, ErrResponse
+	}
+	return entries, nil
 }
 func portainerOr(a, b any) any {
 	switch v := a.(type) {

@@ -30,19 +30,19 @@ func TestReleasedPortainer(t *testing.T) {
 		Label string
 		Steps [][2]json.RawMessage
 		Calls []string
-		Items []Endpoint
+		Items any
 	}
 	b, e := os.ReadFile(filepath.Join(dir, "portainer.json"))
 	if e != nil {
 		t.Fatal(e)
 	}
-	if e = json.Unmarshal(b, &cases); e != nil || len(cases) != 8 {
+	if e = json.Unmarshal(b, &cases); e != nil || len(cases) != 14 {
 		t.Fatal(e, len(cases))
 	}
 	for _, s := range cases {
 		t.Run(s.Label, func(t *testing.T) {
 			n := 0
-			c, e := newPortainer(domain.Material{Kind: "portainer", Config: map[string]any{"base_url": "https://fixture.invalid/prefix/"}, Secrets: map[string]any{"api_key": " fixture-key "}}, transport(func(r *http.Request) (*http.Response, error) {
+			c, e := newPortainer(domain.Material{Kind: "portainer", Config: map[string]any{"base_url": "https://fixture.invalid/prefix/", "endpoint_id": 1}, Secrets: map[string]any{"api_key": " fixture-key "}}, transport(func(r *http.Request) (*http.Response, error) {
 				if n >= len(s.Calls) || r.URL.String() != s.Calls[n] || r.Method != "GET" || r.Header.Get("X-API-Key") != "fixture-key" {
 					t.Fatal("request differs", n)
 				}
@@ -64,7 +64,16 @@ func TestReleasedPortainer(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer c.Close()
-			out, e := c.Endpoints(t.Context())
+			var out any
+			if strings.HasPrefix(s.Label, "targets-") {
+				out, e = c.StackTargets(t.Context())
+			} else {
+				out, e = c.Endpoints(t.Context())
+			}
+			wire, err := json.Marshal(out)
+			if err != nil || json.Unmarshal(wire, &out) != nil {
+				t.Fatal("invalid public result")
+			}
 			if (s.Items == nil) != (e != nil) || !reflect.DeepEqual(s.Items, out) || n != len(s.Steps) {
 				t.Fatal(s.Label, n, e, out, s.Items)
 			}

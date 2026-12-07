@@ -44,13 +44,26 @@ func probeError(c *gin.Context, e error) {
 		code = 400
 	case domain.ErrConnectionMissing:
 		code = 404
-	case domain.ErrCredentialType, domain.ErrMissingCredential, domain.ErrMaterial:
+	case domain.ErrCredentialType, domain.ErrMissingCredential, domain.ErrMaterial, domain.ErrDisabled:
 		code = 400
 	}
 	if code != 500 {
 		detail = e.Error()
 	}
 	c.JSON(code, gin.H{"detail": detail})
+}
+
+func probeUnchanged(c *gin.Context, id int64, before [32]byte, current domain.Material) bool {
+	after, e := current.Fingerprint()
+	if e != nil {
+		probeError(c, e)
+		return false
+	}
+	if current.ID != id || before != after {
+		c.JSON(http.StatusConflict, gin.H{"detail": "Runtime connection changed during discovery. Refresh and retry."})
+		return false
+	}
+	return true
 }
 
 // RegisterRuntimeDiscovery is opt-in: frozen preview credentials must not authorize outbound reads.
@@ -91,13 +104,7 @@ func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Co
 				probeError(c, e)
 				return
 			}
-			after, e := current.Fingerprint()
-			if e != nil {
-				probeError(c, e)
-				return
-			}
-			if current.ID != m.ID || before != after {
-				c.JSON(http.StatusConflict, gin.H{"detail": "Runtime connection changed during discovery. Refresh and retry."})
+			if !probeUnchanged(c, m.ID, before, current) {
 				return
 			}
 			c.JSON(200, gin.H{"items": items})

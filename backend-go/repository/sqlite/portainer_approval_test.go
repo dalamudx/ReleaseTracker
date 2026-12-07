@@ -213,6 +213,7 @@ func ownedStackTask(t *testing.T, full bool) {
 	var v struct {
 		Base, Key, Digest, ReplicaTag string
 		Endpoint, Stack               int64
+		Targets                       []fields
 	}
 	if json.Unmarshal(b, &v) != nil {
 		t.Fatal("invalid fixture")
@@ -252,6 +253,9 @@ func ownedStackTask(t *testing.T, full bool) {
 		v.Base = srv.URL
 	}
 	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest, tag, full)
+	if v.Targets != nil {
+		verifyStackTargetHTTP(t, q, token, v.Targets)
+	}
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)
 	}

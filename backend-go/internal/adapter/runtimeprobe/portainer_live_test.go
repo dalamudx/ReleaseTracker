@@ -29,6 +29,7 @@ func TestOwnedPortainerNative(t *testing.T) {
 	}
 	var v struct {
 		Base, Key       string
+		Targets         []map[string]any
 		Endpoint, Stack int64
 		Expected        StackEvidence
 		NativeHash      string `json:"native_hash"`
@@ -46,6 +47,16 @@ func TestOwnedPortainerNative(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer p.Close()
+	targets, e := p.StackTargets(t.Context())
+	if e != nil {
+		t.Fatal(e)
+	}
+	wireTargets, e := json.Marshal(targets)
+	var actual []map[string]any
+	if e != nil || json.Unmarshal(wireTargets, &actual) != nil || len(actual) != 1 || !reflect.DeepEqual(actual, v.Targets) {
+		t.Fatal("live Stack target listing differs from Python adapter")
+	}
+	t.Log("dedicated Portainer Stack: matched declared services, images and target identity before writes")
 	ref := StackRef{v.Endpoint, v.Stack, "rt-owned-stack"}
 	part, e := p.ReviewStackImages(t.Context(), ref, map[string]string{"api": v.Expected.Services["worker"].Image})
 	if e != nil {
