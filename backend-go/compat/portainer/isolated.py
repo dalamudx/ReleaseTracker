@@ -510,7 +510,8 @@ async def run(work):
         multi_probe = os.getenv('RT_STACK_MULTI_REPLICA_PROBE') == '1'
         batch = os.getenv('RT_STACK_BATCH_PROBE', '')
         assert batch in ('', 'stable', 'moved')
-        ce_2454 = bool(batch) or replica_probe or multi_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        scoped_2454 = bool(batch) or replica_probe or multi_probe or os.getenv("RT_STACK_CE_2454_PROBE") == "1"
+        ce_2454 = scoped_2454 or os.getenv('RT_STACK_FULL_CE_2454') == '1'
         version = "2.45.4" if ce_2454 else "2.45.1"
         image = ("docker.m.daocloud.io/portainer/portainer-ce@sha256:18616fff2998f8ca0e8ebe7f028658ae1682859cf43f212f81a849c1093ad639"
                  if ce_2454 else fixture.PORTAINER_IMAGE)
@@ -554,7 +555,7 @@ async def run(work):
                 )
             ).stdout.strip()
             assert "@sha256:" in pinned
-            no_repull = ce_2454 or os.getenv("RT_STACK_NO_REPULL_PROBE") == "1"
+            no_repull = scoped_2454 or os.getenv("RT_STACK_NO_REPULL_PROBE") == "1"
             images = {"api": fixture.OLD_IMAGE, "worker": fixture.OLD_IMAGE if no_repull else pinned}
             compose = "services:\n" + "".join(
                 f'  {name}:\n    image: {image}\n    command: ["sleep", "infinity"]\n    stop_grace_period: 1s\n'

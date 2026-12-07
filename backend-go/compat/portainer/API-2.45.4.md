@@ -116,3 +116,9 @@
 `RT_RUN_REAL_PORTAINER_TESTS=1 RT_STACK_MULTI_REPLICA_PROBE=1 backend/.venv/bin/python backend-go/compat/portainer/isolated.py` 先部署两个 `api` 副本，再用管理员接口重复确认同一更新前快照，只入队一个恢复任务。新进程按 Compose 编号核对两个副本的原生 ID 和配置，逐个通过 Portainer API 恢复。队列就绪核验成功后，独立 Docker inspect 用任务保存的两个新 ID 验证旧镜像、名称、标签、挂载与环境；未绑定 `worker` 的完整 inspect 和 Stack 保存的原文均不变。单副本相同流程回归通过。
 
 增加 `RT_STACK_REPLICA_RESTORE_RECEIPT_FAIL=1`：仅修改第二副本的重启策略后，旧指纹返回 `409`，排队任务未被领取。恢复原策略后，测试令 SQLite 拒写第二份候选创建回执；第一副本已恢复，第二副本的原容器仍运行部署后的镜像，候选没有启动。再次重开数据库并运行中断恢复后，任务仍为 `needs_attention`、一次尝试、一份回执，不能重新领取。没有发送整栈更新或 SSH 命令。这是同标签恢复验收，不证明部分绑定的换标签声明能够持久化。
+
+### CE 2.45.1 / 2.45.4：全绑定请求的拉取策略
+
+两版服务端的 `stack_update.go` 都将 `RepullImageAndRedeploy || PullImage` 用作拉取并重部署的开关。Go 的整栈 PUT 发送当前字段 `repullImageAndRedeploy`，并为旧客户端对接的服务端保留同值 `pullImage`。更新为 `true`，恢复为 `false`；不增加请求或版本探测。HTTP 测试分别断言两个动作的实际载荷。旧服务端兼容字段保留，不代表已在更早版本验收。
+
+设置 `RT_RUN_REAL_PORTAINER_TESTS=1` 运行 `backend/.venv/bin/python backend-go/compat/portainer/isolated.py`：默认使用 2.45.1，另加 `RT_STACK_FULL_CE_2454=1` 使用 2.45.4。两次均经过队列审批、整栈更新、就绪观察、指定快照恢复和原生镜像 ID 核对；只选 `api` 时整栈写入在记录修改前被拒。这不是部分绑定换标签的替代路径。

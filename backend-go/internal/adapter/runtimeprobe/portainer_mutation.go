@@ -83,7 +83,8 @@ func (s StackReview) put(ctx context.Context, beforeFile, dst string, beforeEnv,
 	if env == nil {
 		env = []any{}
 	}
-	b, e := json.Marshal(map[string]any{"stackFileContent": dst, "env": env, "prune": true, "pullImage": pull})
+	// Older servers read pullImage; CE 2.45.x accepts either field and ORs them.
+	b, e := json.Marshal(map[string]any{"stackFileContent": dst, "env": env, "prune": true, "repullImageAndRedeploy": pull, "pullImage": pull})
 	if e != nil {
 		return ErrStack
 	}

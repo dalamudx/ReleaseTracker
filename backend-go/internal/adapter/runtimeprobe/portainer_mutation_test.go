@@ -14,7 +14,7 @@ import (
 )
 
 func TestStackMutationFence(t *testing.T) {
-	for _, mode := range []string{"refused", "drift", "lost-reply", "ack-without-convergence", "list-404", "inspect-404"} {
+	for _, mode := range []string{"refused", "drift", "lost-reply", "ack-without-convergence", "list-404", "inspect-404", "restore"} {
 		t.Run(mode, func(t *testing.T) {
 			var writes atomic.Int32
 			var drift, missing atomic.Bool
@@ -28,11 +28,18 @@ func TestStackMutationFence(t *testing.T) {
 				switch {
 				case r.Method == "PUT":
 					writes.Add(1)
+					var payload map[string]any
+					pull := mode != "restore"
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload["repullImageAndRedeploy"] != pull || payload["pullImage"] != pull {
+						t.Error("missing full-stack repull policy")
+					}
 					if mode == "lost-reply" {
 						w.WriteHeader(503)
 					} else {
 						w.WriteHeader(200)
 					}
+				case strings.HasSuffix(r.URL.Path, "/images/nginx:1/json"):
+					json.NewEncoder(w).Encode(map[string]string{"Id": dg})
 				case r.URL.Path == "/api/stacks/2":
 					json.NewEncoder(w).Encode(map[string]any{"Id": 2, "EndpointId": 1, "Type": 2, "Name": "demo"})
 				case strings.HasSuffix(r.URL.Path, "/file"):
@@ -74,6 +81,17 @@ func TestStackMutationFence(t *testing.T) {
 			base, e := plan.CaptureNative(ctx)
 			if e != nil {
 				t.Fatal(e)
+			}
+			if mode == "restore" {
+				wire, err := plan.snapshotBytes(base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = plan.RestoreSnapshot(ctx, wire, []string{"web"}, base, func(context.Context) error { return nil })
+				if err != nil || writes.Load() != 1 {
+					t.Fatal("full Stack restore", err)
+				}
+				return
 			}
 			if mode == "drift" {
 				drift.Store(true)
