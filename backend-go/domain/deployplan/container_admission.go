@@ -32,6 +32,15 @@ func ContainerAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, ta
 	observed["create_config"].(Object)["image"] = image
 	desired := recovery.NormalizeConfiguration(observed)
 	desired["create_config"].(Object)["image"] = target
+	var current any
+	if currentDigest != nil {
+		current = *currentDigest
+	}
+	return engineAdmissionEvidence(m, Object{"mode": "container", "target": physical, "current_image": image, "current_digest": current}, snapshot, observed, desired, "container_config", markers, proofs, key)
+}
+
+func engineAdmissionEvidence(m runtimeconn.Material, configuration, snapshot, observed, desired Object, scope string, markers, proofs []Object, key []byte) (Evidence, error) {
+	var zero Evidence
 	var credential any
 	if m.CredentialID != nil {
 		credential = *m.CredentialID
@@ -40,12 +49,12 @@ func ContainerAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, ta
 	if err != nil {
 		return zero, err
 	}
-	targetID, err := digest(Object{"mode": "container", "target": physical})
+	targetID, err := digest(Object{"mode": configuration["mode"], "target": configuration["target"]})
 	if err != nil {
 		return zero, err
 	}
-	artifacts := Object{"recovery": snapshot["recovery_evidence"], "preserved_host_config": snapshot["host_config"], "pod_relation": snapshot["pod_relation_payload"], "images": nil, "members": []any{}}
-	state, err := ProtectedState(key, Object{"configuration": observed, "identity": recovery.LiveIdentity(snapshot, nil), "artifacts": artifacts})
+	identity, artifacts := engineStateParts(snapshot)
+	state, err := ProtectedState(key, Object{"configuration": observed, "identity": identity, "artifacts": artifacts})
 	if err != nil {
 		return zero, err
 	}
@@ -60,9 +69,22 @@ func ContainerAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, ta
 	if err != nil {
 		return zero, err
 	}
-	var current any
-	if currentDigest != nil {
-		current = *currentDigest
+	configuration["runtime_configuration"] = state
+	return Evidence{Runtime: m.Kind + ":" + runtime, Target: targetID, Configuration: configuration, Markers: markers, Recovery: scope, VersionEvidence: proofs, ConfigurationHash: &currentHash, DesiredHash: &desiredHash, ConfigurationDiff: Object{"scope": diff.Scope, "lines": diff.Lines, "truncated": diff.Truncated}}, nil
+}
+
+// Member order is part of the released identity and artifact HMAC, unlike the name-keyed configuration.
+func engineStateParts(snapshot Object) (Object, Object) {
+	identity := recovery.LiveIdentity(snapshot, nil)
+	members, _ := snapshot["snapshots"].([]any)
+	ids := make([]any, 0, len(members))
+	evidence := make([]any, 0, len(members))
+	for _, raw := range members {
+		row := raw.(Object)
+		i, a := engineStateParts(row)
+		ids = append(ids, i)
+		evidence = append(evidence, a)
 	}
-	return Evidence{Runtime: m.Kind + ":" + runtime, Target: targetID, Configuration: Object{"mode": "container", "target": physical, "current_image": image, "current_digest": current, "runtime_configuration": state}, Markers: markers, Recovery: "container_config", VersionEvidence: proofs, ConfigurationHash: &currentHash, DesiredHash: &desiredHash, ConfigurationDiff: Object{"scope": "container_configuration", "lines": diff.Lines, "truncated": diff.Truncated}}, nil
+	identity["members"] = ids
+	return identity, Object{"recovery": snapshot["recovery_evidence"], "preserved_host_config": snapshot["host_config"], "pod_relation": snapshot["pod_relation_payload"], "images": nil, "members": evidence}
 }

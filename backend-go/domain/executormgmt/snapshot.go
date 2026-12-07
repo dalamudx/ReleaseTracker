@@ -4,7 +4,7 @@ import "strings"
 
 const redacted = "***REDACTED***"
 
-func sensitive(key string) bool {
+func SensitiveSnapshotKey(key string) bool {
 	key = strings.ToLower(key)
 	switch key {
 	case "password", "secret", "token", "api_key", "apikey", "access_token", "refresh_token", "client_secret", "private_key", "authorization", "auth", "cookie", "set-cookie", "bearer":
@@ -23,7 +23,7 @@ func redactWalk(node any, environment bool) any {
 	case map[string]any:
 		out := make(map[string]any, len(v))
 		for key, value := range v {
-			if sensitive(key) {
+			if SensitiveSnapshotKey(key) {
 				out[key] = redacted
 				continue
 			}
@@ -35,7 +35,7 @@ func redactWalk(node any, environment bool) any {
 		out := make([]any, len(v))
 		for i, item := range v {
 			if text, ok := item.(string); ok && environment {
-				if name, _, found := strings.Cut(text, "="); found && sensitive(name) {
+				if name, _, found := strings.Cut(text, "="); found && SensitiveSnapshotKey(name) {
 					out[i] = name + "=" + redacted
 					continue
 				}
@@ -73,7 +73,7 @@ func redactHelmValues(node any) {
 
 // RedactSnapshot returns an independent public view, never a recovery payload.
 func RedactSnapshot(data map[string]any, runtime string) map[string]any {
-	// Walk after runtime-specific masking, since Helm's boolean secret marker is itself sensitive.
+	// Walk after runtime-specific masking, since Helm's boolean secret marker is itself SensitiveSnapshotKey.
 	copy := cloneSnapshot(data).(map[string]any)
 	if copy["mode"] == "helm_release" {
 		for _, key := range []string{"helm_configuration", "release"} {
@@ -89,7 +89,7 @@ func RedactSnapshot(data map[string]any, runtime string) map[string]any {
 		if env, ok := copy["env"].([]any); ok {
 			for _, item := range env {
 				if entry, ok := item.(map[string]any); ok {
-					if name, ok := entry["name"].(string); ok && sensitive(name) {
+					if name, ok := entry["name"].(string); ok && SensitiveSnapshotKey(name) {
 						if _, exists := entry["value"]; exists {
 							entry["value"] = redacted
 						}

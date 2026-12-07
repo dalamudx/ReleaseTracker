@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/executormgmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"maps"
 	"reflect"
@@ -129,6 +130,26 @@ func ConfigurationDiff(current, desired Object) Diff {
 func ContainerConfigurationDiff(current, desired Object) Diff {
 	return configurationDiff(current, desired, true)
 }
+
+// Native group diffs may show image references, but never through a redacted container name.
+func publicContainerImagePath(path string) bool {
+	if path == "/image" || path == "/create_config/image" {
+		return true
+	}
+	member, ok := strings.CutPrefix(path, "/containers/")
+	if !ok {
+		return false
+	}
+	member, ok = strings.CutSuffix(member, "/create_config/image")
+	if !ok || member == "" || strings.Contains(member, "/") || executormgmt.SensitiveSnapshotKey(member) {
+		return false
+	}
+	switch strings.ToLower(member) {
+	case "env", "environment", "env_vars", "command", "args", "entrypoint", "labels", "annotations", "healthcheck", "test", "data", "stringdata", "values", "secrets", "configs":
+		return false
+	}
+	return true
+}
 func configurationDiff(current, desired Object, native bool) Diff {
 	d := Diff{Scope: "workload_spec", Lines: []Line{}}
 	if _, ok := desired["images"]; ok {
@@ -180,7 +201,7 @@ func configurationDiff(current, desired Object, native bool) Diff {
 			if path == "/spec/replicas" {
 				_, safe = v.(json.Number)
 			}
-			if strings.HasPrefix(path, "/compose/services/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 4 || native && (path == "/image" || path == "/create_config/image") || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
+			if strings.HasPrefix(path, "/compose/services/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 4 || native && publicContainerImagePath(path) || strings.HasPrefix(path, "/images/") || strings.HasPrefix(path, "/spec/template/spec/containers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 || strings.HasPrefix(path, "/spec/template/spec/initContainers/") && strings.HasSuffix(path, "/image") && strings.Count(path, "/") == 6 {
 				s, ok := v.(string)
 				safe = ok && !strings.ContainsAny(s, " \r\n\t") && !strings.Contains(s, "://") && (!strings.Contains(s, "@") || strings.Contains(s, "@sha256:"))
 			}
