@@ -60,7 +60,19 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}})
+	material := runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}}
+	if certs := os.Getenv("RT_DOCKER_TEST_CERTS"); certs != "" {
+		material.Config = map[string]any{"socket": "tcp://127.0.0.1:2376", "tls_verify": true}
+		material.Secrets = map[string]any{}
+		for key, file := range map[string]string{"ca_cert": "ca.pem", "client_cert": "cert.pem", "client_key": "key.pem"} {
+			b, err := os.ReadFile(filepath.Join(certs, file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			material.Secrets[key] = string(b)
+		}
+	}
+	e, err := NewEngine(material)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +84,7 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 	if os.Getenv("RT_REPLACE_FIXTURE") == "1" {
 		prepare := func() recovery.Prepared {
 			t.Helper()
-			op, err := PrepareDockerRecovery(t.Context(), runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}}, map[string]any{"mode": "container", "container_name": "fixture"}, snap)
+			op, err := PrepareDockerRecovery(t.Context(), material, map[string]any{"mode": "container", "container_name": "fixture"}, snap)
 			if err != nil {
 				t.Fatal(err)
 			}

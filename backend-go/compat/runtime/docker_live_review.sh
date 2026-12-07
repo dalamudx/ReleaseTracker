@@ -1,8 +1,8 @@
 # Sourced by run-oracle.sh; the released process receives inspect JSON, never a daemon socket.
 [[ ${RT_RUN_DOCKER_ACCEPTANCE:-0} == 1 ]] || { echo 'Set RT_RUN_DOCKER_ACCEPTANCE=1 for dedicated DinD' >&2; exit 2; }
 dind=docker.io/library/docker@sha256:686d2c5464787b0ca42420e0aa03a94fc9781ff9bf8b5ff947614b9fa4c3c3e0
-mkdir -m 700 "$work/socket" "$work/data" "$work/replay"
-engine=$(podman run --pull=never -d --privileged --network=none -v "$work/socket:/owned:Z" -e DOCKER_TLS_CERTDIR= "$dind" dockerd --host=unix:///owned/docker.sock --bridge=none --iptables=false)
+mkdir -m 700 "$work/socket" "$work/data" "$work/replay" "$work/certs"
+engine=$(podman run --pull=never -d --privileged --network=none -v "$work/socket:/owned:Z" -v "$work/certs:/certs:Z" -e DOCKER_TLS_CERTDIR=/certs -e DOCKER_TLS_SAN=IP:127.0.0.1 "$dind" --host=unix:///owned/docker.sock --bridge=none --iptables=false)
 [[ $engine =~ ^[0-9a-f]{64}$ ]]
 trap 'rc=$?; podman rm -f -v "$engine" >/dev/null && ! podman container exists "$engine" && cleanup || exit 1; exit "$rc"' EXIT
 docker_owned() { podman exec "$engine" docker --host=unix:///owned/docker.sock "$@"; }
@@ -64,5 +64,9 @@ podman exec -i "$engine" docker --host=unix:///owned/docker.sock image load < "$
 (cd backend-go && TZ=UTC RT_DOCKER_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestDockerLiveReviewSPA$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
 [[ $(docker_owned inspect --format '{{.Id}}' fixture) == "$(<"$work/replay/restored-id")" ]]
-(cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" RT_REPLACE_FIXTURE=1 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
+# The TLS listener is reachable only inside the private daemon's network namespace.
+(cd backend-go && go test -mod=readonly -c -o "$work/docker-test" ./internal/adapter/runtimeprobe)
+pid=$(podman inspect -f '{{.State.Pid}}' "$engine")
+[[ $pid =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/ns/net") != "$(readlink /proc/self/ns/net)" ]]
+RT_DOCKER_CREATE_DB="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_REPLACE_FIXTURE=1 nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDockerLiveRecoveryCreate$' -test.v
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
