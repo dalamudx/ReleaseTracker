@@ -62,6 +62,16 @@ func TestOwnedPortainerQueueRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.Close()
+	if os.Getenv("RT_STACK_REPLICA_REOPEN") == "1" {
+		if _, e := q.RecoverExpired(ctx, true); e != nil {
+			t.Fatal(e)
+		}
+		if next, e := q.Claim(ctx, "recover", time.Minute, 1); e != nil || next != nil {
+			t.Fatal("replayed partial recovery after reopening", e)
+		}
+		eqQuery(t, q, "needs_attention:1:1", `SELECT state||':'||attempts||':'||json_array_length(result,'$.replica_candidate_ids') FROM tasks WHERE kind='recover'`)
+		return
+	}
 	var id int64
 	if err = q.db.QueryRow(`SELECT id FROM tasks WHERE kind='recover' AND state='queued'`).Scan(&id); err != nil {
 		t.Fatal(err)
@@ -92,12 +102,19 @@ func TestOwnedPortainerQueueRestore(t *testing.T) {
 	if failReceipt {
 		execQueue(t, q, `CREATE TRIGGER fail_recovery_receipt BEFORE UPDATE OF result ON tasks WHEN NEW.kind='recover' AND json_type(NEW.result,'$.replica_candidate_id')='text' BEGIN SELECT RAISE(ABORT,'fixture receipt failure'); END`)
 	}
+	failMulti := os.Getenv("RT_STACK_MULTI_REPLICA_PROBE") == "1" && os.Getenv("RT_STACK_REPLICA_RESTORE_RECEIPT_FAIL") == "1"
+	if failMulti {
+		execQueue(t, q, `CREATE TRIGGER fail_second_restore BEFORE UPDATE OF result ON tasks WHEN NEW.kind='recover' AND json_array_length(NEW.result,'$.replica_candidate_ids')=2 BEGIN SELECT RAISE(ABORT,'second receipt'); END`)
+	}
 	err = q.ExecuteClaimedKubeRecovery(ctx, *cl, rt.PrepareStackRecovery)
-	if failReceipt {
+	if failReceipt || failMulti {
 		if err == nil {
 			t.Fatal("accepted an unrecorded recovery candidate")
 		}
 		eqQuery(t, q, "needs_attention:1:1", `SELECT state||':'||attempts||':'||(json_type(result,'$.replica_candidate_id') IS NULL) FROM tasks WHERE id=?`, id)
+		if failMulti {
+			eqQuery(t, q, "1", `SELECT json_array_length(result,'$.replica_candidate_ids') FROM tasks WHERE id=?`, id)
+		}
 		if next, e := q.Claim(ctx, "recover", time.Minute, 1); e != nil || next != nil {
 			t.Fatal("unconfirmed restore was claimable", e)
 		}

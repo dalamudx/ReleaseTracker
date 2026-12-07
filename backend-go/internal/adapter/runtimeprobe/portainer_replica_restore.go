@@ -5,25 +5,32 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"maps"
 	"reflect"
+	"strconv"
 	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 )
 
 type replicaRecovery struct {
-	stack                                                  StackReview
-	ref, snapshot, live, desired, body, baseline, identity recoveryObject
-	service, to, image, engine, candidate, peers           string
-	review                                                 recovery.Comparison
-	attempted                                              bool
+	stack                             StackReview
+	ref, snapshot, baseline, identity recoveryObject
+	service, to, image, engine, peers string
+	members                           []restoreReplica
+	pendingSlot                       int
+	review                            recovery.Comparison
+	attempted                         bool
+}
+type restoreReplica struct {
+	live, desired, body recoveryObject
+	candidate           string
 }
 
 func (r *replicaRecovery) Close() error                    { return r.stack.client.Close() }
 func (r *replicaRecovery) Comparison() recovery.Comparison { return r.review }
 func (r *replicaRecovery) Baseline() recovery.Object       { return r.baseline }
-
 func replicaState(v recoveryObject) recoveryObject {
 	return recoveryObject{"id": v["Id"], "name": v["Name"], "image": v["Image"], "started": obj(v["State"])["StartedAt"], "running": obj(v["State"])["Running"], "config": v["Config"], "host": v["HostConfig"], "mounts": v["Mounts"], "networks": obj(v["NetworkSettings"])["Networks"]}
 }
@@ -34,11 +41,13 @@ func replicaHash(v recoveryObject) (string, error) {
 	}
 	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
-func (s StackReview) recoveryMember(ctx context.Context, service, pin, id string) (StackEvidence, recoveryObject, string, error) {
+
+// Match the reviewed IDs to their exact Compose slots, never discover replacements by name.
+func (s StackReview) recoveryMembers(ctx context.Context, service, declared, pin string, ids []string) (StackEvidence, []recoveryObject, string, error) {
 	var none StackEvidence
 	specs, e := stackServiceSpec(s.original)
 	d, ok := specs[service]
-	if e != nil || !ok || len(specs) < 2 || d.Replicas != 1 || !nativeContainerID.MatchString(id) {
+	if e != nil || !ok || len(specs) < 2 || d.Replicas != len(ids) || d.Image != declared {
 		return none, nil, "", ErrStack
 	}
 	d.Image = pin
@@ -48,28 +57,34 @@ func (s StackReview) recoveryMember(ctx context.Context, service, pin, id string
 	if e != nil {
 		return none, nil, "", e
 	}
-	var live recoveryObject
+	live := make([]recoveryObject, len(ids))
 	peers := recoveryObject{}
 	for cid, b := range raw {
 		v, e := stackJSON(b)
 		if e != nil {
 			return none, nil, "", e
 		}
-		if cid == id {
-			labels := obj(obj(v["Config"])["Labels"])
-			if labels["com.docker.compose.service"] != service || labels["com.docker.compose.container-number"] != "1" {
-				return none, nil, "", ErrStack
-			}
-			live = v
-		} else {
+		labels := obj(obj(v["Config"])["Labels"])
+		if labels["com.docker.compose.service"] != service {
 			peers[cid] = replicaState(v)
+			continue
+		}
+		n, e := strconv.Atoi(text(labels["com.docker.compose.container-number"]))
+		if e != nil || n < 1 || n > len(ids) || ids[n-1] != cid || live[n-1] != nil {
+			return none, nil, "", ErrStack
+		}
+		live[n-1] = v
+	}
+	for _, v := range live {
+		if v == nil {
+			return none, nil, "", ErrStack
 		}
 	}
-	if live == nil || len(peers) == 0 {
+	if len(peers) == 0 {
 		return none, nil, "", ErrStack
 	}
-	hash, e := replicaHash(peers)
-	return inv, live, hash, e
+	h, e := replicaHash(peers)
+	return inv, live, h, e
 }
 func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recoveryObject) (*replicaRecovery, error) {
 	sub := obj(snap["replica_receipt"])
@@ -77,15 +92,33 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 		return nil, recovery.ErrReview
 	}
 	i := obj(sub["replica_intent"])
-	old := obj(snap["replica_restore_secret"])
-	service := text(i["service"])
-	cid, from, oldImage := text(sub["candidate_id"]), text(i["approved_image"]), text(old["Image"])
-	if !nativeContainerID.MatchString(cid) || cid == i["previous_container_id"] || !pinnedDigest.MatchString(oldImage) || old["Id"] != i["previous_container_id"] || oldImage != i["previous_image_id"] || i["replica"] != "1" {
+	service, declared, from := text(i["service"]), text(i["declared_image"]), text(i["approved_image"])
+	slots, olds, receipts := []any{i}, []any{snap["replica_restore_secret"]}, []any{sub["candidate_id"]}
+	if v, ok := i["members"]; ok {
+		slots, _ = v.([]any)
+		olds, _ = snap["replica_restore_secret"].([]any)
+		receipts, _ = sub["candidate_ids"].([]any)
+		if len(slots) < 2 {
+			return nil, ErrStack
+		}
+	}
+	if len(slots) != len(olds) || len(slots) != len(receipts) {
 		return nil, ErrStack
 	}
-	labels := obj(obj(old["Config"])["Labels"])
-	if obj(old["Config"])["Image"] != i["declared_image"] || labels["com.docker.compose.project"] != ref["stack_name"] || labels["com.docker.compose.service"] != service {
+	oldImage := text(obj(olds[0])["Image"])
+	if !pinnedDigest.MatchString(oldImage) {
 		return nil, ErrStack
+	}
+	ids := make([]string, len(slots))
+	seen := map[string]bool{}
+	for n, v := range slots {
+		slot, old := obj(v), obj(olds[n])
+		id, cid := text(old["Id"]), text(receipts[n])
+		if !nativeContainerID.MatchString(id) || !nativeContainerID.MatchString(cid) || id == cid || seen[id] || seen[cid] || id != slot["previous_container_id"] || old["Image"] != oldImage || slot["previous_image_id"] != oldImage || slot["replica"] != strconv.Itoa(n+1) {
+			return nil, ErrStack
+		}
+		seen[id], seen[cid] = true, true
+		ids[n] = cid
 	}
 	s, e := p.ReviewStackImages(ctx, StackRef{portainerID(ref["endpoint_id"]), portainerID(ref["stack_id"]), text(ref["stack_name"])}, nil)
 	if e != nil {
@@ -95,24 +128,15 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 		return nil, ErrWorkloadChanged
 	}
 	repo, digest, ok := strings.Cut(from, "@")
-	if !ok || !pinnedDigest.MatchString(digest) || repo != imageRepository(text(i["declared_image"])) {
+	if !ok || !pinnedDigest.MatchString(digest) || repo != imageRepository(declared) {
 		return nil, ErrStack
 	}
-	inv, live, peers, e := s.recoveryMember(ctx, service, from, cid)
+	inv, live, peers, e := s.recoveryMembers(ctx, service, declared, from, ids)
 	if e != nil {
 		return nil, e
 	}
-	if inv.Engine != i["engine_id"] || inv.Engine != obj(snap["recovery_evidence"])["engine_id"] || live["Name"] != old["Name"] || obj(live["State"])["Running"] != true {
+	if inv.Engine != i["engine_id"] || inv.Engine != obj(snap["recovery_evidence"])["engine_id"] {
 		return nil, ErrWorkloadChanged
-	}
-	owner := map[string]string{}
-	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
-		k = "releasetracker.io/" + k
-		v := text(obj(sub["owner"])[k])
-		if v == "" || obj(obj(live["Config"])["Labels"])[k] != v {
-			return nil, ErrWorkloadChanged
-		}
-		owner[k] = v
 	}
 	readImage := func(ref string) (deployplan.SSHImageRecord, error) {
 		var img deployplan.SSHImageRecord
@@ -130,13 +154,8 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 		return img, nil
 	}
 	cur, e := readImage(from)
-	if e != nil || cur.ID != live["Image"] || !cur.HasRepositoryDigest(from, digest) {
+	if e != nil || cur.ID != inv.Services[service].ImageID || !cur.HasRepositoryDigest(from, digest) {
 		return nil, ErrWorkloadChanged
-	}
-	// The review shows an image transition only. It must not silently undo other runtime edits.
-	deployed, e := replicaBody(old, 1, from, cur.ID, owner)
-	if e != nil || checkReplicaConfig(old, live, deployed, cur.ID) != nil {
-		return nil, recovery.ErrReview
 	}
 	img, e := readImage(oldImage)
 	if e != nil || img.ID != oldImage {
@@ -156,32 +175,77 @@ func (p *Portainer) prepareReplicaRecovery(ctx context.Context, ref, snap recove
 	if e != nil || resolved.ID != oldImage {
 		return nil, ErrWorkloadChanged
 	}
-	body, e := replicaBody(old, 1, to, oldImage, owner)
-	if e != nil {
-		return nil, e
+	owner := map[string]string{}
+	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
+		k = "releasetracker.io/" + k
+		owner[k] = text(obj(sub["owner"])[k])
+		if owner[k] == "" {
+			return nil, ErrWorkloadChanged
+		}
 	}
-	body["Labels"] = maps.Clone(labels)
-	hash, e := replicaHash(replicaState(live))
-	if e != nil {
-		return nil, e
+	r := &replicaRecovery{stack: s, ref: ref, snapshot: snap, service: service, to: to, image: oldImage, engine: inv.Engine, peers: peers, baseline: maps.Clone(snap)}
+	identity := recoveryObject{"engine": inv.Engine, "peers": peers}
+	var fingerprints []any
+	for n, v := range live {
+		old := obj(olds[n])
+		labels := obj(obj(old["Config"])["Labels"])
+		if labels["com.docker.compose.project"] != ref["stack_name"] || labels["com.docker.compose.service"] != service || obj(old["Config"])["Image"] != declared || v["Name"] != old["Name"] || v["Image"] != cur.ID || obj(v["State"])["Running"] != true {
+			return nil, ErrWorkloadChanged
+		}
+		for k, value := range owner {
+			if obj(obj(v["Config"])["Labels"])[k] != value {
+				return nil, ErrWorkloadChanged
+			}
+		}
+		// The preview shows an image change, not permission to overwrite other runtime edits.
+		deployed, e := replicaBody(old, n+1, from, cur.ID, owner)
+		if e != nil || checkReplicaConfig(old, v, deployed, cur.ID) != nil {
+			return nil, recovery.ErrReview
+		}
+		body, e := replicaBody(old, n+1, to, oldImage, owner)
+		if e != nil {
+			return nil, e
+		}
+		body["Labels"] = maps.Clone(labels)
+		r.members = append(r.members, restoreReplica{live: v, desired: old, body: body})
+		hash, e := replicaHash(replicaState(v))
+		if e != nil {
+			return nil, e
+		}
+		fingerprints = append(fingerprints, recoveryObject{"id": ids[n], "live": hash})
 	}
-	identity := recoveryObject{"id": cid, "engine": inv.Engine, "live": hash, "peers": peers}
-	base := maps.Clone(snap)
-	delete(base, "replica_receipt")
-	base["replica_restore_secret"] = live
+	if len(live) == 1 {
+		maps.Copy(identity, obj(fingerprints[0]))
+		r.baseline["replica_restore_secret"] = live[0]
+	} else {
+		identity["members"] = fingerprints
+		current := make([]any, len(live))
+		for n, v := range live {
+			current[n] = v
+		}
+		r.baseline["replica_restore_secret"] = current
+	}
+	delete(r.baseline, "replica_receipt")
 	raw, e := json.Marshal(inv)
 	if e != nil {
 		return nil, e
 	}
-	base["recovery_evidence"], e = stackJSON(raw)
+	r.baseline["recovery_evidence"], e = stackJSON(raw)
 	if e != nil {
 		return nil, e
 	}
-	return &replicaRecovery{stack: s, ref: ref, snapshot: snap, live: live, desired: old, body: body, baseline: base, identity: identity, service: service, to: to, image: oldImage, engine: inv.Engine, peers: peers, review: recovery.NewReplicaComparison(ref, service, identity, from, to)}, nil
+	r.identity = identity
+	r.review = recovery.NewReplicaComparison(ref, service, identity, from, to)
+	return r, nil
 }
 
-// ReplicaCandidateID is set only after Portainer returns a native create receipt.
-func (r *replicaRecovery) ReplicaCandidateID() string { return r.candidate }
+// Expose a receipt only between create and permission to stop the previous member.
+func (r *replicaRecovery) ReplicaCandidate() (int, string) {
+	if r.pendingSlot == 0 {
+		return 0, ""
+	}
+	return r.pendingSlot, r.members[r.pendingSlot-1].candidate
+}
 func (r *replicaRecovery) Submit(ctx context.Context, permit func(context.Context) error) error {
 	if r.attempted || permit == nil {
 		return ErrStack
@@ -194,14 +258,36 @@ func (r *replicaRecovery) Submit(ctx context.Context, permit func(context.Contex
 	if !reflect.DeepEqual(n.identity, r.identity) || n.to != r.to {
 		return ErrWorkloadChanged
 	}
-	return n.stack.replaceReplica(ctx, n.live, n.desired, n.body, n.image, n.engine, permit, func(ctx context.Context, id string) error {
-		r.candidate = id
-		return permit(ctx)
-	})
+	for j, m := range n.members {
+		if j > 0 {
+			again, e := r.stack.client.ReviewStackImages(ctx, r.stack.ref, nil)
+			if e != nil {
+				return e
+			}
+			if again.original != r.stack.original || !reflect.DeepEqual(again.env, r.stack.env) {
+				return ErrWorkloadChanged
+			}
+		}
+		e = n.stack.replaceReplica(ctx, m.live, m.desired, m.body, n.image, n.engine, permit, func(ctx context.Context, id string) error {
+			r.members[j].candidate = id
+			r.pendingSlot = j + 1
+			e := permit(ctx)
+			r.pendingSlot = 0
+			return e
+		})
+		if e != nil {
+			return e
+		}
+	}
+	return nil
 }
 func (r *replicaRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, error) {
-	if !r.attempted || r.candidate == "" {
-		return false, ErrStack
+	ids := make([]string, len(r.members))
+	for j, m := range r.members {
+		if !r.attempted || m.candidate == "" {
+			return false, ErrStack
+		}
+		ids[j] = m.candidate
 	}
 	s, e := r.stack.client.ReviewStackImages(ctx, r.stack.ref, nil)
 	if e != nil {
@@ -210,19 +296,22 @@ func (r *replicaRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, 
 	if s.original != r.stack.original || !reflect.DeepEqual(s.env, r.stack.env) {
 		return false, ErrWorkloadChanged
 	}
-	inv, v, h, e := s.recoveryMember(ctx, r.service, r.to, r.candidate)
+	inv, live, h, e := s.recoveryMembers(ctx, r.service, text(obj(r.members[0].desired["Config"])["Image"]), r.to, ids)
 	if e != nil {
 		return false, e
 	}
-	if inv.Engine != r.engine || h != r.peers || v["Name"] != r.desired["Name"] || checkReplicaConfig(r.desired, v, r.body, r.image) != nil {
+	if inv.Engine != r.engine || h != r.peers {
 		return false, ErrWorkloadChanged
 	}
-	state := obj(v["State"])
-	if state["Running"] != true || state["Paused"] == true || state["Restarting"] == true || state["Dead"] == true {
-		return false, nil
-	}
-	if inv.Services[r.service].Healthcheck && obj(state["Health"])["Status"] != "healthy" {
-		return false, nil
+	for n, v := range live {
+		m := r.members[n]
+		if v["Name"] != m.desired["Name"] || checkReplicaConfig(m.desired, v, m.body, r.image) != nil {
+			return false, ErrWorkloadChanged
+		}
+		state := obj(v["State"])
+		if state["Running"] != true || state["Paused"] == true || state["Restarting"] == true || state["Dead"] == true || inv.Services[r.service].Healthcheck && obj(state["Health"])["Status"] != "healthy" {
+			return false, nil
+		}
 	}
 	return true, nil
 }

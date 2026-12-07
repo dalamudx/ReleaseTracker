@@ -8,6 +8,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"maps"
 	"reflect"
+	"slices"
 	"time"
 )
 
@@ -86,13 +87,26 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 			if !reflect.DeepEqual(admitted, current) {
 				return recovery.ErrReview
 			}
-			if staged, ok := op.(interface{ ReplicaCandidateID() string }); ok && staged.ReplicaCandidateID() != "" {
-				id := staged.ReplicaCandidateID()
+			if staged, ok := op.(interface{ ReplicaCandidate() (int, string) }); ok {
+				slot, id := staged.ReplicaCandidate()
+				if slot == 0 && id == "" {
+					return nil
+				}
 				if admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica" || !configDigest.MatchString(id) {
 					return errWriteBlocked
 				}
 				// Keep the create receipt before permitting the old replica to stop.
-				r, e := tx.ExecContext(now, `UPDATE tasks SET result=json_set(result,'$.replica_candidate_id',?) WHERE id=? AND json_type(result,'$.replica_candidate_id') IS NULL`, id, c.ID)
+				sub, _ := admitted.snapshot["replica_receipt"].(fields)
+				previous := stackCandidateIDs(sub)
+				if slot < 1 || slot > len(previous) || slices.Contains(previous, id) {
+					return errWriteBlocked
+				}
+				var r sql.Result
+				if len(previous) == 1 {
+					r, e = tx.ExecContext(now, `UPDATE tasks SET result=json_set(result,'$.replica_candidate_id',?) WHERE id=? AND json_type(result,'$.replica_candidate_id') IS NULL`, id, c.ID)
+				} else {
+					r, e = tx.ExecContext(now, `UPDATE tasks SET result=json_set(result,'$.replica_candidate_ids',json_insert(coalesce(json_extract(result,'$.replica_candidate_ids'),'[]'),'$[#]',?)) WHERE id=? AND coalesce(json_array_length(result,'$.replica_candidate_ids'),0)=? AND NOT EXISTS(SELECT 1 FROM json_each(result,'$.replica_candidate_ids') WHERE value=?)`, id, c.ID, slot-1, id)
+				}
 				if e != nil {
 					return e
 				}

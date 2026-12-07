@@ -42,6 +42,7 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 			eqQuery(t, q, "needs_attention:1:1", `SELECT state||':'||attempts||':'||json_array_length(payload,'$.stack_submission.candidate_ids') FROM tasks WHERE id=?`, id)
 		} else {
 			settleOwnedReplica(t, q, id)
+			confirmOwnedReplicaRollback(t, q, dir, id)
 		}
 		if next, e := q.Claim(ctx, "deploy", time.Minute, 1); e != nil || next != nil {
 			t.Fatal("replayed after restart", e)
@@ -104,6 +105,12 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 		t.Fatal("accepted missing owner")
 	}
 	settleOwnedReplica(t, q, id)
+	confirmOwnedReplicaRollback(t, q, dir, id)
+}
+
+func confirmOwnedReplicaRollback(t *testing.T, q *Queue, dir string, id int64) {
+	t.Helper()
+	var err error
 	var sid int64
 	if err = q.db.QueryRow(`SELECT json_extract(result,'$.snapshot_id') FROM tasks WHERE id=?`, id).Scan(&sid); err != nil {
 		t.Fatal(err)
@@ -114,6 +121,9 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 	}
 	var preview recovery.Preview
 	if err = json.Unmarshal(liveKubeRollbackHTTP(t, q, string(token), "/preview", fields{"snapshot_id": sid, "include_diff": true}, 200), &preview); err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil || len(preview.Diff.Lines) == 0 {
+		if preview.Validation != nil {
+			t.Fatal("no scoped recovery fingerprint:", *preview.Validation)
+		}
 		t.Fatal("no scoped recovery fingerprint", err, preview.Validation)
 	}
 	rq := fields{"snapshot_id": sid, "review_fingerprint": *preview.Diff.Fingerprint}
