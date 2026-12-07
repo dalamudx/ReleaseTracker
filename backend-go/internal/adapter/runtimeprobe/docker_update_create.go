@@ -11,8 +11,8 @@ import (
 
 // Preflight a locally available approved manifest. A mutable tag alone never selects the create image.
 func (e *Engine) dockerUpdateCreate(ctx context.Context, snap map[string]any, pin string) (map[string]any, error) {
-	repo, digest, ok := strings.Cut(pin, "@")
-	if !ok || repo == "" || !strings.HasPrefix(digest, "sha256:") || !nativeContainerID.MatchString(strings.TrimPrefix(digest, "sha256:")) {
+	repo, digest, ok := dockerUpdatePin(pin)
+	if !ok {
 		return nil, ErrResponse
 	}
 	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
@@ -42,6 +42,8 @@ func (e *Engine) dockerUpdateCreate(ctx context.Context, snap map[string]any, pi
 	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
 		return nil, err
 	}
+	// Keep the repository identity on Config.Image without reintroducing the mutable tag.
+	body["Image"] = pin
 	return body, nil
 }
 

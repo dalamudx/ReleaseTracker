@@ -1,10 +1,12 @@
 package runtimeprobe
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -40,6 +42,18 @@ func TestDockerUpdateImageDefaults(t *testing.T) {
 	}
 }
 
+func TestDockerPullResultRequiresCleanStream(t *testing.T) {
+	for _, tt := range []struct {
+		stream string
+		ok     bool
+	}{
+		{"", false}, {`{"status":"Pulling"}` + "\n" + `{"error":"not found"}`, false}, {`{"errorDetail":{"message":"failed"}}`, false}, {`{"status":"Pulling"}` + "\n{", false}, {`{"status":"Pulling"}` + "\n" + `{"status":"Done"}`, true},
+	} {
+		if ok := dockerPullResult(strings.NewReader(tt.stream)) == nil; ok != tt.ok {
+			t.Errorf("stream accepted=%v, want %v", ok, tt.ok)
+		}
+	}
+}
 func TestDockerLiveUpdatePreflight(t *testing.T) {
 	dir := os.Getenv("RT_DOCKER_UPDATE_DIR")
 	if dir == "" {
@@ -69,7 +83,19 @@ func TestDockerLiveUpdatePreflight(t *testing.T) {
 			t.Fatal("accepted unreviewed target", err)
 		}
 	}
-	body, err := e.dockerUpdateCreate(ctx, base, os.Getenv("RT_APPROVED_PIN"))
+	pin := os.Getenv("RT_APPROVED_PIN")
+	denied := errors.New("denied")
+	if err := e.pullDockerUpdateImage(ctx, base, pin, func(context.Context) error { return denied }); !errors.Is(err, denied) {
+		t.Fatal("pull without permit", err)
+	}
+	missing := imageRepository(pin) + "@sha256:" + strings.Repeat("0", 64)
+	if err := e.pullDockerUpdateImage(ctx, base, missing, func(context.Context) error { return nil }); err == nil {
+		t.Fatal("registry did not have requested manifest")
+	}
+	if err := e.pullDockerUpdateImage(ctx, base, pin, func(context.Context) error { return nil }); err != nil {
+		t.Fatal("pull approved manifest", err)
+	}
+	body, err := e.dockerUpdateCreate(ctx, base, pin)
 	if err != nil {
 		t.Fatal(err)
 	}
