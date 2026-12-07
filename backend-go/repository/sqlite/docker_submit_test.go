@@ -211,5 +211,40 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 		}
 		eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
 		eqQuery(t, reader, cid.String, `SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`)
+		if os.Getenv("RT_DOCKER_FAIL_RECEIPT") == "rollback" {
+			preview, err := reader.PreviewKubeRollback(ctx, token, 1, sid, rt.ReadKubeRecovery)
+			if err != nil || !preview.Valid || preview.Image == nil || *preview.Image != "fixture:old" || preview.Diff == nil || preview.Diff.Fingerprint == nil {
+				t.Fatal("review saved update snapshot", err)
+			}
+			confirmed, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+			if err != nil {
+				t.Fatal("submit rollback", err)
+			}
+			duplicate, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+			if err != nil || duplicate.ID != confirmed.ID {
+				t.Fatal("duplicate rollback", err)
+			}
+			if err = reader.Close(); err != nil {
+				t.Fatal(err)
+			}
+			recovered, err := OpenQueue(ctx, filepath.Dir(path))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer recovered.Close()
+			claim := take(t, recovered, "recover", 1, confirmed.ID)
+			if err = recovered.ExecuteClaimedKubeRecovery(ctx, *claim, rt.PrepareDockerRecovery); err != nil {
+				t.Fatal("restore updated container", err)
+			}
+			eqQuery(t, recovered, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, confirmed.ID)
+			eqQuery(t, recovered, "2", `SELECT count(*) FROM tasks`)
+			var replacement string
+			if err = recovered.db.QueryRow(`SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`).Scan(&replacement); err != nil || !configDigest.MatchString(replacement) || replacement == id || replacement == cid.String {
+				t.Fatal("restored binding", err)
+			}
+			if err = os.WriteFile(filepath.Join(dir, "restored-id"), []byte(replacement), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }
