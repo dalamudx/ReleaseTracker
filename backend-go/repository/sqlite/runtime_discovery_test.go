@@ -18,6 +18,44 @@ import (
 	"testing"
 )
 
+func TestDiscoveryRechecksLiveInputs(t *testing.T) {
+	for _, tc := range []struct {
+		name, mutation string
+		status         int
+	}{
+		{"unchanged", "", 200},
+		{"renamed", `UPDATE runtime_connections SET name='renamed' WHERE id=20`, 200},
+		{"endpoint changed", `UPDATE runtime_connections SET config=json_set(config,'$.endpoint_id',2) WHERE id=20`, 409},
+		{"credential rotated", `UPDATE credentials SET secrets='{"api_key":"new-test-key"}' WHERE id=20`, 409},
+		{"connection removed", `DELETE FROM runtime_connections WHERE id=20`, 404},
+		{"session revoked", `DELETE FROM sessions`, 401},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			q, _ := newTestQueue(t)
+			token := fixtureApprover(t, q)
+			execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(20,'test','portainer_runtime','','{"api_key":"old-test-key"}','now','now'); INSERT INTO runtime_connections(id,name,type,enabled,credential_id,config,created_at,updated_at) VALUES(20,'test','portainer',1,20,'{"base_url":"https://fixture.invalid","endpoint_id":1}','now','now')`)
+			calls := 0
+			router := gin.New()
+			controller.RegisterRuntimeDiscovery(router, q, func(ctx context.Context, m domain.Material) (any, error) {
+				calls++
+				if m.Secrets["api_key"] != "old-test-key" {
+					t.Fatal("wrong credential at start")
+				}
+				if tc.mutation != "" {
+					execQueue(t, q, tc.mutation)
+				}
+				return []string{"private-endpoint-name"}, nil
+			})
+			req := httptest.NewRequest("POST", "/api/runtime-connections/discover-portainer-endpoints", strings.NewReader(`{"id":20}`))
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			if calls != 1 || w.Code != tc.status || strings.Contains(w.Body.String(), "private-endpoint-name") != (tc.status == 200) || strings.Contains(w.Body.String(), "test-key") {
+				t.Fatalf("discovery status %d, expected %d; calls %d", w.Code, tc.status, calls)
+			}
+		})
+	}
+}
 func TestReleasedRuntimeDiscoveryHTTP(t *testing.T) {
 	dir := os.Getenv("RT_KUBE_PROBE")
 	if dir == "" {

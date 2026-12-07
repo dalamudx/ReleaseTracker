@@ -71,6 +71,11 @@ func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Co
 				probeError(c, e)
 				return
 			}
+			before, e := m.Fingerprint()
+			if e != nil {
+				probeError(c, e)
+				return
+			}
 			items, e := probe(ctx, m)
 			if e != nil {
 				detail := "Endpoint discovery failed"
@@ -78,6 +83,21 @@ func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Co
 					detail = "Namespace discovery failed"
 				}
 				c.JSON(400, gin.H{"detail": detail})
+				return
+			}
+			// A slow discovery must not release inventory after revocation or credential rotation.
+			current, e := s.ProbeMaterial(ctx, token, kind, raw)
+			if e != nil {
+				probeError(c, e)
+				return
+			}
+			after, e := current.Fingerprint()
+			if e != nil {
+				probeError(c, e)
+				return
+			}
+			if current.ID != m.ID || before != after {
+				c.JSON(http.StatusConflict, gin.H{"detail": "Runtime connection changed during discovery. Refresh and retry."})
 				return
 			}
 			c.JSON(200, gin.H{"items": items})
