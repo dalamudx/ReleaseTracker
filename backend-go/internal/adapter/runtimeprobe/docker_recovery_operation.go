@@ -164,6 +164,12 @@ func (o *dockerRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, e
 }
 
 func (o *dockerRecovery) verifyLive(live, inspect map[string]any) (bool, error) {
+	for name, raw := range obj(obj(o.body["NetworkingConfig"])["EndpointsConfig"]) {
+		ep := obj(obj(obj(live["network_config"])["endpoints"])[name])
+		if ep["NetworkID"] != obj(raw)["NetworkID"] {
+			return false, ErrResponse
+		}
+	}
 	got, err := recovery.ProjectEngineContainer(live)
 	if err != nil {
 		return false, err

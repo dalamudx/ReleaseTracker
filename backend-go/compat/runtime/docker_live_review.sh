@@ -10,9 +10,10 @@ for _ in {1..60}; do docker_owned info >/dev/null 2>&1 && break; sleep 1; done
 docker_owned info --format '{{.ID}}' > "$work/replay/daemon"
 # Two local images from the DinD appliance, without registry requests or host files.
 docker_owned volume create fixture-persist >/dev/null
+docker_owned network create --internal fixture-net >/dev/null
 for version in old new; do
     podman exec "$engine" sh -ec 'cd /; tar cf - bin/busybox lib/ld-musl-* | docker --host=unix:///owned/docker.sock import --change "LABEL version=$1" - "fixture:$1"' sh "$version" >/dev/null
-    docker_owned run -d --network=none --mount type=volume,src=fixture-persist,dst=/data,readonly --read-only --pids-limit=100 --cap-drop=NET_RAW --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
+    docker_owned run -d --network=fixture-net --network-alias fixture-api --mount type=volume,src=fixture-persist,dst=/data,readonly --read-only --pids-limit=100 --cap-drop=NET_RAW --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
     docker_owned inspect fixture > "$work/replay/$version.json"
     if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
 done
@@ -54,6 +55,7 @@ docker_owned start "$created" >/dev/null
 docker_owned inspect "$created" > "$work/replay/restored-copy.json"
 jq -e --slurpfile old "$work/replay/old.json" '.[0] as $new | $old[0][0] as $saved | $new.State.Running and $new.Image==$saved.Image and ($new.Config | del(.Image))==($saved.Config | del(.Image)) and $new.HostConfig.NetworkMode==$saved.HostConfig.NetworkMode' "$work/replay/restored-copy.json" >/dev/null
 jq -e --slurpfile old "$work/replay/old.json" '.[0] as $n | $old[0][0] as $s | $n.Mounts==$s.Mounts and ([$n.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop]==[$s.HostConfig | .ReadonlyRootfs,.PidsLimit,.CapDrop])' "$work/replay/restored-copy.json" >/dev/null
+jq -e --slurpfile old "$work/replay/old.json" '.[0].NetworkSettings.Networks["fixture-net"] as $n | $old[0][0].NetworkSettings.Networks["fixture-net"] as $s | $n.NetworkID==$s.NetworkID and ($n.Aliases|index("fixture-api"))!=null' "$work/replay/restored-copy.json" >/dev/null
 docker_owned rm -f "$created" >/dev/null
 docker_owned image save fixture:retained > "$work/replay/retained.tar"
 docker_owned image rm fixture:retained >/dev/null
@@ -70,3 +72,17 @@ pid=$(podman inspect -f '{{.State.Pid}}' "$engine")
 [[ $pid =~ ^[1-9][0-9]*$ && $(readlink "/proc/$pid/ns/net") != "$(readlink /proc/self/ns/net)" ]]
 RT_DOCKER_CREATE_DB="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_REPLACE_FIXTURE=1 nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDockerLiveRecoveryCreate$' -test.v
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
+# Replace the network, not the running fixture. Its new namesake cannot satisfy the saved network ID.
+original=$(docker_owned inspect -f '{{.Id}} {{.State.StartedAt}}' fixture)
+docker_owned network disconnect fixture-net fixture
+docker_owned network rm fixture-net >/dev/null
+docker_owned network create --internal fixture-net >/dev/null
+docker_owned network connect --alias fixture-api fixture-net fixture
+RT_DOCKER_CREATE_DB="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_REPLACED_NETWORK=1 nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDockerLiveRecoveryCreate$' -test.v
+[[ $(docker_owned inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' fixture) == "$original true" ]]
+# A name reused after preflight must not make the captured create request runnable on the wrong network.
+if candidate=$(curl -fsS --unix-socket "$work/socket/docker.sock" -H 'Content-Type: application/json' -d @"$work/replay/create.json" 'http://localhost/containers/create?name=drift-copy' | jq -er .Id); then
+    [[ $candidate =~ ^[0-9a-f]{64}$ ]]
+    if docker_owned start "$candidate"; then echo 'stale request started on a replacement network' >&2; exit 1; fi
+    docker_owned rm "$candidate" >/dev/null
+fi

@@ -41,6 +41,41 @@ func TestDockerRecoveryBodyDoesNotForwardUnreviewedHostFields(t *testing.T) {
 	}
 }
 
+func TestDockerRecoveryNetworkScope(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	for _, drift := range []string{"", "missing-id", "secondary", "static-ip", "links", "driver-options", "bad-alias"} {
+		ep := map[string]any{"NetworkID": id, "Aliases": []any{"api", id, id[:12]}}
+		endpoints := map[string]any{"app": ep}
+		switch drift {
+		case "missing-id":
+			delete(ep, "NetworkID")
+		case "secondary":
+			endpoints["other"] = ep
+		case "static-ip":
+			ep["IPAMConfig"] = map[string]any{"IPv4Address": "192.0.2.4"}
+		case "links":
+			ep["Links"] = []any{"peer"}
+		case "driver-options":
+			ep["DriverOpts"] = map[string]any{"key": "value"}
+		case "bad-alias":
+			ep["Aliases"] = "api"
+		}
+		snap := map[string]any{"container_id": id, "create_config": map[string]any{"image": "fixture", "name": "fixture", "network_mode": "app"}, "network_config": map[string]any{"network_mode": "app", "endpoints": endpoints}}
+		body, err := dockerRecoveryBody(snap, "sha256:"+id)
+		if drift != "" {
+			if err == nil || body != nil {
+				t.Fatalf("accepted %s", drift)
+			}
+			continue
+		}
+		options := obj(obj(obj(body["NetworkingConfig"])["EndpointsConfig"])["app"])
+		aliases, _ := options["Aliases"].([]string)
+		if err != nil || options["NetworkID"] != id || len(aliases) != 1 || aliases[0] != "api" {
+			t.Fatal("lost network identity or alias", err)
+		}
+	}
+}
+
 func TestDockerLiveRecoveryCreate(t *testing.T) {
 	dir := os.Getenv("RT_DOCKER_CREATE_DB")
 	if dir == "" {
@@ -78,6 +113,12 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 	}
 	defer e.Close()
 	body, err := e.dockerRecoveryCreate(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, snap)
+	if os.Getenv("RT_REPLACED_NETWORK") == "1" {
+		if !errors.Is(err, ErrMissing) || body != nil {
+			t.Fatalf("expected missing saved network, got %v", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

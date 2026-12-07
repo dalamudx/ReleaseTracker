@@ -22,7 +22,21 @@ func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]
 	if err = e.recoveryVolumes(ctx, snap); err != nil {
 		return nil, err
 	}
-	return dockerRecoveryBody(snap, id)
+	body, err := dockerRecoveryBody(snap, id)
+	if err != nil {
+		return nil, err
+	}
+	for name, raw := range obj(obj(body["NetworkingConfig"])["EndpointsConfig"]) {
+		id := text(obj(raw)["NetworkID"])
+		var network struct{ ID, Name string }
+		if err := e.getJSON(ctx, strings.TrimSuffix(e.target, "/version")+"/networks/"+id, &network); err != nil {
+			return nil, err
+		}
+		if network.ID != id || network.Name != name {
+			return nil, ErrResponse
+		}
+	}
+	return body, nil
 }
 
 func dockerRecoveryBody(snap map[string]any, id string) (map[string]any, error) {
@@ -114,22 +128,49 @@ func dockerRecoveryBody(snap map[string]any, id string) (map[string]any, error) 
 		}
 		host["Binds"] = items
 	}
-	// The base request cannot restore static IPs or secondary networks by itself.
 	net := obj(snap["network_config"])
 	mode := text(host["NetworkMode"])
 	if text(net["network_mode"]) != mode {
 		return nil, ErrResponse
 	}
-	switch mode {
-	case "", "bridge", "default", "none", "host":
-	default:
+	endpoints, ok := net["endpoints"].(map[string]any)
+	if !ok && net["endpoints"] != nil || inspectNonempty(net["dropped_empty_network_count"]) {
 		return nil, ErrResponse
 	}
-	for name, v := range obj(net["endpoints"]) {
-		ep := obj(v)
-		if (name != mode && !(mode == "default" && name == "bridge")) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["Aliases"]) {
+	switch mode {
+	case "", "bridge", "default", "none", "host":
+		for name, v := range endpoints {
+			ep := obj(v)
+			if ep == nil || (name != mode && !(mode == "default" && name == "bridge")) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["Aliases"]) {
+				return nil, ErrResponse
+			}
+		}
+	default:
+		ep := obj(endpoints[mode])
+		netID := text(ep["NetworkID"])
+		if len(endpoints) != 1 || !nativeContainerID.MatchString(netID) || !dockerVolumeName.MatchString(mode) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["DriverOpts"]) || inspectNonempty(ep["GwPriority"]) {
 			return nil, ErrResponse
 		}
+		options := map[string]any{"NetworkID": netID}
+		aliases, ok := ep["Aliases"].([]any)
+		if !ok && ep["Aliases"] != nil {
+			return nil, ErrResponse
+		}
+		var names []string
+		oldID := text(snap["container_id"])
+		for _, raw := range aliases {
+			alias := text(raw)
+			if alias == "" {
+				return nil, ErrResponse
+			}
+			if alias != oldID && alias != oldID[:min(len(oldID), 12)] {
+				names = append(names, alias)
+			}
+		}
+		if len(names) > 0 {
+			options["Aliases"] = names
+		}
+		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{mode: options}}
 	}
 	round, err := dockerCreateConfig(map[string]any{"Config": body}, host, text(cfg["image"]), text(cfg["name"]))
 	if err != nil || !reflect.DeepEqual(round, cfg) {
