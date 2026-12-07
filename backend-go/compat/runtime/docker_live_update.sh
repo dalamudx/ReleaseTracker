@@ -56,6 +56,7 @@ compose_fixture() {
 }
 compose_state() { docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$@"; }
 compose_test() { RT_COMPOSE_REPLACE="$1" RT_DOCKER_UPDATE_DIR="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_APPROVED_PIN="$pin" nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDedicatedDockerComposeSelectedMembers$' -test.v; }
+(cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
 for mode in reject-second success; do
     compose_fixture
     before=$(compose_state review-api-1 review-api-2 review-worker-1)
@@ -64,7 +65,8 @@ for mode in reject-second success; do
     [[ $(compose_state review-api-1 review-api-2 review-worker-1) == "$before" ]]
     worker=$(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]')
     old2=$(compose_state review-api-2)
-    compose_test "$mode"
+    (cd backend-go/repository/sqlite && RT_DOCKER_QUEUE_DIR="$work" RT_APPROVED_PIN="$pin" RT_DOCKER_QUEUE_SOURCE="${old2%% *}" RT_DOCKER_QUEUE_COMPOSE="$mode" nsenter -n -t "$pid" "$work/docker-queue-test" -test.run '^TestDedicatedDockerQueueUpdate$' -test.v)
+    mapfile -t receipts <"$work/group-receipt"
     [[ $(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]') == "$worker" ]]
     slots=(1)
     if [[ $mode == reject-second ]]; then
@@ -72,11 +74,10 @@ for mode in reject-second success; do
         docker_owned rm "rt-candidate-${old2%% *}" >/dev/null
     else slots+=(2); fi
     for slot in "${slots[@]}"; do
-        docker_owned inspect "review-api-$slot" | jq -e --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg slot "$slot" --arg pin "$pin" '.[0]|.State.Running and .Image==$iid and .Config.Image==$pin and .Config.Labels["com.docker.compose.container-number"]==$slot and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["releasetracker.io/deployment-id"]=="group-run"' >/dev/null
+        docker_owned inspect "review-api-$slot" | jq -e --arg cid "${receipts[slot-1]}" --arg owner "${receipts[2]}" --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg slot "$slot" --arg pin "$pin" '.[0]|.Id==$cid and .State.Running and .Image==$iid and .Config.Image==$pin and .Config.Labels["com.docker.compose.container-number"]==$slot and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["releasetracker.io/deployment-id"]==$owner' >/dev/null
     done
     docker_owned rm -f review-api-1 review-api-2 review-worker-1 >/dev/null
 done
-(cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
 for failure in 1 rebind 0 rollback; do
     src=$(docker_owned run -d --name queue-source --network none -e REVIEW=preserved fixture:old /bin/busybox sleep 300)
     before=$(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$src")

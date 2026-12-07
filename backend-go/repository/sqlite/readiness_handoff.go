@@ -105,6 +105,9 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return e
 			}
 		}
+		if p["docker_compose_submission"] != nil {
+			return errWriteBlocked
+		} // Group handoff requires every native receipt to be verified.
 		if submitted, ok := p["docker_submission"].(fields); ok {
 			if w.dockerCandidate == "" || !reflect.DeepEqual(point, submitted) {
 				return errWriteBlocked

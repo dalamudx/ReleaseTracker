@@ -72,7 +72,14 @@ func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[st
 	}
 	base := map[string]any{"kind": "docker_compose", "containers": groups}
 	permit := func(ctx context.Context) error { return point(ctx, sample.evidence, sample.snapshot, base) }
-	return e.replaceDockerCompose(ctx, sample.snapshot, bindings, owner, permit, record)
+	writes, err := deployplan.DockerComposeWrites(bindings, sample.evidence)
+	if err != nil {
+		return err
+	}
+	if len(writes) == 0 {
+		return ErrWorkloadChanged
+	}
+	return e.replaceDockerCompose(ctx, sample.snapshot, writes, owner, permit, record)
 }
 
 // Work only from the reviewed member IDs. A missing receipt stops the batch without retrying a write.
