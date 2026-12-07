@@ -32,6 +32,7 @@ case ${1:-} in
     deploy-stage) entry=backend-go/compat/deployplan/staging.py ;;
     deploy-plan-http) entry=backend-go/compat/deployplan/http.py ;;
     approval-windows) entry=backend-go/compat/deployplan/approval_windows.py ;;
+    outbound-policy) entry=backend-go/compat/deployplan/outbound_policy.py ;;
     application-tcp) entry=backend-go/compat/deployplan/application_tcp.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     runtime-health-watch) entry=backend-go/compat/deployplan/watch.py ;;
@@ -81,7 +82,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|runtime-health-watch|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|pod-diagnosis|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|application-tcp|outbound-policy|runtime-health-watch|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|pod-diagnosis|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -187,6 +188,9 @@ elif [[ $1 == workload-snapshot ]]; then
         (cd backend-go && RT_WORKLOAD_DB="$work/ssh-recover" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSSHUnlockTask$' -count=1 -v)
     fi
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
+elif [[ $1 == outbound-policy ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/http-policy.json"
+    (cd backend-go && RT_HTTP_POLICY="$work/http-policy.json" go test -mod=readonly ./internal/adapter/outboundhttp -run '^TestReleasedAddressPolicy$' -count=1 -v)
 elif [[ $1 == application-tcp ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/application.json"
     (cd backend-go && RT_APPLICATION_TCP="$work/application.json" go test -mod=readonly ./internal/adapter/healthprobe -run '^TestApplicationAfterNative$' -count=1 -v)
