@@ -146,31 +146,40 @@ func dockerRecoveryBody(snap map[string]any, id string) (map[string]any, error) 
 			}
 		}
 	default:
-		ep := obj(endpoints[mode])
-		netID := text(ep["NetworkID"])
-		if len(endpoints) != 1 || !nativeContainerID.MatchString(netID) || !dockerVolumeName.MatchString(mode) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["DriverOpts"]) || inspectNonempty(ep["GwPriority"]) {
+		if endpoints[mode] == nil {
 			return nil, ErrResponse
 		}
-		options := map[string]any{"NetworkID": netID}
-		aliases, ok := ep["Aliases"].([]any)
-		if !ok && ep["Aliases"] != nil {
-			return nil, ErrResponse
-		}
-		var names []string
-		oldID := text(snap["container_id"])
-		for _, raw := range aliases {
-			alias := text(raw)
-			if alias == "" {
+		settings := map[string]any{}
+		seen := map[string]bool{}
+		for name, raw := range endpoints {
+			ep := obj(raw)
+			netID := text(ep["NetworkID"])
+			if !nativeContainerID.MatchString(netID) || seen[netID] || !dockerVolumeName.MatchString(name) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["DriverOpts"]) || inspectNonempty(ep["GwPriority"]) {
 				return nil, ErrResponse
 			}
-			if alias != oldID && alias != oldID[:min(len(oldID), 12)] {
-				names = append(names, alias)
+			seen[netID] = true
+			options := map[string]any{"NetworkID": netID}
+			aliases, ok := ep["Aliases"].([]any)
+			if !ok && ep["Aliases"] != nil {
+				return nil, ErrResponse
 			}
+			var names []string
+			oldID := text(snap["container_id"])
+			for _, raw := range aliases {
+				alias := text(raw)
+				if strings.TrimSpace(alias) == "" {
+					return nil, ErrResponse
+				}
+				if alias != oldID && alias != oldID[:min(len(oldID), 12)] {
+					names = append(names, alias)
+				}
+			}
+			if len(names) > 0 {
+				options["Aliases"] = names
+			}
+			settings[name] = options
 		}
-		if len(names) > 0 {
-			options["Aliases"] = names
-		}
-		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{mode: options}}
+		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": settings}
 	}
 	round, err := dockerCreateConfig(map[string]any{"Config": body}, host, text(cfg["image"]), text(cfg["name"]))
 	if err != nil || !reflect.DeepEqual(round, cfg) {

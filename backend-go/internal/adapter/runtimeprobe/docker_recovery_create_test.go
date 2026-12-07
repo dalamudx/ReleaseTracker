@@ -43,13 +43,13 @@ func TestDockerRecoveryBodyDoesNotForwardUnreviewedHostFields(t *testing.T) {
 
 func TestDockerRecoveryNetworkScope(t *testing.T) {
 	id := strings.Repeat("a", 64)
-	for _, drift := range []string{"", "missing-id", "secondary", "static-ip", "links", "driver-options", "bad-alias"} {
+	for _, drift := range []string{"", "missing-id", "duplicate-network-id", "static-ip", "links", "driver-options", "bad-alias"} {
 		ep := map[string]any{"NetworkID": id, "Aliases": []any{"api", id, id[:12]}}
 		endpoints := map[string]any{"app": ep}
 		switch drift {
 		case "missing-id":
 			delete(ep, "NetworkID")
-		case "secondary":
+		case "duplicate-network-id":
 			endpoints["other"] = ep
 		case "static-ip":
 			ep["IPAMConfig"] = map[string]any{"IPv4Address": "192.0.2.4"}
@@ -140,10 +140,10 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 		op = prepare()
 		calls := 0
 		allow := func(context.Context) error { calls++; return nil }
-		if err := op.Submit(t.Context(), allow); err != nil || calls != 3 {
+		if err := op.Submit(t.Context(), allow); err != nil || calls != 4 {
 			t.Fatal("replace", calls, err)
 		}
-		if op.Submit(t.Context(), allow) == nil || calls != 3 {
+		if op.Submit(t.Context(), allow) == nil || calls != 4 {
 			t.Fatal("replayed write")
 		}
 		for _, stable := range []bool{false, true} {
