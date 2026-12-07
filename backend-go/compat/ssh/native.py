@@ -1,5 +1,6 @@
 """Pinned SSH/SFTP to a fresh DinD only; actual Compose updates and native readiness."""
 
+from contextlib import asynccontextmanager
 import asyncio
 import hashlib
 import json
@@ -21,7 +22,8 @@ sys.path.insert(0, str(ROOT / "backend/tests"))
 from real_portainer_fixture import DIND_IMAGE, OLD_IMAGE, NEW_IMAGE, podman  # noqa: E402
 
 
-async def run(root):
+@asynccontextmanager
+async def fixture(root, strategy=None, write_barrier=None):
     engine = "rt-owned-ssh-" + uuid.uuid4().hex[:12]
     remote = root / "remote"
     remote.mkdir()
@@ -30,12 +32,13 @@ async def run(root):
     owned_volumes = []
     cases = []
     volumes = []
-    for strategy, action in (
+    scenarios = (
         ("source", ""),
         ("override", ""),
         ("source", "verify_and_unlock"),
         ("override", "restore_files"),
-    ):
+    )
+    for strategy, action in [(strategy, "")] if strategy else scenarios:
         name = strategy + ("-" + action if action else "")
         directory = "/owned-" + name
         local = remote / directory.lstrip("/")
@@ -116,6 +119,9 @@ async def run(root):
                     and tail[1] in ("compose", "pull", "image", "inspect", "ps")
                 )
         assert allowed, "Unexpected fixture command"
+        if write_barrier is not None and "up" in argv and "--no-deps" in argv:
+            # Both independent engines must pass their durable checkpoint before either update runs.
+            await asyncio.wait_for(write_barrier.wait(), 30)
         child = await asyncio.create_subprocess_exec(
             "podman",
             "exec",
@@ -212,34 +218,7 @@ async def run(root):
                 )
             )
             access.chmod(0o600)
-            child = await asyncio.create_subprocess_exec(
-                "go",
-                "test",
-                "-mod=readonly",
-                "./repository/sqlite",
-                "-run",
-                "^TestIsolatedSSHNativeDeployment$",
-                "-count=1",
-                "-v",
-                "-timeout=5m",
-                cwd=ROOT / "backend-go",
-                env={
-                    **os.environ,
-                    "RT_SSH_NATIVE_DIR": str(root),
-                    "TMPDIR": str(root),
-                    "TMP": str(root),
-                    "TEMP": str(root),
-                    "GOCACHE": str(root / "go-cache"),
-                    "GOMODCACHE": str(root / "go-mod"),
-                    "GOTELEMETRY": "off",
-                },
-            )
-            try:
-                assert await asyncio.wait_for(child.wait(), 600) == 0
-            finally:
-                if child.returncode is None:
-                    child.kill()
-                    await child.wait()
+            yield
         for c in cases:
             prior = before[c["project"]]
             assert submissions[c["project"]] == 1, "Deployment command replayed"
@@ -290,6 +269,50 @@ async def run(root):
             assert (
                 await podman("volume", "exists", volume, check=False)
             ).returncode == 1, "Owned volume remains: " + volume
+
+
+async def go_test(root, test):
+    child = await asyncio.create_subprocess_exec(
+        "go",
+        "test",
+        "-mod=readonly",
+        "./repository/sqlite",
+        "-run",
+        "^" + test + "$",
+        "-count=1",
+        "-v",
+        "-timeout=5m",
+        cwd=ROOT / "backend-go",
+        env={
+            **os.environ,
+            "RT_SSH_NATIVE_DIR": str(root),
+            "TMPDIR": str(root),
+            "TMP": str(root),
+            "TEMP": str(root),
+            "GOCACHE": str(root / "go-cache"),
+            "GOMODCACHE": str(root / "go-mod"),
+            "GOTELEMETRY": "off",
+        },
+    )
+    try:
+        assert await asyncio.wait_for(child.wait(), 600) == 0
+    finally:
+        if child.returncode is None:
+            child.kill()
+            await child.wait()
+
+
+async def run(root):
+    if os.environ.get("RT_SSH_TWO_ENGINES") != "1":
+        async with fixture(root):
+            await go_test(root, "TestIsolatedSSHNativeDeployment")
+        return
+    barrier = asyncio.Barrier(2)
+    left, right = root / "source", root / "override"
+    left.mkdir()
+    right.mkdir()
+    async with fixture(left, "source", barrier), fixture(right, "override", barrier):
+        await go_test(root, "TestIsolatedSSHTwoEngineDeployment")
 
 
 if __name__ == "__main__":
