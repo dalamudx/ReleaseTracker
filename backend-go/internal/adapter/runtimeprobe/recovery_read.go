@@ -4,6 +4,7 @@ import (
 	"context"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"reflect"
 )
 
 // ReadKubeRecovery reads private configuration for a live review, never from HTTP-supplied coordinates.
@@ -42,6 +43,36 @@ func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot
 				return recovery.Comparison{}, err
 			}
 			return recovery.CompareEngineContainer(live, snapshot)
+		}
+		if ref["mode"] == "docker_compose" {
+			rows, _ := snapshot["snapshots"].([]any)
+			if len(rows) == 0 || snapshot["mode"] != "docker_compose" || snapshot["runtime_type"] != "docker" || snapshot["project"] != ref["project"] {
+				return recovery.Comparison{}, recovery.ErrReview
+			}
+			identity := obj(rows[0])["engine_identity"]
+			if identity == nil || snapshot["engine_identity"] != nil && !reflect.DeepEqual(snapshot["engine_identity"], identity) {
+				return recovery.Comparison{}, recovery.ErrReview
+			}
+			for _, raw := range rows {
+				if !reflect.DeepEqual(obj(raw)["engine_identity"], identity) {
+					return recovery.Comparison{}, recovery.ErrReview
+				}
+			}
+			live, err := e.composeReview(ctx, ref)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			if !reflect.DeepEqual(live["engine_identity"], identity) {
+				return recovery.Comparison{}, ErrWorkloadChanged
+			}
+			again, err := e.composeReview(ctx, ref)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			if !reflect.DeepEqual(live, again) {
+				return recovery.Comparison{}, ErrWorkloadChanged
+			}
+			return recovery.CompareDockerCompose(live, snapshot)
 		}
 		return e.reviewDockerContainer(ctx, ref, snapshot)
 	}

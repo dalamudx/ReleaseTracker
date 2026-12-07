@@ -136,11 +136,15 @@ func publicContainerImagePath(path string) bool {
 	if path == "/image" || path == "/create_config/image" {
 		return true
 	}
+	return publicMemberField(path, "/create_config/image")
+}
+
+func publicMemberField(path, suffix string) bool {
 	member, ok := strings.CutPrefix(path, "/containers/")
 	if !ok {
 		return false
 	}
-	member, ok = strings.CutSuffix(member, "/create_config/image")
+	member, ok = strings.CutSuffix(member, suffix)
 	if !ok || member == "" || strings.Contains(member, "/") || executormgmt.SensitiveSnapshotKey(member) {
 		return false
 	}
@@ -212,7 +216,7 @@ func configurationDiff(current, desired Object, native bool) Diff {
 			value := "[REDACTED]"
 			if native {
 				value = "***REDACTED***"
-				if path == "/networks/network_mode" && v == nil || path == "/networks/endpoints" && string(b) == "{}" {
+				if v == nil && (path == "/networks/network_mode" || publicMemberField(path, "/networks/network_mode")) || string(b) == "{}" && (path == "/networks/endpoints" || publicMemberField(path, "/networks/endpoints")) {
 					safe = true
 				}
 			}

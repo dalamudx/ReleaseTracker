@@ -5,13 +5,14 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 )
 
-func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin string, fail bool) {
+func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin, token string, fail bool) {
 	t.Helper()
 	ctx := t.Context()
 	execQueue(t, q, `CREATE TRIGGER reject_group_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'snapshot rejected'); END`)
@@ -102,6 +103,26 @@ func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin 
 			t.Fatal("accepted swapped receipts")
 		}
 		one["candidate_id"], two["candidate_id"] = two["candidate_id"], one["candidate_id"]
+		local, e := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, false, nil)
+		if e != nil || !local.Valid || local.Diff != nil {
+			t.Fatal("local Compose preview", e, local.Validation)
+		}
+		preview, e := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, true, rt.ReadKubeRecovery)
+		if e != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil || preview.Diff.Scope != "container_configuration" {
+			t.Fatal("missing live Compose preview", e, preview.Validation)
+		}
+		diff := preview.Diff
+		changed := map[string]bool{}
+		for _, line := range diff.Lines {
+			for _, name := range []string{"review-worker-1", "review-api-1", "review-api-2"} {
+				if strings.HasPrefix(line.Path, "/containers/"+name+"/") {
+					changed[name] = true
+				}
+			}
+		}
+		if len(changed) != 2 || !changed["review-api-1"] || !changed["review-api-2"] {
+			t.Fatal("incorrect diff members", changed)
+		}
 		point["peer_hash"] = "stale"
 		if g, e := observe(); e == nil || g != nil {
 			t.Fatal("accepted changed unselected group")

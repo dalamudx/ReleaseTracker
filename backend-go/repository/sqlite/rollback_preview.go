@@ -46,10 +46,13 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			snap, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
 			if e == nil {
 				ref, parseErr := materialJSON(rawRef)
-				if parseErr != nil || ref["mode"] != "container" {
+				compose := runtime == "docker" && ref["mode"] == "docker_compose"
+				if parseErr != nil || !compose && ref["mode"] != "container" {
 					return errSnapshotUnsupported
 				}
-				if include && read != nil {
+				if compose {
+					message = recovery.ValidateDockerCompose(ref, snap)
+				} else if include && read != nil {
 					message, e = recovery.EngineReviewMetadata(runtime, ref, snap)
 				} else {
 					message, e = recovery.EngineSnapshotValidation(runtime, ref, snap)

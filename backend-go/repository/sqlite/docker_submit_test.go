@@ -129,7 +129,7 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 		t.Fatal(e)
 	}
 	if compose != "" {
-		testComposeQueueWrite(t, q, *cl, run, dir, pin, compose == "reject-second")
+		testComposeQueueWrite(t, q, *cl, run, dir, pin, token, compose == "reject-second")
 		return
 	}
 	execQueue(t, q, `CREATE TRIGGER reject_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture'); END`)

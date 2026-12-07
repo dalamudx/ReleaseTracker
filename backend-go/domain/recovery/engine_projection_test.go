@@ -24,17 +24,22 @@ func TestReleasedEngineContainerProjection(t *testing.T) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if err := d.Decode(&cases); err != nil || len(cases) != 8 {
+	if err := d.Decode(&cases); err != nil || len(cases) != 13 {
 		t.Fatal("invalid released projection cases", err)
 	}
 	for i, c := range cases {
-		before, _ := json.Marshal(c.Snapshot)
-		got, err := ProjectEngineContainer(c.Snapshot)
-		after, _ := json.Marshal(c.Snapshot)
-		if err != nil || !reflect.DeepEqual(got, c.Expected) || string(before) != string(after) {
-			t.Fatal("engine projection mismatch or mutated input", i, err)
+		var compare Comparison
+		if c.Snapshot["mode"] == "docker_compose" {
+			compare, err = CompareDockerCompose(c.Live, c.Snapshot)
+		} else {
+			before, _ := json.Marshal(c.Snapshot)
+			got, e := ProjectEngineContainer(c.Snapshot)
+			after, _ := json.Marshal(c.Snapshot)
+			if e != nil || !reflect.DeepEqual(got, c.Expected) || string(before) != string(after) {
+				t.Fatal("engine projection mismatch or mutated input", i, e)
+			}
+			compare, err = CompareEngineContainer(c.Live, c.Snapshot)
 		}
-		compare, err := CompareEngineContainer(c.Live, c.Snapshot)
 		if err != nil {
 			t.Fatal(i, err)
 		}

@@ -32,4 +32,26 @@ for runtime in ('docker', 'podman'):
         adapter = SimpleNamespace(capture_snapshot=AsyncMock(return_value=live))
         review = asyncio.run(build_review(storage, executor, adapter, SimpleNamespace(id=9, snapshot_data=snapshot)))
         cases.append({'snapshot': snapshot, 'expected': projection, 'live': live, 'executor': executor_data, 'connection': conn_data, 'review': review})
+# Docker group recovery leaves containers added since capture untouched.
+for variant in ('unchanged', 'updated', 'added', 'missing', 'replaced'):
+    row = {'container_id': cid, 'container_name': 'api-1', 'runtime_type': 'docker', 'create_config': {'image': 'fixture:old', 'environment': ['A=private']}}
+    peer = dict(deepcopy(row), container_id='b' * 64, container_name='worker-1')
+    snapshot = {'runtime_type': 'docker', 'mode': 'docker_compose', 'project': 'fixture', 'snapshots': [row, peer]}
+    live = deepcopy(snapshot)
+    if variant == 'updated':
+        live['snapshots'][0]['create_config']['environment'] = ['A=other']
+    elif variant == 'added':
+        live['snapshots'].append(dict(deepcopy(row), container_id='c' * 64, container_name='api-2'))
+    elif variant == 'missing':
+        live['snapshots'].pop()
+    elif variant == 'replaced':
+        live['snapshots'][0]['container_id'] = 'd' * 64
+    executor_data = {'id': 7, 'runtime_type': 'docker'}
+    conn_data = {'id': 8, 'type': 'docker'}
+    executor = SimpleNamespace(target_ref={'mode': 'docker_compose', 'project': 'fixture'}, runtime_connection_id=8, model_dump=Mock(return_value=executor_data))
+    adapter = SimpleNamespace(capture_snapshot=AsyncMock(return_value=live))
+    connection = SimpleNamespace(model_dump=Mock(return_value=conn_data))
+    storage = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret='fixture'), get_runtime_connection=AsyncMock(return_value=connection))
+    review = asyncio.run(build_review(storage, executor, adapter, SimpleNamespace(id=9, snapshot_data=snapshot)))
+    cases.append({'snapshot': snapshot, 'live': live, 'executor': executor_data, 'connection': conn_data, 'review': review})
 print(json.dumps(cases))
