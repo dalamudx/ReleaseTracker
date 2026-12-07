@@ -8,6 +8,10 @@ import (
 
 var ErrConnectionMissing = errors.New("Runtime connection not found")
 
+var ErrNoConfiguredNamespace = errors.New("no namespace is configured for this runtime connection")
+var ErrSelectNamespace = errors.New("namespace is required when multiple namespaces are configured")
+var ErrOutsideNamespace = errors.New("namespace is not configured for this runtime connection")
+
 // ProbeDraft includes only fields that can influence a read-only discovery request. Caller-supplied secrets are never accepted.
 type ProbeDraft struct {
 	ID         *int64          `json:"id"`

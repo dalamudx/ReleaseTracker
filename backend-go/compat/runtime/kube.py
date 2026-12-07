@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI
 from releasetracker.models import LoginRequest
 from releasetracker.paths import database_path, system_secrets_path
-from releasetracker.routers import credentials, runtime_connections
+from releasetracker.routers import credentials, executors, runtime_connections
 from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
@@ -21,6 +21,125 @@ from releasetracker.storage.sqlite import SQLiteStorage
 ROOT = Path("/replay")
 NAMES = ["zeta", "alpha", "alpha"]
 calls = []
+
+
+async def target_cases(client, credential):
+    from unittest.mock import patch
+    from releasetracker.executors.kubernetes import KubernetesRuntimeAdapter
+
+    docs = [
+        {
+            "kind": "Deployment",
+            "name": "ordinary",
+            "containers": [
+                {"name": "web", "image": "app:1"},
+                {"name": "side", "image": "app:1"},
+            ],
+        },
+        {
+            "kind": "Deployment",
+            "name": "single",
+            "containers": [
+                {"name": "main", "image": "test:2"},
+                {"name": "", "image": "ignored"},
+            ],
+        },
+        {
+            "kind": "StatefulSet",
+            "name": "db",
+            "labels": {
+                "app.kubernetes.io/managed-by": "Helm",
+                "helm.sh/chart": "fixture-chart-1.2.3",
+            },
+            "annotations": {"meta.helm.sh/release-name": "unit"},
+        },
+        {
+            "kind": "DaemonSet",
+            "name": "agent",
+            "labels": {
+                "app.kubernetes.io/managed-by": "Helm",
+                "app.kubernetes.io/version": "2",
+            },
+            "annotations": {"meta.helm.sh/release-name": "unit"},
+        },
+        {"kind": "DaemonSet", "name": "empty", "containers": []},
+    ]
+    rows = []
+    for label, config, requested, expected in [
+        ("single", {"namespace": "alpha"}, None, 200),
+        ("multi", {"namespaces": ["alpha", "zeta"]}, None, 400),
+        (
+            "selected",
+            {"namespace": "ignored", "namespaces": ["alpha", "zeta"]},
+            " zeta ",
+            200,
+        ),
+        ("outside", {"namespace": "alpha"}, "elsewhere", 400),
+        ("none", {}, None, 400),
+        ("blank", {"namespace": "alpha"}, "  ", 200),
+        ("empty-query", {"namespace": "alpha"}, "", 422),
+    ]:
+        saved = await client.post(
+            "/api/runtime-connections",
+            json={
+                "name": "target-" + label,
+                "type": "kubernetes",
+                "credential_id": credential,
+                "config": config,
+            },
+        )
+        assert saved.status_code == 200, (label, saved.status_code)
+        cid = saved.json()["id"]
+        reads = []
+
+        def workloads(_adapter, _apps, ns):
+            reads.append(ns)
+            return docs
+
+        metadata = (
+            {
+                "chart_name": "observed-chart",
+                "chart_version": "4.5.6",
+                "app_version": "7",
+            }
+            if label == "selected"
+            else {}
+        )
+        with (
+            patch.object(
+                KubernetesRuntimeAdapter, "_get_apps_api", return_value=object()
+            ),
+            patch.object(KubernetesRuntimeAdapter, "_list_workloads", workloads),
+            patch.object(
+                KubernetesRuntimeAdapter,
+                "_get_helm_release_chart_metadata",
+                return_value=metadata,
+            ),
+        ):
+            res = await client.get(
+                f"/api/executors/runtime-connections/{cid}/targets",
+                params={"namespace": requested} if requested is not None else {},
+            )
+        assert res.status_code == expected, (label, res.status_code, res.text)
+        assert len(reads) == (expected == 200)
+        if expected == 200:
+            assert res.json()["total"] == 3
+        rows.append(
+            dict(
+                label=label,
+                config=config,
+                namespace=requested,
+                id=cid,
+                status=res.status_code,
+                body=res.json(),
+                reads=reads,
+                metadata=metadata,
+            )
+        )
+    (ROOT / "kube-targets.json").write_text(
+        json.dumps(dict(workloads=docs, cases=rows))
+    )
+    print(f"{len(rows)} released Kubernetes administrator target responses")
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -108,6 +227,7 @@ async def main():
         app = FastAPI()
         app.include_router(credentials.router)
         app.include_router(runtime_connections.router)
+        app.include_router(executors.router)
         app.state.storage = store
         app.state.system_key_manager = keys
         async with httpx.AsyncClient(
@@ -190,6 +310,7 @@ async def main():
                         "status": r.status_code,
                     }
                 )
+            await target_cases(client, results[0]["credential_id"])
             extra = []
             base = results[0]
             route = "/api/runtime-connections/discover-kubernetes-namespaces"

@@ -277,7 +277,7 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
     elif [[ $1 == deploy-approval ]]; then
         (cd backend-go && RT_APPROVAL_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedApprovalCheck$ -count=1)
     elif [[ $1 == runtime-kube ]]; then
-        (cd backend-go && RT_KUBE_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedKube$ -count=1)
+        (cd backend-go && RT_KUBE_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^(TestReleasedKube|TestReleasedWorkloadTargets)$' -count=1)
         (cd backend-go && TZ=UTC RT_KUBE_PROBE="$work/replay" go test -mod=readonly ./repository/sqlite -run ^TestReleasedRuntimeDiscoveryHTTP$ -count=1)
     elif [[ $1 == runtime-portainer ]]; then
         (cd backend-go && RT_PORTAINER_PROBE="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run ^TestReleasedPortainer$ -count=1)

@@ -254,7 +254,7 @@ func ownedStackTask(t *testing.T, full bool) {
 	}
 	q, token, id := stackTaskFixture(t, v.Base, v.Key, v.Endpoint, v.Stack, digest, tag, full)
 	if v.Targets != nil {
-		verifyStackTargetHTTP(t, q, token, v.Targets)
+		verifyRuntimeTargetHTTP(t, q, token, v.Targets)
 	}
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
 		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)

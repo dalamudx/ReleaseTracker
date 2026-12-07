@@ -82,6 +82,10 @@ func TestDedicatedRelease(t *testing.T) {
 	if e != nil || before.Facts.Version != "1.0.0" || before.Facts.Revision != 1 || before.Values["setting"] != "operator" {
 		t.Fatal("initial release", e)
 	}
+	md := DiscoveryMetadata(ctx, r.m, ns, "fixture")
+	if md["chart_name"] != "rt-chart" || md["chart_version"] != "1.0.0" {
+		t.Fatal("target discovery did not read the installed chart metadata")
+	}
 	checkLiveHelmAdmission(t, r, before, Artifact{})
 	archive, e := os.ReadFile(filepath.Join(dir, "rt-chart-1.1.0.tgz"))
 	if e != nil {

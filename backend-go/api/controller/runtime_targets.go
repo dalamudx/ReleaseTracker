@@ -49,7 +49,12 @@ func RegisterRuntimeTargets(r gin.IRoutes, s targetStore, read func(context.Cont
 		}
 		items, e := read(ctx, m, ns)
 		if e != nil {
-			c.JSON(400, gin.H{"detail": "Runtime discovery failed"})
+			detail := "Runtime discovery failed"
+			switch e {
+			case runtimeconn.ErrNoConfiguredNamespace, runtimeconn.ErrSelectNamespace, runtimeconn.ErrOutsideNamespace:
+				detail += ": " + e.Error()
+			}
+			c.JSON(400, gin.H{"detail": detail})
 			return
 		}
 		current, e := s.TargetMaterial(ctx, token, id)

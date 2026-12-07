@@ -78,6 +78,7 @@ type workloadDocument struct {
 	APIVersion, Kind string
 	Metadata         struct {
 		Namespace, Name, UID, ResourceVersion string
+		Labels, Annotations                   map[string]string
 		Generation                            int64
 	}
 	Spec struct {

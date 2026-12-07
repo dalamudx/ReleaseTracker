@@ -134,6 +134,11 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("pending plan permitted")
 	}
 	token := fixtureApprover(t, q)
+	var expectedRef fields
+	if json.Unmarshal(refJSON, &expectedRef) != nil {
+		t.Fatal("invalid expected target")
+	}
+	verifyRuntimeTargetHTTP(t, q, token, []fields{{"runtime_type": "kubernetes", "name": strings.ToLower(kind) + "/fixture", "image": src, "target_ref": expectedRef}})
 	recoveryID, earlier := fixtureRecoveryPreview(t, q, token, before)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {

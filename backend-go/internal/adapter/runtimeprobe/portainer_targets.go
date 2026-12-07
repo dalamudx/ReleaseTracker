@@ -5,22 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
-
-// DiscoverTargets opens a read-only client for the selected runtime.
-func DiscoverTargets(ctx context.Context, m runtimeconn.Material, namespace *string) ([]map[string]any, error) {
-	if m.Kind != "portainer" || namespace != nil {
-		return nil, runtimeconn.ErrMaterial
-	}
-	p, e := NewPortainer(m)
-	if e != nil {
-		return nil, e
-	}
-	defer p.Close()
-	return p.StackTargets(ctx)
-}
 
 // StackTargets lists display metadata only; inclusion is not authorization to mutate a stack.
 func (p *Portainer) StackTargets(ctx context.Context) ([]map[string]any, error) {

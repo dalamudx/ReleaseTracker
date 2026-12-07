@@ -11,14 +11,14 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
-	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter"
 	"github.com/gin-gonic/gin"
 )
 
-func verifyStackTargetHTTP(t *testing.T, q *Queue, token string, want []fields) {
+func verifyRuntimeTargetHTTP(t *testing.T, q *Queue, token string, want []fields) {
 	t.Helper()
 	r := gin.New()
-	controller.RegisterRuntimeTargets(r, q, runtimeprobe.DiscoverTargets)
+	controller.RegisterRuntimeTargets(r, q, adapter.DiscoverTargets)
 	req := httptest.NewRequest("GET", "/api/executors/runtime-connections/1/targets", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
@@ -28,7 +28,7 @@ func verifyStackTargetHTTP(t *testing.T, q *Queue, token string, want []fields) 
 		Total int
 	}
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &v) != nil || v.Total != len(want) || !reflect.DeepEqual(v.Items, want) {
-		t.Fatal("real Stack target HTTP result differs", w.Code)
+		t.Fatal("real runtime target HTTP result differs", w.Code)
 	}
 }
 
