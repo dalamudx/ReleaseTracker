@@ -9,7 +9,7 @@ import (
 // Controlled native outcomes exercise persistence, not real container readiness.
 func testSSHReadinessSettlement(t *testing.T, source *Queue, dir string, w DeploymentWrite) {
 	t.Helper()
-	for _, mode := range []string{"healthy", "unhealthy", "unknown", "snapshot-corrupt", "foreign-run", "binding-drift", "handoff-failed", "finalize-failed"} {
+	for _, mode := range []string{"healthy", "unhealthy", "unknown", "snapshot-corrupt", "other-locked-snapshot", "foreign-run", "binding-drift", "handoff-failed", "finalize-failed"} {
 		t.Run("readiness-"+mode, func(t *testing.T) {
 			path := cloneFetchSnapshot(t, source, dir)
 			q, e := OpenQueue(t.Context(), path)
@@ -73,6 +73,9 @@ func testSSHReadinessSettlement(t *testing.T, source *Queue, dir string, w Deplo
 			}
 			eqQuery(t, q, "finalizing", `SELECT state FROM deployment_observations WHERE task_id=?`, w.task)
 			switch mode {
+			case "other-locked-snapshot":
+				execQueue(t, q, `INSERT INTO executor_snapshots(executor_id,locked,created_at,updated_at) VALUES(?,1,'fixture','fixture')`, w.executor)
+				execQueue(t, q, `UPDATE deployment_observations SET finalization=json_set(finalization,'$.diagnostics.snapshot_id',(SELECT max(id) FROM executor_snapshots)) WHERE task_id=?`, w.task)
 			case "snapshot-corrupt":
 				execQueue(t, q, `UPDATE executor_snapshots SET snapshot_sha256=printf('%064d',0) WHERE executor_run_id=?`, w.run)
 			case "foreign-run":
@@ -83,12 +86,16 @@ func testSSHReadinessSettlement(t *testing.T, source *Queue, dir string, w Deplo
 				execQueue(t, q, `CREATE TRIGGER reject_finalization BEFORE UPDATE OF status ON executor_run_history WHEN NEW.status='success' BEGIN SELECT RAISE(ABORT,'fixture'); END`)
 			}
 			ok, e := q.FinalizeReadiness(ctx)
-			if mode == "snapshot-corrupt" || mode == "foreign-run" || mode == "binding-drift" || mode == "finalize-failed" {
+			if mode == "snapshot-corrupt" || mode == "other-locked-snapshot" || mode == "foreign-run" || mode == "binding-drift" || mode == "finalize-failed" {
 				if ok || e == nil {
 					t.Fatal("unsafe finalization", ok, e)
 				}
 				eqQuery(t, q, "1", `SELECT locked FROM executor_snapshots WHERE id=json_extract((SELECT result FROM tasks WHERE id=?),'$.snapshot_id')`, w.task)
 				eqQuery(t, q, "health_checking", `SELECT status FROM executor_run_history WHERE id=?`, w.run)
+				if mode == "other-locked-snapshot" {
+					eqQuery(t, q, "1", `SELECT locked FROM executor_snapshots WHERE id=(SELECT max(id) FROM executor_snapshots)`)
+					eqQuery(t, q, "0", `SELECT count(*) FROM executor_notification_intents WHERE run_id=?`, w.run)
+				}
 				if mode != "finalize-failed" {
 					return
 				}
