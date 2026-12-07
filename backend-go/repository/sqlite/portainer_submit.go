@@ -86,7 +86,7 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 		if e != nil {
 			return e
 		}
-		receipt, e = q.checkpointRuntimeWrite(ctx, c, run, ev, b, nil, nil, &stackWritePoint{before, snapshot, owner, replica != nil})
+		receipt, e = q.checkpointRuntimeWrite(ctx, c, run, ev, b, nil, nil, &stackWritePoint{before, snapshot, owner, replica != nil}, nil)
 		return e
 	}
 	ref := before.Executor.Executor["target_ref"].(fields)

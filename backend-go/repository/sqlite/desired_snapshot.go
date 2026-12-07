@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -300,7 +301,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	if err != nil {
 		return s, err
 	}
-	if conn["type"] != kind || native && conn["credential_id"] != nil {
+	if conn["type"] != kind {
 		return s, errSnapshotUnsupported
 	}
 	if conn["enabled"] != int64(0) && conn["enabled"] != int64(1) {
@@ -312,7 +313,20 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		return s, err
 	}
 	if native {
-		if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
+		// A queued TCP write must use verified TLS and the explicitly bound runtime credential.
+		if cid, ok := conn["credential_id"].(int64); ok {
+			u, err := url.Parse(str(cfg["socket"]))
+			if err != nil || kind != "docker" || len(cfg) != 2 || cfg["tls_verify"] != true || u.Scheme != "tcp" || u.Hostname() == "" || u.Port() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+				return s, errSnapshotUnsupported
+			}
+			var typ string
+			if err := tx.QueryRowContext(ctx, `SELECT type FROM credentials WHERE id=?`, cid).Scan(&typ); err != nil {
+				return s, err
+			}
+			if typ != "docker_runtime" {
+				return s, errSnapshotUnsupported
+			}
+		} else if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
 			return s, errSnapshotUnsupported
 		}
 	} else if kind == "ssh" {

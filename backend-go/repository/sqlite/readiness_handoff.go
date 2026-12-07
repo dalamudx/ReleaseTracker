@@ -92,6 +92,10 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return e
 			}
 		}
+		// Native Docker needs its recorded candidate verified, not a caller-supplied observation.
+		if p["docker_submission"] != nil {
+			return errWriteBlocked
+		}
 		if len(target) == 0 {
 			target = fields{"capture_error": true}
 		}

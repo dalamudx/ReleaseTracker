@@ -16,9 +16,9 @@ func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int6
 	return q.checkpointDeploymentWrite(ctx, c, run, ev, baseline, nil, nil)
 }
 func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint) (DeploymentWrite, error) {
-	return q.checkpointRuntimeWrite(ctx, c, run, ev, baseline, live, ssh, nil)
+	return q.checkpointRuntimeWrite(ctx, c, run, ev, baseline, live, ssh, nil, nil)
 }
-func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint, stack *stackWritePoint) (DeploymentWrite, error) {
+func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint, stack *stackWritePoint, docker func(*sql.Tx, int64) error) (DeploymentWrite, error) {
 	var receipt DeploymentWrite
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		if run <= 0 {
@@ -52,6 +52,9 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		}
 		if p["config_identity"] != s.Identity {
 			return errPayloadChanged
+		}
+		if docker == nil && s.Executor["runtime_type"] == "docker" && s.Connection["credential_id"] != nil {
+			return errWriteBlocked
 		}
 		if objMode(s.Executor["target_ref"]) == "portainer_stack" {
 			// Portainer deploys the entire Stack, even when the image diff names only one service.
@@ -123,6 +126,14 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 				return errWriteBlocked
 			}
 			if e = q.saveStackWritePoint(ctx, tx, id, run, c, ev, stack); e != nil {
+				return e
+			}
+		}
+		if docker != nil {
+			if s.Executor["runtime_type"] != "docker" || objMode(s.Executor["target_ref"]) != "container" {
+				return errWriteBlocked
+			}
+			if e = docker(tx, id); e != nil {
 				return e
 			}
 		}
