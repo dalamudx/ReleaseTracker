@@ -25,7 +25,7 @@ func (e *Engine) inspectDockerRecovery(ctx context.Context, ref, snapshot map[st
 	return checkedContainer(container, ref, snapshot)
 }
 
-func checkedContainer(container, ref, snapshot map[string]any) (map[string]any, error) {
+func currentContainer(container, ref map[string]any) (map[string]any, error) {
 	id := text(container["Id"])
 	name := strings.TrimLeft(text(container["Name"]), "/")
 	if !nativeContainerID.MatchString(id) || name == "" {
@@ -37,6 +37,14 @@ func checkedContainer(container, ref, snapshot map[string]any) (map[string]any, 
 	if target := strings.TrimLeft(text(ref["container_name"]), "/"); target != "" && target != name {
 		return nil, ErrResponse
 	}
+	return container, nil
+}
+
+func checkedContainer(container, ref, snapshot map[string]any) (map[string]any, error) {
+	if _, err := currentContainer(container, ref); err != nil {
+		return nil, err
+	}
+	name := strings.TrimLeft(text(container["Name"]), "/")
 	if target := text(ref["container_id"]); target != "" && target != text(snapshot["container_id"]) {
 		saved := text(snapshot["container_name"])
 		if saved == "" {

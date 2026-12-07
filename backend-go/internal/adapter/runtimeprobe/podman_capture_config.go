@@ -5,6 +5,62 @@ import (
 	"strings"
 )
 
+// podRelation captures native libpod metadata included in the released deployment-state HMAC.
+func podRelation(c map[string]any) map[string]any {
+	out := map[string]any{}
+	for _, p := range [][2]string{{"Pod", "pod_id"}, {"PodName", "pod_name"}, {"PodInfraId", "pod_infra_id"}, {"InfraId", "pod_infra_id"}, {"PodInfraName", "pod_infra_name"}, {"InfraName", "pod_infra_name"}} {
+		if s := strings.TrimSpace(text(c[p[0]])); s != "" && out[p[1]] == nil {
+			out[p[1]] = s
+		}
+	}
+	for _, k := range []string{"CreateInfra", "createInfra", "create_infra", "infra"} {
+		if b, ok := c[k].(bool); ok {
+			out["pod_create_infra"] = b
+			break
+		}
+		switch strings.ToLower(strings.TrimSpace(text(c[k]))) {
+		case "true", "yes", "1", "on":
+			out["pod_create_infra"] = true
+		case "false", "no", "0", "off":
+			out["pod_create_infra"] = false
+		}
+		if out["pod_create_infra"] != nil {
+			break
+		}
+	}
+	if out["pod_create_infra"] == nil && out["pod_infra_id"] != nil {
+		out["pod_create_infra"] = true
+	}
+	for _, k := range []string{"SharedNamespaces", "shared_namespaces", "sharedNamespaces", "Share", "share"} {
+		v, ok := c[k]
+		if !ok {
+			continue
+		}
+		names := []any{}
+		seen := map[string]bool{}
+		add := func(s string) {
+			s = strings.ToLower(strings.TrimSpace(s))
+			if s != "" && !seen[s] {
+				names = append(names, s)
+				seen[s] = true
+			}
+		}
+		switch x := v.(type) {
+		case string:
+			for _, s := range strings.Split(x, ",") {
+				add(s)
+			}
+		case []any:
+			for _, item := range x {
+				add(text(item))
+			}
+		}
+		out["pod_shared_namespaces"] = names
+		break
+	}
+	return out
+}
+
 // podmanReviewConfig applies the native adapter's capture rules, not Docker create semantics.
 func podmanReviewConfig(cfg, host map[string]any) error {
 	for _, k := range []string{"_releasetracker_stdio", "masked_paths", "readonly_paths", "runtime"} {

@@ -25,6 +25,7 @@ docker_owned tag fixture:new rt-proof:1.0
 docker_owned rm fixture-group >/dev/null
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
+(cd backend-go && RT_DOCKER_ADMISSION_DIR="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedDockerAdmissionState$' -count=1 -v)
 volume_check() { (cd backend-go && RT_DOCKER_VOLUME_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryVolumes$' -count=1 -v); }
 docker_owned volume create fixture-data >/dev/null
 volume_check

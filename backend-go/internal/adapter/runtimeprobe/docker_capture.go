@@ -51,6 +51,8 @@ func engineReviewSnapshot(kind string, inspect map[string]any, image string, ide
 		}
 	}
 	out := map[string]any{"runtime_type": kind, "container_id": id, "container_name": name, "image": image, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}
+	out["host_config"] = host
+	out["pod_relation_payload"] = map[string]any{}
 	switch kind {
 	case "docker":
 		out["engine_identity"] = identity
@@ -58,6 +60,7 @@ func engineReviewSnapshot(kind string, inspect map[string]any, image string, ide
 		if inspectNonempty(inspect["Pod"]) {
 			return nil, ErrResponse
 		}
+		out["pod_relation_payload"] = podRelation(inspect)
 		if err := podmanReviewConfig(cfg, host); err != nil {
 			return nil, err
 		}

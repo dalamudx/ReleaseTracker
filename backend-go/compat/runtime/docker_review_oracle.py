@@ -8,6 +8,9 @@ import requests
 from releasetracker.executors.docker import DockerRuntimeAdapter
 from releasetracker.models import ExecutorSnapshot
 from releasetracker.services.recovery_diff import build_review, capture_current
+from types import SimpleNamespace
+from releasetracker.services.deployment_diff import live_state, protected_state
+from releasetracker.services.recovery_diff import project
 
 
 async def save_review(store, db, root):
@@ -44,6 +47,11 @@ async def save_review(store, db, root):
             await db.commit()
             executor = await store.get_executor_config(1)
             await adapter.validate_snapshot(executor.target_ref, saved)
+            current = await capture_current(adapter, executor.target_ref)
+            observed, _ = project(current, adapter=adapter)
+            observed['create_config']['image'] = current['image']
+            key = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret='fixture'))
+            (root / 'admission-state').write_text(protected_state(key, live_state(current, observed)))
             diff = await build_review(store, executor, adapter, snapshot)
             assert diff['review_fingerprint'] and diff['lines'] and 'private-' not in json.dumps(diff)
             (root / 'docker-review.json').write_text(json.dumps({'id': sid, 'diff': diff}))
