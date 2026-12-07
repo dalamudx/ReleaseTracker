@@ -30,6 +30,25 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.Close()
+	if os.Getenv("RT_STACK_MULTI_REPLICA_PROBE") == "1" {
+		var id int64
+		if err = q.db.QueryRow(`SELECT id FROM tasks WHERE kind='deploy' AND json_type(result,'$.stack_replica_intent.members')='array'`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if os.Getenv("RT_STACK_MULTI_RECEIPT_FAIL") == "1" {
+			if _, err = q.RecoverExpired(ctx, true); err != nil {
+				t.Fatal(err)
+			}
+			eqQuery(t, q, "needs_attention:1:1", `SELECT state||':'||attempts||':'||json_array_length(payload,'$.stack_submission.candidate_ids') FROM tasks WHERE id=?`, id)
+		} else {
+			settleOwnedReplica(t, q, id)
+		}
+		if next, e := q.Claim(ctx, "deploy", time.Minute, 1); e != nil || next != nil {
+			t.Fatal("replayed after restart", e)
+		}
+		return
+	}
+
 	candidate, err := os.ReadFile(filepath.Join(dir, "candidate-id"))
 	if err != nil {
 		t.Fatal(err)
@@ -84,20 +103,7 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 	if v, e := read(intent, string(candidate), nil); e == nil || v != nil {
 		t.Fatal("accepted missing owner")
 	}
-	for range 100 {
-		if _, err = q.ObserveReadiness(ctx, q.StackReplicaDeploymentReadiness(rt.ReadStackReplicaReplacement)); err != nil {
-			t.Fatal(err)
-		}
-		done, e := q.FinalizeReadiness(ctx)
-		if e != nil {
-			t.Fatal(e)
-		}
-		if done {
-			break
-		}
-		time.Sleep(time.Second)
-	}
-	eqQuery(t, q, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
+	settleOwnedReplica(t, q, id)
 	var sid int64
 	if err = q.db.QueryRow(`SELECT json_extract(result,'$.snapshot_id') FROM tasks WHERE id=?`, id).Scan(&sid); err != nil {
 		t.Fatal(err)
@@ -120,4 +126,23 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 		liveKubeRollbackHTTP(t, q, string(token), "", rq, 202)
 	}
 	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE kind='recover' AND state='queued' AND attempts=0`)
+}
+
+func settleOwnedReplica(t *testing.T, q *Queue, id int64) {
+	t.Helper()
+	ctx := t.Context()
+	for range 100 {
+		if _, e := q.ObserveReadiness(ctx, q.StackReplicaDeploymentReadiness(rt.ReadStackReplicaReplacements)); e != nil {
+			t.Fatal(e)
+		}
+		done, e := q.FinalizeReadiness(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if done {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	eqQuery(t, q, "succeeded:1:healthy", `SELECT state||':'||attempts||':'||json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=?`, id)
 }

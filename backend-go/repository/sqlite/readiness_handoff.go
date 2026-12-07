@@ -103,7 +103,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			if baseline["kind"] != "portainer_stack" || point == nil {
 				return errWriteBlocked
 			}
-			if point["replica_intent"] != nil && (!w.replicaSubmitted || !configDigest.MatchString(str(point["candidate_id"]))) {
+			if point["replica_intent"] != nil && (!w.replicaSubmitted || len(stackCandidateIDs(point)) == 0) {
 				return errWriteBlocked
 			}
 			// Only the checkpoint can name the submitted images; the acknowledgement is not native evidence.

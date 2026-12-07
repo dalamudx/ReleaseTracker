@@ -50,10 +50,36 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 	if err != nil {
 		return
 	}
+	expected, recorded, permits := 1, 0, 0
 	called := false
 	checkpoint := func(ctx context.Context, ev deployplan.Evidence, snapshot, baseline fields) error {
+		if called && replica != nil && receipt.task != 0 && permits == recorded && permits < expected {
+			e := q.transaction(ctx, func(tx *sql.Tx) error {
+				current, e := q.serviceTaskInputs(ctx, tx, receipt.executor, c.ID, "portainer", "portainer_stack")
+				if e != nil || !reflect.DeepEqual(before, current) {
+					return errPayloadChanged
+				}
+				var n int
+				err := tx.QueryRowContext(ctx, `SELECT json_array_length(payload,'$.stack_submission.candidate_ids') FROM tasks WHERE `+owned+` AND json_extract(result,'$.mutation_started')=1 AND json_extract(result,'$.run_id')=?`, c.ID, c.Owner, epoch(q.now()), run).Scan(&n)
+				if err != nil || n != recorded {
+					return errWriteBlocked
+				}
+				return nil
+			})
+			if e == nil {
+				permits++
+			}
+			return e
+		}
 		if called || baseline["kind"] != "portainer_stack" {
 			return errWriteBlocked
+		}
+		if replica != nil {
+			i, _ := ev.Configuration["replica_intent"].(fields)
+			if slots, ok := i["members"].([]any); ok {
+				expected = len(slots)
+			}
+			permits = 1
 		}
 		called = true
 		b, e := json.Marshal(baseline)
@@ -67,9 +93,8 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 	if replica == nil {
 		err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint)
 	} else {
-		recorded := false
 		err = replica(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint, func(ctx context.Context, cid string) error {
-			if receipt.task == 0 || !configDigest.MatchString(cid) || recorded {
+			if receipt.task == 0 || !configDigest.MatchString(cid) || recorded >= permits || recorded >= expected {
 				return errWriteBlocked
 			}
 			e := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -81,15 +106,17 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 				if e != nil || !reflect.DeepEqual(m, before.Material) {
 					return errPayloadChanged
 				}
-				return q.recordStackCandidate(ctx, tx, c, run, 1, cid)
+				return q.recordStackCandidate(ctx, tx, c, run, recorded+1, cid)
 			})
-			recorded = e == nil
+			if e == nil {
+				recorded++
+			}
 			return e
 		})
-		if err == nil && !recorded {
+		if err == nil && (expected < 1 || recorded != expected) {
 			err = errWriteBlocked
 		}
-		receipt.replicaSubmitted = err == nil && recorded
+		receipt.replicaSubmitted = err == nil && recorded == expected
 	}
 	if err == nil && receipt.task == 0 {
 		err = errWriteBlocked
@@ -191,9 +218,25 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 		name := str(intent["service"])
 		b, ok := now.Bindings[name]
 		m, _ := members[name].(fields)
-		restore, _ := s["replica_restore_secret"].(fields)
+		slots, multi := intent["members"].([]any)
+		originals, _ := s["replica_restore_secret"].([]any)
+		if !multi {
+			slots = []any{intent}
+			originals = []any{s["replica_restore_secret"]}
+		}
+		if len(slots) < 1 || len(slots) != len(originals) || !sameBindingJSON(m["replicas"], len(slots)) {
+			return errWriteBlocked
+		}
+		for n, v := range slots {
+			slot, _ := v.(fields)
+			old, _ := originals[n].(fields)
+			id := str(slot["previous_container_id"])
+			if slot["replica"] != strconv.Itoa(n+1) || !configDigest.MatchString(id) || old["Id"] != id || slot["previous_image_id"] != m["image_id"] || old["Image"] != m["image_id"] {
+				return errWriteBlocked
+			}
+		}
 		pin, e := deployplan.ServiceImage(current[name], b.SourceImage, b.Registry, b.Tag, b.Digest, b.Selection, "digest")
-		if !ok || e != nil || pin != intent["approved_image"] || b.Reference != "tag" || targets[name] != current[name] || current[name] != intent["declared_image"] || intent["replica"] != "1" || inv["engine_id"] != intent["engine_id"] || str(m["image_id"]) != str(intent["previous_image_id"]) || !configDigest.MatchString(str(intent["previous_container_id"])) || str(restore["Id"]) != str(intent["previous_container_id"]) || restore["Image"] != m["image_id"] {
+		if !ok || e != nil || pin != intent["approved_image"] || b.Reference != "tag" || targets[name] != current[name] || current[name] != intent["declared_image"] || inv["engine_id"] != intent["engine_id"] {
 			return errWriteBlocked
 		}
 		targets[name] = pin

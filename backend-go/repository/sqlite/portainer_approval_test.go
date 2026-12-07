@@ -297,7 +297,9 @@ func ownedStackTask(t *testing.T, full bool) {
 		if e = os.WriteFile(filepath.Join(dir, "intent.json"), []byte(intent), 0600); e != nil {
 			t.Fatal(e)
 		}
-		if os.Getenv("RT_STACK_MULTI_REPLICA_PROBE") == "1" {
+		multi := os.Getenv("RT_STACK_MULTI_REPLICA_PROBE") == "1"
+		failSecond := multi && os.Getenv("RT_STACK_MULTI_RECEIPT_FAIL") == "1"
+		if multi {
 			var got struct {
 				Members []struct {
 					Slot string `json:"replica"`
@@ -308,11 +310,9 @@ func ownedStackTask(t *testing.T, full bool) {
 			if e = json.Unmarshal([]byte(intent), &got); e != nil || got.Service != "api" || len(got.Members) != 2 || got.Members[0].Slot != "1" || got.Members[1].Slot != "2" || got.Members[0].ID == got.Members[1].ID {
 				t.Fatal("invalid reviewed replica set", e)
 			}
-			if w, e := q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil || w.task != 0 {
-				t.Fatal("single-receipt queue accepted multiple replicas")
+			if failSecond {
+				execQueue(t, q, `CREATE TRIGGER abort_second BEFORE UPDATE OF payload ON tasks WHEN json_array_length(NEW.payload,'$.stack_submission.candidate_ids')=2 BEGIN SELECT RAISE(ABORT,'second receipt'); END`)
 			}
-			eqQuery(t, q, "0", `SELECT json_extract(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
-			return
 		}
 		var owner map[string]string
 		if e = q.transaction(ctx, func(tx *sql.Tx) (err error) { owner, err = stackOwner(ctx, tx, id); return }); e != nil {
@@ -339,21 +339,30 @@ func ownedStackTask(t *testing.T, full bool) {
 			eqQuery(t, q, "needs_attention:1:1:1", `SELECT state||':'||attempts||':'||(json_type(payload,'$.stack_submission.candidate_id') IS NULL)||':'||(json_extract(result,'$.snapshot_id')>0) FROM tasks WHERE id=?`, id)
 			return
 		}
-		if e != nil {
-			t.Fatal("scoped submit", e)
-		}
-		if _, e = q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil {
-			t.Fatal("replayed write")
-		}
-		if e = q.HandoffReadiness(ctx, w, Submission{}); e != nil {
-			t.Fatal(e)
-		}
-		var cid string
-		if e = q.db.QueryRow(`SELECT json_extract(payload,'$.stack_submission.candidate_id') FROM tasks WHERE id=?`, id).Scan(&cid); e != nil {
-			t.Fatal(e)
-		}
-		if e = os.WriteFile(filepath.Join(dir, "candidate-id"), []byte(cid), 0600); e != nil {
-			t.Fatal(e)
+		if failSecond {
+			if e == nil || w.task != id || q.HandoffReadiness(ctx, w, Submission{}) == nil {
+				t.Fatal("partial write accepted", e)
+			}
+			eqQuery(t, q, "1", `SELECT json_array_length(payload,'$.stack_submission.candidate_ids') FROM tasks WHERE id=?`, id)
+		} else {
+			if e != nil {
+				t.Fatal("scoped submit", e)
+			}
+			if _, e = q.SubmitStackReplica(ctx, *cl, run, rt.SubmitStackReplica); e == nil {
+				t.Fatal("replayed write")
+			}
+			if e = q.HandoffReadiness(ctx, w, Submission{}); e != nil {
+				t.Fatal(e)
+			}
+			if !multi {
+				var cid string
+				if e = q.db.QueryRow(`SELECT json_extract(payload,'$.stack_submission.candidate_id') FROM tasks WHERE id=?`, id).Scan(&cid); e != nil {
+					t.Fatal(e)
+				}
+				if e = os.WriteFile(filepath.Join(dir, "candidate-id"), []byte(cid), 0600); e != nil {
+					t.Fatal(e)
+				}
+			}
 		}
 		execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dir, "releases.db"))
 		secret, e := os.ReadFile(filepath.Join(filepath.Dir(path), "system-secrets.json"))

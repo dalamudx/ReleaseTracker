@@ -10,12 +10,37 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
+func stackCandidateIDs(point fields) []string {
+	i, _ := point["replica_intent"].(fields)
+	if i == nil {
+		return nil
+	}
+	raw := []any{point["candidate_id"]}
+	if members, ok := i["members"].([]any); ok {
+		raw, _ = point["candidate_ids"].([]any)
+		if len(raw) != len(members) || len(raw) < 2 {
+			return nil
+		}
+	}
+	ids := make([]string, len(raw))
+	seen := map[string]bool{}
+	for n, v := range raw {
+		id := str(v)
+		if !configDigest.MatchString(id) || seen[id] {
+			return nil
+		}
+		seen[id] = true
+		ids[n] = id
+	}
+	return ids
+}
+
 // StackReplicaDeploymentReadiness shares the full-stack observer's before/after binding and lease checks.
-func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields, []byte, string, map[string]string) (fields, error)) readiness.Probe {
+func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields, []byte, []string, map[string]string) ([]fields, error)) readiness.Probe {
 	return q.StackDeploymentReadiness(func(ctx context.Context, m runtimeconn.Material, ref, point fields) (fields, fields, error) {
 		i, _ := point["replica_intent"].(fields)
-		cid := str(point["candidate_id"])
-		if read == nil || i == nil || !configDigest.MatchString(cid) {
+		ids := stackCandidateIDs(point)
+		if read == nil || len(ids) == 0 {
 			return nil, nil, errWriteBlocked
 		}
 		owner := map[string]string{}
@@ -23,15 +48,23 @@ func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runti
 		for k, v := range markers {
 			owner[k] = str(v)
 		}
-		row, e := read(ctx, m, ref, i, []byte(q.jwtSecret), cid, owner)
+		rows, e := read(ctx, m, ref, i, []byte(q.jwtSecret), ids, owner)
 		if e != nil {
 			return nil, nil, e
 		}
-		if row["id"] != cid || row["image"] != i["approved_image"] || !imageSHA256.MatchString(str(row["image_id"])) {
+		if len(rows) != len(ids) {
 			return nil, nil, errWriteBlocked
 		}
+		list := make([]any, len(rows))
+		iid := str(rows[0]["image_id"])
+		for n, row := range rows {
+			if row["id"] != ids[n] || row["image"] != i["approved_image"] || row["image_id"] != iid || !imageSHA256.MatchString(iid) {
+				return nil, nil, errWriteBlocked
+			}
+			list[n] = row
+		}
 		name := str(i["service"])
-		return fields{"kind": "portainer_stack", "containers": fields{name: []any{row}}}, fields{name: row["image_id"]}, nil
+		return fields{"kind": "portainer_stack", "containers": fields{name: list}}, fields{name: iid}, nil
 	})
 }
 

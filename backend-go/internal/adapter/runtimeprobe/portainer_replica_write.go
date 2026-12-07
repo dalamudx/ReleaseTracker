@@ -72,13 +72,15 @@ func replicaBody(old recoveryObject, number int, pin, iid string, owner map[stri
 
 func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev deployplan.Evidence, key []byte, owner map[string]string, checkpoint deployplan.StackCheckpoint, record func(context.Context, string) error) error {
 	i := obj(ev.Configuration["replica_intent"])
-	if i == nil || i["members"] != nil {
+	if i == nil {
 		return ErrUnselectedStackPull
 	}
-	previous := text(i["previous_container_id"])
-	old, e := stackJSON(c.inspections[previous])
-	if e != nil {
-		return e
+	members, multi := i["members"].([]any)
+	if !multi {
+		members = []any{i}
+	}
+	if len(members) == 0 {
+		return ErrStack
 	}
 	pin := text(i["approved_image"])
 	_, digest, ok := strings.Cut(pin, "@")
@@ -95,12 +97,22 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		return e
 	}
 	var img deployplan.SSHImageRecord
-	if json.Unmarshal(raw, &img) != nil || !pinnedDigest.MatchString(img.ID) || !img.HasRepositoryDigest(pin, digest) || img.ID == old["Image"] {
+	if json.Unmarshal(raw, &img) != nil || !pinnedDigest.MatchString(img.ID) || !img.HasRepositoryDigest(pin, digest) {
 		return ErrStack
 	}
-	body, e := replicaBody(old, 1, pin, img.ID, owner)
-	if e != nil {
-		return e
+	olds := make([]any, len(members))
+	bodies := make([]recoveryObject, len(members))
+	for n, v := range members {
+		member := obj(v)
+		old, e := stackJSON(c.inspections[text(member["previous_container_id"])])
+		if e != nil || old["Image"] == img.ID || old["Image"] != member["previous_image_id"] {
+			return ErrStack
+		}
+		body, e := replicaBody(old, n+1, pin, img.ID, owner)
+		if e != nil {
+			return e
+		}
+		olds[n], bodies[n] = old, body
 	}
 	wire, e := s.snapshotBytes(c.evidence)
 	if e != nil {
@@ -113,7 +125,11 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	// A legacy full-Stack recovery must not accept this snapshot after rebinding.
 	snap["stack_type"] = "standalone_replica"
 	// Both Go and 1.1.19 mask the entire private inspect object by the _secret suffix.
-	snap["replica_restore_secret"] = old
+	if multi {
+		snap["replica_restore_secret"] = olds
+	} else {
+		snap["replica_restore_secret"] = olds[0]
+	}
 	fresh, e := p.ReviewStackImages(ctx, s.ref, nil)
 	if e != nil {
 		return e
@@ -130,9 +146,25 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	if e != nil || !reflect.DeepEqual(again, i) || !reflect.DeepEqual(c.live, now.live) {
 		return ErrWorkloadChanged
 	}
-	return s.replaceReplica(ctx, old, old, body, img.ID, c.evidence.Engine, func(ctx context.Context) error {
+	permit := func(ctx context.Context) error {
 		return checkpoint(ctx, ev, snap, recoveryObject{"kind": "portainer_stack", "containers": recoveryObject{service: c.containers[service]}})
-	}, record)
+	}
+	for n, body := range bodies {
+		old := obj(olds[n])
+		if n > 0 {
+			live, e := p.ReviewStackImages(ctx, s.ref, nil)
+			if e != nil {
+				return e
+			}
+			if live.original != s.original || !reflect.DeepEqual(live.env, s.env) {
+				return ErrWorkloadChanged
+			}
+		}
+		if e = s.replaceReplica(ctx, old, old, body, img.ID, c.evidence.Engine, permit, record); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 func (s StackReview) replaceReplica(ctx context.Context, old, desired, body recoveryObject, imageID, engineID string, permit func(context.Context) error, record func(context.Context, string) error) error {
