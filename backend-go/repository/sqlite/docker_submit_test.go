@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
@@ -78,6 +79,7 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'dedicated','docker_runtime','',?,'now','now')`, string(data))
 	execQueue(t, q, `UPDATE runtime_connections SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99 WHERE id=1`)
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','127.0.0.1:5000','$.image','review/app') WHERE id=10;UPDATE executors SET target_ref=json_object('mode','container','container_name','queue-source','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
+	execQueue(t, q, `UPDATE executors SET health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"strategy":"runtime_native","attempt_timeout_seconds":3,"interval_seconds":1,"probe_window_seconds":10,"readiness_timeout_seconds":90,"readiness_interval_seconds":1,"readiness_stable_seconds":1}'`)
 	if e := q.transaction(ctx, func(tx *sql.Tx) error {
 		tag := "2.0"
 		v := selection.Candidate{Release: discovery.Release{Tag: tag, Version: tag, Name: tag, Commit: &digest}, Kind: "container", Digest: &digest}
@@ -144,6 +146,17 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	if !fail {
+		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, strings.Repeat("0", 64))
+		if e = q.HandoffReadiness(ctx, w, Submission{}); e == nil {
+			t.Fatal("overwrote concurrent rebind")
+		}
+		eqQuery(t, q, strings.Repeat("0", 64), `SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`)
+		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, id)
+		if e = q.HandoffReadiness(ctx, w, Submission{Target: fields{"untrusted": true}}); e != nil {
+			t.Fatal("native handoff", e)
+		}
+	}
 	var path string
 	if e = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); e != nil {
 		t.Fatal(e)
@@ -168,5 +181,35 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 		eqQuery(t, reader, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
 	} else if !configDigest.MatchString(cid.String) || os.WriteFile(filepath.Join(dir, "queue-receipt"), []byte(cid.String), 0600) != nil {
 		t.Fatal("invalid receipt")
+	}
+	if !fail {
+		for i := 0; i < 12; i++ {
+			if _, e := reader.ObserveReadiness(ctx, nil); e != nil {
+				t.Fatal(e)
+			}
+			if os.Getenv("RT_DOCKER_FAIL_RECEIPT") == "rebind" {
+				var state string
+				if e := reader.db.QueryRow(`SELECT state FROM deployment_observations WHERE task_id=?`, task.ID).Scan(&state); e != nil {
+					t.Fatal(e)
+				}
+				if state == "finalizing" {
+					execQueue(t, reader, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, id)
+				}
+			}
+			if ok, e := reader.FinalizeReadiness(ctx); e != nil {
+				t.Fatal(e)
+			} else if ok {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if os.Getenv("RT_DOCKER_FAIL_RECEIPT") == "rebind" {
+			eqQuery(t, reader, "needs_attention:readiness_superseded:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, task.ID)
+			eqQuery(t, reader, id, `SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`)
+			eqQuery(t, reader, "0", `SELECT count(*) FROM executor_notification_intents WHERE run_id=?`, run)
+			return
+		}
+		eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
+		eqQuery(t, reader, cid.String, `SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`)
 	}
 }

@@ -85,6 +85,21 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		if diagnostics == nil {
 			diagnostics = fields{}
 		}
+		if current && status == "success" && cfg["runtime_type"] == "docker" && ref["mode"] == "container" {
+			// Fence a rebind between the last successful probe and this commit.
+			var valid int
+			e := tx.QueryRowContext(ctx, `SELECT json_type(t.payload,'$.docker_submission') IS NULL OR (e.enabled=1 AND e.runtime_type='docker' AND e.runtime_connection_id=? AND json_extract(e.target_ref,'$.mode')='container' AND json_extract(e.target_ref,'$.container_id')=json_extract(t.payload,'$.docker_submission.candidate_id') AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=?) FROM tasks t JOIN executors e ON e.id=? WHERE t.id=?`, cfg["runtime_connection_id"], str(ref["container_name"]), executor, original).Scan(&valid)
+			if e != nil {
+				return e
+			}
+			if valid != 1 {
+				current = false
+				status, state, obs, outcome = "failed", "needs_attention", "blocked", "superseded"
+				msg = "Container binding changed after verification"
+				code, lastError = "readiness_superseded", msg
+				h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
+			}
+		}
 		if current && ref["mode"] == "ssh_compose" && status == "success" {
 			snapshot, e := q.sshSubmittedSnapshot(ctx, tx, original, run, executor)
 			if e != nil {
@@ -114,8 +129,10 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 			if _, e = tx.ExecContext(ctx, `UPDATE executor_run_history SET status=?,finished_at=?,message=?,diagnostics=?,from_version=?,to_version=? WHERE id=?`, status, date, msg, string(dg), f["from_version"], f["to_version"], run); e != nil {
 				return e
 			}
-			if _, e = tx.ExecContext(ctx, `INSERT INTO executor_status(executor_id,last_run_at,last_result,last_error,last_version,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(executor_id) DO UPDATE SET last_run_at=excluded.last_run_at,last_result=excluded.last_result,last_error=excluded.last_error,last_version=excluded.last_version,updated_at=excluded.updated_at`, executor, date, status, lastError, f["to_version"], date); e != nil {
-				return e
+			if current {
+				if _, e = tx.ExecContext(ctx, `INSERT INTO executor_status(executor_id,last_run_at,last_result,last_error,last_version,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(executor_id) DO UPDATE SET last_run_at=excluded.last_run_at,last_result=excluded.last_result,last_error=excluded.last_error,last_version=excluded.last_version,updated_at=excluded.updated_at`, executor, date, status, lastError, f["to_version"], date); e != nil {
+					return e
+				}
 			}
 		}
 		if current {
@@ -201,7 +218,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 				return e
 			}
 		}
-		_, e = tx.ExecContext(ctx, `UPDATE deployment_observations SET state=?,finished_at=? WHERE task_id=?`, obs, stamp, id)
+		_, e = tx.ExecContext(ctx, `UPDATE deployment_observations SET state=?,outcome=?,result=?,finished_at=? WHERE task_id=?`, obs, outcome, string(hb), stamp, id)
 		done = e == nil
 		return e
 	})

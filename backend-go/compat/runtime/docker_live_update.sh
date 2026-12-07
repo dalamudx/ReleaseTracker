@@ -50,7 +50,7 @@ docker_owned inspect update-source | jq -e --arg id "$(cat "$work/replay/updated
 [[ -z $(docker_owned ps -aq --filter "id=${original%% *}") ]]
 echo 'Docker mTLS replacement: moved tag and rejected receipt protected source; acknowledged candidate replaced original by exact ID.'
 (cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
-for failure in 1 0; do
+for failure in 1 rebind 0; do
     src=$(docker_owned run -d --name queue-source --network none -e REVIEW=preserved fixture:old /bin/busybox sleep 300)
     before=$(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$src")
     (cd backend-go/repository/sqlite && RT_DOCKER_QUEUE_DIR="$work" RT_APPROVED_PIN="$pin" RT_DOCKER_QUEUE_SOURCE="$src" RT_DOCKER_FAIL_RECEIPT="$failure" nsenter -n -t "$pid" "$work/docker-queue-test" -test.run '^TestDedicatedDockerQueueUpdate$' -test.v)
@@ -61,5 +61,6 @@ for failure in 1 0; do
         docker_owned rm -f "$src" >/dev/null
     else
         [[ $(docker_owned inspect -f '{{.Id}} {{.Config.Image}} {{.Image}} {{.State.Running}}' queue-source) == "$(<"$work/queue-receipt") $pin $(docker_owned image inspect -f '{{.Id}}' fixture:new) true" ]]
+        docker_owned rm -f "$(<"$work/queue-receipt")" >/dev/null
     fi
 done

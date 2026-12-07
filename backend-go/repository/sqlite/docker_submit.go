@@ -93,7 +93,7 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 		if e != nil {
 			return e
 		}
-		sub, e := json.Marshal(fields{"engine_id": engine["daemon_id"], "previous_id": previous, "previous_image_id": iid, "target": target, "approved_image": pin, "owner": owner})
+		sub, e := json.Marshal(fields{"engine_id": engine["daemon_id"], "name": snap["container_name"], "original_ref": ref, "previous_id": previous, "previous_image_id": iid, "target": target, "approved_image": pin, "owner": owner})
 		if e != nil {
 			return e
 		}
@@ -143,6 +143,10 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 	})
 	if err == nil && (w.task == 0 || candidate == "") {
 		err = errWriteBlocked
+	}
+	if err == nil {
+		w.dockerCandidate = candidate
+		w.dockerMaterial, err = before.Material.Fingerprint()
 	}
 	return
 }

@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"math"
+	"reflect"
 	"strconv"
 	"strings"
 )
@@ -16,6 +18,8 @@ type DeploymentWrite struct {
 	owner, config       string
 	resourceKey         string
 	replicaSubmitted    bool
+	dockerCandidate     string
+	dockerMaterial      [32]byte
 }
 
 func (DeploymentWrite) String() string     { return "private deployment write receipt" }
@@ -29,6 +33,15 @@ type Submission struct {
 }
 
 func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Submission) error {
+	var point, row fields
+	var dockerMaterial runtimeconn.Material
+	if w.dockerCandidate != "" {
+		var e error
+		point, row, dockerMaterial, e = q.dockerHandoff(ctx, w)
+		if e != nil {
+			return e
+		}
+	}
 	return q.transaction(ctx, func(tx *sql.Tx) error {
 		var payload, startedAt string
 		now := q.now()
@@ -92,9 +105,48 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return e
 			}
 		}
-		// Native Docker needs its recorded candidate verified, not a caller-supplied observation.
-		if p["docker_submission"] != nil {
-			return errWriteBlocked
+		if submitted, ok := p["docker_submission"].(fields); ok {
+			if w.dockerCandidate == "" || !reflect.DeepEqual(point, submitted) {
+				return errWriteBlocked
+			}
+			s, e := storedExecutorSnapshot(ctx, tx, w.executor, true)
+			if e != nil || s.Identity != p["config_identity"] {
+				return errPayloadChanged
+			}
+			m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+			if e != nil || !reflect.DeepEqual(m, dockerMaterial) {
+				return errPayloadChanged
+			}
+			var raw string
+			if e = tx.QueryRowContext(ctx, `SELECT target_ref FROM executors WHERE id=?`, w.executor).Scan(&raw); e != nil {
+				return e
+			}
+			ref, e := materialJSON(&raw)
+			if e != nil || !sameBindingJSON(ref, point["original_ref"]) {
+				return errPayloadChanged
+			}
+			if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=?`, w.dockerCandidate, w.executor); e != nil {
+				return e
+			}
+			if str(ref["container_name"]) == "" {
+				conf["target_ref"].(fields)["container_id"] = w.dockerCandidate
+				b, e := json.Marshal(conf)
+				if e != nil {
+					return e
+				}
+				w.config = string(b)
+			}
+			target = fields{"kind": "container", "containers": fields{"container": []any{row}}}
+			to := str(point["target"])
+			sub.ToVersion = &to
+			sub.Diagnostics = fields{"readiness_context": point}
+			sub.FromVersion = nil
+			rows, _ := baseline["containers"].(fields)
+			if old, _ := rows["container"].([]any); len(old) == 1 {
+				member, _ := old[0].(fields)
+				from := str(member["image"])
+				sub.FromVersion = &from
+			}
 		}
 		if len(target) == 0 {
 			target = fields{"capture_error": true}

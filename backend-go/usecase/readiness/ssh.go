@@ -106,6 +106,13 @@ func containerStatus(current, submitted []any, image string, count int64) (strin
 	return "healthy", "all target replicas running with native health"
 }
 
+// DockerContainerResult compares a read-only native row with the candidate verified at handoff.
+func DockerContainerResult(row, verification Object, image string) Object {
+	submitted := records(object(object(verification["target"])["containers"])["container"])
+	status, msg := containerStatus([]any{row}, submitted, image, 1)
+	return nativeResult(status, msg, []any{nativeService("container", status, msg)})
+}
+
 // SSHNativeResult only observes. Enrolled identities must be persisted before a later probe can report success.
 func SSHNativeResult(current, verification Object) Object {
 	context := object(verification["readiness_context"])
