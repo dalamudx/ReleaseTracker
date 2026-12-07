@@ -27,12 +27,13 @@ func TestReleasedReview(t *testing.T) {
 		EvidenceHash      string `json:"evidence_hash"`
 		Fingerprint       string
 		Verified          bool
+		AlreadyCurrent    *bool  `json:"already_current"`
 		ConfigurationHash string `json:"configuration_hash"`
 		Reason            string
 		Ownership         string
 		Summary           Object
 	}
-	if e = d.Decode(&cases); e != nil || len(cases) != 43 {
+	if e = d.Decode(&cases); e != nil || len(cases) != 50 {
 		t.Fatal(len(cases), e)
 	}
 	for _, v := range cases {
@@ -46,6 +47,18 @@ func TestReleasedReview(t *testing.T) {
 			}
 			if TargetsVerified(v.Payload, v.Evidence) != v.Verified {
 				t.Fatal("different target proof disposition")
+			}
+			if v.AlreadyCurrent != nil {
+				want := *v.AlreadyCurrent
+				if v.Label == "window-helm-legacy" {
+					if !want {
+						t.Fatal("released Helm shortcut changed")
+					}
+					want = false // A version-only receipt cannot identify a reinstallation.
+				}
+				if AlreadyCurrent(v.Payload, v.Evidence) != want {
+					t.Fatal("different no-change disposition")
+				}
 			}
 			if got := v.Evidence.OwnershipReason("me", "target"); got != v.Ownership {
 				t.Fatalf("ownership: got %q want %q", got, v.Ownership)

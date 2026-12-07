@@ -114,6 +114,60 @@ func TestAutomaticWindowWriteBoundary(t *testing.T) {
 		})
 	}
 }
+func TestClosedWindowSettlesWithoutAttempt(t *testing.T) {
+	for _, result := range []string{"verified", "same-tag-only", "different-config", "unavailable", "stale-desired"} {
+		t.Run(result, func(t *testing.T) {
+			q, _, _ := runExecutorFixture(t)
+			now := time.Date(2025, 1, 6, 9, 0, 0, 0, time.UTC)
+			q.now = func() time.Time { return now }
+			ctx := t.Context()
+			execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window='{"start_time":"10:00","end_time":"11:00","days_of_week":[0]}'`)
+			replayDesired(t, q, 1, "edge", true)
+			id, err := q.DispatchDesired(ctx, now)
+			if err != nil || id == 0 {
+				t.Fatal(id, err)
+			}
+			c := take(t, q, "deploy", 1, id)
+			raw := string(c.Payload)
+			p, err := materialJSON(&raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := p["targets"].([]any)[0].(fields)
+			ev := deployplan.Evidence{Runtime: "docker:fixture", Target: "fixture", Recovery: "container_config", Configuration: fields{"mode": "container"}, ConfigurationDiff: fields{"lines": []any{}, "truncated": false}, VersionEvidence: []fields{{"service": nil, "source_id": target["source_id"], "channel_name": target["channel"], "target": target["target"], "same_artifact": true}}}
+			switch result {
+			case "same-tag-only":
+				ev.VersionEvidence[0]["same_artifact"] = false
+			case "different-config":
+				ev.ConfigurationDiff["lines"] = []any{"change"}
+			case "unavailable":
+				ev = deployplan.Evidence{}
+			case "stale-desired":
+				execQueue(t, q, `UPDATE executor_desired_state SET pending=0`)
+			}
+			plan, err := q.StageDeployment(ctx, *c, ev)
+			if result == "stale-desired" {
+				if plan != nil || !errors.Is(err, errStaleDesired) {
+					t.Fatal(plan, err)
+				}
+				eqQuery(t, q, "running", `SELECT state FROM tasks WHERE id=?`, id)
+				return
+			}
+			if err != nil || plan != nil {
+				t.Fatal(plan, err)
+			}
+			state, code, due := "queued", "maintenance_window", now.Add(time.Hour)
+			if result == "verified" {
+				state, code, due = "no_change", "already_current", now
+			}
+			eqQuery(t, q, state+":"+code, `SELECT state||':'||error_code FROM tasks WHERE id=? AND due_at=? AND attempts=0 AND owner IS NULL AND lease_until IS NULL AND approval_pending=0`, id, epoch(due))
+			eqQuery(t, q, "0", `SELECT (SELECT count(*) FROM deployment_plans)+(SELECT count(*) FROM task_attempts)+(SELECT count(*) FROM executor_run_history)`)
+			if _, err = q.StageDeployment(ctx, *c, ev); !errors.Is(err, errLeaseLost) {
+				t.Fatal("released lease accepted", err)
+			}
+		})
+	}
+}
 func TestWindowDispatchRepairsOnlyWindowWait(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	ctx := t.Context()

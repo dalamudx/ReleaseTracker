@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"regexp"
 	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 )
 
 var imageDigest = regexp.MustCompile(`^(?:sha256:)?[a-f0-9]{64}$`)
@@ -15,6 +17,34 @@ func chartDigest(s string) string {
 		return ""
 	}
 	return "sha256:" + s
+}
+
+// AlreadyCurrent requires a complete, empty adapter diff and positive evidence for the frozen targets.
+func AlreadyCurrent(p Object, ev Evidence) bool {
+	if ev.Runtime == "" || ev.Target == "" || ev.ConfigurationDiff["truncated"] != false {
+		return false
+	}
+	switch lines := ev.ConfigurationDiff["lines"].(type) {
+	case []recovery.Line:
+		if len(lines) != 0 {
+			return false
+		}
+	case []any:
+		if len(lines) != 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	// Version alone cannot establish that the saved Helm receipt belongs to this installation.
+	if ev.Recovery == "helm_revision" {
+		uid, _ := ev.Configuration["helm_revision_uid"].(string)
+		digest, _ := ev.Configuration["current_chart_digest"].(string)
+		if uid == "" || chartDigest(digest) == "" {
+			return false
+		}
+	}
+	return TargetsVerified(p, ev)
 }
 
 // TargetsVerified requires artifact evidence for each service bound to every frozen coordinate.

@@ -120,7 +120,7 @@ func (q *Queue) ApproveDeploymentPlan(ctx context.Context, token string, id int6
 		if readErr != nil || !reflect.DeepEqual(before, after) {
 			return taskmgmt.ErrPlanEvidence
 		}
-		after.Plan, err = stageDeployment(ctx, tx, before.Claim, ev, epoch(q.now()), true)
+		after.Plan, err = stageDeployment(ctx, tx, before.Claim, ev, q.now(), true)
 		if err != nil {
 			return taskmgmt.ErrPlanEvidence
 		}

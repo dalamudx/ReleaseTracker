@@ -8,6 +8,7 @@ from releasetracker.services.deployment_plan import (
     plan_fingerprint,
     public_summary,
 )
+from releasetracker.services.deploy_tasks import _already_current
 from releasetracker.services.deployment_diff import configuration_state
 from releasetracker.services.deployment_version_evidence import targets_verified
 from releasetracker.services.version_policy import version_policy_reason
@@ -31,6 +32,17 @@ def add(label, p, e):
             evidence_hash=ev.evidence_hash,
             fingerprint=plan_fingerprint(task, ev),
             verified=targets_verified(task, ev),
+            already_current=(
+                _already_current(
+                    SimpleNamespace(
+                        target_ref={"mode": e["configuration"].get("mode")}
+                    ),
+                    ev,
+                    task,
+                )
+                if label.startswith("window-")
+                else None
+            ),
             reason=version_policy_reason(task, ev) or "",
             configuration_hash=configuration_state(store, ev.configuration),
             summary=public_summary(task, ev),
@@ -235,4 +247,32 @@ for label, markers in [
 v = deepcopy(e)
 v["configuration_diff"] = {"schema": 1, "truncated": False, "changes": []}
 add("public-empty-diff", p, v)
+for label in [
+    "current",
+    "unproven",
+    "missing-service",
+    "different",
+    "truncated",
+    "helm-receipt",
+    "helm-legacy",
+]:
+    q, v = deepcopy(p), deepcopy(e)
+    v["configuration_diff"] = {"lines": [], "truncated": label == "truncated"}
+    if label == "unproven":
+        v["version_evidence"][0]["same_artifact"] = False
+    if label == "missing-service":
+        q["policy_bindings"].append({**binding, "service": "api"})
+    if label == "different":
+        v["configuration_diff"]["lines"] = [
+            {"path": "image", "op": "+", "value": "nginx:2"}
+        ]
+    if label.startswith("helm-"):
+        v["recovery"] = "helm_revision"
+        q["targets"][0].update(chart_version="1.2", chart_digest=None)
+        v["configuration"] = {"mode": "helm_release", "current_chart_version": "1.2"}
+        if label == "helm-receipt":
+            v["configuration"].update(
+                helm_revision_uid="test-uid", current_chart_digest=a
+            )
+    add("window-" + label, q, v)
 print(json.dumps(rows))
