@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -77,6 +78,48 @@ func TestDockerLiveUpdatePreflight(t *testing.T) {
 	base, err := engineReviewSnapshot("docker", current, text(obj(current["Config"])["Image"]), map[string]any{"kind": "docker", "daemon_id": id, "schema": json.Number("1")})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode := os.Getenv("RT_DOCKER_REPLACE_MODE"); mode != "" {
+		pin := os.Getenv("RT_APPROVED_PIN")
+		target := imageRepository(pin) + ":approved"
+		permit := func(context.Context) error { return nil }
+		if mode == "late-retag" {
+			permit = func(ctx context.Context) error {
+				_, err := e.recoveryWrite(ctx, func(context.Context) error { return nil }, "POST", "/images/"+text(current["Image"])+"/tag?"+url.Values{"repo": {imageRepository(pin)}, "tag": {"approved"}}.Encode(), nil, 201)
+				return err
+			}
+		}
+		owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/deployment-id": "run", "releasetracker.io/target-id": "target", "releasetracker.io/schema": "1"}
+		denied := errors.New("receipt not persisted")
+		called := false
+		err := e.replaceDockerUpdate(ctx, ref, base, target, pin, owner, permit, func(_ context.Context, cid string) error {
+			called = true
+			if mode == "receipt" {
+				return denied
+			}
+			return os.WriteFile(filepath.Join(dir, "updated-id"), []byte(cid), 0600)
+		})
+		switch mode {
+		case "retag":
+			if !errors.Is(err, ErrWorkloadChanged) || called {
+				t.Fatal("accepted moved tag", err)
+			}
+		case "late-retag":
+			if !errors.Is(err, ErrWorkloadChanged) || !called {
+				t.Fatal("started candidate from moved tag", err)
+			}
+		case "receipt":
+			if !errors.Is(err, denied) || !called {
+				t.Fatal("receipt gate", err)
+			}
+		case "success":
+			if err != nil || !called {
+				t.Fatal("replace", err)
+			}
+		default:
+			t.Fatal("unexpected test mode")
+		}
+		return
 	}
 	for _, pin := range []string{"fixture:new", os.Getenv("RT_REJECTED_PIN")} {
 		if b, err := e.dockerUpdateCreate(ctx, base, pin); !errors.Is(err, ErrResponse) || b != nil {

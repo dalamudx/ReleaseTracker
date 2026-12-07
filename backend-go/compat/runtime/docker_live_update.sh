@@ -27,3 +27,25 @@ docker_owned start "$candidate" >/dev/null
 docker_owned inspect update-source "$candidate" | jq -e --arg id "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" '.[0] as $a | .[1] as $b | $a.State.Running and $b.State.Running and $a.Image != $id and $b.Image==$id and ($a.Config|del(.Image))==($b.Config|del(.Image)) and $a.Mounts==$b.Mounts and $a.HostConfig.CapDrop==$b.HostConfig.CapDrop' >/dev/null
 [[ $(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' update-source) == "$original" ]]
 echo 'Docker mTLS preflight: approved digest used after retag; unreviewed defaults rejected; candidate and unchanged source independently inspected.'
+run_replace() { RT_APPROVED_PIN="$pin" RT_DOCKER_UPDATE_DIR="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_DOCKER_REPLACE_MODE="$1" nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDockerLiveUpdatePreflight$' -test.v; }
+run_replace retag
+[[ -z $(docker_owned ps -aq --filter name=rt-candidate-) ]]
+for failure in late-retag receipt; do
+    docker_owned tag fixture:new "$repo:approved"
+    run_replace "$failure"
+    stopped=$(docker_owned ps -aq --filter name=rt-candidate-)
+    [[ $stopped =~ ^[0-9a-f]{12}$ && $(docker_owned inspect -f '{{.State.Status}}' "$stopped") == created ]]
+    if [[ $failure == late-retag ]]; then [[ $(docker_owned inspect -f '{{.Image}}' "$stopped") == "$(docker_owned image inspect -f '{{.Id}}' fixture:old)" ]]; fi
+    [[ $(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' update-source) == "$original" ]]
+    docker_owned rm "$stopped" >/dev/null
+done
+docker_owned inspect update-source > "$work/replay/before-update.json"
+if ! run_replace success; then
+    # Print differing field names/types only, never raw inspect configuration.
+    cid=$(docker_owned ps -aq --filter name=rt-candidate-)
+    if [[ $cid =~ ^[0-9a-f]{12}$ ]]; then docker_owned inspect "$cid" | jq -c --slurpfile old "$work/replay/before-update.json" '.[0].HostConfig as $n|$old[0][0].HostConfig as $o|[$o|keys[]|. as $k|select($o[$k]!=$n[$k])|[$k,($o[$k]|type),($n[$k]|type)]]' >&2; fi
+    exit 1
+fi
+docker_owned inspect update-source | jq -e --arg id "$(cat "$work/replay/updated-id")" --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg target "$repo:approved" --slurpfile before "$work/replay/before-update.json" '.[0] as $n | $before[0][0] as $o | $n.Id==$id and $n.Id!=$o.Id and $n.State.Running and $n.Image==$iid and $n.Config.Image==$target and $n.Mounts==$o.Mounts and $n.Config.Env==$o.Config.Env and $n.Config.Labels["releasetracker.io/deployment-id"]=="run"' >/dev/null
+[[ -z $(docker_owned ps -aq --filter "id=${original%% *}") ]]
+echo 'Docker mTLS replacement: moved tag and rejected receipt protected source; acknowledged candidate replaced original by exact ID.'
