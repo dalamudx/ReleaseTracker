@@ -417,6 +417,8 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 // Never silently replace a configured health probe with the default profile.
 func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly bool) (fields, error) {
 	manualTCP := m["strategy"] == "manual_tcp"
+	manualHTTP := m["strategy"] == "manual_http"
+	manual := manualTCP || manualHTTP
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -445,11 +447,11 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 				return nil, errSnapshotUnsupported
 			}
 		case string:
-			if v != d && !(manualTCP && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
+			if v != d && !(manual && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
-			if v != nil && !(manualTCP && k == "tcp") {
+			if v != nil && !(manualTCP && k == "tcp" || manualHTTP && k == "http") {
 				return nil, errSnapshotUnsupported
 			}
 		}
@@ -461,18 +463,39 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 	if _, ok := m["readiness_enabled"]; !ok {
 		for _, k := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
 			if _, ok := m[k]; ok {
-				out["readiness_enabled"] = manualTCP
+				out["readiness_enabled"] = manual
 				break
 			}
 		}
 	}
-	if manualTCP {
-		host, port, ok := readiness.ManualTCPEndpoint(out["tcp"])
+	if manual {
 		seconds := func(key string) int64 { n, _ := out[key].(json.Number); v, _ := n.Int64(); return v }
-		if !ok || out["readiness_enabled"] != true || seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds") {
+		if out["readiness_enabled"] != true || seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds") {
 			return nil, errSnapshotUnsupported
 		}
-		out["tcp"] = fields{"host": host, "port": port}
+		if manualTCP {
+			host, port, ok := readiness.ManualTCPEndpoint(out["tcp"])
+			if !ok {
+				return nil, errSnapshotUnsupported
+			}
+			out["tcp"] = fields{"host": host, "port": port}
+		} else {
+			cfg, ok := readiness.ManualHTTP(out["http"])
+			if !ok {
+				return nil, errSnapshotUnsupported
+			}
+			// Queue comparisons use canonical object keys, including on a JSON round trip.
+			b, err := json.Marshal(cfg)
+			if err != nil {
+				return nil, err
+			}
+			raw := string(b)
+			normalized, err := materialJSON(&raw)
+			if err != nil {
+				return nil, err
+			}
+			out["http"] = normalized
+		}
 	}
 	if out["use_system_readiness_defaults"] == true && !storedOnly {
 		for k, v := range defaults {

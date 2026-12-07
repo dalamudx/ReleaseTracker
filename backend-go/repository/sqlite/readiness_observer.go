@@ -6,8 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/healthprobe"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/outboundhttp"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
+
+func (q *Queue) applicationProbe(p readiness.Probe) readiness.Probe {
+	c := outboundhttp.Client{Setting: func(ctx context.Context, key string) (string, error) {
+		var raw string
+		e := q.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key=?),'')`, key).Scan(&raw)
+		return raw, e
+	}}
+	return healthprobe.WithApplication(p, c.Probe)
+}
 
 // ObserveReadiness runs one due original deployment's read-only probe outside SQLite. Finalization and operator rechecks have separate owners.
 func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bool, error) {
@@ -32,7 +42,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	if o.Previous, e = materialJSON(previous); e != nil {
 		return false, e
 	}
-	dec, e := readiness.Evaluate(ctx, o, q.now, healthprobe.WithApplication(probe))
+	dec, e := readiness.Evaluate(ctx, o, q.now, q.applicationProbe(probe))
 	if e != nil {
 		return false, e
 	}

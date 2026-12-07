@@ -5,15 +5,11 @@ import (
 	"errors"
 	"regexp"
 	"strings"
-	"time"
 	"unicode/utf8"
 
-	"github.com/dlclark/regexp2"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/pyregex"
 	py "github.com/magnetde/starlark-re/regex"
 )
-
-// The fallback backend copies this default on construction. Set it once before serving requests.
-func init() { regexp2.DefaultMatchTimeout = 100 * time.Millisecond }
 
 var namedGroup = regexp.MustCompile(`\(\?<([A-Za-z_][\pL\pN_]*)>`)
 
@@ -59,11 +55,7 @@ func compile(s string, extract bool) (*Pattern, error) {
 	if strings.IndexFunc(s, func(r rune) bool { return r < 32 }) >= 0 {
 		return nil, errors.New("control character in channel pattern")
 	}
-	e, tree, err := py.Compile(s, true, py.FlagDebug, true)
-	if err != nil {
-		// RE2 also rejects some valid nested bounded repeats. The Python parser still runs on fallback.
-		e, tree, err = py.Compile(s, true, py.FlagDebug|py.FlagFallback, true)
-	}
+	e, tree, err := pyregex.Compile(s, py.FlagDebug)
 	if err != nil {
 		return nil, errors.New("invalid regular expression syntax")
 	}
@@ -78,7 +70,7 @@ func compile(s string, extract bool) (*Pattern, error) {
 			suffix = "\n" + suffix
 		}
 		for pos := 0; ; {
-			p.full, _, err = py.Compile(s[:pos]+`\A(?:`+s[pos:]+suffix, true, py.FlagFallback, true)
+			p.full, _, err = pyregex.Compile(s[:pos]+`\A(?:`+s[pos:]+suffix, py.FlagFallback)
 			if err == nil {
 				break
 			}

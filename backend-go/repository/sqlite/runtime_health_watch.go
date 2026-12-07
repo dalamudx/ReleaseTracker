@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/healthprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
@@ -137,7 +136,7 @@ func (q *Queue) CheckRuntimeHealth(ctx context.Context, task int64, probe readin
 		return false, readiness.ErrObservation
 	}
 	p, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
-	sample, err := healthprobe.WithApplication(probe)(p, cfg, v)
+	sample, err := q.applicationProbe(probe)(p, cfg, v)
 	if err != nil || p.Err() != nil {
 		sample = nil
 	}

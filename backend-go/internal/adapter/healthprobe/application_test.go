@@ -25,7 +25,7 @@ func TestApplicationAfterNative(t *testing.T) {
 	sample := readiness.Object{"outcome": "healthy", "pod_stability": "same", "services": []any{service}}
 	probe := WithApplication(func(context.Context, readiness.Object, readiness.Object) (readiness.Object, error) {
 		return sample, nil
-	})
+	}, nil)
 	ctx := t.Context()
 	result, err := probe(ctx, executor, nil)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestApplicationAfterNative(t *testing.T) {
 	if _, err = probe(c, executor, nil); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	for _, strategy := range []string{"none", "runtime_native", "helm_status", "auto", "http", "manual_http", "tcp", "invalid"} {
+	for _, strategy := range []string{"none", "runtime_native", "helm_status", "auto", "http", "tcp", "invalid"} {
 		cfg["strategy"] = strategy
 		want := "unsupported"
 		if strategy == "none" || strategy == "runtime_native" || strategy == "helm_status" {

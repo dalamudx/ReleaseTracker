@@ -5,13 +5,27 @@ import (
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"net"
+	"net/http"
+	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // The synthetic observation starts after acknowledged submission; this does not exercise a deployment write.
 func TestSSHReadinessEnrollmentSurvivesRestart(t *testing.T) {
+	testReadinessEnrollment(t, "manual_tcp")
+}
+
+func TestManualHTTPReadinessAfterRestart(t *testing.T) {
+	if os.Getenv("RT_APPLICATION_HTTP") == "" {
+		t.Skip("requires isolated network namespace")
+	}
+	testReadinessEnrollment(t, "manual_http")
+}
+
+func testReadinessEnrollment(t *testing.T, strategy string) {
 	q, _ := sshOwnerFixture(t)
 	now := time.Unix(1000, 0).UTC()
 	q.now = func() time.Time { return now }
@@ -28,13 +42,32 @@ func TestSSHReadinessEnrollmentSurvivesRestart(t *testing.T) {
 	current := fields{"kind": "ssh_compose", "images": fields{"selected": "nginx:2"}, "containers": fields{"selected": []any{row}}}
 	old := fields{"containers": fields{"selected": []any{fields{"id": "old"}}}}
 	verification := fields{"baseline": old, "target": old, "readiness_context": fields{"targets": fields{"selected": "nginx:2"}, "expected": fields{"selected": "digest"}, "counts": fields{"selected": 1}}}
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer listener.Close()
 	profile := config["health_check"].(fields)
-	profile["strategy"], profile["tcp"] = "manual_tcp", fields{"host": "127.0.0.1", "port": listener.Addr().(*net.TCPAddr).Port}
+	profile["strategy"] = strategy
+	var ready atomic.Bool
+	if strategy == "manual_http" {
+		listener, e := net.Listen("tcp4", "11.0.0.1:8080")
+		if e != nil {
+			t.Fatal(e)
+		}
+		srv := http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !ready.Load() {
+				w.WriteHeader(503)
+				return
+			}
+			w.Write([]byte("ready"))
+		})}
+		go srv.Serve(listener)
+		defer srv.Close()
+		profile["http"] = fields{"host": "11.0.0.1", "port": 8080, "path": "/", "expected_body_regex": "^ready$"}
+	} else {
+		listener, e := net.Listen("tcp", "127.0.0.1:0")
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer listener.Close()
+		profile["tcp"] = fields{"host": "127.0.0.1", "port": listener.Addr().(*net.TCPAddr).Port}
+	}
 	profile["attempt_timeout_seconds"], profile["probe_window_seconds"], profile["interval_seconds"] = 1, 5, 1
 	conf, _ := json.Marshal(config)
 	ver, _ := json.Marshal(verification)
@@ -72,11 +105,20 @@ func TestSSHReadinessEnrollmentSurvivesRestart(t *testing.T) {
 	if c, e := reopened.Claim(t.Context(), "deploy", time.Minute, 1); c != nil || e != nil {
 		t.Fatal("observer redeployed", c, e)
 	}
+	if strategy == "manual_http" {
+		if ok, e := reopened.ObserveReadiness(t.Context(), reopened.SSHDeploymentReadiness(read)); !ok || e != nil {
+			t.Fatal(ok, e)
+		}
+		eqQuery(t, reopened, "waiting:pending:probe_status_mismatch", `SELECT state||':'||outcome||':'||json_extract(result,'$.message') FROM deployment_observations WHERE task_id=100`)
+		eqQuery(t, reopened, "1:1", `SELECT count(*)||':'||max(attempts) FROM tasks`)
+		ready.Store(true)
+		now = now.Add(3 * time.Second)
+	}
 	if ok, e := reopened.ObserveReadiness(t.Context(), reopened.SSHDeploymentReadiness(read)); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
 	eqQuery(t, reopened, "finalizing:healthy", `SELECT state||':'||outcome FROM deployment_observations WHERE task_id=100`)
-	eqQuery(t, reopened, "manual_tcp:probe_passed", `SELECT json_extract(value,'$.method')||':'||json_extract(value,'$.message') FROM deployment_observations,json_each(result,'$.services') WHERE task_id=100 AND json_extract(value,'$.service')='Application probe'`)
+	eqQuery(t, reopened, strategy+":probe_passed", `SELECT json_extract(value,'$.method')||':'||json_extract(value,'$.message') FROM deployment_observations,json_each(result,'$.services') WHERE task_id=100 AND json_extract(value,'$.service')='Application probe'`)
 	eqQuery(t, reopened, "healthy", `SELECT json_extract(result,'$.health_check.outcome') FROM tasks WHERE id=100`)
 	eqQuery(t, reopened, "1:1", `SELECT count(*)||':'||max(attempts) FROM tasks`)
 }
