@@ -35,6 +35,7 @@ case ${1:-} in
     outbound-policy) entry=backend-go/compat/deployplan/outbound_policy.py ;;
     application-http) entry=backend-go/compat/deployplan/application_http.py ;;
     application-tcp) entry=backend-go/compat/deployplan/application_tcp.py ;;
+    application-derived) entry=backend-go/compat/deployplan/application_derived.py ;;
     application-auto) entry=backend-go/compat/deployplan/application_auto.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     runtime-health-watch) entry=backend-go/compat/deployplan/watch.py ;;
@@ -84,7 +85,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|application-auto|application-tcp|application-http|outbound-policy|runtime-health-watch|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|pod-diagnosis|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|application-derived|application-auto|application-tcp|application-http|outbound-policy|runtime-health-watch|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|pod-diagnosis|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -202,6 +203,9 @@ elif [[ $1 == application-http ]]; then
         cd backend-go; RT_APPLICATION_HTTP="$work/application.json" go test -mod=readonly -count=1 -v ./internal/adapter/healthprobe -run "^TestReleasedManualHTTP$"
         RT_APPLICATION_HTTP="$work/application.json" go test -mod=readonly -count=1 -v ./repository/sqlite -run "^TestManualHTTPReadinessAfterRestart$"
     ' _ "$work" "$image" "$entry" "${p[@]}"
+elif [[ $1 == application-derived ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/derived.json"
+    (cd backend-go && RT_DERIVED_CASES="$work/derived.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedDerivedEndpoint$' -count=1 -v)
 elif [[ $1 == application-auto ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/application-auto.json"
     (cd backend-go && RT_AUTO_CASES="$work/application-auto.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineAutoProbe$' -count=1 -v)

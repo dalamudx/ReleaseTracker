@@ -78,6 +78,16 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 	execQueue(t, q, `UPDATE runtime_connections SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
 	execQueue(t, q, `UPDATE executors SET runtime_type=?,target_ref=json_object('mode','container','container_name',?) WHERE id=1`, kind, name)
 	executor := fields{"id": 1, "name": name, "runtime_type": kind, "runtime_connection_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": fields{"strategy": "auto", "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}}
+	if strategy := os.Getenv("RT_AUTO_MODE"); strategy == "tcp" || strategy == "http" {
+		profile := executor["health_check"].(fields)
+		profile["strategy"] = strategy
+		settings := fields{"host": "unused.invalid", "port": 8080}
+		if strategy == "http" {
+			settings["path"] = "/ready"
+			settings["expected_body_regex"] = "^ready$"
+		}
+		profile[strategy] = settings
+	}
 	target := fields{"kind": "container", "containers": fields{"container": []any{fields{"id": ins["Id"], "image_id": ins["Image"], "image": image, "restart_count": ins["RestartCount"]}}}}
 	if os.Getenv("RT_AUTO_MODE") == "compose" {
 		execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"readiness"}' WHERE id=1; INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)

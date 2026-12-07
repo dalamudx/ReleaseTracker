@@ -95,17 +95,10 @@ func (e *Engine) SubmittedAutoPorts(ctx context.Context, ref, groups map[string]
 			if service != "container" || len(expected) != 1 {
 				return "", nil, ErrResponse
 			}
-			for id, row := range expected {
-				name := strings.TrimPrefix(text(ref["container_name"]), "/")
-				if name == "" && ref["container_id"] != id {
-					return "", nil, ErrResponse
-				}
-				c, err := e.autoContainer(ctx, id)
+			for _, row := range expected {
+				c, err := e.submittedContainer(ctx, ref, row)
 				if err != nil {
 					return "", nil, err
-				}
-				if !healthySubmitted(c, row) || name != "" && strings.TrimPrefix(text(c["Name"]), "/") != name {
-					return "", nil, ErrResponse
 				}
 				members[service] = []map[string]any{c}
 			}

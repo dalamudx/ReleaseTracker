@@ -25,11 +25,19 @@ type ManualHTTPConfig struct {
 }
 
 func ManualHTTP(value any) (ManualHTTPConfig, bool) {
+	return HTTPSettings(value, true)
+}
+
+func HTTPSettings(value any, requireHost bool) (ManualHTTPConfig, bool) {
 	c := ManualHTTPConfig{Scheme: "http", Method: "GET", Headers: map[string]string{}}
 	m := object(value)
 	for k, v := range m {
 		switch k {
-		case "path", "host", "scheme", "method", "tls_skip_verify":
+		case "host":
+			if v == nil && requireHost {
+				return c, false
+			}
+		case "path", "scheme", "method", "tls_skip_verify":
 			if v == nil {
 				return c, false
 			}
@@ -55,7 +63,7 @@ func ManualHTTP(value any) (ManualHTTPConfig, bool) {
 		return c, false
 	}
 	c.Host = strings.TrimSpace(c.Host)
-	if c.Host == "" || utf8.RuneCountInString(c.Host) > 253 || strings.ContainsAny(c.Host, "/?#@%\r\n\x00") || !strings.HasPrefix(c.Path, "/") || utf8.RuneCountInString(c.Path) > 2048 || c.Scheme != "http" && c.Scheme != "https" || c.Method != "GET" && c.Method != "HEAD" {
+	if (requireHost || m["host"] != nil) && c.Host == "" || utf8.RuneCountInString(c.Host) > 253 || strings.ContainsAny(c.Host, "/?#@%\r\n\x00") || !strings.HasPrefix(c.Path, "/") || utf8.RuneCountInString(c.Path) > 2048 || c.Scheme != "http" && c.Scheme != "https" || c.Method != "GET" && c.Method != "HEAD" {
 		return c, false
 	}
 	if c.Port != nil {

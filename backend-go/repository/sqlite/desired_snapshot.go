@@ -427,9 +427,12 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode string, storedOnly bool) (fields, error) {
 	manualTCP := m["strategy"] == "manual_tcp"
 	manualHTTP := m["strategy"] == "manual_http"
+	derived := mode == "container" && (m["strategy"] == "http" || m["strategy"] == "tcp")
+	tcp := manualTCP || derived && m["strategy"] == "tcp"
+	http := manualHTTP || derived && m["strategy"] == "http"
 	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && slices.Contains([]string{"container", "docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
 	auto := (mode == "container" || mode == "docker_compose") && m["strategy"] == "auto"
-	active := manualTCP || manualHTTP || native || auto
+	active := tcp || http || native || auto
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -478,7 +481,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 					normalized = append(normalized, key)
 				}
 				v = normalized
-			} else if v != nil && !(manualTCP && k == "tcp" || manualHTTP && k == "http") {
+			} else if v != nil && !(tcp && k == "tcp" || http && k == "http") {
 				return nil, errSnapshotUnsupported
 			}
 		}
@@ -501,15 +504,18 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 			return nil, errSnapshotUnsupported
 		}
 	}
-	if manualTCP || manualHTTP {
-		if manualTCP {
-			host, port, ok := readiness.ManualTCPEndpoint(out["tcp"])
+	if tcp || http {
+		if tcp {
+			host, port, ok := readiness.TCPSettings(out["tcp"], manualTCP)
 			if !ok {
 				return nil, errSnapshotUnsupported
 			}
 			out["tcp"] = fields{"host": host, "port": port}
+			if !manualTCP && host == "" {
+				out["tcp"].(fields)["host"] = nil
+			}
 		} else {
-			cfg, ok := readiness.ManualHTTP(out["http"])
+			cfg, ok := readiness.HTTPSettings(out["http"], manualHTTP)
 			if !ok {
 				return nil, errSnapshotUnsupported
 			}
@@ -522,6 +528,9 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 			normalized, err := materialJSON(&raw)
 			if err != nil {
 				return nil, err
+			}
+			if !manualHTTP && cfg.Host == "" {
+				normalized["host"] = nil
 			}
 			out["http"] = normalized
 		}

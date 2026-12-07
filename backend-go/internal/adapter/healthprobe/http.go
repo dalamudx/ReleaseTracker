@@ -14,7 +14,7 @@ import (
 
 type HTTPRequest func(context.Context, string, string, map[string]string, bool) (outboundhttp.Response, error)
 
-func httpAttempt(ctx context.Context, c readiness.ManualHTTPConfig, request HTTPRequest) string {
+func HTTPAttempt(ctx context.Context, c readiness.ManualHTTPConfig, request HTTPRequest) string {
 	if c.Port == nil {
 		return "probe_host_unresolvable"
 	}

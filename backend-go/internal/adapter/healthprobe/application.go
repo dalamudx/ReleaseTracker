@@ -35,7 +35,8 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		}
 		result := maps.Clone(sample)
 		ref, _ := executor["target_ref"].(readiness.Object)
-		containerAuto := strategy == "auto" && (ref["mode"] == "container" || ref["mode"] == "docker_compose") && auto != nil
+		derived := ref["mode"] == "container" && (strategy == "http" || strategy == "tcp")
+		containerAuto := (derived || strategy == "auto" && (ref["mode"] == "container" || ref["mode"] == "docker_compose")) && auto != nil
 		if strategy != "manual_tcp" && strategy != "manual_http" && !containerAuto {
 			result["outcome"], result["message"] = "unsupported", "Application probe required"
 			return result, nil
@@ -58,7 +59,7 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 			if !ok || request == nil {
 				return nil, readiness.ErrObservation
 			}
-			reason = httpAttempt(attempt, cfg, request)
+			reason = HTTPAttempt(attempt, cfg, request)
 		} else {
 			host, port, ok := readiness.ManualTCPEndpoint(profile["tcp"])
 			if !ok {

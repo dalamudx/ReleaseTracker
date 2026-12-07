@@ -14,9 +14,8 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
-// containerAutoProbe supplements a healthy native observation. Neither the task nor
-// HostIp in inspect may supply the dial host: only the bound engine connection can.
-func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification fields) (string, error) {
+// Recheck the saved binding and submitted runtime identity before trusting an application probe.
+func (q *Queue) containerApplicationProbe(ctx context.Context, executor, verification fields, request healthprobe.HTTPRequest) (string, error) {
 	ref, _ := executor["target_ref"].(fields)
 	target, _ := verification["target"].(fields)
 	members, _ := target["containers"].(fields)
@@ -24,15 +23,14 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 		return "", readiness.ErrObservation
 	}
 	services := []string{"container"}
-	var singleID string
+	var row fields
 	switch ref["mode"] {
 	case "container":
 		rows, _ := members["container"].([]any)
 		if len(rows) != 1 {
 			return "", readiness.ErrObservation
 		}
-		row, _ := rows[0].(fields)
-		singleID = str(row["id"])
+		row, _ = rows[0].(fields)
 	case "docker_compose":
 		services = nil
 		bound := map[string]bool{}
@@ -84,7 +82,7 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 				return readiness.ErrObservation
 			}
 			// Named container snapshots omit the lookup ID; a different live binding is not equivalent.
-			if id, ok := saved["container_id"].(string); ok && id != "" && id == singleID && str(ref["container_name"]) != "" && ref["container_id"] == nil {
+			if id, ok := saved["container_id"].(string); ok && id != "" && id == str(row["id"]) && str(ref["container_name"]) != "" && ref["container_id"] == nil {
 				delete(saved, "container_id")
 			}
 			if ref["mode"] == "docker_compose" {
@@ -119,6 +117,55 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 	}
 	defer engine.Close()
 	unchanged := func() bool { after, err := load(); return err == nil && reflect.DeepEqual(before, after) }
+	u, err := url.Parse(str(before.Config["socket"]))
+	if err != nil {
+		return "", readiness.ErrObservation
+	}
+	host := u.Hostname()
+	if u.Scheme == "unix" {
+		host = "127.0.0.1"
+	}
+	profile, _ := executor["health_check"].(fields)
+	strategy := profile["strategy"]
+	if ref["mode"] == "container" && (strategy == "http" || strategy == "tcp") {
+		port := 0
+		var http readiness.ManualHTTPConfig
+		var ok bool
+		if strategy == "http" {
+			http, ok = readiness.HTTPSettings(profile["http"], false)
+			if http.Port != nil {
+				port = *http.Port
+			}
+		} else {
+			_, port, ok = readiness.TCPSettings(profile["tcp"], false)
+		}
+		if !ok {
+			return "", readiness.ErrObservation
+		}
+		h, p, err := engine.SubmittedEndpoint(ctx, ref, row, host, port)
+		if err != nil || !unchanged() {
+			return "", readiness.ErrObservation
+		}
+		if h == "" || p == 0 {
+			return "probe_host_unresolvable", nil
+		}
+		var reason string
+		if strategy == "tcp" {
+			reason = healthprobe.TCPAttempt(ctx, h, p)
+		} else {
+			if request == nil {
+				return "", readiness.ErrObservation
+			}
+			http.Host = h
+			http.Port = &p
+			reason = healthprobe.HTTPAttempt(ctx, http, request)
+		}
+		again, after, err := engine.SubmittedEndpoint(ctx, ref, row, host, port)
+		if err != nil || h != again || p != after || !unchanged() {
+			return "", readiness.ErrObservation
+		}
+		return reason, nil
+	}
 	mode, ports, err := engine.SubmittedAutoPorts(ctx, ref, members, services)
 	if err != nil || !unchanged() {
 		return "", readiness.ErrObservation
@@ -132,13 +179,8 @@ func (q *Queue) containerAutoProbe(ctx context.Context, executor, verification f
 	default:
 		return "", readiness.ErrObservation
 	}
-	u, err := url.Parse(str(before.Config["socket"]))
-	if err != nil || len(ports) == 0 {
+	if len(ports) == 0 {
 		return "", readiness.ErrObservation
-	}
-	host := u.Hostname()
-	if u.Scheme == "unix" {
-		host = "127.0.0.1"
 	}
 	reason := "probe_passed"
 	for _, port := range ports {

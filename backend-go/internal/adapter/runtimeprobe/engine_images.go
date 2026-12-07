@@ -18,6 +18,14 @@ func (e *Engine) ContainerImage(ctx context.Context, ref map[string]any) (string
 }
 
 func (e *Engine) inspectContainer(ctx context.Context, ref map[string]any) (map[string]any, error) {
+	raw, err := e.inspectContainerRaw(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	return decodeContainer(raw)
+}
+
+func (e *Engine) inspectContainerRaw(ctx context.Context, ref map[string]any) (json.RawMessage, error) {
 	if ref["mode"] != "container" {
 		return nil, ErrResponse
 	}
@@ -33,6 +41,10 @@ func (e *Engine) inspectContainer(ctx context.Context, ref map[string]any) (map[
 	if err := e.getJSON(ctx, base+"/containers/"+url.PathEscape(id)+"/json", &raw); err != nil {
 		return nil, err
 	}
+	return raw, nil
+}
+
+func decodeContainer(raw json.RawMessage) (map[string]any, error) {
 	// Inspect limits may exceed the exact integer range of float64 and feed review fingerprints.
 	var container map[string]any
 	d := json.NewDecoder(bytes.NewReader(raw))
