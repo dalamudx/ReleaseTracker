@@ -25,6 +25,7 @@ case ${1:-} in
     docker-identity) entry=backend-go/compat/runtime/docker_identity.py ;;
     podman-lineage) entry=backend-go/compat/runtime/podman_lineage.py ;;
     engine-capture|podman-live-review) entry=backend-go/compat/runtime/engine_capture.py ;;
+    podman-compose-review) entry=backend-go/compat/runtime/podman_compose_review.py ;;
     configuration-images) entry=backend-go/compat/runtime/configuration_images.py ;;
     deploy-plan) entry=backend-go/compat/deployplan/oracle.py ;;
     deploy-approval) entry=backend-go/compat/deployplan/approval.py ;;
@@ -94,6 +95,10 @@ trap 'exit 130' INT TERM
 run=("${p[@]}" run --name oracle --pull=never --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$PWD/$entry:/oracle.py:ro")
 if [[ $1 == docker-live-review ]]; then
     source backend-go/compat/runtime/docker_live_review.sh
+    exit 0
+fi
+if [[ $1 == podman-compose-review ]]; then
+    source backend-go/compat/runtime/podman_compose_review.sh
     exit 0
 fi
 if [[ $1 == engine-capture || $1 == podman-live-review ]]; then
