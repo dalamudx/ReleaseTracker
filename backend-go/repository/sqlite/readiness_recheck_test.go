@@ -3,6 +3,11 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/taskmgmt"
+	"github.com/gin-gonic/gin"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -35,6 +40,7 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 	}
 	for _, mode := range []string{"resume", "claim", "changed_parent", "abort_parent_update"} {
 		t.Run(mode, func(t *testing.T) {
+			v := v
 			dir := t.TempDir()
 			file := "recheck.db"
 			if mode == "claim" {
@@ -55,6 +61,51 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 			execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) SELECT id+1,executor_id,'success',started_at,created_at,'{"newer":true}' FROM executor_run_history WHERE id=?`, v.Run)
 			if mode == "claim" {
 				q.now = func() time.Time { return time.Unix(0, int64((v.At-1)*1e9)) }
+				// Start with the released queue row, then exercise deduplication and creation through the real administrator route.
+				token := fixtureApprover(t, q)
+				router := gin.New()
+				controller.RegisterTaskCommands(router, q)
+				post := func(id int64, token string, status int) taskmgmt.Receipt {
+					t.Helper()
+					req := httptest.NewRequest("POST", fmt.Sprintf("/api/tasks/%d/recheck", id), nil)
+					req.Header.Set("Authorization", "Bearer "+token)
+					rr := httptest.NewRecorder()
+					router.ServeHTTP(rr, req)
+					if rr.Code != status {
+						t.Fatalf("recheck: %d %s", rr.Code, rr.Body.String())
+					}
+					var r taskmgmt.Receipt
+					if status == 202 {
+						if err := json.Unmarshal(rr.Body.Bytes(), &r); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return r
+				}
+				post(v.Parent, "invalid", 401)
+				execQueue(t, q, `UPDATE settings SET value='78' WHERE key='system.admin_user_id'`)
+				post(v.Parent, token, 403)
+				execQueue(t, q, `UPDATE settings SET value='77' WHERE key='system.admin_user_id'`)
+				post(-1, token, 409)
+				post(v.Child, token, 409)
+				r := post(v.Parent, token, 202)
+				if r.ID != v.Child || r.State != "queued" {
+					t.Fatal("failed to join released recheck", r)
+				}
+				var releasedPayload string
+				if e := q.db.QueryRow(`SELECT payload FROM tasks WHERE id=?`, v.Child).Scan(&releasedPayload); e != nil {
+					t.Fatal(e)
+				}
+				execQueue(t, q, `UPDATE tasks SET state='cancelled' WHERE id=?`, v.Child)
+				r = post(v.Parent, token, 202)
+				if r.ID <= v.Child || r.State != "queued" {
+					t.Fatal("missing fresh recheck", r)
+				}
+				eqQuery(t, q, releasedPayload, `SELECT payload FROM tasks WHERE id=?`, r.ID)
+				if post(v.Parent, token, 202) != r {
+					t.Fatal("duplicate recheck")
+				}
+				v.Child = r.ID
 				c, e := q.Claim(ctx, "recover", time.Minute, 1)
 				if c == nil || c.ID != v.Child || e != nil {
 					t.Fatal("no recheck claim", e)
@@ -131,6 +182,31 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 				if e := json.Unmarshal([]byte(raw), &got); e != nil || !reflect.DeepEqual(got, v.Expected) {
 					t.Fatalf("got %v want %v", got, v.Expected)
 				}
+			}
+			if mode == "claim" {
+				if err := q.Close(); err != nil {
+					t.Fatal(err)
+				}
+				reopened, err := OpenQueue(ctx, dir)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer reopened.Close()
+				reopened.now = func() time.Time { return time.Unix(int64(v.At)+30, 0) }
+				if _, err = reopened.RecoverExpired(ctx, true); err != nil {
+					t.Fatal(err)
+				}
+				if ok, err := reopened.ObserveReadiness(ctx, func(context.Context, readiness.Object, readiness.Object) (readiness.Object, error) {
+					return fields{"outcome": "unhealthy", "services": []any{}}, nil
+				}); !ok || err != nil {
+					t.Fatal("reopened recheck", ok, err)
+				}
+				if ok, err := reopened.FinalizeReadiness(ctx); !ok || err != nil {
+					t.Fatal("recheck settlement", ok, err)
+				}
+				eqQuery(t, reopened, "failed:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, v.Child)
+				eqQuery(t, reopened, original, `SELECT json_array(state,attempts,json_extract(result,'$.health_check')) FROM tasks WHERE id=?`, v.Parent)
+				eqQuery(t, reopened, "0", `SELECT count(*) FROM executor_notification_intents WHERE final_result LIKE 'readiness_%'`)
 			}
 		})
 	}
