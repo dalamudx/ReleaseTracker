@@ -212,6 +212,29 @@ func seedQueuedDeploy(t *testing.T, q *Queue, resource, payload string, at time.
 	}
 	return id
 }
+
+// A generic recovery widens to the global fence even if it was claimed under a narrower key.
+func TestRecoveryWriteRechecksScope(t *testing.T) {
+	q, _ := newTestQueue(t)
+	at := time.Unix(100, 0)
+	q.now = func() time.Time { return at }
+	engine := "deployment-mutations:engine:" + strings.Repeat("a", 64)
+	other := "deployment-mutations:engine:" + strings.Repeat("b", 64)
+	id := addWork(t, q, taskReq("recover", engine, `{"executor_id":1}`), at)
+	c := take(t, q, "recover", 3, id)
+	peer := seedQueuedDeploy(t, q, other, `{"executor_id":2}`, at)
+	take(t, q, "deploy", 3, peer)
+	for _, scope := range []string{"deployment-mutations", engine} {
+		r, err := q.db.ExecContext(t.Context(), beginRecoveryAttemptSQL, epoch(at), scope, c.ID, c.Owner, epoch(at), 1, 1, 1, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := r.RowsAffected()
+		if err != nil || (n == 1) != (scope == engine) {
+			t.Fatal("recovery scope", scope, n, err)
+		}
+	}
+}
 func TestConcurrentDeployAndRecoverScopes(t *testing.T) {
 	engine := "deployment-mutations:engine:" + strings.Repeat("a", 64)
 	other := "deployment-mutations:engine:" + strings.Repeat("b", 64)

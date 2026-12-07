@@ -94,7 +94,12 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 		t.Fatal(e, len(cases))
 	}
 	ctx := t.Context()
-	q, e := OpenQueue(ctx, dir)
+	parent, e := OpenQueue(ctx, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer parent.Close()
+	q, e := OpenQueue(ctx, cloneFetchSnapshot(t, parent, dir))
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -13,7 +13,14 @@ import (
 )
 
 // Both recovery adapters serialize their first mutation against active writers and readiness.
-const beginRecoveryAttemptSQL = `UPDATE tasks SET attempts=1,updated_at=?,resource_key=? WHERE ` + owned + ` AND attempts=0 AND max_retries=0 AND approval_pending=0 AND kind='recover' AND NOT EXISTS(SELECT 1 FROM task_attempts WHERE task_id=tasks.id) AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required') AND NOT EXISTS(SELECT 1 FROM executor_snapshot_claims WHERE executor_id=?) AND NOT EXISTS(SELECT 1 FROM executor_run_history WHERE executor_id=? AND status IN ('queued','running','health_checking')) AND NOT EXISTS(SELECT 1 FROM tasks a WHERE a.id!=tasks.id AND a.kind IN ('deploy','recover') AND ((a.state='running' AND a.owner IS NOT NULL) OR a.state='needs_attention' AND coalesce(json_extract(a.result,'$.mutation_started'),a.attempts>0)=1 AND coalesce(json_extract(a.payload,'$.executor_id'),-1)!=?)) AND NOT EXISTS(SELECT 1 FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.state IN ('waiting','finalizing') OR (o.state='blocked' AND t.state='needs_attention' AND o.executor_id!=?))`
+// Parameter 2 is the new write scope, not the possibly stale key on the queued task.
+var beginRecoveryAttemptSQL = `UPDATE tasks SET attempts=1,updated_at=?,resource_key=? WHERE ` + owned + ` AND attempts=0 AND max_retries=0 AND approval_pending=0 AND kind='recover'
+AND NOT EXISTS(SELECT 1 FROM task_attempts WHERE task_id=tasks.id)
+AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required')
+AND NOT EXISTS(SELECT 1 FROM executor_snapshot_claims WHERE executor_id=?)
+AND NOT EXISTS(SELECT 1 FROM executor_run_history WHERE executor_id=? AND status IN ('queued','running','health_checking'))
+AND NOT EXISTS(SELECT 1 FROM tasks a WHERE a.id!=tasks.id AND a.kind IN ('deploy','recover') AND ((a.state='running' AND a.owner IS NOT NULL) OR (a.state='needs_attention' AND coalesce(json_extract(a.result,'$.mutation_started'),a.attempts>0)=1 AND coalesce(json_extract(a.payload,'$.executor_id'),-1)!=?)) AND (json_extract(a.payload,'$.executor_id')=json_extract(tasks.payload,'$.executor_id') OR ` + mutationScopesConflict("a.resource_key", "?2") + `))
+AND NOT EXISTS(SELECT 1 FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE (o.state IN ('waiting','finalizing') OR (o.state='blocked' AND t.state='needs_attention' AND o.executor_id!=?)) AND (o.executor_id=json_extract(tasks.payload,'$.executor_id') OR ` + mutationScopesConflict("'deployment-mutations:'||o.resource_scope", "?2") + `))`
 
 // ExecuteClaimedKubeRecovery executes only the reviewed rollback action. The caller owns lease heartbeats; loss of ownership never permits a second write.
 func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare recovery.Prepare) error {

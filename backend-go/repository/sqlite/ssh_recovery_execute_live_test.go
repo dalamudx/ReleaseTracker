@@ -8,6 +8,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,7 +41,7 @@ func exerciseSSHRecoveryTask(t *testing.T, action, status, locked string) {
 	if action == "restore_files" {
 		// Settle the separate synthetic readiness handoff only in the disposable copy.
 		execQueue(t, q, `UPDATE deployment_observations SET state='completed' WHERE state='waiting'; UPDATE tasks SET state='succeeded',owner=NULL,lease_until=NULL WHERE id IN (SELECT task_id FROM deployment_observations WHERE state='completed'); UPDATE executor_run_history SET status='success',finished_at='2026-01-01' WHERE id IN (SELECT run_id FROM deployment_observations WHERE state='completed')`)
-		for _, mode := range []string{"other-owner", "rebind", "ack-lost", "restart"} {
+		for _, mode := range []string{"other-owner", "rebind", "ack-lost", "restart", "same-engine", "other-engine"} {
 			t.Run(mode, func(t *testing.T) {
 				copy, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, dir))
 				if e != nil {
@@ -48,6 +49,14 @@ func exerciseSSHRecoveryTask(t *testing.T, action, status, locked string) {
 				}
 				defer copy.Close()
 				c := take(t, copy, "recover", 1, v.Tasks[action])
+				if mode == "same-engine" || mode == "other-engine" {
+					key := c.ResourceKey
+					if mode == "other-engine" {
+						key = "deployment-mutations:engine:" + strings.Repeat("f", 64)
+					}
+					peer := seedQueuedDeploy(t, copy, key, `{"executor_id":0}`, copy.now())
+					execQueue(t, copy, `UPDATE tasks SET state='needs_attention',result='{"mutation_started":true}' WHERE id=?`, peer)
+				}
 				writes := 0
 				apply := func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, p fields, act string, checkpoint func(context.Context) error) error {
 					if mode == "rebind" {
@@ -70,7 +79,7 @@ func exerciseSSHRecoveryTask(t *testing.T, action, status, locked string) {
 				if e = copy.ExecuteClaimedSSHRecovery(ctx, *c, apply); e == nil {
 					t.Fatal("accepted", mode)
 				}
-				if mode == "other-owner" || mode == "rebind" {
+				if mode == "other-owner" || mode == "rebind" || mode == "same-engine" {
 					if writes != 0 {
 						t.Fatal("unauthorized write")
 					}

@@ -191,6 +191,7 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 				if e = q.HandoffReadiness(ctx, written, Submission{FromVersion: &from, ToVersion: &to, Diagnostics: diagnostics}); e != nil {
 					t.Fatal("handoff", e)
 				}
+				eqQuery(t, q, "engine:"+owner.RuntimeKey, `SELECT resource_scope FROM deployment_observations WHERE task_id=?`, cid)
 			} else if e == nil {
 				t.Fatal("missing remote acknowledgement accepted")
 			}

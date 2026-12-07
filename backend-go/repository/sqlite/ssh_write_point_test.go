@@ -7,6 +7,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 	"maps"
+	"strings"
 	"testing"
 )
 
@@ -75,6 +76,23 @@ func testSSHPoint(t *testing.T, q *Queue, c Claim, executor int64, ev deployplan
 	eqQuery(t, q, "0", `SELECT json_extract(result,'$.mutation_started') FROM tasks WHERE id=?`, c.ID)
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshots WHERE executor_run_id=?`, run)
 	execQueue(t, q, `DROP TRIGGER reject_ssh_point`)
+	if !provenResource.MatchString(c.ResourceKey) {
+		t.Fatal("expected an engine-scoped SSH task")
+	}
+	peer := seedQueuedDeploy(t, q, c.ResourceKey, `{"executor_id":0}`, q.now())
+	execQueue(t, q, `UPDATE tasks SET state='needs_attention',result='{"mutation_started":true}' WHERE id=?`, peer)
+	for _, scope := range []string{c.ResourceKey, "deployment-mutations", "invalid"} {
+		execQueue(t, q, `UPDATE tasks SET resource_key=? WHERE id=?`, scope, peer)
+		if _, e = q.checkpointDeploymentWrite(ctx, c, run, ev, base, nil, &point); e != errWriteBlocked {
+			t.Fatal("overlapping or unverified peer", e)
+		}
+	}
+	other := "deployment-mutations:engine:" + strings.Repeat("f", 64)
+	execQueue(t, q, `UPDATE tasks SET state='running',owner='other-worker',resource_key=?,payload=json_object('executor_id',?) WHERE id=?`, other, executor, peer)
+	if _, e = q.checkpointDeploymentWrite(ctx, c, run, ev, base, nil, &point); e != errWriteBlocked {
+		t.Fatal("same executor with a different scope", e)
+	}
+	execQueue(t, q, `UPDATE tasks SET payload='{"executor_id":0}' WHERE id=?`, peer)
 	if _, e = q.checkpointDeploymentWrite(ctx, c, run, ev, base, nil, &point); e != nil {
 		t.Fatal("owned SSH checkpoint", e)
 	}

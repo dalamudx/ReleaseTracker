@@ -14,6 +14,7 @@ import (
 type DeploymentWrite struct {
 	task, run, executor int64
 	owner, config       string
+	resourceKey         string
 	replicaSubmitted    bool
 }
 
@@ -32,7 +33,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		var payload, startedAt string
 		now := q.now()
 		stamp := epoch(now)
-		e := tx.QueryRowContext(ctx, `SELECT t.payload,r.started_at FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') JOIN task_attempts a ON a.task_id=t.id AND a.attempt=t.attempts AND a.owner=t.owner WHERE t.id=? AND t.kind='deploy' AND t.state='running' AND t.owner=? AND t.lease_until>? AND json_type(t.result,'$.mutation_started')='true' AND r.id=? AND r.executor_id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND a.state='running' AND a.finished_at IS NULL`, w.task, w.owner, stamp, w.run, w.executor).Scan(&payload, &startedAt)
+		e := tx.QueryRowContext(ctx, `SELECT t.payload,r.started_at FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') JOIN task_attempts a ON a.task_id=t.id AND a.attempt=t.attempts AND a.owner=t.owner WHERE t.id=? AND t.resource_key=? AND t.kind='deploy' AND t.state='running' AND t.owner=? AND t.lease_until>? AND json_type(t.result,'$.mutation_started')='true' AND r.id=? AND r.executor_id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND a.state='running' AND a.finished_at IS NULL`, w.task, w.resourceKey, w.owner, stamp, w.run, w.executor).Scan(&payload, &startedAt)
 		if errors.Is(e, sql.ErrNoRows) {
 			return errLeaseLost
 		}
@@ -144,7 +145,11 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		}
 		diag, _ := json.Marshal(diagnostics)
 		health, _ := json.Marshal(pending)
-		_, e = tx.ExecContext(ctx, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(?,?,?,'*',?,?,?,?,?,?)`, w.task, w.run, w.executor, w.config, string(verification), string(final), stamp, stamp+float64(seconds), stamp)
+		scope := "*"
+		if provenResource.MatchString(w.resourceKey) {
+			scope = strings.TrimPrefix(w.resourceKey, "deployment-mutations:")
+		}
+		_, e = tx.ExecContext(ctx, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(?,?,?,?,?,?,?,?,?,?)`, w.task, w.run, w.executor, scope, w.config, string(verification), string(final), stamp, stamp+float64(seconds), stamp)
 		if e != nil {
 			return e
 		}

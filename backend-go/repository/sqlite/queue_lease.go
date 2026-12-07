@@ -27,7 +27,12 @@ func sameVerifiedFamily(family string) string {
 
 var scopeConflict = `NOT (a!=b AND (` + sameVerifiedFamily("engine") + ` OR ` + sameVerifiedFamily("cluster") + `))`
 
-var conflict = `(EXISTS(SELECT 1 FROM (SELECT active.resource_key a,t.resource_key b) WHERE ` + scopeConflict + `) OR json_extract(active.payload,'$.executor_id')=json_extract(t.payload,'$.executor_id'))`
+// Only static column expressions or bound placeholders enter this fragment.
+func mutationScopesConflict(left, right string) string {
+	return `EXISTS(SELECT 1 FROM (SELECT ` + left + ` a,` + right + ` b) WHERE COALESCE(` + scopeConflict + `,1))`
+}
+
+var conflict = `(` + mutationScopesConflict("active.resource_key", "t.resource_key") + ` OR json_extract(active.payload,'$.executor_id')=json_extract(t.payload,'$.executor_id'))`
 var claimSQL = `SELECT t.id,t.resource_key,t.payload,t.result,t.attempts,t.max_retries FROM tasks t
 WHERE t.kind=? AND t.state IN ('queued','retry_wait') AND t.approval_pending=0 AND t.due_at<=?
 AND (t.kind='fetch' OR (
