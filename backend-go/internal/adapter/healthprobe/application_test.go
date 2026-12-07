@@ -25,7 +25,7 @@ func TestApplicationAfterNative(t *testing.T) {
 	sample := readiness.Object{"outcome": "healthy", "pod_stability": "same", "services": []any{service}}
 	probe := WithApplication(func(context.Context, readiness.Object, readiness.Object) (readiness.Object, error) {
 		return sample, nil
-	}, nil)
+	}, nil, nil)
 	ctx := t.Context()
 	result, err := probe(ctx, executor, nil)
 	if err != nil {

@@ -13,7 +13,7 @@ for version in "${versions[@]}"; do
     (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=podman RT_ENGINE_CONTAINER="$fixture" RT_ENGINE_IMAGE="$(jq -er '.Config.Image // .ImageName' "$work/native.json")" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
     "${p[@]}" tag "$fixture_image" localhost/rt-proof:1.0
     (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ARTIFACT_IMAGE_ID="$(jq -er '.Image' "$work/native.json")" RT_ARTIFACT_TAG=localhost/rt-proof:1.0 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedEngineArtifact$' -count=1 -v)
-    (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$fixture" RT_AUTO_SELECTED="$(jq -er 'if ([.State.Health, .Config.Healthcheck]|any(type=="object")) then "runtime_native_healthcheck" else "runtime_native_fallback" end' "$work/native.json")" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedContainerAutoPorts$' -count=1 -v)
+    (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$fixture" RT_AUTO_SELECTED="$(jq -er 'if (.State.Health|type)=="object" or ((.Config.Healthcheck|type)=="object" and .Config.Healthcheck.Test != ["NONE"]) then "runtime_native_healthcheck" else "runtime_native_fallback" end' "$work/native.json")" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedContainerAutoPorts$' -count=1 -v)
     [[ $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == created || $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == configured ]]
     "${p[@]}" rm fixture-group >/dev/null
     if [[ $version == current ]]; then

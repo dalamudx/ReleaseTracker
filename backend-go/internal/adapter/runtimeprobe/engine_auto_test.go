@@ -50,6 +50,13 @@ func TestReleasedEngineAutoProbe(t *testing.T) {
 	}
 }
 
+func TestDisabledNativeCheckUsesPublishedPort(t *testing.T) {
+	m := map[string][]map[string]any{"container": {{"State": map[string]any{"Running": true}, "Config": map[string]any{"Healthcheck": map[string]any{"Test": []any{"NONE"}}}, "NetworkSettings": map[string]any{"Ports": map[string]any{"80/tcp": []any{map[string]any{"HostPort": "8080"}}}}}}}
+	mode, ports, err := engineAutoPorts(m, nil)
+	if err != nil || mode != "host_port_tcp" || !slices.Equal(ports, []int{8080}) {
+		t.Fatal(mode, ports, err)
+	}
+}
 func TestEngineAutoProbeRejectsIncompleteInspect(t *testing.T) {
 	m := map[string][]map[string]any{"api": {{"State": map[string]any{}, "NetworkSettings": map[string]any{}}}}
 	if _, _, err := engineAutoPorts(m, nil); !errors.Is(err, ErrResponse) {

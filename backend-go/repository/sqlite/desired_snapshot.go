@@ -419,7 +419,8 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 	manualTCP := m["strategy"] == "manual_tcp"
 	manualHTTP := m["strategy"] == "manual_http"
 	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && slices.Contains([]string{"container", "docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
-	active := manualTCP || manualHTTP || native
+	auto := mode == "container" && m["strategy"] == "auto"
+	active := manualTCP || manualHTTP || native || auto
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -458,7 +459,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 		}
 		out[k] = v
 	}
-	if out["use_default_strategy"] != false && !native {
+	if out["use_default_strategy"] != false && !native && !auto {
 		return nil, errSnapshotUnsupported
 	}
 	if _, ok := m["readiness_enabled"]; !ok {

@@ -15,7 +15,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
-func WithApplication(native readiness.Probe, request HTTPRequest) readiness.Probe {
+func WithApplication(native readiness.Probe, request HTTPRequest, auto func(context.Context, readiness.Object, readiness.Object) (string, error)) readiness.Probe {
 	if native == nil {
 		return nil
 	}
@@ -34,7 +34,9 @@ func WithApplication(native readiness.Probe, request HTTPRequest) readiness.Prob
 			return sample, nil
 		}
 		result := maps.Clone(sample)
-		if strategy != "manual_tcp" && strategy != "manual_http" {
+		ref, _ := executor["target_ref"].(readiness.Object)
+		containerAuto := strategy == "auto" && ref["mode"] == "container" && auto != nil
+		if strategy != "manual_tcp" && strategy != "manual_http" && !containerAuto {
 			result["outcome"], result["message"] = "unsupported", "Application probe required"
 			return result, nil
 		}
@@ -46,7 +48,12 @@ func WithApplication(native readiness.Probe, request HTTPRequest) readiness.Prob
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 		defer cancel()
 		reason := "probe_passed"
-		if strategy == "manual_http" {
+		if containerAuto {
+			reason, err = auto(attempt, executor, verification)
+			if err != nil {
+				return nil, err
+			}
+		} else if strategy == "manual_http" {
 			cfg, ok := readiness.ManualHTTP(profile["http"])
 			if !ok || request == nil {
 				return nil, readiness.ErrObservation
@@ -57,12 +64,7 @@ func WithApplication(native readiness.Probe, request HTTPRequest) readiness.Prob
 			if !ok {
 				return nil, readiness.ErrObservation
 			}
-			conn, err := (&net.Dialer{}).DialContext(attempt, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-			if err != nil {
-				reason = tcpReason(err)
-			} else {
-				conn.Close()
-			}
+			reason = TCPAttempt(attempt, host, port)
 		}
 		if e := ctx.Err(); e != nil {
 			return nil, e
@@ -78,6 +80,15 @@ func WithApplication(native readiness.Probe, request HTTPRequest) readiness.Prob
 	}
 }
 
+// TCPAttempt checks only the supplied endpoint; a handshake is not an HTTP health check.
+func TCPAttempt(ctx context.Context, host string, port int) string {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return tcpReason(err)
+	}
+	conn.Close()
+	return "probe_passed"
+}
 func tcpReason(err error) string {
 	var timeout net.Error
 	var dns *net.DNSError

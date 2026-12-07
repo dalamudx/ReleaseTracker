@@ -57,7 +57,7 @@ func TestReleasedManualHTTP(t *testing.T) {
 	for _, r := range rows {
 		probe := WithApplication(func(context.Context, readiness.Object, readiness.Object) (readiness.Object, error) {
 			return r.Native, nil
-		}, outboundhttp.Client{}.Probe)
+		}, outboundhttp.Client{}.Probe, nil)
 		got, e := probe(t.Context(), readiness.Object{"health_check": r.Profile}, nil)
 		if e != nil || !reflect.DeepEqual(got, r.Want) {
 			t.Errorf("%v: got %v, %v; want %v", r.Profile["http"].(readiness.Object)["path"], got, e, r.Want)

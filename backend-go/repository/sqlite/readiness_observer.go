@@ -16,7 +16,7 @@ func (q *Queue) applicationProbe(p readiness.Probe) readiness.Probe {
 		e := q.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key=?),'')`, key).Scan(&raw)
 		return raw, e
 	}}
-	return healthprobe.WithApplication(p, c.Probe)
+	return healthprobe.WithApplication(p, c.Probe, q.containerAutoProbe)
 }
 
 // A recovery task can own an observation only through a finished parent from the same run.

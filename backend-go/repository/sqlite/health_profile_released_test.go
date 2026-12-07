@@ -41,9 +41,9 @@ func TestReleasedReadinessProfiles(t *testing.T) {
 			}
 			e = q.transaction(ctx, func(tx *sql.Tx) error {
 				got, err := readinessOnlySnapshot(ctx, tx, saved, v.Mode, false)
-				if want["strategy"] == "runtime_native" || want["strategy"] == "helm_status" {
+				if want["strategy"] == "runtime_native" || want["strategy"] == "helm_status" || v.Mode == "container" && want["strategy"] == "auto" {
 					if err != nil || !sameBindingJSON(got, want) {
-						t.Fatalf("native profile differs: %v %v want %v", got, err, want)
+						t.Fatalf("frozen profile differs: %v %v want %v", got, err, want)
 					}
 				} else if !errors.Is(err, errSnapshotUnsupported) {
 					t.Fatal("derived probe was treated as native", got, err)

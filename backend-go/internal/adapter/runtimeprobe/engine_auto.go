@@ -14,17 +14,66 @@ var errAutoProbeTarget = errors.New("host_unresolvable")
 
 // ContainerAutoPorts reads the observed container by full native ID, never by its reusable name.
 func (e *Engine) ContainerAutoPorts(ctx context.Context, id string) (string, []int, error) {
-	if !nativeContainerID.MatchString(id) {
-		return "", nil, ErrResponse
-	}
-	c, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": id})
+	c, err := e.autoContainer(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
-	if c["Id"] != id {
-		return "", nil, ErrResponse
-	}
 	return engineAutoPorts(map[string][]map[string]any{"": {c}}, nil)
+}
+
+func (e *Engine) autoContainer(ctx context.Context, id string) (map[string]any, error) {
+	if !nativeContainerID.MatchString(id) {
+		return nil, ErrResponse
+	}
+	c, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": id})
+	if err != nil {
+		return nil, err
+	}
+	if c["Id"] != id {
+		return nil, ErrResponse
+	}
+	return c, nil
+}
+
+// SubmittedAutoPort never follows a container name or mutable image tag after submission.
+func (e *Engine) SubmittedAutoPort(ctx context.Context, ref, submitted map[string]any) (string, int, error) {
+	id := text(submitted["id"])
+	name := strings.TrimPrefix(text(ref["container_name"]), "/")
+	image := text(submitted["image_id"])
+	if ref["mode"] != "container" || (name == "" && ref["container_id"] != id) || !nativeContainerID.MatchString(strings.TrimPrefix(image, "sha256:")) {
+		return "", 0, ErrResponse
+	}
+	c, err := e.autoContainer(ctx, id)
+	if err != nil {
+		return "", 0, err
+	}
+	cfg, state := obj(c["Config"]), obj(c["State"])
+	if strings.TrimPrefix(text(c["Image"]), "sha256:") != strings.TrimPrefix(image, "sha256:") || text(submitted["image"]) == "" || cfg["Image"] != submitted["image"] || (name != "" && strings.TrimPrefix(text(c["Name"]), "/") != name) || state["Running"] != true || state["Dead"] == true {
+		return "", 0, ErrResponse
+	}
+	health := obj(state["Health"])
+	if health == nil {
+		health = obj(state["Healthcheck"])
+	}
+	check, _ := obj(cfg["Healthcheck"])["Test"].([]any)
+	if health != nil && health["Status"] != "healthy" || health == nil && len(check) != 0 && check[0] != "NONE" {
+		return "", 0, ErrResponse
+	}
+	if health == nil {
+		before, ok := submitted["restart_count"].(json.Number)
+		now, valid := c["RestartCount"].(json.Number)
+		if !ok || !valid || now != before {
+			return "", 0, ErrResponse
+		}
+	}
+	mode, ports, err := engineAutoPorts(map[string][]map[string]any{"": {c}}, nil)
+	if errors.Is(err, errAutoProbeTarget) {
+		return "host_unresolvable", 0, nil
+	}
+	if len(ports) == 1 {
+		return mode, ports[0], err
+	}
+	return mode, 0, err
 }
 
 // engineAutoPorts selects a strategy from inspected members, not a health verdict.
@@ -46,7 +95,10 @@ func engineAutoPorts(members map[string][]map[string]any, services []string) (st
 			if state == nil {
 				return "", nil, ErrResponse
 			}
-			hasNative = hasNative || obj(state["Health"]) != nil || obj(obj(c["Config"])["Healthcheck"]) != nil
+			check := obj(obj(c["Config"])["Healthcheck"])
+			test, _ := check["Test"].([]any)
+			// Podman's --no-healthcheck leaves Test=["NONE"], not a native probe.
+			hasNative = hasNative || obj(state["Health"]) != nil || check != nil && !(len(test) == 1 && test[0] == "NONE")
 		}
 		allNative = allNative && hasNative
 		selected[name] = replicas
