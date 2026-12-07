@@ -5,15 +5,24 @@ import (
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend-go/usecase/runtimeconn"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 )
 
-// ReadStackAdmission reads the named Stack and native containers. A partial desired state can be reviewed, but it is never permission to submit a Stack PUT.
-func ReadStackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
-	return stackAdmission(ctx, m, ref, key, bindings, nil, nil, nil)
+// StackAdmissionReader borrows one client for the whole read; it cannot submit a Stack update.
+func StackAdmissionReader(clients *pool.Pool[*Portainer], executor int64) deployplan.ServiceAdmissionRead {
+	return func(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
+		var ev deployplan.Evidence
+		err := clients.UseReviewed(ctx, executor, m, func(ctx context.Context, p *Portainer) error {
+			var err error
+			ev, err = p.stackAdmission(ctx, m, ref, key, bindings, nil, nil, nil)
+			return err
+		})
+		return ev, err
+	}
 }
 
 // SubmitStackDeployment uses only the queue-selected coordinates. It does not settle the task on HTTP acknowledgement.
@@ -41,6 +50,11 @@ func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]
 		return zero, e
 	}
 	defer p.Close()
+	return p.stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint, candidate)
+}
+
+func (p *Portainer) stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
+	var zero deployplan.Evidence
 	r := StackRef{portainerID(ref["endpoint_id"]), portainerID(ref["stack_id"]), text(ref["stack_name"])}
 	s, e := p.ReviewStackImages(ctx, r, nil)
 	if e != nil {

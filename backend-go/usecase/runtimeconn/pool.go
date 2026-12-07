@@ -45,6 +45,19 @@ func New[T io.Closer](store Store, open func(domain.Material) (T, error)) *Pool[
 
 // The constructor must be local (no remote reads); operations and closes never hold the pool mutex.
 func (p *Pool[T]) Use(ctx context.Context, executor, connection int64, fn func(context.Context, T) error) error {
+	return p.borrow(ctx, executor, connection, nil, fn)
+}
+
+// UseReviewed refuses a client whose live credentials or routing differ from the task's inputs.
+func (p *Pool[T]) UseReviewed(ctx context.Context, executor int64, m domain.Material, fn func(context.Context, T) error) error {
+	key, err := m.Fingerprint()
+	if err != nil {
+		return err
+	}
+	return p.borrow(ctx, executor, m.ID, &key, fn)
+}
+
+func (p *Pool[T]) borrow(ctx context.Context, executor, connection int64, expected *[32]byte, fn func(context.Context, T) error) error {
 	if executor <= 0 || connection <= 0 || fn == nil {
 		return domain.ErrMaterial
 	}
@@ -74,10 +87,10 @@ func (p *Pool[T]) Use(ctx context.Context, executor, connection int64, fn func(c
 		s.loading = make(chan struct{})
 		p.work.Add(1)
 		p.mu.Unlock()
-		return p.use(ctx, executor, connection, s, fn)
+		return p.use(ctx, executor, connection, s, expected, fn)
 	}
 }
-func (p *Pool[T]) use(ctx context.Context, id, connection int64, s *slot[T], fn func(context.Context, T) error) error {
+func (p *Pool[T]) use(ctx context.Context, id, connection int64, s *slot[T], expected *[32]byte, fn func(context.Context, T) error) error {
 	defer p.work.Done()
 	m, err := p.store.RuntimeMaterial(ctx, connection)
 	var key [32]byte
@@ -127,6 +140,9 @@ func (p *Pool[T]) use(ctx context.Context, id, connection int64, s *slot[T], fn 
 	defer p.release(selected)
 	if e := ctx.Err(); e != nil {
 		return e
+	}
+	if expected != nil && *expected != selected.key {
+		return ErrRetired
 	}
 	return fn(ctx, selected.client)
 }

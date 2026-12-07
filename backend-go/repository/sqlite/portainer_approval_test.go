@@ -10,6 +10,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
+	pool "github.com/dalamudx/ReleaseTracker/backend-go/usecase/runtimeconn"
 	"github.com/fernet/fernet-go"
 	"net/http"
 	"net/http/httptest"
@@ -66,6 +67,75 @@ func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, dig
 	return q, token, r.ID
 }
 
+func TestStackReviewCredentialRotation(t *testing.T) {
+	started := make(chan struct{})
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		if r.Method != "GET" || r.URL.Path != "/api/stacks/2" {
+			t.Error("unexpected Stack request")
+		}
+		switch {
+		case n == 1 && r.Header.Get("X-API-Key") == "fixture-before":
+			close(started)
+			<-r.Context().Done()
+		case n == 2 && r.Header.Get("X-API-Key") == "fixture-after":
+			http.Error(w, "private endpoint detail", http.StatusForbidden)
+		default:
+			t.Error("unexpected request or credential generation")
+		}
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	q, _, task := boundStackTask(t, server.URL, "fixture-before", 1, 2)
+	clients := pool.New(q, rt.NewPortainer)
+	defer func() {
+		cancel()
+		if err := clients.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
+	read := rt.StackAdmissionReader(clients, 1)
+	old, err := q.RuntimeMaterial(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := q.ReviewStackDeploymentTask(ctx, 1, task, read); done <- err }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatal("initial read did not reach Stack", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	key, err := fernet.EncryptAndSign([]byte("fixture-after"), q.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execQueue(t, q, `UPDATE credentials SET secrets=json_set(secrets,'$.api_key',?) WHERE id=99`, string(key))
+	if _, err := read(ctx, old, nil, nil, nil); err != pool.ErrRetired || calls.Load() != 1 {
+		t.Fatal("old task inputs reached runtime", err)
+	}
+	if _, err := q.ReviewStackDeploymentTask(ctx, 1, task, read); err != rt.ErrAuth {
+		t.Fatal("rotated credential not used, or private upstream error propagated", err)
+	}
+	execQueue(t, q, `UPDATE runtime_connections SET enabled=0 WHERE id=1`)
+	if _, err := q.ReviewStackDeploymentTask(ctx, 1, task, read); err == nil || calls.Load() != 2 {
+		t.Fatal("disabled connection reached runtime")
+	}
+	select {
+	case err := <-done:
+		t.Fatal("rotation interrupted borrowed client", err)
+	default:
+	}
+	cancel()
+	if err := <-done; err != context.Canceled {
+		t.Fatal("cancelled read returned a result", err)
+	}
+	eqQuery(t, q, "queued:0", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task)
+}
 func TestStackTaskRebindDuringReview(t *testing.T) {
 	q, _, id := boundStackTask(t, "http://127.0.0.1:1234", "fixture", 1, 2)
 	calls := 0
@@ -256,8 +326,14 @@ func ownedStackTask(t *testing.T, full bool) {
 	if v.Targets != nil {
 		verifyRuntimeTargetHTTP(t, q, token, v.Targets)
 	}
+	clients := pool.New(q, rt.NewPortainer)
+	defer func() {
+		if err := clients.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
 	read := func(ctx context.Context, executor, task int64) (deployplan.Evidence, error) {
-		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.ReadStackAdmission)
+		return q.ReviewStackDeploymentTask(ctx, executor, task, rt.StackAdmissionReader(clients, executor))
 	}
 	ctx := t.Context()
 	cl := take(t, q, "deploy", 1, id)
