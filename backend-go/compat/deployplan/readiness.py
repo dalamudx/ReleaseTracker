@@ -427,6 +427,9 @@ async def compare_recheck(store, db, original):
     observer = DeploymentReadiness(store, None, None)
     receipt = await observer.enqueue_recheck(parent)
     assert receipt == await observer.enqueue_recheck(parent)
+    await db.execute(
+        "VACUUM INTO ?", (str(database_path().parent / "before-recheck.db"),)
+    )
     claim = await store.tasks.claim("recover")
     assert claim["id"] == receipt["task_id"]
     await store.tasks.start_attempt(claim)

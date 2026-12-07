@@ -33,10 +33,14 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 	if err := json.Unmarshal(read("recheck.json"), &v); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"resume", "changed_parent", "abort_parent_update"} {
+	for _, mode := range []string{"resume", "claim", "changed_parent", "abort_parent_update"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
-			for name, src := range map[string]string{"releases.db": "recheck.db", "system-secrets.json": "system-secrets.json"} {
+			file := "recheck.db"
+			if mode == "claim" {
+				file = "before-recheck.db"
+			}
+			for name, src := range map[string]string{"releases.db": file, "system-secrets.json": "system-secrets.json"} {
 				if err := os.WriteFile(filepath.Join(dir, name), read(src), 0600); err != nil {
 					t.Fatal(err)
 				}
@@ -49,6 +53,37 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 			defer q.Close()
 			q.now = func() time.Time { return time.Unix(0, int64(v.At*1e9)) }
 			execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) SELECT id+1,executor_id,'success',started_at,created_at,'{"newer":true}' FROM executor_run_history WHERE id=?`, v.Run)
+			if mode == "claim" {
+				q.now = func() time.Time { return time.Unix(0, int64((v.At-1)*1e9)) }
+				c, e := q.Claim(ctx, "recover", time.Minute, 1)
+				if c == nil || c.ID != v.Child || e != nil {
+					t.Fatal("no recheck claim", e)
+				}
+				stale := *c
+				stale.Owner = "expired-owner"
+				if err := q.BeginReadinessRecheck(ctx, stale); err == nil {
+					t.Fatal("accepted stale lease")
+				}
+				execQueue(t, q, `UPDATE executors SET name=name||'-changed' WHERE id=(SELECT json_extract(payload,'$.executor_id') FROM tasks WHERE id=?)`, c.ID)
+				if err := q.BeginReadinessRecheck(ctx, *c); err != errPayloadChanged {
+					t.Fatal("accepted a different executor configuration", err)
+				}
+				execQueue(t, q, `UPDATE executors SET name=substr(name,1,length(name)-8) WHERE id=(SELECT json_extract(payload,'$.executor_id') FROM tasks WHERE id=?)`, c.ID)
+				execQueue(t, q, `CREATE TRIGGER reject_recheck_handoff BEFORE INSERT ON deployment_observations BEGIN SELECT RAISE(ABORT,'fixture');END`)
+				if e = q.BeginReadinessRecheck(ctx, *c); e == nil {
+					t.Fatal("handoff survived rejected insert")
+				}
+				eqQuery(t, q, "0:0", `SELECT attempts||':'||(SELECT count(*) FROM task_attempts WHERE task_id=tasks.id) FROM tasks WHERE id=?`, c.ID)
+				execQueue(t, q, `DROP TRIGGER reject_recheck_handoff`)
+				if e = q.BeginReadinessRecheck(ctx, *c); e != nil {
+					t.Fatal(e)
+				}
+				if e = q.BeginReadinessRecheck(ctx, *c); e == nil {
+					t.Fatal("spent recheck claim reused")
+				}
+				eqQuery(t, q, "1:1", `SELECT attempts||':'||(json_type(result,'$.mutation_started') IS NULL) FROM tasks WHERE id=?`, c.ID)
+				q.now = func() time.Time { return time.Unix(0, int64(v.At*1e9)) }
+			}
 			if _, err := q.RecoverExpired(ctx, true); err != nil {
 				t.Fatal(err)
 			}
@@ -74,7 +109,7 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 				}
 				return v.Sample, nil
 			})
-			if calls != 1 || ok != (mode == "resume") || (err != nil) != (mode == "abort_parent_update") {
+			if calls != 1 || ok != (mode == "resume" || mode == "claim") || (err != nil) != (mode == "abort_parent_update") {
 				t.Fatal(calls, ok, err)
 			}
 			eqQuery(t, q, original, `SELECT json_array(state,attempts,json_extract(result,'$.health_check')) FROM tasks WHERE id=?`, v.Parent)
