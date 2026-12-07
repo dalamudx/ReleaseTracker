@@ -9,7 +9,7 @@ labels=(--label com.docker.compose.project=readiness --label com.docker.compose.
 worker=(--label com.docker.compose.project=readiness --label com.docker.compose.service=worker)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
 export TMPDIR=$work TMP=$work TEMP=$work GOTMPDIR=$work
-p=(podman --root "$work/graph" --runroot "$work/run" --tmpdir "$work/libpod" --events-backend none)
+p=(podman --root "$work/graph" --runroot "$work/run" --tmpdir "$work/libpod" --network-config-dir "$work/networks" --events-backend none)
 engine= pid=
 cleanup() {
     if [[ -n $engine ]]; then podman rm -f -v "$engine" >/dev/null && ! podman container exists "$engine" || return 1; fi
@@ -20,7 +20,7 @@ cleanup() {
 }
 trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
-mkdir -m 700 "$work/socket" "$work/queue"
+mkdir -m 700 "$work/socket" "$work/queue" "$work/networks"
 ns=()
 case $kind in
  docker)
