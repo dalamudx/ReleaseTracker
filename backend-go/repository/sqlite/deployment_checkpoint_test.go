@@ -41,6 +41,30 @@ func checkWriteBoundary(t *testing.T, parent *Queue, dir string, taskID int64, n
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Run("restart before write marker", func(t *testing.T) {
+		restarted, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, copyDir))
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer restarted.Close()
+		clock := now.Add(time.Minute)
+		restarted.now = func() time.Time { return clock }
+		if n, e := restarted.RecoverExpired(ctx, true); n != 1 || e != nil {
+			t.Fatal(n, e)
+		}
+		eqQuery(t, restarted, "failed:false", `SELECT state||':'||json_type(result,'$.mutation_started') FROM tasks WHERE id=?`, c.ID)
+		eqQuery(t, restarted, "interrupted", `SELECT state FROM task_attempts WHERE task_id=?`, c.ID)
+		eqQuery(t, restarted, "0", `SELECT count(*) FROM executor_snapshots WHERE executor_run_id=?`, run)
+		if next, e := restarted.DispatchDesired(ctx, clock); next != 0 || e != nil {
+			t.Fatal("retry before cooldown", next, e)
+		}
+		clock = clock.Add(5*time.Minute + time.Second)
+		next, e := restarted.DispatchDesired(ctx, clock)
+		if e != nil || next <= c.ID {
+			t.Fatal("missing fresh pre-write retry", next, e)
+		}
+		eqQuery(t, restarted, "queued:0:0", `SELECT state||':'||attempts||':'||(SELECT count(*) FROM deployment_plans WHERE task_id=t.id) FROM tasks t WHERE id=?`, next)
+	})
 	base := json.RawMessage(`{"target":"fixture-before"}`)
 	for _, v := range []struct{ name, sql string }{
 		{"new desired revision", `UPDATE executor_desired_state SET desired_state_revision='changed'`},
@@ -126,4 +150,22 @@ func checkWriteBoundary(t *testing.T, parent *Queue, dir string, taskID int64, n
 	if next, e := restarted.Claim(ctx, "deploy", time.Minute, 1); next != nil || e != nil {
 		t.Fatal("replayed after restart", e)
 	}
+	for _, changed := range []string{
+		`UPDATE tasks SET payload=json_set(payload,'$.targets[0].target[0]','wrong-tag') WHERE id=?`,
+		`UPDATE tasks SET result=json_remove(result,'$.mutation_started') WHERE id=?`,
+	} {
+		other, err := OpenQueue(ctx, cloneFetchSnapshot(t, restarted, copyDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { other.Close() })
+		execQueue(t, other, changed, c.ID)
+		if next, err := other.DispatchDesired(ctx, restarted.now()); next != 0 || !errors.Is(err, errStaleDesired) {
+			t.Fatal("altered request matched", next, err)
+		}
+	}
+	if next, e := restarted.DispatchDesired(ctx, restarted.now()); e != nil || next != c.ID {
+		t.Fatal("desired state issued a replacement after possible write", next, e)
+	}
+	eqQuery(t, restarted, "0", `SELECT count(*) FROM tasks WHERE kind='deploy' AND id>?`, c.ID)
 }

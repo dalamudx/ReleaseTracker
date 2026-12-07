@@ -131,11 +131,17 @@ func enqueueTx(ctx context.Context, tx *sql.Tx, in EnqueueRequest, now time.Time
 		}
 	}
 	if in.TriggerKey != nil && *in.TriggerKey != "" {
-		var state, priorPayload string
-		e := tx.QueryRowContext(ctx, `SELECT t.id,t.state,t.payload FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, *in.TriggerKey).Scan(&id, &state, &priorPayload)
+		var state string
+		var samePayload bool
+		// A committed write appends a private baseline; it is not part of the automatic request.
+		e := tx.QueryRowContext(ctx, `SELECT t.id,t.state, t.payload=? OR (
+  ? AND g.trigger_mode='automatic' AND t.kind='deploy'
+  AND json_type(t.result,'$.mutation_started') IS 'true' AND json_type(t.payload,'$.readiness_baseline') IS 'object'
+  AND json_remove(t.payload,'$.readiness_baseline')=json(?)
+) FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, payload, automaticDeploy, payload, *in.TriggerKey).Scan(&id, &state, &samePayload)
 		switch {
 		case e == nil && state != "superseded":
-			if in.Kind == "deploy" && priorPayload != payload {
+			if in.Kind == "deploy" && !samePayload {
 				return 0, errStaleDesired
 			}
 			if in.SupersedePending && (state == "queued" || state == "retry_wait" || state == "running") {
