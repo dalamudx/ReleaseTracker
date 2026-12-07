@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -142,7 +143,12 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 				return e
 			}
 			var e error
-			sid, e = q.insertEncryptedSnapshot(ctx, tx, ex, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), strings.Join(parts, "; "), snap)
+			// Approval samples omit the display fields required by released recovery readers.
+			payload := maps.Clone(snap)
+			payload["image"] = strings.Join(parts, "; ")
+			services, _ := ref["services"].([]any)
+			payload["services"] = append([]any{}, services...)
+			sid, e = q.insertEncryptedSnapshot(ctx, tx, ex, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), payload["image"], payload)
 			if e != nil {
 				return e
 			}

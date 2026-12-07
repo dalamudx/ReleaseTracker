@@ -66,6 +66,9 @@ for mode in reject-second success rebind; do
     worker=$(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]')
     old2=$(compose_state review-api-2)
     (cd backend-go/repository/sqlite && RT_DOCKER_QUEUE_DIR="$work" RT_APPROVED_PIN="$pin" RT_DOCKER_QUEUE_SOURCE="${old2%% *}" RT_DOCKER_QUEUE_COMPOSE="$mode" nsenter -n -t "$pid" "$work/docker-queue-test" -test.run '^TestDedicatedDockerQueueUpdate$' -test.v)
+    if [[ $mode == success ]]; then
+        "${run[@]}" --rm -v "$work/replay:/replay:ro,Z" -v "$PWD/backend-go/compat/runtime/docker_group_readback.py:/readback.py:ro" "$image" python /readback.py
+    fi
     mapfile -t receipts <"$work/group-receipt"
     [[ $(docker_owned inspect review-worker-1 | jq -c '.[0]|[.Id,.Image,.State.StartedAt,.Config,.HostConfig,.Mounts,.NetworkSettings.Networks]') == "$worker" ]]
     slots=(1)

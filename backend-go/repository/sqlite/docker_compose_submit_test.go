@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -60,6 +61,15 @@ func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin 
 	eqQuery(t, reader, "api:"+pin, `SELECT json_extract(payload,'$.docker_compose_submission.members[1].service')||':'||json_extract(payload,'$.docker_compose_submission.members[1].approved_image') FROM tasks WHERE id=?`, c.ID)
 	if fail {
 		eqQuery(t, reader, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, c.ID)
+	}
+	if os.Getenv("RT_DOCKER_QUEUE_COMPOSE") == "success" {
+		data, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "replay/group-snapshot.json"), data, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var raw string
 	if e = reader.db.QueryRow(`SELECT json_extract(payload,'$.docker_compose_submission') FROM tasks WHERE id=?`, c.ID).Scan(&raw); e != nil {
