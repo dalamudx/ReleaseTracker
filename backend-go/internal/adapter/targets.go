@@ -10,6 +10,16 @@ import (
 
 func DiscoverTargets(ctx context.Context, m runtimeconn.Material, ns *string) ([]map[string]any, error) {
 	switch m.Kind {
+	case "docker", "podman":
+		if ns != nil {
+			return nil, runtimeconn.ErrMaterial
+		}
+		e, err := runtimeprobe.NewEngine(m)
+		if err != nil {
+			return nil, err
+		}
+		defer e.Close()
+		return e.ContainerTargets(ctx, m.Kind)
 	case "portainer":
 		if ns != nil {
 			return nil, runtimeconn.ErrMaterial

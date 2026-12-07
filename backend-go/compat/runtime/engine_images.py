@@ -17,6 +17,11 @@ async def compose_cases(kind, client_type, adapter_type):
         return {"Id": str(number) * 64, "Name": f"/replica-{number}", "Names": [f"replica-{number}"], "Image": "sha256:" + "b" * 64,
                 "Config": {"Image": image, "Labels": {"com.docker.compose.project": project, "com.docker.compose.service": service}}}
 
+    member = container(1, service="")
+    member["Pod"] = "pod-id"
+    grouped = container(2)
+    grouped["Pod"] = "pod-id"
+    grouped["Config"]["Labels"].update({"com.docker.compose.project.working_dir": " /app ", "com.docker.compose.project.config_files": " a.yml,, b.yml "})
     top = container(1)
     top["Labels"] = top["Config"].pop("Labels")
     native = container(1)
@@ -28,6 +33,7 @@ async def compose_cases(kind, client_type, adapter_type):
         ("empty", [], [], False),
         ("top-labels", [top], [], False),
         ("native-project", [native], [], False),
+        ("group-and-pod", [member, grouped, container(3, service="db", image="postgres:1")], [], False),
         ("blank-service", [container(1, service=" ")], [], False),
         ("trim-service", [container(1, service=" web ")], [], False),
         ("name-fallback", [container(1)], ["1" * 64], kind == "docker"),
@@ -67,11 +73,18 @@ async def compose_cases(kind, client_type, adapter_type):
                 if not failed:
                     raise
                 raised = True
+            try:
+                targets = [vars(row) for row in await adapter.discover_targets()]
+            except Exception:
+                if not (kind == "docker" and missing):
+                    raise
+                targets = None
             finally:
                 await adapter.close()
                 client.close()
             assert raised == failed, name
             rows.append(dict(kind=kind, name="compose-" + name, containers=containers, missing=missing, ref=ref, images=images, failed=failed, calls=calls))
+            rows[-1]["targets"] = targets
     return rows
 
 

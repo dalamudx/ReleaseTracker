@@ -17,6 +17,10 @@ for version in old new; do
     if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
 done
 printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
+docker_owned create --network=none --name fixture-group --label com.docker.compose.project=group --label com.docker.compose.service=api fixture:new /bin/busybox true >/dev/null
+(cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=docker RT_ENGINE_CONTAINER="$(jq -er '.[0].Id' "$work/replay/new.json")" RT_ENGINE_IMAGE=fixture:new go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
+[[ $(docker_owned inspect --format '{{.State.Status}}' fixture-group) == created ]]
+docker_owned rm fixture-group >/dev/null
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
 volume_check() { (cd backend-go && RT_DOCKER_VOLUME_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryVolumes$' -count=1 -v); }

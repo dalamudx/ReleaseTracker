@@ -2,13 +2,17 @@
 mkdir -m 700 "$work/replay" "$work/data"
 "${p[@]}" system service -t 0 "unix://$work/native.sock" >"$work/service.log" 2>&1 &
 service_pid=$!
-trap 'rc=$?; kill "$service_pid" 2>/dev/null || :; wait "$service_pid" 2>/dev/null || :; "${p[@]}" rm --ignore -f -t 1 fixture restored >/dev/null && cleanup || exit 1; exit "$rc"' EXIT
+trap 'rc=$?; kill "$service_pid" 2>/dev/null || :; wait "$service_pid" 2>/dev/null || :; "${p[@]}" rm --ignore -f -t 1 fixture restored fixture-group >/dev/null && cleanup || exit 1; exit "$rc"' EXIT
 versions=(current)
 if [[ $1 == podman-live-review ]]; then versions=(saved current); fi
 fixture_image=$image
 for version in "${versions[@]}"; do
     fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$fixture_image" 300)
     curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
+    "${p[@]}" create --name fixture-group --network=none --label com.docker.compose.project=group --label com.docker.compose.service=api --entrypoint /bin/true "$fixture_image" >/dev/null
+    (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=podman RT_ENGINE_CONTAINER="$fixture" RT_ENGINE_IMAGE="$(jq -er '.Config.Image // .ImageName' "$work/native.json")" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
+    [[ $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == created || $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == configured ]]
+    "${p[@]}" rm fixture-group >/dev/null
     curl -fsS --unix-socket "$work/native.sock" 'http://localhost/v4.0.0/libpod/info' > "$work/info.json"
     "${run[@]}" --rm -v "$work/info.json:/info.json:ro" -v "$work/native.json:/native.json:ro" "$image" python /oracle.py > "$work/engine-capture.json"
     jq -e '.[] | select(.name=="isolated-native") | .snapshot' "$work/engine-capture.json" > "$work/replay/$version.json"

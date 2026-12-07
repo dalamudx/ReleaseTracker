@@ -31,11 +31,12 @@ func TestReleasedEngineImages(t *testing.T) {
 		Containers            []map[string]any
 		Missing               []string
 		Images                map[string]string
+		Targets               []map[string]any
 	}
 	if err := json.Unmarshal(b, &cases); err != nil {
 		t.Fatal(err)
 	}
-	if len(cases) != 32 {
+	if len(cases) != 34 {
 		t.Fatal("incomplete oracle", len(cases))
 	}
 	for _, c := range cases {
@@ -83,6 +84,12 @@ func TestReleasedEngineImages(t *testing.T) {
 			client := &Engine{client: server.Client(), target: server.URL + prefix + "/version"}
 			defer client.Close()
 			if c.Ref["mode"] == "docker_compose" {
+				targets, discoveryErr := client.ContainerTargets(t.Context(), c.Kind)
+				wire, e := json.Marshal(targets)
+				var got []map[string]any
+				if e != nil || json.Unmarshal(wire, &got) != nil || (discoveryErr != nil) != (c.Targets == nil) || !reflect.DeepEqual(got, c.Targets) {
+					t.Fatalf("target discovery: %v %v; released %v", got, discoveryErr, c.Targets)
+				}
 				images, err := client.ComposeImages(t.Context(), c.Ref)
 				if (err != nil) != c.Failed || (!c.Failed && !reflect.DeepEqual(images, c.Images)) {
 					t.Fatalf("got %v %v; released %v failed=%t", images, err, c.Images, c.Failed)

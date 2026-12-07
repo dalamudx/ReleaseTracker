@@ -12,13 +12,39 @@ func (e *Engine) ComposeImages(ctx context.Context, ref map[string]any) (map[str
 	if ref["mode"] != "docker_compose" || strings.TrimSpace(project) == "" {
 		return nil, ErrResponse
 	}
+	result := map[string]string{}
+	err := e.visitContainers(ctx, func(_, container, labels map[string]any, podman bool) error {
+		labelProject := text(labels["com.docker.compose.project"])
+		if podman && labelProject == "" {
+			labelProject = text(labels["io.podman.compose.project"])
+		}
+		service := strings.TrimSpace(text(labels["com.docker.compose.service"]))
+		if labelProject != project || service == "" {
+			return nil
+		}
+		image, err := e.containerImage(ctx, container)
+		if err != nil {
+			return err
+		}
+		if previous, ok := result[service]; ok && previous != image {
+			return ErrResponse
+		}
+		result[service] = image
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (e *Engine) visitContainers(ctx context.Context, visit func(summary, container, labels map[string]any, podman bool) error) error {
 	base := strings.TrimSuffix(e.target, "/version")
 	podman := strings.HasSuffix(base, "/libpod")
 	var listed []map[string]any
 	if err := e.getJSON(ctx, base+"/containers/json?all=true", &listed); err != nil {
-		return nil, err
+		return err
 	}
-	result := map[string]string{}
 	for _, summary := range listed {
 		identifiers := []string{text(summary["Id"])}
 		name := text(summary["Name"])
@@ -44,10 +70,10 @@ func (e *Engine) ComposeImages(ctx context.Context, ref map[string]any) (map[str
 				break
 			}
 			if !podman {
-				return nil, err
+				return err
 			}
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return ctx.Err()
 			}
 		}
 		labels := engineComposeLabels(container, podman)
@@ -55,7 +81,7 @@ func (e *Engine) ComposeImages(ctx context.Context, ref map[string]any) (map[str
 			for _, id := range identifiers {
 				full, err := inspect(id)
 				if ctx.Err() != nil {
-					return nil, ctx.Err()
+					return ctx.Err()
 				}
 				if err == nil {
 					found := engineComposeLabels(full, true)
@@ -66,24 +92,11 @@ func (e *Engine) ComposeImages(ctx context.Context, ref map[string]any) (map[str
 				}
 			}
 		}
-		labelProject := text(labels["com.docker.compose.project"])
-		if podman && labelProject == "" {
-			labelProject = text(labels["io.podman.compose.project"])
+		if err := visit(summary, container, labels, podman); err != nil {
+			return err
 		}
-		service := strings.TrimSpace(text(labels["com.docker.compose.service"]))
-		if labelProject != project || service == "" {
-			continue
-		}
-		image, err := e.containerImage(ctx, container)
-		if err != nil {
-			return nil, err
-		}
-		if previous, ok := result[service]; ok && previous != image {
-			return nil, ErrResponse
-		}
-		result[service] = image
 	}
-	return result, nil
+	return nil
 }
 
 func engineComposeLabels(container map[string]any, podman bool) map[string]any {

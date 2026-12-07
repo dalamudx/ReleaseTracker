@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -32,6 +34,32 @@ func verifyRuntimeTargetHTTP(t *testing.T, q *Queue, token string, want []fields
 	}
 }
 
+func TestDedicatedEngineTargetHTTP(t *testing.T) {
+	root := os.Getenv("RT_ENGINE_TARGET_DIR")
+	if root == "" {
+		t.Skip("requires an isolated native engine")
+	}
+	if filepath.Dir(root) != "/data/temp" || !strings.HasPrefix(filepath.Base(root), "pi-task.") {
+		t.Fatal("invalid fixture directory")
+	}
+	kind := os.Getenv("RT_ENGINE_KIND")
+	socket := "native.sock"
+	if kind == "docker" {
+		socket = "socket/docker.sock"
+	} else if kind != "podman" {
+		t.Fatal("invalid fixture kind")
+	}
+	id, image := os.Getenv("RT_ENGINE_CONTAINER"), os.Getenv("RT_ENGINE_IMAGE")
+	if len(id) != 64 || image == "" {
+		t.Fatal("invalid fixture inventory")
+	}
+	q, _ := newTestQueue(t)
+	token := fixtureApprover(t, q)
+	cfg, _ := json.Marshal(fields{"socket": "unix://" + filepath.Join(root, socket)})
+	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'test',?,1,?,'now','now')`, kind, string(cfg))
+	verifyRuntimeTargetHTTP(t, q, token, []fields{{"runtime_type": kind, "name": "fixture", "image": image, "target_ref": fields{"mode": "container", "container_name": "fixture", "container_id": id}}, {"runtime_type": kind, "name": "group", "image": image, "target_ref": fields{"mode": "docker_compose", "project": "group", "service_count": float64(1), "services": []any{fields{"service": "api", "replica_count": float64(1), "image": image}}}}})
+	eqQuery(t, q, "0", `SELECT COUNT(*) FROM tasks`)
+}
 func TestRuntimeTargetHTTP(t *testing.T) {
 	q, _ := newTestQueue(t)
 	token := fixtureApprover(t, q)
