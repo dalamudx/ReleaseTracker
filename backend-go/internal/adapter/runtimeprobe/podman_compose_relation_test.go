@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 )
 
@@ -19,17 +19,22 @@ func TestDedicatedPodmanComposeRelations(t *testing.T) {
 	if dir == "" {
 		t.Skip("requires native pod fixture")
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "expected.json"))
+	f, err := os.Open(filepath.Join(dir, "expected.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer f.Close()
+	d := json.NewDecoder(f)
+	d.UseNumber()
 	var expected struct {
-		Members []struct {
+		State         map[string]any
+		CanonicalHash string `json:"canonical_hash"`
+		Members       []struct {
 			Name, ID string
 			Relation map[string]any
 		}
 	}
-	if err = json.Unmarshal(raw, &expected); err != nil || len(expected.Members) != 3 {
+	if err = d.Decode(&expected); err != nil || len(expected.Members) != 3 {
 		t.Fatal("incomplete released group", err)
 	}
 	e, err := NewEngine(runtimeconn.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + filepath.Join(dir, "native.sock")}})
@@ -37,40 +42,53 @@ func TestDedicatedPodmanComposeRelations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	frozen, err := os.ReadFile(filepath.Join(dir, "replay", "pod.json"))
-	if err != nil {
-		t.Fatal(err)
+	rows := obj(expected.State["artifacts"])["members"].([]any)
+	if len(rows) != len(expected.Members) || expected.CanonicalHash == "" {
+		t.Fatal("incomplete reference state")
 	}
-	replay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/libpod/pods/"+text(expected.Members[1].Relation["pod_id"])+"/json" {
-			t.Error(r.Method, r.URL.Path)
-		}
-		w.Write(frozen)
-	}))
-	defer replay.Close()
-	copyEngine := Engine{target: replay.URL + "/libpod/version", client: replay.Client()}
-	for _, m := range expected.Members {
+	for i, m := range expected.Members {
 		c, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": m.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
-		labels := engineComposeLabels(c, true)
-		sameBytes, err := copyEngine.composePodRelation(t.Context(), c, labels)
-		if err != nil || !reflect.DeepEqual(sameBytes, m.Relation) {
-			t.Fatal("frozen native response differs from 1.1.19", m.Name, err)
-		}
-		r, err := e.composePodRelation(t.Context(), c, labels)
-		for _, relation := range []map[string]any{r, m.Relation} {
-			if ns, ok := relation["pod_shared_namespaces"].([]any); ok {
-				sort.Slice(ns, func(i, j int) bool { return text(ns[i]) < text(ns[j]) })
-			}
-		}
+		r, err := e.composePodRelation(t.Context(), c, engineComposeLabels(c, true))
 		if err != nil || !reflect.DeepEqual(r, m.Relation) {
 			t.Fatalf("member %s relation differs: %v (%v), want %v", m.Name, r, err, m.Relation)
 		}
+		obj(rows[i])["pod_relation"] = r
+	}
+	hash, err := deployplan.ProtectedState([]byte("fixture"), expected.State)
+	if err != nil || hash != expected.CanonicalHash {
+		t.Fatal("live relations differ from canonical released state", err)
 	}
 }
 
+func TestComposePodNamespaceEvidence(t *testing.T) {
+	e := Engine{target: "/libpod/version"}
+	state := func(names ...any) string {
+		t.Helper()
+		c := map[string]any{}
+		if names != nil {
+			c["SharedNamespaces"] = names
+		}
+		r, err := e.composePodRelation(t.Context(), c, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hash, err := deployplan.ProtectedState([]byte("fixture"), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return hash
+	}
+	base := state("uts", "ipc", "net")
+	if base != state("ipc", "net", "uts") {
+		t.Fatal("order changed deployment evidence")
+	}
+	if base == state("ipc", "net") || base == state("ipc", "net", "pid") || base == state("ipc", "net", "uts", "pid") || state() == state([]any{}...) {
+		t.Fatal("distinct namespace evidence collapsed")
+	}
+}
 func TestComposePodRejectsStaleParent(t *testing.T) {
 	pod, id := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	for _, tc := range []string{"ok", "recreated", "removed", "denied"} {

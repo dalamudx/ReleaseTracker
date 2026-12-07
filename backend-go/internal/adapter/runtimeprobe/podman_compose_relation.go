@@ -3,6 +3,7 @@ package runtimeprobe
 import (
 	"context"
 	"maps"
+	"sort"
 	"strings"
 )
 
@@ -48,6 +49,10 @@ func (e *Engine) composePodRelation(ctx context.Context, c, labels map[string]an
 				break
 			}
 		}
+	}
+	// libpod enumerates shared namespaces in arbitrary order, even for the same pod.
+	if ns, ok := relation["pod_shared_namespaces"].([]any); ok {
+		sort.Slice(ns, func(i, j int) bool { return ns[i].(string) < ns[j].(string) })
 	}
 	return relation, nil
 }

@@ -53,8 +53,9 @@ async def main():
                     name = row['container_name']
                     observed['containers'][name]['create_config']['image'] = row['image']
                     members.append({'name': name, 'id': row['container_id'], 'relation': row['pod_relation_payload']})
-                return members, protected_state(key, live_state(snap, observed))
+                return members, live_state(snap, observed)
 
+            pod['SharedNamespaces'] = sorted(pod['SharedNamespaces'])
             members, state = await sample()
             assert f"pods/{pod['Id']}/json" in seen
             # Hold every inspect field fixed except the order returned by libpod.
@@ -62,10 +63,11 @@ async def main():
             states = set()
             for order in sorted(orders):
                 pod['SharedNamespaces'] = list(order)
-                _, fingerprint = await sample()
-                states.add(fingerprint)
+                _, released = await sample()
+                states.add(protected_state(key, released))
             assert len(states) == len(orders)
-            print(json.dumps({'members': members, 'state': state, 'distinct_states': len(states)}))
+            print(json.dumps({'members': members, 'state': state, 'canonical_hash': protected_state(key, state),
+                              'distinct_states': len(states)}))
         finally:
             await adapter.close()
             client.close()
