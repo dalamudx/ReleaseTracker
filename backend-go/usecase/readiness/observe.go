@@ -15,6 +15,9 @@ type Object = map[string]any
 
 const ImageUnverified = "image_digest_unverified"
 
+// WorkloadAutoReady is transient evidence from the same verified controller read; never persist it as operator diagnostics.
+const WorkloadAutoReady = "_workload_auto_ready"
+
 var ErrObservation = errors.New("invalid_readiness_observation")
 
 type Probe func(context.Context, Object, Object) (Object, error)

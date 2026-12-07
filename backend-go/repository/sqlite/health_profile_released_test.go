@@ -3,7 +3,6 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -41,12 +40,8 @@ func TestReleasedReadinessProfiles(t *testing.T) {
 			}
 			e = q.transaction(ctx, func(tx *sql.Tx) error {
 				got, err := readinessOnlySnapshot(ctx, tx, saved, v.Mode, false)
-				if want["strategy"] == "runtime_native" || want["strategy"] == "helm_status" || v.Mode == "container" && (want["strategy"] == "http" || want["strategy"] == "tcp") || (v.Mode == "container" || v.Mode == "docker_compose") && want["strategy"] == "auto" {
-					if err != nil || !sameBindingJSON(got, want) {
-						t.Fatalf("frozen profile differs: %v %v want %v", got, err, want)
-					}
-				} else if !errors.Is(err, errSnapshotUnsupported) {
-					t.Fatal("derived probe was treated as native", got, err)
+				if err != nil || !sameBindingJSON(got, want) {
+					t.Fatalf("frozen profile differs: %v %v want %v", got, err, want)
 				}
 				return nil
 			})

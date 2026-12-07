@@ -326,5 +326,16 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	}
 	b, _ := json.Marshal(proof)
 	h := sha256.Sum256(b)
-	return readiness.Object{"outcome": "healthy", "pod_stability": hex.EncodeToString(h[:]), "services": []any{map[string]any{"service": kind + "/" + name, "status": "healthy", "method": "kubernetes_rollout"}}}, nil
+	sample := readiness.Object{"outcome": "healthy", "pod_stability": hex.EncodeToString(h[:]), "services": []any{map[string]any{"service": kind + "/" + name, "status": "healthy", "method": "kubernetes_rollout"}}}
+	if !restoring && obj(cfg["health_check"])["strategy"] == "auto" {
+		// Deployment native readiness may tolerate a historic deadline; the released auto probe requires the completion condition.
+		ready := kind == "DaemonSet" || doc.Spec.Replicas != nil
+		if kind == "Deployment" {
+			ready = ready && slices.ContainsFunc(doc.Status.Conditions, func(c struct{ Type, Status, Reason string }) bool {
+				return c.Type == "Progressing" && c.Reason == "NewReplicaSetAvailable"
+			})
+		}
+		sample[readiness.WorkloadAutoReady] = ready
+	}
+	return sample, nil
 }

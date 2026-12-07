@@ -36,6 +36,9 @@ func TestManualTCPFrozenProfile(t *testing.T) {
 	if err != nil || snap["readiness_enabled"] != true || snap["tcp"].(fields)["host"] != "localhost" {
 		t.Fatal(snap, err)
 	}
+	if _, err := readinessOnlySnapshot(t.Context(), nil, input, "ssh_compose", true); !errors.Is(err, errSnapshotUnsupported) {
+		t.Fatal("SSH Compose accepted a manual application probe")
+	}
 	for _, v := range []any{nil, fields{"host": "http://example.invalid", "port": 80}, fields{"host": "localhost", "port": 0}, fields{"host": "localhost", "port": 65536}, fields{"host": "localhost", "port": "23"}} {
 		input["tcp"] = v
 		if _, err = readinessOnlySnapshot(t.Context(), nil, input, "container", true); !errors.Is(err, errSnapshotUnsupported) {
@@ -66,6 +69,9 @@ func TestManualHTTPFrozenProfile(t *testing.T) {
 	cfg := again["http"].(fields)
 	if cfg["host"] != "svc.example" || cfg["method"] != "GET" || cfg["scheme"] != "http" {
 		t.Fatal(cfg)
+	}
+	if _, err := readinessOnlySnapshot(t.Context(), nil, input, "ssh_compose", true); !errors.Is(err, errSnapshotUnsupported) {
+		t.Fatal("SSH Compose accepted a manual application probe")
 	}
 	for _, v := range []fields{{"host": "test.invalid", "path": "/", "headers": fields{"Host": "other"}}, {"host": "test.invalid", "path": "/", "headers": fields{"X": nil}}, {"host": "test.invalid", "path": "/", "port": 9000}, {"host": "test.invalid", "path": "/", "expected_body_regex": "["}} {
 		input["http"] = v

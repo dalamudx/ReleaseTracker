@@ -206,6 +206,7 @@ elif [[ $1 == application-http ]]; then
 elif [[ $1 == application-derived ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/derived.json"
     (cd backend-go && RT_DERIVED_CASES="$work/derived.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedDerivedEndpoint$' -count=1 -v)
+    (cd backend-go && RT_DERIVED_CASES="$work/derived.json" go test -mod=readonly ./internal/adapter/healthprobe -run '^TestReleasedGroupedApplication$' -count=1 -v)
 elif [[ $1 == application-auto ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/application-auto.json"
     (cd backend-go && RT_AUTO_CASES="$work/application-auto.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestReleasedEngineAutoProbe$' -count=1 -v)

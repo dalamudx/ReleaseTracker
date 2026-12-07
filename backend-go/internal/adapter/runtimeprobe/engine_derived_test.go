@@ -20,6 +20,11 @@ func TestReleasedDerivedEndpoint(t *testing.T) {
 		Port, Configured int
 		Network          json.RawMessage
 	}
+	var all struct{ Endpoints json.RawMessage }
+	if err := json.Unmarshal(b, &all); err != nil {
+		t.Fatal(err)
+	}
+	b = all.Endpoints
 	if err = json.Unmarshal(b, &cases); err != nil || len(cases) != 14 {
 		t.Fatal(err, len(cases))
 	}

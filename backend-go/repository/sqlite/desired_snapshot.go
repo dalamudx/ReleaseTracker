@@ -425,13 +425,18 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 
 // Never silently replace a configured health probe with the default profile.
 func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode string, storedOnly bool) (fields, error) {
+	if mode == "ssh_compose" && m["strategy"] != nil && m["strategy"] != "none" {
+		return nil, errSnapshotUnsupported
+	}
 	manualTCP := m["strategy"] == "manual_tcp"
 	manualHTTP := m["strategy"] == "manual_http"
-	derived := mode == "container" && (m["strategy"] == "http" || m["strategy"] == "tcp")
+	grouped := slices.Contains([]string{"docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
+	supported := mode == "container" || grouped
+	derived := supported && (m["strategy"] == "http" || m["strategy"] == "tcp")
 	tcp := manualTCP || derived && m["strategy"] == "tcp"
 	http := manualHTTP || derived && m["strategy"] == "http"
-	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && slices.Contains([]string{"container", "docker_compose", "portainer_stack", "kubernetes_workload", "helm_release"}, mode)
-	auto := (mode == "container" || mode == "docker_compose") && m["strategy"] == "auto"
+	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && supported
+	auto := supported && m["strategy"] == "auto"
 	active := tcp || http || native || auto
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
@@ -465,7 +470,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
-			if auto && mode == "docker_compose" && k == "services" && v != nil {
+			if grouped && mode != "helm_release" && k == "services" && v != nil {
 				names, err := strList(v)
 				if err != nil || len(names) < 1 || len(names) > 64 {
 					return nil, errSnapshotUnsupported

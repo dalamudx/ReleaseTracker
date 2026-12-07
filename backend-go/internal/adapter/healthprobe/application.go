@@ -37,7 +37,22 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		ref, _ := executor["target_ref"].(readiness.Object)
 		derived := ref["mode"] == "container" && (strategy == "http" || strategy == "tcp")
 		containerAuto := (derived || strategy == "auto" && (ref["mode"] == "container" || ref["mode"] == "docker_compose")) && auto != nil
-		if strategy != "manual_tcp" && strategy != "manual_http" && !containerAuto {
+		groupReason := ""
+		kind := executor["runtime_type"]
+		mode := ref["mode"]
+		if strategy == "auto" || strategy == "http" || strategy == "tcp" {
+			switch {
+			case (kind == "docker" || kind == "podman") && mode == "docker_compose" && strategy != "auto":
+				groupReason = "probe_host_unresolvable"
+			case kind == "portainer" && mode == "portainer_stack" || kind == "kubernetes" && (mode == "kubernetes_workload" || mode == "helm_release"):
+				groupReason = "probe_runtime_api_error"
+				if mode == "kubernetes_workload" && strategy == "auto" && result[readiness.WorkloadAutoReady] == true {
+					groupReason = "probe_passed"
+				}
+				delete(result, readiness.WorkloadAutoReady)
+			}
+		}
+		if strategy != "manual_tcp" && strategy != "manual_http" && !containerAuto && groupReason == "" {
 			result["outcome"], result["message"] = "unsupported", "Application probe required"
 			return result, nil
 		}
@@ -49,7 +64,9 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 		defer cancel()
 		reason := "probe_passed"
-		if containerAuto {
+		if groupReason != "" {
+			reason = groupReason
+		} else if containerAuto {
 			reason, err = auto(attempt, executor, verification)
 			if err != nil {
 				return nil, err
