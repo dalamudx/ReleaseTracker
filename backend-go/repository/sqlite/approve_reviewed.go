@@ -9,7 +9,30 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/schedule"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"strconv"
+	"time"
 )
+
+// Read the current system timezone in the same transaction as the scheduling decision.
+func deploymentWindowDelay(ctx context.Context, tx *sql.Tx, executor int64, clock time.Time) (time.Duration, error) {
+	var zone string
+	var window *string
+	if err := tx.QueryRowContext(ctx, `SELECT maintenance_window,coalesce((SELECT value FROM settings WHERE key='system.timezone'),'') FROM executors WHERE id=?`, executor).Scan(&window, &zone); err != nil {
+		return 0, err
+	}
+	var w *struct {
+		Start string `json:"start_time"`
+		End   string `json:"end_time"`
+		Days  []int  `json:"days_of_week"`
+	}
+	if window != nil && json.Unmarshal([]byte(*window), &w) != nil {
+		return 0, errPlanChanged
+	}
+	var configured *schedule.Window
+	if w != nil {
+		configured = &schedule.Window{Start: w.Start, End: w.End, Days: w.Days}
+	}
+	return schedule.UntilWindow(clock, schedule.Settings("", "", zone).Zone, configured), nil
+}
 
 // ApproveReviewedDeployment consumes trusted, freshly collected evidence, never request-supplied evidence.
 // Legacy Helm identity transitions require separate review handling.
@@ -29,8 +52,7 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 	var executor int64
 	var pending bool
 	var expires float64
-	var window *string
-	e = tx.QueryRowContext(ctx, `SELECT t.payload,t.state,t.approval_pending,p.executor_id,p.target_id,p.identity_key,p.fingerprint,p.state,p.reason,p.summary,p.expires_at,e.update_mode,e.maintenance_window FROM tasks t JOIN deployment_plans p ON p.task_id=t.id JOIN executors e ON e.id=p.executor_id WHERE t.id=? AND t.kind='deploy' AND p.id=? AND e.enabled AND p.id=(SELECT max(id) FROM deployment_plans WHERE task_id=t.id)`, id, plan).Scan(&payload, &state, &pending, &executor, &target, &identityKey, &stored, &planState, &reason, &summary, &expires, &mode, &window)
+	e = tx.QueryRowContext(ctx, `SELECT t.payload,t.state,t.approval_pending,p.executor_id,p.target_id,p.identity_key,p.fingerprint,p.state,p.reason,p.summary,p.expires_at,e.update_mode FROM tasks t JOIN deployment_plans p ON p.task_id=t.id JOIN executors e ON e.id=p.executor_id WHERE t.id=? AND t.kind='deploy' AND p.id=? AND e.enabled AND p.id=(SELECT max(id) FROM deployment_plans WHERE task_id=t.id)`, id, plan).Scan(&payload, &state, &pending, &executor, &target, &identityKey, &stored, &planState, &reason, &summary, &expires, &mode)
 	if errors.Is(e, sql.ErrNoRows) {
 		return errPlanChanged
 	}
@@ -67,25 +89,10 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 	}
 	due := now
 	if p["manual"] != true && mode == "maintenance_window" {
-		var zone string
-		if e = tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key='system.timezone'),'')`).Scan(&zone); e != nil {
-			return e
+		delay, err := deploymentWindowDelay(ctx, tx, executor, clock)
+		if err != nil {
+			return err
 		}
-		var w *struct {
-			Start string `json:"start_time"`
-			End   string `json:"end_time"`
-			Days  []int  `json:"days_of_week"`
-		}
-		if window != nil {
-			if e = json.Unmarshal([]byte(*window), &w); e != nil {
-				return errPlanChanged
-			}
-		}
-		var configured *schedule.Window
-		if w != nil {
-			configured = &schedule.Window{Start: w.Start, End: w.End, Days: w.Days}
-		}
-		delay := schedule.UntilWindow(clock, schedule.Settings("", "", zone).Zone, configured)
 		if delay > 0 {
 			due = epoch(clock.Add(delay))
 			expires = max(expires, due+1800)

@@ -57,6 +57,15 @@ func TestReleasedManualWindows(t *testing.T) {
 			if s.Identity != c.Identity || !sameBindingJSON(s.Executor, c.Config) {
 				t.Fatal("manual window configuration differs", c.Mode)
 			}
+			if c.Mode == "maintenance_window" {
+				automatic, err := storedDeploymentSnapshot(t.Context(), tx, 1)
+				if err != nil {
+					return err
+				}
+				if automatic.Identity != c.Identity || !sameBindingJSON(automatic.Executor, c.Config) {
+					t.Fatal("automatic window configuration differs", c.Mode)
+				}
+			}
 			return nil
 		})
 		if e != nil {

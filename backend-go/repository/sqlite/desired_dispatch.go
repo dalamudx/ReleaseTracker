@@ -127,10 +127,21 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 			return e
 		default:
 			var state string
-			var written bool
-			e = tx.QueryRowContext(ctx, `SELECT state,coalesce(json_extract(result,'$.mutation_started'),attempts>0) FROM tasks WHERE id=?`, id).Scan(&state, &written)
+			var written, waitingWindow bool
+			e = tx.QueryRowContext(ctx, `SELECT state,coalesce(json_extract(result,'$.mutation_started'),attempts>0),coalesce(state='queued' AND NOT approval_pending AND error_code='maintenance_window' AND due_at>?,0) FROM tasks WHERE id=?`, epoch(now), id).Scan(&state, &written, &waitingWindow)
 			if e != nil {
 				return e
+			}
+			if waitingWindow && s.Executor["update_mode"] == "maintenance_window" {
+				delay, err := deploymentWindowDelay(ctx, tx, executor, now)
+				if err != nil {
+					return err
+				}
+				if delay == 0 {
+					if _, err = tx.ExecContext(ctx, `UPDATE tasks SET due_at=? WHERE id=?`, epoch(now), id); err != nil {
+						return err
+					}
+				}
 			}
 			switch state {
 			case "succeeded", "skipped", "no_change", "failed", "cancelled":

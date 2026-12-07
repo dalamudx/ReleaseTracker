@@ -83,7 +83,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		return s, err
 	}
 	connID, ok := e["runtime_connection_id"].(int64)
-	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && !(rollback && slices.Contains([]string{"manual", "maintenance_window"}, str(e["update_mode"])))) {
+	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && e["update_mode"] != "maintenance_window" && !(rollback && e["update_mode"] == "manual")) {
 		return s, errSnapshotUnsupported
 	}
 	if !slices.Contains([]string{"patch", "minor", "all"}, str(e["auto_update_policy"])) || !slices.Contains([]string{"tag", "digest"}, str(e["image_reference_mode"])) || !slices.Contains([]string{"replace_tag_on_current_image", "use_tracker_image_and_tag"}, str(e["image_selection_mode"])) {
@@ -91,7 +91,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	}
 	e["enabled"] = true
 	win, err := objectField(e, "maintenance_window")
-	if err != nil || !rollback && len(win) != 0 {
+	if err != nil || !rollback && len(win) != 0 && e["update_mode"] != "maintenance_window" {
 		return s, errSnapshotUnsupported
 	}
 	e["maintenance_window"] = nil

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 )
@@ -21,8 +22,11 @@ func TestManualWindowWriteBoundary(t *testing.T) {
 			}
 			if e = q.transaction(t.Context(), func(tx *sql.Tx) error {
 				_, err := storedDeploymentSnapshot(t.Context(), tx, 1)
+				if mode == "maintenance_window" {
+					return err
+				}
 				if !errors.Is(err, errSnapshotUnsupported) {
-					t.Fatalf("automatic admission was expanded: %v", err)
+					t.Fatalf("unexpected automatic snapshot for %s: %v", mode, err)
 				}
 				return nil
 			}); e != nil {
@@ -63,6 +67,39 @@ func TestManualWindowWriteBoundary(t *testing.T) {
 	}
 }
 
+func TestWindowDispatchRepairsOnlyWindowWait(t *testing.T) {
+	q, _, _ := runExecutorFixture(t)
+	ctx := t.Context()
+	execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window='{"start_time":"10:00","end_time":"11:00","days_of_week":[0]}'`)
+	replayDesired(t, q, 1, "edge", true)
+	now := time.Date(2025, 1, 6, 2, 0, 0, 0, time.UTC)
+	id, err := q.DispatchDesired(ctx, now)
+	if err != nil || id == 0 {
+		t.Fatal(id, err)
+	}
+	deadline := epoch(now.Add(8 * time.Hour))
+	execQueue(t, q, `UPDATE tasks SET error_code='maintenance_window',due_at=? WHERE id=?`, deadline, id)
+	tick := func(want float64) {
+		t.Helper()
+		now = now.Add(time.Minute)
+		got, err := q.DispatchDesired(ctx, now)
+		if err != nil || got != id {
+			t.Fatal(got, err)
+		}
+		var due float64
+		if err = q.db.QueryRow(`SELECT due_at FROM tasks WHERE id=? AND attempts=0 AND state='queued'`, id).Scan(&due); err != nil || due != want {
+			t.Fatal(due, want, err)
+		}
+	}
+	tick(deadline)
+	execQueue(t, q, `INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.timezone','Asia/Shanghai','now'); UPDATE tasks SET approval_pending=1`)
+	tick(deadline)
+	execQueue(t, q, `UPDATE tasks SET approval_pending=0,error_code='target_awaiting_readiness'`)
+	tick(deadline)
+	execQueue(t, q, `UPDATE tasks SET error_code='maintenance_window'`)
+	tick(epoch(now.Add(time.Minute)))
+	eqQuery(t, q, "1", `SELECT count(*) FROM tasks`)
+}
 func TestManualWindowInvalidSavedConfig(t *testing.T) {
 	for _, window := range []string{`[]`, `{"start_time":"23:00"}`, `{"start_time":"23:00","end_time":"02:00","days_of_week":null}`, `{"start_time":"23:00","end_time":"02:00","days_of_week":["Monday"]}`} {
 		t.Run(window, func(t *testing.T) {
