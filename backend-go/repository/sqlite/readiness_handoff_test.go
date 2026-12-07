@@ -46,6 +46,7 @@ func checkReadinessHandoff(t *testing.T, parent *Queue, dir string, w Deployment
 	}
 	eqQuery(t, q, "demo:fixture-before:42:1:600.0", `SELECT json_extract(executor_config,'$.name')||':'||json_extract(verification,'$.baseline.target')||':'||json_extract(verification,'$.pull_grace_seconds')||':'||json_extract(verification,'$.target.capture_error')||':'||(deadline-started_at) FROM deployment_observations WHERE task_id=?`, w.task)
 	eqQuery(t, q, "1", `SELECT count(*) FROM tasks WHERE id=? AND state='running' AND owner IS NULL AND json_type(result,'$.mutation_complete')='true' AND json_extract(result,'$.health_check.outcome')='pending'`, w.task)
+	t.Run("post-deployment monitoring", func(t *testing.T) { checkRuntimeWatch(t, q, cp, w, now) })
 	if dst := os.Getenv("RT_HANDOFF_EXPORT"); dst != "" {
 		execQueue(t, q, `VACUUM INTO ?`, filepath.Join(dst, "releases.db"))
 		b, e := os.ReadFile(filepath.Join(cp, "system-secrets.json"))

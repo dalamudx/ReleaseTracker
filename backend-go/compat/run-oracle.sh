@@ -33,6 +33,7 @@ case ${1:-} in
     deploy-plan-http) entry=backend-go/compat/deployplan/http.py ;;
     approval-windows) entry=backend-go/compat/deployplan/approval_windows.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
+    runtime-health-watch) entry=backend-go/compat/deployplan/watch.py ;;
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
     ssh-image-plan) entry=backend-go/compat/ssh/image_plan.py ;;
     ssh-artifact) entry=backend-go/compat/ssh/artifact.py ;;
@@ -78,7 +79,7 @@ case ${1:-} in
     inventory) entry=backend-go/compat/inventory/oracle.py ;;
     benchmark) entry=backend-go/compat/benchmark/oracle.py ;;
     fixture|preflight|taskpage) entry=backend-go/compat/fixture/oracle.py ;;
-    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
+    *) echo 'usage: bash backend-go/compat/run-oracle.sh {vectors|version-order|current-view|queue|fetch-ingress|schedule|github|registry|registry-window|tracker-management|executor-history|snapshot-locks|task-commands|source-removal|runtime-material|engine-images|engine-projection|docker-identity|podman-lineage|engine-capture|configuration-images|runtime-portainer|runtime-kube|deploy-plan|deploy-approval|deploy-stage|deploy-plan-http|approval-windows|readiness-handoff|runtime-health-watch|ssh-recovery|ssh-image-plan|ssh-artifact|engine-artifact|container-admission|compose-admission|ssh-readiness|ssh-override|ssh-discovery|ssh-project|ssh-identity|portainer-identity|portainer-stack-plan|helm-recreated|workload-digest|workload-rollout|workload-plan|workload-snapshot|helm-admission|kube-admission|kube-artifacts|recovery-snapshot|recovery-workload|recovery-submission|providers|candidates|candidate-readback|retained-history|retained-readback|retention-protection|retention-quota|binding-readback|legacy-bindings|channel-patterns|version-preview|changelog|source-history|tracker-history|templates|inventory|benchmark|fixture|preflight|taskpage}' >&2; exit 2 ;;
 esac
 image=$(jq -er .image backend-go/compat/baseline/release.json)
 work=$(mktemp -d /data/temp/pi-task.XXXXXX)
@@ -184,6 +185,9 @@ elif [[ $1 == workload-snapshot ]]; then
         (cd backend-go && RT_WORKLOAD_DB="$work/ssh-recover" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSSHUnlockTask$' -count=1 -v)
     fi
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
+elif [[ $1 == runtime-health-watch ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/watch.json"
+    (cd backend-go && RT_WATCH_CASES="$work/watch.json" go test -mod=readonly ./usecase/readiness -run '^TestReleasedWatchEpisodes$' -count=1 -v)
 elif [[ $1 == readiness-handoff ]]; then
     mkdir -m 700 "$work/data"
     (cd backend-go && RT_HANDOFF_EXPORT="$work/data" TZ=UTC go test -mod=readonly ./repository/sqlite -run ^TestFetchToDesiredQueue$ -count=1)

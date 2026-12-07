@@ -331,6 +331,12 @@ func TestIsolatedSSHNativeDeployment(t *testing.T) {
 			eqQuery(t, q, "0", `SELECT locked FROM executor_snapshots WHERE executor_run_id=?`, run)
 			eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)
 			eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
+			execQueue(t, q, `INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.runtime_health_interval_seconds','300','now')`)
+			if saved, err := q.CheckRuntimeHealth(ctx, cid, q.SSHDeploymentReadiness(sshruntime.ReadOwnedNativeState)); err != nil || !saved {
+				t.Fatal("monitor completed native deployment", saved, err)
+			}
+			eqQuery(t, q, "healthy:0", `SELECT json_extract(value,'$.outcome')||':'||json_extract(value,'$.failures') FROM settings WHERE key='runtime_health.'||?`, 1)
+			eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, cid)
 			t.Log("native SSH task settled after reopen; only B selected; one deployment attempt")
 		})
 	}
