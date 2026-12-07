@@ -20,7 +20,7 @@ func SameStackTarget(ref, snapshot Object) bool {
 
 // NewStackComparison accepts only parsed Compose documents and the environment read with each document.
 func NewStackComparison(ref, current, desired Object) Comparison {
-	id := liveIdentity(Object{"runtime_type": "portainer", "endpoint_id": ref["endpoint_id"], "stack_id": ref["stack_id"], "stack_name": ref["stack_name"]}, nil)
+	id := LiveIdentity(Object{"runtime_type": "portainer", "endpoint_id": ref["endpoint_id"], "stack_id": ref["stack_id"], "stack_name": ref["stack_name"]}, nil)
 	return Comparison{id, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
 }
 

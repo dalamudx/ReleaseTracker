@@ -29,7 +29,7 @@ func NewComparison(uid string, current, desired Object) Comparison {
 	if uid == "" {
 		return Comparison{}
 	}
-	identity := liveIdentity(Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes"}, uid)
+	identity := LiveIdentity(Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes"}, uid)
 	return Comparison{identity, current, desired}
 }
 func (Comparison) String() string     { return "private recovery comparison" }
@@ -125,6 +125,10 @@ func ConfigurationDiff(current, desired Object) Diff {
 	return configurationDiff(current, desired, false)
 }
 
+// ContainerConfigurationDiff uses the same public image allowlist as single-container recovery.
+func ContainerConfigurationDiff(current, desired Object) Diff {
+	return configurationDiff(current, desired, true)
+}
 func configurationDiff(current, desired Object, native bool) Diff {
 	d := Diff{Scope: "workload_spec", Lines: []Line{}}
 	if _, ok := desired["images"]; ok {

@@ -71,7 +71,7 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 	return NormalizeConfiguration(Object{"create_config": config, "networks": Object{"network_mode": networks["network_mode"], "endpoints": out}}), nil
 }
 
-func liveIdentity(live Object, uid any) Object {
+func LiveIdentity(live Object, uid any) Object {
 	id := Object{"uid": uid, "members": []any{}}
 	for _, key := range []string{"runtime_type", "mode", "container_id", "container_name", "pod_id", "endpoint_id", "stack_id", "stack_name", "engine_identity"} {
 		id[key] = live[key]
@@ -104,5 +104,5 @@ func CompareEngineContainer(live, saved Object) (Comparison, error) {
 	if err != nil {
 		return Comparison{}, err
 	}
-	return Comparison{liveIdentity(live, nil), observed, desired}, nil
+	return Comparison{LiveIdentity(live, nil), observed, desired}, nil
 }
