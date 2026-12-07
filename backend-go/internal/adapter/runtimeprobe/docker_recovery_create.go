@@ -19,7 +19,11 @@ func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]
 	if err != nil {
 		return nil, err
 	}
-	if err = e.recoveryVolumes(ctx, snap); err != nil {
+	return e.dockerReplacementBody(ctx, snap, id, currentID)
+}
+
+func (e *Engine) dockerReplacementBody(ctx context.Context, snap map[string]any, id, currentID string) (map[string]any, error) {
+	if err := e.recoveryVolumes(ctx, snap); err != nil {
 		return nil, err
 	}
 	body, err := dockerRecoveryBody(snap, id)

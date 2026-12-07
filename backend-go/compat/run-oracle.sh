@@ -15,7 +15,7 @@ case ${1:-} in
     tracker-management) entry=backend-go/compat/management/oracle.py ;;
     executor-history) entry=backend-go/compat/management/executor_history.py ;;
     snapshot-locks) entry=backend-go/compat/management/snapshot_locks.py ;;
-    docker-live-review) entry=backend-go/compat/management/snapshot_locks.py ;;
+    docker-live-review|docker-live-update) entry=backend-go/compat/management/snapshot_locks.py ;;
     task-commands) entry=backend-go/compat/management/task_commands.py ;;
     source-removal) entry=backend-go/compat/management/source_removal.py ;;
     runtime-material) entry=backend-go/compat/runtime/material.py ;;
@@ -100,7 +100,7 @@ trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
 "${p[@]}" pull --quiet "$image" >&2
 run=("${p[@]}" run --name oracle --pull=never --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$PWD/$entry:/oracle.py:ro")
-if [[ $1 == docker-live-review ]]; then
+if [[ $1 == docker-live-review || $1 == docker-live-update ]]; then
     source backend-go/compat/runtime/docker_live_review.sh
     exit 0
 fi

@@ -76,21 +76,8 @@ func TestDockerRecoveryNetworkScope(t *testing.T) {
 	}
 }
 
-func TestDockerLiveRecoveryCreate(t *testing.T) {
-	dir := os.Getenv("RT_DOCKER_CREATE_DB")
-	if dir == "" {
-		t.Skip("requires dedicated DinD")
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, "saved.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var snap map[string]any
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	if err = d.Decode(&snap); err != nil {
-		t.Fatal(err)
-	}
+func dedicatedDockerMaterial(t *testing.T, dir string) runtimeconn.Material {
+	t.Helper()
 	socket, err := os.ReadFile(filepath.Join(dir, "socket"))
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +94,24 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 			material.Secrets[key] = string(b)
 		}
 	}
+	return material
+}
+func TestDockerLiveRecoveryCreate(t *testing.T) {
+	dir := os.Getenv("RT_DOCKER_CREATE_DB")
+	if dir == "" {
+		t.Skip("requires dedicated DinD")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "saved.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snap map[string]any
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if err = d.Decode(&snap); err != nil {
+		t.Fatal(err)
+	}
+	material := dedicatedDockerMaterial(t, dir)
 	e, err := NewEngine(material)
 	if err != nil {
 		t.Fatal(err)

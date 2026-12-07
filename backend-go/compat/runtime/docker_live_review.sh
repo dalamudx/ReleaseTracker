@@ -21,6 +21,10 @@ for version in old new; do
     if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
 done
 printf 'unix://%s/socket/docker.sock' "$work" > "$work/replay/socket"
+if [[ $1 == docker-live-update ]]; then
+    source backend-go/compat/runtime/docker_live_update.sh
+    exit 0
+fi
 docker_owned create --network=none --name fixture-group --label com.docker.compose.project=group --label com.docker.compose.service=api fixture:new /bin/busybox true >/dev/null
 (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=docker RT_ENGINE_CONTAINER="$(jq -er '.[0].Id' "$work/replay/new.json")" RT_ENGINE_IMAGE=fixture:new go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
 docker_owned tag fixture:new rt-proof:1.0
