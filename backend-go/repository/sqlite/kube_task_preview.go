@@ -16,6 +16,14 @@ func (q *Queue) ReviewStackDeploymentTask(ctx context.Context, executor, task in
 	return q.reviewServiceDeploymentTask(ctx, executor, task, "portainer", "portainer_stack", read)
 }
 
+// ReviewContainerDeploymentTask reads an explicitly bound single-container task; it does not authorize a write.
+func (q *Queue) ReviewContainerDeploymentTask(ctx context.Context, executor, task int64, kind string, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {
+	if kind != "docker" && kind != "podman" {
+		return deployplan.Evidence{}, errSnapshotUnsupported
+	}
+	return q.reviewServiceDeploymentTask(ctx, executor, task, kind, "container", read)
+}
+
 type serviceTaskInputs struct {
 	Executor deploymentSnapshot
 	Material runtimeconn.Material

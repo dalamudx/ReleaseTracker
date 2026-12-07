@@ -101,9 +101,10 @@ func TestReleasedManualImageRequests(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err = q.Enqueue(t.Context(), req, time.Now()); err != nil {
+				if id, err = q.Enqueue(t.Context(), req, time.Now()); err != nil {
 					t.Fatal("explicit B", err)
 				}
+				testBoundContainerTask(t, q, executor, id)
 				return
 			}
 			if err != nil {

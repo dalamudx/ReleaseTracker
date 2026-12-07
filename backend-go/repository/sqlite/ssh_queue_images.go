@@ -8,13 +8,20 @@ import (
 )
 
 // Keep the release's target/binding order: version evidence is a list in the approval fingerprint.
-func sshProofSubjects(p fields) (map[string][]deployplan.SSHProofSubject, error) {
+func queueProofSubjects(p fields, single bool) (map[string][]deployplan.SSHProofSubject, error) {
 	out := map[string][]deployplan.SSHProofSubject{}
 	rank := 0
 	targets, _ := p["targets"].([]any)
 	bindings, _ := p["policy_bindings"].([]any)
 	for _, v := range targets {
 		s, _ := v.(fields)
+		if single {
+			if len(targets) != 1 || s == nil || s["source_id"] == nil || str(s["channel"]) == "" || len(bindings) != 0 {
+				return nil, errNoManualTarget
+			}
+			out[""] = []deployplan.SSHProofSubject{{Rank: 0, Selected: s}}
+			continue
+		}
 		for _, raw := range bindings {
 			b, _ := raw.(fields)
 			if s == nil || b == nil || !reflect.DeepEqual(b["tracker_source_id"], s["source_id"]) || !reflect.DeepEqual(b["channel_name"], s["channel"]) || !reflect.DeepEqual(b["deploy_alias"], s["deploy_alias"]) {
@@ -67,7 +74,8 @@ func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, 
 	if e != nil {
 		return nil, e
 	}
-	subjects, e := sshProofSubjects(p)
+	single := objMode(s.Executor["target_ref"]) == "container" && (kind == "docker" || kind == "podman")
+	subjects, e := queueProofSubjects(p, single)
 	if e != nil {
 		return nil, e
 	}
@@ -76,7 +84,7 @@ func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, 
 		if b.target == nil {
 			continue
 		}
-		if !b.service.Valid || b.kind != "container" {
+		if single == b.service.Valid || b.kind != "container" {
 			return nil, errSSHOwner
 		}
 		var raw string

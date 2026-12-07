@@ -71,6 +71,8 @@ async def run():
         await db.execute(
             """INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) SELECT 91,aggregate_tracker_id,'never-seen-stable',source_type,json_set(source_config,'$.release_channels',json('[{"release_channel_key":"explicit-stable","name":"stable","enabled":true}]')),created_at,updated_at FROM aggregate_tracker_sources WHERE id=90"""
         )
+        # Freeze an enabled test connection in the task identity; the oracle never contacts it.
+        await db.execute("UPDATE runtime_connections SET enabled=1 WHERE id=1")
         await db.commit()
         results = []
         for name, source, channel in [
