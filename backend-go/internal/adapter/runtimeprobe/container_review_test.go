@@ -41,6 +41,15 @@ func TestDedicatedDockerAdmissionState(t *testing.T) {
 	if err != nil || ev.Configuration["runtime_configuration"] != read("admission-state") {
 		t.Fatal("live Docker admission state differs", err)
 	}
+	ref = map[string]any{"mode": "docker_compose", "project": "review"}
+	snap, err := e.dockerComposeReview(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := deployplan.ComposeAdmissionEvidence(m, ref, snap, map[string]string{"api": "fixture:new"}, nil, nil, []byte("fixture"))
+	if err != nil || group.Configuration["runtime_configuration"] != read("compose-state") {
+		t.Fatal("live Compose member order or protected configuration differs", err)
+	}
 }
 
 func TestContainerReviewRejectsDrift(t *testing.T) {

@@ -2,7 +2,6 @@ package runtimeprobe
 
 import (
 	"context"
-	"net/url"
 	"strings"
 )
 
@@ -55,12 +54,7 @@ func (e *Engine) visitContainers(ctx context.Context, visit func(summary, contai
 			identifiers = append(identifiers, strings.TrimPrefix(name, "/"))
 		}
 		inspect := func(id string) (map[string]any, error) {
-			if strings.TrimSpace(id) == "" {
-				return nil, ErrResponse
-			}
-			var c map[string]any
-			err := e.getJSON(ctx, base+"/containers/"+url.PathEscape(strings.TrimSpace(id))+"/json", &c)
-			return c, err
+			return e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": strings.TrimSpace(id)})
 		}
 		container := summary
 		for _, id := range identifiers {

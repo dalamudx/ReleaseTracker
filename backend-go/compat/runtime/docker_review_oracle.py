@@ -55,6 +55,18 @@ async def save_review(store, db, root):
             diff = await build_review(store, executor, adapter, snapshot)
             assert diff['review_fingerprint'] and diff['lines'] and 'private-' not in json.dumps(diff)
             (root / 'docker-review.json').write_text(json.dumps({'id': sid, 'diff': diff}))
+            rows = json.loads((root / 'compose.json').read_text())
+            containers = [docker.models.containers.Container(attrs=row, client=client) for row in rows]
+            ref = {'mode': 'docker_compose', 'project': 'review'}
+            with patch.object(docker.models.containers.ContainerCollection, 'list', return_value=containers):
+                group = await capture_current(adapter, ref)
+            members = group['snapshots']
+            names = [item['container_name'] for item in members]
+            assert names == ['review-worker-1', 'review-api-1', 'review-api-2'], names
+            observed, _ = project(group, adapter=adapter)
+            for item in members:
+                observed['containers'][item['container_name']]['create_config']['image'] = item['image']
+            (root / 'compose-state').write_text(protected_state(key, live_state(group, observed)))
         finally:
             await adapter.close()
             client.close()

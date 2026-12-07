@@ -23,9 +23,13 @@ docker_owned tag fixture:new rt-proof:1.0
 (cd backend-go && RT_ENGINE_KIND=docker RT_ENGINE_TARGET_DIR="$work" RT_ARTIFACT_IMAGE_ID="$(jq -er '.[0].Image' "$work/replay/new.json")" RT_ARTIFACT_TAG=rt-proof:1.0 go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedEngineArtifact$' -count=1 -v)
 [[ $(docker_owned inspect --format '{{.State.Status}}' fixture-group) == created ]]
 docker_owned rm fixture-group >/dev/null
+# Only the dedicated daemon sees this project; no pulls or host engine access.
+printf '%s\n' 'services:' '  worker:' '    image: fixture:old' '    network_mode: none' '    command: /bin/busybox sleep 600' '  api:' '    image: fixture:old' '    network_mode: none' '    depends_on: [worker]' '    command: /bin/busybox sleep 600' | podman exec -i "$engine" docker --host=unix:///owned/docker.sock compose -p review -f - up -d --pull never --scale api=2
+docker_owned inspect review-api-2 review-worker-1 review-api-1 > "$work/replay/compose.json"
 "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" -v "$PWD/backend-go/compat/runtime/docker_review_oracle.py:/docker_review_oracle.py:ro" "$image" python /oracle.py
 "${run[@]}" --rm -v "$work/replay:/replay:Z" "$image" cp -r /app/backend/static /replay/spa
 (cd backend-go && RT_DOCKER_ADMISSION_DIR="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedDockerAdmissionState$' -count=1 -v)
+docker_owned rm -f review-api-2 review-api-1 review-worker-1 >/dev/null
 volume_check() { (cd backend-go && RT_DOCKER_VOLUME_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryVolumes$' -count=1 -v); }
 docker_owned volume create fixture-data >/dev/null
 volume_check
