@@ -67,6 +67,53 @@ func TestManualWindowWriteBoundary(t *testing.T) {
 	}
 }
 
+func TestAutomaticWindowWriteBoundary(t *testing.T) {
+	for _, elapsed := range []time.Duration{time.Second, 2 * time.Second} {
+		t.Run(elapsed.String(), func(t *testing.T) {
+			q, token, _ := runExecutorFixture(t)
+			ctx := t.Context()
+			now := time.Date(2025, 1, 6, 10, 0, 59, 0, time.UTC)
+			q.now = func() time.Time { return now }
+			execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window='{"start_time":"10:00","end_time":"10:01","days_of_week":[0]}'`)
+			replayDesired(t, q, 1, "edge", true)
+			id, err := q.DispatchDesired(ctx, now)
+			if err != nil || id == 0 {
+				t.Fatal(id, err)
+			}
+			c := take(t, q, "deploy", 1, id)
+			ev := deployplan.Evidence{Runtime: "offline", Target: "nginx-fixture", Recovery: "container_config", Configuration: fields{"current_image": "nginx:0.9"}}
+			plan, err := q.StageDeployment(ctx, *c, ev)
+			if err != nil || plan == nil {
+				t.Fatal(plan, err)
+			}
+			if err = q.ApproveReviewedDeployment(ctx, token, id, plan.ID, plan.Fingerprint, ev); err != nil {
+				t.Fatal(err)
+			}
+			c = take(t, q, "deploy", 1, id)
+			if _, err = q.StartAttempt(ctx, *c); err != nil {
+				t.Fatal(err)
+			}
+			run, err := q.PrepareDeploymentRun(ctx, *c, ev)
+			if err != nil {
+				t.Fatal(err)
+			}
+			baseline := json.RawMessage(`{"target":"fixture-before"}`)
+			now = now.Add(elapsed)
+			_, err = q.CheckpointDeploymentWrite(ctx, *c, run, ev, baseline)
+			if elapsed == time.Second {
+				if err != nil {
+					t.Fatal("open window", err)
+				}
+				eqQuery(t, q, "true", `SELECT json_type(result,'$.mutation_started') FROM tasks WHERE id=?`, id)
+				return
+			}
+			if !errors.Is(err, errWriteBlocked) {
+				t.Fatal("closed window", err)
+			}
+			eqQuery(t, q, "false", `SELECT json_type(result,'$.mutation_started') FROM tasks WHERE id=? AND json_type(payload,'$.readiness_baseline') IS NULL`, id)
+		})
+	}
+}
 func TestWindowDispatchRepairsOnlyWindowWait(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	ctx := t.Context()

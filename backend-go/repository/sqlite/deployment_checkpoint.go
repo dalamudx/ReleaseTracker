@@ -71,8 +71,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		}
 		switch p["manual"] {
 		case false:
-			// shortcut: automatic window execution stays closed until worker window admission is connected.
-			if s.Executor["update_mode"] != "immediate" {
+			if s.Executor["update_mode"] != "immediate" && s.Executor["update_mode"] != "maintenance_window" {
 				return errSnapshotUnsupported
 			}
 			e = verifyAutomaticTargets(ctx, tx, p)
@@ -128,7 +127,17 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 			}
 		}
 		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf)}
-		now := epoch(q.now())
+		clock := q.now()
+		if p["manual"] == false && s.Executor["update_mode"] == "maintenance_window" {
+			delay, err := deploymentWindowDelay(ctx, tx, id, clock)
+			if err != nil {
+				return err
+			}
+			if delay != 0 {
+				return errWriteBlocked
+			}
+		}
+		now := epoch(clock)
 		r, e := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.mutation_started',json('true')),resource_key='deployment-mutations',payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.readiness_baseline',json(?)) END,updated_at=?
 WHERE `+owned+` AND kind='deploy' AND approval_pending=0 AND json_type(result,'$.mutation_started')='false' AND json_extract(result,'$.run_id')=? AND json_type(payload,'$.readiness_baseline') IS NULL
 AND EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.attempt=tasks.attempts AND a.owner=tasks.owner AND a.state='running' AND a.finished_at IS NULL)
