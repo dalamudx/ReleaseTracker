@@ -13,6 +13,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
 var errSnapshotUnsupported = errors.New("unsupported_deployment_snapshot")
@@ -415,6 +416,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 
 // Never silently replace a configured health probe with the default profile.
 func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly bool) (fields, error) {
+	manualTCP := m["strategy"] == "manual_tcp"
 	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
 	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
 	for k, v := range defaults {
@@ -443,11 +445,11 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 				return nil, errSnapshotUnsupported
 			}
 		case string:
-			if v != d {
+			if v != d && !(manualTCP && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
-			if v != nil {
+			if v != nil && !(manualTCP && k == "tcp") {
 				return nil, errSnapshotUnsupported
 			}
 		}
@@ -459,10 +461,18 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, storedOnly
 	if _, ok := m["readiness_enabled"]; !ok {
 		for _, k := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
 			if _, ok := m[k]; ok {
-				out["readiness_enabled"] = false
+				out["readiness_enabled"] = manualTCP
 				break
 			}
 		}
+	}
+	if manualTCP {
+		host, port, ok := readiness.ManualTCPEndpoint(out["tcp"])
+		seconds := func(key string) int64 { n, _ := out[key].(json.Number); v, _ := n.Int64(); return v }
+		if !ok || out["readiness_enabled"] != true || seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds") {
+			return nil, errSnapshotUnsupported
+		}
+		out["tcp"] = fields{"host": host, "port": port}
 	}
 	if out["use_system_readiness_defaults"] == true && !storedOnly {
 		for k, v := range defaults {

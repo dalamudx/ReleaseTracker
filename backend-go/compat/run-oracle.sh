@@ -32,6 +32,7 @@ case ${1:-} in
     deploy-stage) entry=backend-go/compat/deployplan/staging.py ;;
     deploy-plan-http) entry=backend-go/compat/deployplan/http.py ;;
     approval-windows) entry=backend-go/compat/deployplan/approval_windows.py ;;
+    application-tcp) entry=backend-go/compat/deployplan/application_tcp.py ;;
     readiness-handoff) entry=backend-go/compat/deployplan/readiness.py ;;
     runtime-health-watch) entry=backend-go/compat/deployplan/watch.py ;;
     ssh-recovery) entry=backend-go/compat/ssh/recovery.py ;;
@@ -186,6 +187,9 @@ elif [[ $1 == workload-snapshot ]]; then
         (cd backend-go && RT_WORKLOAD_DB="$work/ssh-recover" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSSHUnlockTask$' -count=1 -v)
     fi
     (cd backend-go && TZ=UTC RT_WORKLOAD_DB="$work/data" go test -mod=readonly ./repository/sqlite -run ^TestReleasedSSHQueueReview$ -count=1)
+elif [[ $1 == application-tcp ]]; then
+    "${run[@]}" --rm "$image" python /oracle.py > "$work/application.json"
+    (cd backend-go && RT_APPLICATION_TCP="$work/application.json" go test -mod=readonly ./internal/adapter/healthprobe -run '^TestApplicationAfterNative$' -count=1 -v)
 elif [[ $1 == runtime-health-watch ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/watch.json"
     (cd backend-go && RT_WATCH_CASES="$work/watch.json" go test -mod=readonly ./usecase/readiness -run '^TestReleasedWatchEpisodes$' -count=1 -v)

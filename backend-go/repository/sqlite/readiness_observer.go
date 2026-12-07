@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/healthprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/readiness"
 )
 
@@ -31,7 +32,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	if o.Previous, e = materialJSON(previous); e != nil {
 		return false, e
 	}
-	dec, e := readiness.Evaluate(ctx, o, q.now, probe)
+	dec, e := readiness.Evaluate(ctx, o, q.now, healthprobe.WithApplication(probe))
 	if e != nil {
 		return false, e
 	}
