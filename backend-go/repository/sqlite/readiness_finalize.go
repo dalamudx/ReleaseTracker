@@ -100,6 +100,21 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 				h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
 			}
 		}
+		if current && status == "success" && cfg["runtime_type"] == "docker" && ref["mode"] == "docker_compose" {
+			if p, _ := diagnostics["readiness_context"].(fields); p["peer_hash"] != nil {
+				fresh, _, e := q.composeObservationPoint(ctx, tx, original, executor, run)
+				if e != nil && !errors.Is(e, errPayloadChanged) && !errors.Is(e, errSnapshotUnsupported) && !errors.Is(e, sql.ErrNoRows) {
+					return e
+				}
+				if e != nil || !sameBindingJSON(fresh, p) {
+					current = false
+					status, state, obs, outcome = "failed", "needs_attention", "blocked", "superseded"
+					msg = "Compose binding changed after verification"
+					code, lastError = "readiness_superseded", msg
+					h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
+				}
+			}
+		}
 		if current && ref["mode"] == "ssh_compose" && status == "success" {
 			snapshot, e := q.sshSubmittedSnapshot(ctx, tx, original, run, executor)
 			if e != nil {

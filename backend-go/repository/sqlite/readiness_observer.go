@@ -56,6 +56,9 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	if submitted, _ := o.Verification["readiness_context"].(fields); o.Executor["runtime_type"] == "docker" && submitted["candidate_id"] != nil {
 		probe = q.dockerDeploymentReadiness
 	}
+	if p, _ := o.Verification["readiness_context"].(fields); o.Executor["runtime_type"] == "docker" && p["members"] != nil && p["peer_hash"] != nil {
+		probe = q.composeDeploymentReadiness
+	}
 	dec, e := readiness.Evaluate(ctx, o, q.now, q.applicationProbe(probe))
 	if e != nil {
 		return false, e

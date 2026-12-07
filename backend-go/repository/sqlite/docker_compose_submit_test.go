@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 )
@@ -28,7 +29,7 @@ func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin 
 	if _, e = q.SubmitDockerCompose(ctx, c, run, rt.SubmitDockerCompose); e == nil {
 		t.Fatal("replayed group write")
 	}
-	if q.HandoffReadiness(ctx, w, Submission{}) == nil {
+	if e := q.HandoffReadiness(ctx, w, Submission{Target: fields{"untrusted": true}}); (e != nil) != fail {
 		t.Fatal("handed off unverified group")
 	}
 	if fail {
@@ -59,6 +60,72 @@ func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin 
 	eqQuery(t, reader, "api:"+pin, `SELECT json_extract(payload,'$.docker_compose_submission.members[1].service')||':'||json_extract(payload,'$.docker_compose_submission.members[1].approved_image') FROM tasks WHERE id=?`, c.ID)
 	if fail {
 		eqQuery(t, reader, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, c.ID)
+	}
+	var raw string
+	if e = reader.db.QueryRow(`SELECT json_extract(payload,'$.docker_compose_submission') FROM tasks WHERE id=?`, c.ID).Scan(&raw); e != nil {
+		t.Fatal(e)
+	}
+	point, e := materialJSON(&raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	material, e := reader.RuntimeMaterial(ctx, 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	observe := func() (fields, error) {
+		return rt.ReadDockerComposeReplacements(ctx, material, []byte(reader.jwtSecret), point)
+	}
+	group, e := observe()
+	if (e != nil) != fail {
+		t.Fatal("reopened native read", e)
+	}
+	if !fail {
+		rows := group["containers"].(fields)["api"].([]any)
+		if len(rows) != 2 || rows[0].(fields)["id"] != cid || rows[1].(fields)["id"] != second.String {
+			t.Fatal("incorrect reopened membership")
+		}
+		members := point["members"].([]any)
+		one, two := members[0].(fields), members[1].(fields)
+		one["candidate_id"], two["candidate_id"] = two["candidate_id"], one["candidate_id"]
+		if g, e := observe(); e == nil || g != nil {
+			t.Fatal("accepted swapped receipts")
+		}
+		one["candidate_id"], two["candidate_id"] = two["candidate_id"], one["candidate_id"]
+		point["peer_hash"] = "stale"
+		if g, e := observe(); e == nil || g != nil {
+			t.Fatal("accepted changed unselected group")
+		}
+	}
+	if !fail {
+		rebind := os.Getenv("RT_DOCKER_QUEUE_COMPOSE") == "rebind"
+		for i := 0; i < 14; i++ {
+			if _, e := reader.ObserveReadiness(ctx, nil); e != nil {
+				t.Fatal(e)
+			}
+			if rebind {
+				var state string
+				if e := reader.db.QueryRow(`SELECT state FROM deployment_observations WHERE task_id=?`, c.ID).Scan(&state); e != nil {
+					t.Fatal(e)
+				}
+				if state == "finalizing" {
+					execQueue(t, reader, `UPDATE executor_service_bindings SET service='worker' WHERE executor_id=1`)
+				}
+			}
+			done, e := reader.FinalizeReadiness(ctx)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if done {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if rebind {
+			eqQuery(t, reader, "needs_attention:readiness_superseded:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, c.ID)
+		} else {
+			eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, c.ID)
+		}
 	}
 	if e = os.WriteFile(filepath.Join(dir, "group-receipt"), []byte(cid+"\n"+second.String+"\n"+owner+"\n"), 0600); e != nil {
 		t.Fatal(e)

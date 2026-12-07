@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
 	"slices"
@@ -74,6 +75,7 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 		if len(writes) == 0 || len(rows) == 0 || engine["kind"] != "docker" || str(engine["daemon_id"]) == "" || snap["runtime_type"] != "docker" || snap["mode"] != "docker_compose" || snap["project"] != ref["project"] || base["kind"] != "docker_compose" {
 			return errWriteBlocked
 		}
+		peers := fields{}
 		previous = map[string]bool{}
 		candidates = map[string]bool{}
 		images := map[string]string{}
@@ -89,6 +91,7 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 			previous[id] = true
 			b, selected := writes[service]
 			if !selected {
+				peers[id] = row
 				continue
 			}
 			pin, e := deployplan.ServiceImage(image, b.SourceImage, b.Registry, b.Tag, b.Digest, b.Selection, "digest")
@@ -96,7 +99,13 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 				return e
 			}
 			images[service] = image
-			members = append(members, fields{"service": service, "previous_id": id, "name": row["container_name"], "approved_image": pin})
+			target, e := deployplan.ServiceImage(image, b.SourceImage, b.Registry, b.Tag, b.Digest, b.Selection, b.Reference)
+			if e != nil {
+				return e
+			}
+			cfg, _ := row["create_config"].(fields)
+			labels, _ := cfg["labels"].(fields)
+			members = append(members, fields{"service": service, "previous_id": id, "name": row["container_name"], "approved_image": pin, "target": target, "replica": labels["com.docker.compose.container-number"]})
 		}
 		if len(images) != len(writes) {
 			return errWriteBlocked
@@ -106,7 +115,16 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 			parts = append(parts, s+"="+i)
 		}
 		slices.Sort(parts)
-		sub = fields{"engine_id": engine["daemon_id"], "owner": owner, "members": members}
+		peerHash, e := deployplan.ProtectedState([]byte(q.jwtSecret), peers)
+		if e != nil {
+			return e
+		}
+		sub = fields{"project": ref["project"], "peer_hash": peerHash, "engine_id": engine["daemon_id"], "owner": owner, "members": members}
+		fingerprint, e := before.Material.Fingerprint()
+		if e != nil {
+			return e
+		}
+		sub["connection_fingerprint"] = hex.EncodeToString(fingerprint[:])
 		blob, e := json.Marshal(sub)
 		if e != nil {
 			return e
@@ -165,6 +183,9 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 	})
 	if err == nil && (w.task == 0 || count != len(members)) {
 		err = errWriteBlocked
+	}
+	if err == nil {
+		w.composeSubmitted = true
 	}
 	return
 }

@@ -57,7 +57,7 @@ compose_fixture() {
 compose_state() { docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$@"; }
 compose_test() { RT_COMPOSE_REPLACE="$1" RT_DOCKER_UPDATE_DIR="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_APPROVED_PIN="$pin" nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDedicatedDockerComposeSelectedMembers$' -test.v; }
 (cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
-for mode in reject-second success; do
+for mode in reject-second success rebind; do
     compose_fixture
     before=$(compose_state review-api-1 review-api-2 review-worker-1)
     compose_test ''

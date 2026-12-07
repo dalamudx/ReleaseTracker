@@ -18,6 +18,7 @@ type DeploymentWrite struct {
 	owner, config       string
 	resourceKey         string
 	replicaSubmitted    bool
+	composeSubmitted    bool
 	dockerCandidate     string
 	dockerMaterial      [32]byte
 }
@@ -35,6 +36,13 @@ type Submission struct {
 func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Submission) error {
 	var point, row fields
 	var dockerMaterial runtimeconn.Material
+	if w.composeSubmitted {
+		var e error
+		point, row, dockerMaterial, e = q.composeNativeRead(ctx, w.task, w.executor, w.run)
+		if e != nil {
+			return e
+		}
+	}
 	if w.dockerCandidate != "" {
 		var e error
 		point, row, dockerMaterial, e = q.dockerHandoff(ctx, w)
@@ -105,9 +113,20 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return e
 			}
 		}
-		if p["docker_compose_submission"] != nil {
-			return errWriteBlocked
-		} // Group handoff requires every native receipt to be verified.
+		if submitted := p["docker_compose_submission"]; submitted != nil {
+			if !w.composeSubmitted || !reflect.DeepEqual(submitted, point) || baseline["kind"] != "docker_compose" {
+				return errWriteBlocked
+			}
+			fresh, m, e := q.composeObservationPoint(ctx, tx, w.task, w.executor, w.run)
+			if e != nil {
+				return e
+			}
+			if !reflect.DeepEqual(fresh, point) || !reflect.DeepEqual(m, dockerMaterial) {
+				return errPayloadChanged
+			}
+			target = row
+			sub = Submission{Diagnostics: fields{"readiness_context": point}}
+		}
 		if submitted, ok := p["docker_submission"].(fields); ok {
 			if w.dockerCandidate == "" || !reflect.DeepEqual(point, submitted) {
 				return errWriteBlocked

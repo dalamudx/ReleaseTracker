@@ -9,9 +9,7 @@ import (
 
 // ReadDockerReplacement returns only the receipt-bound container on the original daemon.
 func ReadDockerReplacement(ctx context.Context, m runtimeconn.Material, point map[string]any) (map[string]any, error) {
-	cid, daemon, name := text(point["candidate_id"]), text(point["engine_id"]), text(point["name"])
-	repo, digest, ok := dockerUpdatePin(text(point["approved_image"]))
-	if m.Kind != "docker" || !ok || !nativeContainerID.MatchString(cid) || cid == point["previous_id"] || name == "" || !daemonID.MatchString(daemon) {
+	if m.Kind != "docker" {
 		return nil, ErrWorkloadChanged
 	}
 	e, err := NewEngine(m)
@@ -19,6 +17,15 @@ func ReadDockerReplacement(ctx context.Context, m runtimeconn.Material, point ma
 		return nil, err
 	}
 	defer e.Close()
+	return e.readDockerReplacement(ctx, point)
+}
+
+func (e *Engine) readDockerReplacement(ctx context.Context, point map[string]any) (map[string]any, error) {
+	cid, daemon, name := text(point["candidate_id"]), text(point["engine_id"]), text(point["name"])
+	repo, digest, ok := dockerUpdatePin(text(point["approved_image"]))
+	if !ok || !nativeContainerID.MatchString(cid) || cid == point["previous_id"] || name == "" || !daemonID.MatchString(daemon) {
+		return nil, ErrWorkloadChanged
+	}
 	verify := func() error {
 		id, err := e.DockerDaemonID(ctx)
 		if err != nil {

@@ -113,6 +113,26 @@ func DockerContainerResult(row, verification Object, image string) Object {
 	return nativeResult(status, msg, []any{nativeService("container", status, msg)})
 }
 
+// DockerComposeResult evaluates only saved candidate IDs; discovery cannot enroll replacements.
+func DockerComposeResult(current, verification Object) Object {
+	ctx := object(verification["readiness_context"])
+	expected, immutable, counts := Object{}, Object{}, Object{}
+	for _, raw := range records(ctx["members"]) {
+		m := object(raw)
+		s := text(m["service"])
+		expected[s] = m["target"]
+		n, _ := counts[s].(int)
+		counts[s] = n + 1
+	}
+	for s, v := range object(object(verification["target"])["containers"]) {
+		rows := records(v)
+		if len(rows) > 0 {
+			immutable[s] = object(rows[0])["image_id"]
+		}
+	}
+	return containerResults(current, verification, expected, immutable, counts, nil, false)
+}
+
 // SSHNativeResult only observes. Enrolled identities must be persisted before a later probe can report success.
 func SSHNativeResult(current, verification Object) Object {
 	context := object(verification["readiness_context"])
