@@ -87,6 +87,12 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
           assert.match(line.value, /^"[a-f0-9]{12}"$/);
           Object.assign(line, {redacted: true, value: '***REDACTED***'});
         }
+        if (!podman) {
+          // Keep the private addresses masked in the Go preview; check the released evidence independently.
+          const ips = expected.diff.lines.filter(l => l.path === '/networks/endpoints/fixture-aux/ipv4_address');
+          assert.deepEqual(ips.map(l => [l.operation, l.value]), [['-', '"192.0.2.11"'], ['+', '"192.0.2.10"']]);
+          for (const line of ips) Object.assign(line, {redacted: true, value: '***REDACTED***'});
+        }
         assert.deepEqual(preview.configuration_diff, expected.diff);
         const dialog = page.getByRole('alertdialog');
         await dialog.getByTestId('recovery-configuration-diff').waitFor();

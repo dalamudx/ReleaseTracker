@@ -11,7 +11,7 @@ import (
 )
 
 // Prepare only from reviewed create_config. Never forward the opaque historical HostConfig.
-func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]any) (map[string]any, error) {
+func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]any, currentID string) (map[string]any, error) {
 	if msg, err := recovery.EngineReviewMetadata("docker", ref, snap); err != nil || msg != "" {
 		return nil, ErrResponse
 	}
@@ -28,12 +28,15 @@ func (e *Engine) dockerRecoveryCreate(ctx context.Context, ref, snap map[string]
 	}
 	for name, raw := range obj(obj(body["NetworkingConfig"])["EndpointsConfig"]) {
 		id := text(obj(raw)["NetworkID"])
-		var network struct{ ID, Name string }
+		var network dockerRecoveryNetwork
 		if err := e.getJSON(ctx, strings.TrimSuffix(e.target, "/version")+"/networks/"+id, &network); err != nil {
 			return nil, err
 		}
 		if network.ID != id || network.Name != name {
 			return nil, ErrResponse
+		}
+		if err := network.checkAvailable(obj(obj(raw)["IPAMConfig"]), currentID); err != nil {
+			return nil, err
 		}
 	}
 	return body, nil
@@ -154,11 +157,18 @@ func dockerRecoveryBody(snap map[string]any, id string) (map[string]any, error) 
 		for name, raw := range endpoints {
 			ep := obj(raw)
 			netID := text(ep["NetworkID"])
-			if !nativeContainerID.MatchString(netID) || seen[netID] || !dockerVolumeName.MatchString(name) || inspectNonempty(ep["IPAMConfig"]) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["DriverOpts"]) || inspectNonempty(ep["GwPriority"]) {
+			if !nativeContainerID.MatchString(netID) || seen[netID] || !dockerVolumeName.MatchString(name) || inspectNonempty(ep["Links"]) || inspectNonempty(ep["DriverOpts"]) || inspectNonempty(ep["GwPriority"]) {
 				return nil, ErrResponse
 			}
 			seen[netID] = true
 			options := map[string]any{"NetworkID": netID}
+			addresses, err := dockerStaticAddresses(ep)
+			if err != nil {
+				return nil, err
+			}
+			if len(addresses) > 0 {
+				options["IPAMConfig"] = addresses
+			}
 			aliases, ok := ep["Aliases"].([]any)
 			if !ok && ep["Aliases"] != nil {
 				return nil, ErrResponse

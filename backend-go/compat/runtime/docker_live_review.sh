@@ -11,11 +11,12 @@ docker_owned info --format '{{.ID}}' > "$work/replay/daemon"
 # Two local images from the DinD appliance, without registry requests or host files.
 docker_owned volume create fixture-persist >/dev/null
 docker_owned network create --internal fixture-net >/dev/null
-docker_owned network create --internal fixture-aux >/dev/null
+docker_owned network create --internal --subnet 192.0.2.0/24 fixture-aux >/dev/null
 for version in old new; do
     podman exec "$engine" sh -ec 'cd /; tar cf - bin/busybox lib/ld-musl-* | docker --host=unix:///owned/docker.sock import --change "LABEL version=$1" - "fixture:$1"' sh "$version" >/dev/null
     docker_owned run -d --network=fixture-net --network-alias fixture-api --mount type=volume,src=fixture-persist,dst=/data,readonly --read-only --pids-limit=100 --cap-drop=NET_RAW --name fixture -e "REVIEW=private-$version" "fixture:$version" /bin/busybox sleep 600 >/dev/null
-    docker_owned network connect --alias fixture-peer fixture-aux fixture
+    address=192.0.2.11; if [[ $version == old ]]; then address=192.0.2.10; fi
+    docker_owned network connect --ip "$address" --alias fixture-peer fixture-aux fixture
     docker_owned inspect fixture > "$work/replay/$version.json"
     if [[ $version == old ]]; then docker_owned rm -f fixture >/dev/null; fi
 done
@@ -49,6 +50,12 @@ old_id=$(jq -er '.[0].Image' "$work/replay/old.json")
 docker_owned tag fixture:old fixture:retained
 docker_owned tag fixture:new fixture:old
 image_check
+# A different endpoint holding the saved IP must prevent even preparing a replacement.
+holder=$(docker_owned run -d --network fixture-aux --ip 192.0.2.10 --name fixture-holder fixture:new /bin/busybox sleep 600)
+(cd backend-go && RT_ADDRESS_OCCUPIED=1 RT_DOCKER_CREATE_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
+[[ $(docker_owned inspect --format '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' fixture) == "$(jq -r '.[0] | [.Id,.State.StartedAt]|join(" ")' "$work/replay/new.json") true" ]]
+[[ $(docker_owned inspect --format '{{.State.Running}}' "$holder") == true ]]
+docker_owned rm -f "$holder" >/dev/null
 (cd backend-go && RT_DOCKER_CREATE_DB="$work/replay" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDockerLiveRecoveryCreate$' -count=1 -v)
 # Exercise the prepared request under a different name; do not remove the currently reviewed container.
 created=$(curl -fsS --unix-socket "$work/socket/docker.sock" -H 'Content-Type: application/json' -d @"$work/replay/create.json" 'http://localhost/containers/create?name=restored-copy' | jq -er .Id)
@@ -77,10 +84,11 @@ RT_DOCKER_CREATE_DB="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_
 [[ $(docker_owned inspect --format '{{.Image}} {{.State.Running}}' fixture) == "$old_id true" ]]
 # Replace the network, not the running fixture. Its new namesake cannot satisfy the saved network ID.
 docker_owned inspect fixture | jq -e --slurpfile old "$work/replay/old.json" '.[0].NetworkSettings.Networks as $n | $old[0][0].NetworkSettings.Networks as $s | ($n|keys)==($s|keys) and all($s|keys[]; . as $k | $n[$k].NetworkID==$s[$k].NetworkID and ($n[$k].Aliases|sort)==($s[$k].Aliases|sort))' >/dev/null
+docker_owned inspect fixture | jq -e '.[0].NetworkSettings.Networks["fixture-aux"] | .IPAMConfig.IPv4Address=="192.0.2.10" and .IPAddress=="192.0.2.10"' >/dev/null
 original=$(docker_owned inspect -f '{{.Id}} {{.State.StartedAt}}' fixture)
 docker_owned network disconnect fixture-aux fixture
 docker_owned network rm fixture-aux >/dev/null
-docker_owned network create --internal fixture-aux >/dev/null
+docker_owned network create --internal --subnet 192.0.2.0/24 fixture-aux >/dev/null
 docker_owned network connect --alias fixture-peer fixture-aux fixture
 RT_DOCKER_CREATE_DB="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_REPLACED_NETWORK=1 nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDockerLiveRecoveryCreate$' -test.v
 [[ $(docker_owned inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Running}}' fixture) == "$original true" ]]

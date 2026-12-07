@@ -112,7 +112,22 @@ func TestDockerLiveRecoveryCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer e.Close()
-	body, err := e.dockerRecoveryCreate(t.Context(), map[string]any{"mode": "container", "container_name": "fixture"}, snap)
+	ref := map[string]any{"mode": "container", "container_name": "fixture"}
+	current, err := e.inspectDockerRecovery(t.Context(), ref, snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := e.dockerRecoveryCreate(t.Context(), ref, snap, text(current["Id"]))
+	if os.Getenv("RT_ADDRESS_OCCUPIED") == "1" {
+		if !errors.Is(err, ErrResponse) || body != nil {
+			t.Fatalf("accepted occupied IP: %v", err)
+		}
+		op, err := PrepareDockerRecovery(t.Context(), material, ref, snap)
+		if !errors.Is(err, ErrResponse) || op != nil {
+			t.Fatal("prepared destructive recovery despite occupied IP", err)
+		}
+		return
+	}
 	if os.Getenv("RT_REPLACED_NETWORK") == "1" {
 		if !errors.Is(err, ErrMissing) || body != nil {
 			t.Fatalf("expected missing saved network, got %v", err)

@@ -38,7 +38,7 @@ func PrepareDockerRecovery(ctx context.Context, m runtimeconn.Material, ref, sna
 		o.comp, err = recovery.CompareEngineContainer(o.base, snap)
 	}
 	if err == nil {
-		o.body, err = e.dockerRecoveryCreate(ctx, ref, snap)
+		o.body, err = e.dockerRecoveryCreate(ctx, ref, snap, text(o.base["container_id"]))
 	}
 	if err != nil {
 		e.Close()
@@ -111,7 +111,7 @@ func (o *dockerRecovery) Submit(ctx context.Context, permit func(context.Context
 	if !reflect.DeepEqual(current, o.base) {
 		return recovery.ErrReview
 	}
-	body, err := o.e.dockerRecoveryCreate(ctx, o.ref, o.snap)
+	body, err := o.e.dockerRecoveryCreate(ctx, o.ref, o.snap, text(current["container_id"]))
 	if err != nil || !reflect.DeepEqual(o.body, body) {
 		return recovery.ErrReview
 	}
@@ -189,6 +189,11 @@ func (o *dockerRecovery) verifyLive(live, inspect map[string]any) (bool, error) 
 		ep := obj(obj(obj(live["network_config"])["endpoints"])[name])
 		if ep["NetworkID"] != obj(raw)["NetworkID"] {
 			return false, ErrResponse
+		}
+		if len(obj(obj(raw)["IPAMConfig"])) > 0 {
+			if _, err := dockerStaticAddresses(ep); err != nil {
+				return false, err
+			}
 		}
 	}
 	got, err := recovery.ProjectEngineContainer(live)
