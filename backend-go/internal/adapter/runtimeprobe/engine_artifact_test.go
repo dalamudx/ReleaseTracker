@@ -59,7 +59,8 @@ func TestEngineArtifactReads(t *testing.T) {
 	}
 }
 
-func TestDedicatedEngineArtifact(t *testing.T) {
+func dedicatedEngine(t *testing.T) *Engine {
+	t.Helper()
 	dir := os.Getenv("RT_ENGINE_TARGET_DIR")
 	if dir == "" {
 		t.Skip("requires task-owned engine")
@@ -79,7 +80,12 @@ func TestDedicatedEngineArtifact(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer e.Close()
+	t.Cleanup(func() { e.Close() })
+	return e
+}
+
+func TestDedicatedEngineArtifact(t *testing.T) {
+	e := dedicatedEngine(t)
 	id := "sha256:" + strings.TrimPrefix(os.Getenv("RT_ARTIFACT_IMAGE_ID"), "sha256:")
 	if !pinnedDigest.MatchString(id) {
 		t.Fatal("invalid fixture ID")
