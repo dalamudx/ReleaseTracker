@@ -382,6 +382,38 @@ async def no_repull_scope(owned, api, adapter, ref, compose, pinned):
     finally:
         (await api.delete(f"{engine}/{candidate}", params={"force": "1", "v": "1"})).raise_for_status()
     print("Portainer Engine API: separate candidate ran approved digest with moved alias; both services unchanged", flush=True)
+    if os.getenv('RT_STACK_CE_2454_PROBE') == '1':
+        # On this disposable two-service Stack, change only the runtime tag; never edit the stored declaration.
+        old_id = api_before[0]
+        spec = json.loads(await docker('inspect', old_id))[0]
+        peer = json.loads(await docker('inspect', original[0]))[0]
+        name = spec['Name'].lstrip('/')
+        config = {**spec['Config'], 'Image': fixture.NEW_IMAGE,
+                  'Labels': {**spec['Config']['Labels'], 'com.docker.compose.image': approved}}
+        assert not spec['Mounts'] and not spec['HostConfig']['PortBindings']
+        networks = {net: {'Aliases': opts['Aliases']} for net, opts in spec['NetworkSettings']['Networks'].items()}
+        result = await api.post(f'{engine}/create', params={'name': 'rt-tag-control'}, json={**config,
+            'HostConfig': spec['HostConfig'], 'NetworkingConfig': {'EndpointsConfig': networks}})
+        result.raise_for_status()
+        new_id = result.json()['Id']
+        assert new_id != old_id
+        (await api.post(f'{engine}/{old_id}/stop')).raise_for_status()
+        (await api.delete(f'{engine}/{old_id}')).raise_for_status()
+        (await api.post(f'{engine}/{new_id}/rename', params={'name': name})).raise_for_status()
+        (await api.post(f'{engine}/{new_id}/start')).raise_for_status()
+        await fixture.wait_native_stack(adapter, ref, {'api': fixture.NEW_IMAGE, 'worker': old},
+                                        {'api': approved, 'worker': original[1]})
+        assert json.loads(await docker('inspect', original[0]))[0] == peer
+        saved_file = await adapter.fetch_stack_file(endpoint_id=ref['endpoint_id'], stack_id=ref['stack_id'])
+        assert saved_file == compose
+        result = await api.put(f"/api/stacks/{ref['stack_id']}", params={'endpointId': ref['endpoint_id']},
+            json={'stackFileContent': saved_file, 'env': [], 'prune': False, 'repullImageAndRedeploy': False})
+        result.raise_for_status()
+        await fixture.wait_native_stack(adapter, ref, {'api': old, 'worker': old},
+                                        {'api': original[1], 'worker': original[1]})
+        api_before = await service_identity(adapter, ref, 'api')
+        assert api_before[0] not in (old_id, new_id) and json.loads(await docker('inspect', original[0]))[0] == peer
+        print('Runtime tag control: bound B ran new tag; ordinary redeploy of saved file reverted B, peer unchanged', flush=True)
     for moved, previous, target in [(False, old, pinned), (True, pinned, old_pin)]:
         if moved:
             await docker("tag", fixture.NEW_IMAGE, old)
