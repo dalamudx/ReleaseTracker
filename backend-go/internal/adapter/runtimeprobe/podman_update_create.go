@@ -34,7 +34,7 @@ func (e *Engine) podmanUpdateCreate(ctx context.Context, snap map[string]any, pi
 	}
 	var body map[string]any
 	if text(snap["pod_id"]) != "" {
-		body, err = e.podmanComposeCreate(ctx, snap, pulledID)
+		body, err = e.podmanComposeCreate(ctx, snap, snap, pulledID)
 	} else {
 		body, err = e.podmanReplacementBody(ctx, snap, pulledID)
 	}
@@ -54,7 +54,10 @@ func (e *Engine) podmanUpdateCreate(ctx context.Context, snap map[string]any, pi
 }
 
 // Pod-owned namespace settings are inherited by immutable pod ID, not copied as container dependencies.
-func (e *Engine) podmanComposeCreate(ctx context.Context, snap map[string]any, id string) (map[string]any, error) {
+func (e *Engine) podmanComposeCreate(ctx context.Context, current, snap map[string]any, id string) (map[string]any, error) {
+	if current["container_name"] != snap["container_name"] || current["pod_id"] != snap["pod_id"] || !reflect.DeepEqual(current["pod_relation_payload"], snap["pod_relation_payload"]) {
+		return nil, ErrWorkloadChanged
+	}
 	pod := text(snap["pod_id"])
 	rel := obj(snap["pod_relation_payload"])
 	if !nativeContainerID.MatchString(pod) || rel["pod_id"] != pod {
@@ -72,18 +75,18 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, snap map[string]any, i
 	}
 	found := false
 	for _, c := range p.Containers {
-		if c.Id == snap["container_id"] && c.Name == snap["container_name"] {
+		if c.Id == current["container_id"] && c.Name == snap["container_name"] {
 			found = true
 		}
 	}
 	if !found {
 		return nil, ErrWorkloadChanged
 	}
-	source, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": snap["container_id"]})
+	source, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": current["container_id"]})
 	if err != nil {
 		return nil, err
 	}
-	if source["Id"] != snap["container_id"] || source["Pod"] != pod {
+	if source["Id"] != current["container_id"] || source["Pod"] != pod {
 		return nil, ErrWorkloadChanged
 	}
 	relation, err := e.composePodRelation(ctx, source, engineComposeLabels(source, true))
@@ -98,7 +101,7 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, snap map[string]any, i
 	if err != nil {
 		return nil, err
 	}
-	if !reflect.DeepEqual(live, snap) {
+	if !reflect.DeepEqual(live, current) {
 		return nil, ErrWorkloadChanged
 	}
 	cfg := maps.Clone(obj(snap["create_config"]))
@@ -110,6 +113,9 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, snap map[string]any, i
 	for _, pair := range [][2]string{{"net", "network_mode"}, {"ipc", "ipc_mode"}, {"uts", "uts_mode"}, {"pid", "pid_mode"}} {
 		if !slices.Contains(shared, any(pair[0])) {
 			continue
+		}
+		if cfg[pair[1]] != obj(current["create_config"])[pair[1]] {
+			return nil, ErrWorkloadChanged
 		}
 		target, ok := strings.CutPrefix(text(cfg[pair[1]]), "container:")
 		if !ok || !nativeContainerID.MatchString(target) {

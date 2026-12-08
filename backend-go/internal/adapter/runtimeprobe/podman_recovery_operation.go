@@ -18,6 +18,22 @@ type podmanRecovery struct {
 }
 
 func PreparePodmanRecovery(ctx context.Context, m runtimeconn.Material, ref, snap, member recovery.Object) (recovery.Prepared, error) {
+	if m.Kind == "podman" && ref["mode"] == "docker_compose" {
+		rows, _ := member["members"].([]map[string]any)
+		if len(rows) == 0 {
+			return nil, ErrResponse
+		}
+		e, err := NewEngine(m)
+		if err != nil {
+			return nil, err
+		}
+		op, err := e.prepareComposeRecovery(ctx, ref, snap, "podman", rows)
+		if err != nil {
+			e.Close()
+			return nil, err
+		}
+		return op, nil
+	}
 	if m.Kind != "podman" || member == nil {
 		return nil, ErrResponse
 	}

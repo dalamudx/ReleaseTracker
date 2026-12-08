@@ -48,7 +48,13 @@ func (q *Queue) ExecuteClaimedPodmanRecovery(ctx context.Context, c Claim, prepa
 		if v.material.Kind != "podman" {
 			return nil, recovery.ErrReview
 		}
-		return prepare(ctx, v.material, v.executor.Executor["target_ref"].(fields), v.snapshot, v.podmanMember)
+		ref := v.executor.Executor["target_ref"].(fields)
+		if v.composePoint != nil {
+			ref = maps.Clone(ref)
+			ref["compose_receipt"] = v.composePoint
+			return prepare(ctx, v.material, ref, v.snapshot, fields{"members": v.podmanMembers})
+		}
+		return prepare(ctx, v.material, ref, v.snapshot, v.podmanMember)
 	})
 }
 
@@ -162,7 +168,13 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 			newID = result.RestoredContainerID()
 		}
 	}
-	if e := q.finishKubeRecovery(ctx, c, run, err == nil, admitted, snapshotID, newID); e != nil {
+	var replicas []string
+	if err == nil && admitted.material.Kind == "podman" && admitted.composePoint != nil {
+		if group, ok := op.(interface{ RestoredReplicaIDs() []string }); ok {
+			replicas = group.RestoredReplicaIDs()
+		}
+	}
+	if e := q.finishKubeRecovery(ctx, c, run, err == nil, admitted, snapshotID, newID, replicas); e != nil {
 		return e
 	}
 	return err
@@ -192,6 +204,15 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 			return 0, errWriteBlocked
 		}
 	case "podman":
+		if v.composePoint != nil {
+			base = maps.Clone(base)
+			base["podman_target_lineage"] = v.currentPodmanBinding()
+			if recovery.ValidateEngineCompose("podman", ref, base) != "" {
+				return 0, errWriteBlocked
+			}
+			uid = "podman-compose:" + str(ref["project"])
+			break
+		}
 		msg, e := recovery.EngineSnapshotValidation("podman", ref, base)
 		uid = str(base["container_id"])
 		if e != nil || msg != "" || uid != str(v.podmanMember["container_id"]) || !configDigest.MatchString(uid) {
@@ -260,7 +281,7 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	}
 	return run, e
 }
-func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool, admitted recoveryInputs, snapshotID int64, newID string) error {
+func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool, admitted recoveryInputs, snapshotID int64, newID string, replicas []string) error {
 	var changed bool
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		at := q.now()
@@ -278,7 +299,14 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 					return e
 				}
 			}
-			if verified && admitted.material.Kind == "podman" {
+			if verified && admitted.material.Kind == "podman" && admitted.composePoint != nil {
+				if e = q.finishPodmanComposeRestore(ctx, tx, c.ID, executor, run, admitted, replicas, now); errors.Is(e, errPayloadChanged) {
+					verified = false
+					changed = true
+				} else if e != nil {
+					return e
+				}
+			} else if verified && admitted.material.Kind == "podman" {
 				historical, _ := admitted.snapshot["podman_target_lineage"].(fields)
 				members, _ := historical["members"].([]any)
 				if len(members) != 1 {

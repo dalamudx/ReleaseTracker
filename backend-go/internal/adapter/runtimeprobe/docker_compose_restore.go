@@ -3,6 +3,7 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"net/url"
 	"reflect"
@@ -17,6 +18,7 @@ type composeRecovery struct {
 	e                           *Engine
 	ref, baseline, saved, peers map[string]any
 	comp                        recovery.Comparison
+	native                      map[string]podmanRestoreSlot
 	ops                         []*dockerRecovery
 	attempted                   bool
 	slot                        int
@@ -27,11 +29,18 @@ func (g *composeRecovery) Baseline() recovery.Object       { return g.baseline }
 func (g *composeRecovery) Comparison() recovery.Comparison { return g.comp }
 func (g *composeRecovery) Close() error                    { return g.e.Close() }
 func (g *composeRecovery) ReplicaCandidate() (int, string) { return g.slot, g.cid }
+func (g *composeRecovery) RestoredReplicaIDs() []string {
+	ids := make([]string, len(g.ops))
+	for i, o := range g.ops {
+		ids[i] = o.created
+	}
+	return ids
+}
 
-func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[string]any) (*composeRecovery, error) {
+func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[string]any, kind string, current []map[string]any) (*composeRecovery, error) {
 	point := obj(ref["compose_receipt"])
 	members, _ := point["members"].([]any)
-	if recovery.ValidateDockerCompose(ref, snap) != "" || len(members) == 0 || point["project"] != ref["project"] || point["engine_id"] != obj(snap["engine_identity"])["daemon_id"] {
+	if recovery.ValidateEngineCompose(kind, ref, snap) != "" || len(members) == 0 || point["project"] != ref["project"] || kind == "docker" && point["engine_id"] != obj(snap["engine_identity"])["daemon_id"] {
 		return nil, recovery.ErrReview
 	}
 	live, err := e.composeReview(ctx, ref)
@@ -42,7 +51,10 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 		return nil, ErrWorkloadChanged
 	}
 	g := &composeRecovery{e: e, ref: ref, baseline: maps.Clone(live), saved: snap, peers: map[string]any{}}
-	g.comp, err = recovery.CompareDockerCompose(live, snap)
+	g.comp, err = recovery.CompareEngineCompose(kind, live, snap)
+	if kind == "podman" && !g.comp.MatchesPodmanGroup(current) {
+		return nil, ErrWorkloadChanged
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -78,20 +90,56 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 				return nil, ErrWorkloadChanged
 			}
 		}
-		verify := maps.Clone(m)
-		verify["engine_id"], verify["owner"] = point["engine_id"], point["owner"]
-		if _, err = e.readDockerReplacement(ctx, verify); err != nil {
-			return nil, err
-		}
-		r := map[string]any{"mode": "container", "container_id": cid, "container_name": m["name"]}
-		body, err := e.dockerRecoveryCreate(ctx, r, saved, cid)
-		if err != nil {
-			return nil, err
-		}
 		base := maps.Clone(now)
 		delete(base, "compose_project")
 		delete(base, "compose_service")
-		g.ops = append(g.ops, &dockerRecovery{e: e, ref: r, snap: saved, base: base, body: body})
+		verify := maps.Clone(m)
+		verify["engine_id"], verify["owner"] = point["engine_id"], point["owner"]
+		if kind == "podman" {
+			if now["pod_id"] != m["pod_id"] {
+				return nil, ErrWorkloadChanged
+			}
+			if _, err = e.readPodmanReplacement(ctx, verify, text(m["pod_id"])); err != nil {
+				return nil, err
+			}
+			slot := podmanRestoreSlot{}
+			for _, m := range current {
+				if m["container_id"] == cid {
+					slot.current = m
+				}
+			}
+			hist, _ := obj(snap["podman_target_lineage"])["members"].([]any)
+			for _, v := range hist {
+				if obj(v)["container_id"] == old {
+					slot.saved = obj(v)
+				}
+			}
+			iid, err := recovery.CapturedEngineImage(saved)
+			if err != nil {
+				return nil, err
+			}
+			if _, err = e.localRecoveryImage(ctx, iid); err != nil {
+				return nil, err
+			}
+			if _, err = e.podmanComposeCreate(ctx, base, saved, iid); err != nil {
+				return nil, fmt.Errorf("native replica restore spec: %w", err)
+			}
+			if g.native == nil {
+				g.native = map[string]podmanRestoreSlot{}
+			}
+			g.native[cid] = slot
+			g.ops = append(g.ops, &dockerRecovery{e: e, ref: map[string]any{"container_id": cid}, snap: saved, base: base})
+		} else {
+			if _, err = e.readDockerReplacement(ctx, verify); err != nil {
+				return nil, err
+			}
+			r := map[string]any{"mode": "container", "container_id": cid, "container_name": m["name"]}
+			body, err := e.dockerRecoveryCreate(ctx, r, saved, cid)
+			if err != nil {
+				return nil, err
+			}
+			g.ops = append(g.ops, &dockerRecovery{e: e, ref: r, snap: saved, base: base, body: body})
+		}
 		delete(historical, old)
 		delete(g.peers, cid)
 	}
@@ -127,6 +175,19 @@ func (g *composeRecovery) Submit(ctx context.Context, permit func(context.Contex
 		return ErrWorkloadChanged
 	}
 	for i, o := range g.ops {
+		if g.native != nil {
+			s := g.native[text(o.ref["container_id"])]
+			id, err := g.e.restorePodmanReplica(ctx, o.base, o.snap, s.current, s.saved, permit, func(ctx context.Context, id string) error {
+				g.slot, g.cid = i+1, id
+				defer func() { g.slot, g.cid = 0, "" }()
+				return permit(ctx)
+			})
+			if err != nil {
+				return err
+			}
+			o.created = id
+			continue
+		}
 		if err := g.restoreMember(ctx, i+1, o, permit); err != nil {
 			return err
 		}
@@ -231,7 +292,13 @@ func (g *composeRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, 
 			return false, ErrWorkloadChanged
 		}
 		delete(byID, o.created)
-		ok, err := o.Verify(ctx, nil)
+		var ok bool
+		var err error
+		if g.native != nil {
+			ok, err = g.verifyPodmanReplica(ctx, o)
+		} else {
+			ok, err = o.Verify(ctx, nil)
+		}
 		if err != nil {
 			return false, err
 		}

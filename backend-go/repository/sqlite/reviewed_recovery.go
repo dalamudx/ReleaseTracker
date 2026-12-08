@@ -52,8 +52,8 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 		return v, e
 	}
 	ref := v.executor.Executor["target_ref"].(fields)
-	if kind == "docker" && ref["mode"] == "docker_compose" {
-		if v.executor.Connection["enabled"] != true || recovery.ValidateDockerCompose(ref, v.snapshot) != "" {
+	if ref["mode"] == "docker_compose" {
+		if v.executor.Connection["enabled"] != true || recovery.ValidateEngineCompose(kind, ref, v.snapshot) != "" {
 			return v, recovery.ErrReview
 		}
 		// Only the originating deployment can supply the IDs this snapshot may replace.

@@ -60,8 +60,17 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		}
 		labels[k] = v
 	}
+	body["image"], body["labels"] = target, labels
+	return e.cutoverPodman(ctx, snap, snap, member, before, body, iid, permit, record)
+}
+
+func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, before, body map[string]any, iid string, permit func(context.Context) error, record func(context.Context, string) error) (string, error) {
+	old := text(current["container_id"])
+	ref := map[string]any{"mode": "container", "container_id": old}
 	name := "rt-candidate-" + old
-	body["name"], body["image"], body["labels"] = name, target, labels
+	target := text(body["image"])
+	labels := obj(body["labels"])
+	body["name"] = name
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -89,7 +98,7 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		if err != nil {
 			return err
 		}
-		if image != target {
+		if target != iid && image != target || "sha256:"+strings.TrimPrefix(text(inspect["Image"]), "sha256:") != iid {
 			return ErrWorkloadChanged
 		}
 		review, err := e.podmanReplacementReview(ctx, inspect, image, snap)
@@ -125,7 +134,7 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 	if err != nil {
 		return "", err
 	}
-	if err = checkPodmanUpdateMember(now, member, snap); err != nil {
+	if err = checkPodmanUpdateMember(now, member, current); err != nil {
 		return "", err
 	}
 	for _, k := range []string{"Config", "HostConfig", "Mounts", "Image", "Name", "NetworkSettings"} {

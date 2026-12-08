@@ -115,6 +115,9 @@ func advancePodmanCompose(ctx context.Context, tx *sql.Tx, executor, run int64, 
 	if len(replacements) > 0 {
 		return errWriteBlocked
 	}
+	return savePodmanComposeGeneration(ctx, tx, executor, run, b, next, stamp)
+}
+func savePodmanComposeGeneration(ctx context.Context, tx *sql.Tx, executor, run int64, b fields, next []fields, stamp float64) error {
 	raw, e := json.Marshal(next)
 	if e != nil {
 		return e

@@ -140,34 +140,104 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 			}
 			point[k] = original
 		}
-		preview, err := reader.PreviewKubeRollback(ctx, token, 1, sid, rt.ReadKubeRecovery)
-		if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil {
-			t.Fatal("review pre-update snapshot", err, preview.Valid)
-		}
-		confirm, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
-		if err != nil {
-			t.Fatal(err)
-		}
-		duplicate, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
-		if err != nil || duplicate.ID != confirm.ID {
-			t.Fatal("duplicate restore", err)
-		}
-		// The shell inspects the update before starting a separate recovery process.
-		dst := filepath.Join(dir, "queue")
-		if err = os.Mkdir(dst, 0700); err != nil {
-			t.Fatal(err)
-		}
-		execQueue(t, reader, `VACUUM INTO ?`, filepath.Join(dst, "releases.db"))
-		keys, err := os.ReadFile(filepath.Join(filepath.Dir(path), "system-secrets.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err = os.WriteFile(filepath.Join(dst, "system-secrets.json"), keys, 0600); err != nil {
-			t.Fatal(err)
-		}
+		queueNativeSnapshotRestore(t, reader, token, sid, filepath.Join(dir, "queue"), path)
 	}
 }
 
+func queueNativeSnapshotRestore(t *testing.T, reader *Queue, token string, sid int64, dst, path string) {
+	ctx := t.Context()
+	preview, err := reader.PreviewKubeRollback(ctx, token, 1, sid, rt.ReadKubeRecovery)
+	if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil {
+		t.Fatal("review pre-update snapshot", err, preview.Valid)
+	}
+	confirm, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+	if err != nil {
+		t.Fatal(err)
+	}
+	duplicate, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+	if err != nil || duplicate.ID != confirm.ID {
+		t.Fatal("duplicate restore", err)
+	}
+	// The shell inspects the update before starting a separate recovery process.
+	if err = os.Mkdir(dst, 0700); err != nil {
+		t.Fatal(err)
+	}
+	execQueue(t, reader, `VACUUM INTO ?`, filepath.Join(dst, "releases.db"))
+	keys, err := os.ReadFile(filepath.Join(filepath.Dir(path), "system-secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(dst, "system-secrets.json"), keys, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+func TestRootlessPodmanGroupQueueRestore(t *testing.T) {
+	mode := os.Getenv("RT_PODMAN_GROUP_QUEUE_RESTORE")
+	if mode == "" {
+		t.Skip("requires queued rootless group restore")
+	}
+	dir := os.Getenv("RT_ENGINE_TARGET_DIR")
+	if filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
+		t.Fatal("invalid fixture path")
+	}
+	ctx := t.Context()
+	q, err := OpenQueue(ctx, filepath.Join(dir, "group-queue"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	cl, err := q.Claim(ctx, "recover", time.Minute, 1)
+	if err != nil || cl == nil {
+		t.Fatal("claim", err)
+	}
+	fail := mode == "restore-reject-second"
+	swapped := mode == "restore-swapped"
+	if swapped {
+		execQueue(t, q, `CREATE TRIGGER swap_restore AFTER UPDATE ON tasks WHEN new.kind='recover' AND json_array_length(new.result,'$.replica_candidate_ids')=2 AND json_array_length(old.result,'$.replica_candidate_ids')=1 BEGIN UPDATE tasks SET result=json_set(result,'$.replica_candidate_ids',json_array(json_extract(new.result,'$.replica_candidate_ids[1]'),json_extract(new.result,'$.replica_candidate_ids[0]'))) WHERE id=new.id; END`)
+	}
+	if fail {
+		execQueue(t, q, `CREATE TRIGGER reject_restored BEFORE UPDATE ON tasks WHEN new.kind='recover' AND json_array_length(new.result,'$.replica_candidate_ids')=2 BEGIN SELECT RAISE(ABORT,'second restore receipt');END`)
+	}
+	err = q.ExecuteClaimedPodmanRecovery(ctx, *cl, rt.PreparePodmanRecovery)
+	if swapped {
+		if err == nil {
+			t.Fatal("settled swapped receipts")
+		}
+		eqQuery(t, q, "needs_attention:1:2", `SELECT state||':'||attempts||':'||json_array_length(result,'$.replica_candidate_ids') FROM tasks WHERE id=?`, cl.ID)
+		eqQuery(t, q, "2", `SELECT generation FROM podman_target_lineages`)
+	} else if fail {
+		if err == nil || !strings.Contains(err.Error(), "second restore receipt") {
+			t.Fatal("missing receipt fence", err)
+		}
+		eqQuery(t, q, "needs_attention:1:1", `SELECT state||':'||attempts||':'||json_array_length(result,'$.replica_candidate_ids') FROM tasks WHERE id=?`, cl.ID)
+		eqQuery(t, q, "2", `SELECT generation FROM podman_target_lineages`)
+	} else {
+		if err != nil {
+			t.Fatal("restore group", err)
+		}
+		eqQuery(t, q, "succeeded:1:2", `SELECT state||':'||attempts||':'||json_array_length(result,'$.replica_candidate_ids') FROM tasks WHERE id=?`, cl.ID)
+		eqQuery(t, q, "3:3", `SELECT generation||':'||json_array_length(members) FROM podman_target_lineages`)
+		eqQuery(t, q, "2", `SELECT count(*) FROM podman_target_lineages l,json_each(l.members)m,json_each((SELECT result FROM tasks WHERE id=?),'$.replica_candidate_ids')r WHERE json_extract(m.value,'$.container_id')=r.value AND json_extract(m.value,'$.marker_state')='approved_unmanaged'`, cl.ID)
+	}
+	for i, s := range []string{"api-1", "api-2"} {
+		if swapped {
+			i = 1 - i
+		}
+		if i == 1 && fail {
+			break
+		}
+		var id string
+		if err = q.db.QueryRow(`SELECT json_extract(result,?) FROM tasks WHERE id=?`, []string{"$.replica_candidate_ids[0]", "$.replica_candidate_ids[1]"}[i], cl.ID).Scan(&id); err != nil || !configDigest.MatchString(id) {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, s+".restore"), []byte(id), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if next, e := q.Claim(ctx, "recover", time.Minute, 1); e != nil || next != nil {
+		t.Fatal("reclaimed recovery", e)
+	}
+}
 func TestRootlessPodmanQueueRestore(t *testing.T) {
 	dir := os.Getenv("RT_ENGINE_TARGET_DIR")
 	if dir == "" {
@@ -361,6 +431,9 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 			eqQuery(t, reader, "needs_attention:readiness_superseded:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, task.ID)
 		} else {
 			eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
+			if os.Getenv("RT_PODMAN_GROUP_QUEUE_RESTORE") != "" {
+				queueNativeSnapshotRestore(t, reader, token, sid, filepath.Join(dir, "group-queue"), path)
+			}
 		}
 	}
 	if len(rows) != 2 {

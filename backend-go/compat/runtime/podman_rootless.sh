@@ -121,9 +121,23 @@ else
     (cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
     owner=group-update
 fi
+if [[ -n ${RT_PODMAN_GROUP_QUEUE_RESTORE:-} ]]; then
+    (cd backend-go && go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanGroupQueueRestore$' -count=1 -v)
+    mode=$RT_PODMAN_GROUP_QUEUE_RESTORE
+    if [[ $mode == restore-reject-second ]]; then "${p[@]}" inspect --format '{{.Id}}' "rt-candidate-$(<"$work/api-2.receipt")" >"$work/api-2.restore"; fi
+fi
 for i in 1 2; do
     receipt=rt-candidate-$(jq -r --argjson i "$((i-1))" '.[$i][0]' <<<"$saved")
     if [[ -f $work/api-$i.receipt ]]; then receipt=$(<"$work/api-$i.receipt"); fi
+    if [[ $mode == restore || $mode == restore-reject-second || $mode == restore-swapped ]]; then
+        restored=$(<"$work/api-$i.restore")
+        if [[ $i == 2 && $mode == restore-reject-second ]]; then
+            "${p[@]}" inspect "$restored" | jq -e '.[0].State.Running==false' >/dev/null
+        else
+            "${p[@]}" inspect "api-$i" | jq -e --arg id "$restored" --arg iid "$(jq -r --argjson i "$((i-1))" '.[$i][1]' <<<"$saved")" --arg pod "$pod" '.[0] | .Id==$id and .Image==$iid and .Pod==$pod and .State.Running and (.Config.Labels["releasetracker.io/target-id"]==null) and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+            continue
+        fi
+    fi
     if [[ $i == 2 && $mode == reject-second ]]; then
         [[ $(inventory | jq -c '.[1]') == "$(jq -c '.[1]' <<<"$saved")" ]]
         "${p[@]}" inspect "$receipt" | jq -e '.[0].State.Running==false' >/dev/null

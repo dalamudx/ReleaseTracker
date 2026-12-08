@@ -31,7 +31,7 @@ func PrepareDockerRecovery(ctx context.Context, m runtimeconn.Material, ref, sna
 		return nil, err
 	}
 	if ref["mode"] == "docker_compose" {
-		op, err := e.prepareComposeRecovery(ctx, ref, snap)
+		op, err := e.prepareComposeRecovery(ctx, ref, snap, "docker", nil)
 		if err != nil {
 			e.Close()
 			return nil, err

@@ -155,6 +155,40 @@ func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
 			if err != nil || !nativeContainerID.MatchString(id) {
 				t.Fatal("replace", name, err)
 			}
+			if mode == "restore" || mode == "restore-reject-second" {
+				inspect, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": id})
+				if err != nil {
+					t.Fatal(err)
+				}
+				image, err := e.containerImage(t.Context(), inspect)
+				if err != nil {
+					t.Fatal(err)
+				}
+				current, err := e.podmanReplacementReview(t.Context(), inspect, image, snap)
+				if err != nil {
+					t.Fatal(err)
+				}
+				now := maps.Clone(member)
+				now["container_id"], now["marker_state"] = id, "managed"
+				restored, err := e.restorePodmanReplica(t.Context(), current, snap, now, member, func(context.Context) error { return nil }, func(_ context.Context, cid string) error {
+					if err := os.WriteFile(filepath.Join(os.Getenv("RT_ENGINE_TARGET_DIR"), name+".restore"), []byte(cid), 0600); err != nil {
+						return err
+					}
+					if i == 1 && mode == "restore-reject-second" {
+						return denied
+					}
+					return nil
+				})
+				if i == 1 && mode == "restore-reject-second" {
+					if !errors.Is(err, denied) || restored != "" {
+						t.Fatal("unpersisted restoration", err)
+					}
+					return
+				}
+				if err != nil || !nativeContainerID.MatchString(restored) {
+					t.Fatal("restore replica", name, err)
+				}
+			}
 		}
 		return
 	}
