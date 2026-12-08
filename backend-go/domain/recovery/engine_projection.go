@@ -84,6 +84,65 @@ func (c Comparison) MatchesPodmanMember(id string) bool {
 	return id != "" && c.identity["runtime_type"] == "podman" && c.identity["container_id"] == id
 }
 
+// MatchesPodmanGroup checks the complete live membership against the current recorded generation.
+func (c Comparison) MatchesPodmanGroup(recorded []Object) bool {
+	members, _ := c.identity["members"].([]any)
+	if c.identity["runtime_type"] != "podman" || c.identity["mode"] != "docker_compose" || len(members) == 0 || len(members) != len(recorded) {
+		return false
+	}
+	byID := map[string]string{}
+	for _, v := range members {
+		m, _ := v.(Object)
+		id, _ := m["container_id"].(string)
+		name, _ := m["container_name"].(string)
+		if id == "" || name == "" || byID[id] != "" {
+			return false
+		}
+		byID[id] = name
+	}
+	containers, _ := c.current["containers"].(Object)
+	for _, r := range recorded {
+		id, _ := r["container_id"].(string)
+		name := byID[id]
+		if name == "" || r["name"] != name {
+			return false
+		}
+		delete(byID, id)
+		row, _ := containers[name].(Object)
+		cfg, _ := row["create_config"].(Object)
+		labels, _ := cfg["labels"].(Object)
+		project := labels["com.docker.compose.project"]
+		if project == nil || project == "" {
+			project = labels["io.podman.compose.project"]
+		}
+		if project != r["project"] || labels["com.docker.compose.service"] != r["service"] || PodmanReplicaSlot(labels, name) != r["replica"] {
+			return false
+		}
+		if r["marker_state"] != "managed" && r["marker_state"] != "approved_unmanaged" {
+			return false
+		}
+		markers, _ := r["markers"].(Object)
+		for _, k := range []string{"releasetracker.io/managed-by", "releasetracker.io/target-id", "releasetracker.io/schema"} {
+			want, _ := markers[k].(string)
+			got, _ := labels[k].(string)
+			if want == "" || r["marker_state"] == "managed" && got != want || r["marker_state"] == "approved_unmanaged" && got != "" {
+				return false
+			}
+		}
+	}
+	return len(byID) == 0
+}
+
+// PodmanReplicaSlot follows the released Compose lineage rule for an unnumbered member.
+func PodmanReplicaSlot(labels Object, name string) string {
+	for _, key := range []string{"com.docker.compose.container-number", "io.podman.compose.container-number"} {
+		if s, _ := labels[key].(string); s != "" {
+			return s
+		}
+	}
+	return name
+}
+
 // CompareEngineContainer compares a single inspected container, not a missing target, pod or Compose group.
 func CompareEngineContainer(live, saved Object) (Comparison, error) {
 	kind, _ := saved["runtime_type"].(string)

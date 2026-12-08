@@ -1,4 +1,4 @@
-package deployplan
+package recovery
 
 import (
 	"encoding/json"
@@ -10,7 +10,18 @@ import (
 
 // The released projection takes pod topology from the first dependency-ordered member,
 // then merges the native create options of all members. This is not a pod create request.
-func composePodConfiguration(members []any) (Object, error) {
+func ComposePodConfiguration(members []any) (Object, error) {
+	if len(members) == 0 {
+		return nil, ErrReview
+	}
+	for _, raw := range members {
+		r, _ := raw.(Object)
+		cfg, _ := r["create_config"].(Object)
+		id, _ := r["container_id"].(string)
+		if cfg == nil || id == "" {
+			return nil, ErrReview
+		}
+	}
 	rel, _ := members[0].(Object)["pod_relation_payload"].(Object)
 	infra, known := rel["pod_create_infra"].(bool)
 	p := Object{"infra": infra}
@@ -34,7 +45,7 @@ func composePodConfiguration(members []any) (Object, error) {
 		if n, ok := cfg["shm_size"].(json.Number); ok && p["shm_size"] == nil {
 			i, err := n.Int64()
 			if err != nil {
-				return nil, ErrEvidence
+				return nil, ErrReview
 			}
 			if i > 0 {
 				p["shm_size"] = n
@@ -71,14 +82,14 @@ func composePodConfiguration(members []any) (Object, error) {
 			num, proto, _ := strings.Cut(k, "/")
 			port, err := strconv.Atoi(num)
 			if err != nil {
-				return nil, ErrEvidence
+				return nil, ErrReview
 			}
 			if proto == "" {
 				proto = "tcp"
 			}
 			list, ok := ports[k].([]any)
 			if !ok {
-				return nil, ErrEvidence
+				return nil, ErrReview
 			}
 			if len(list) == 2 {
 				if _, ok := list[0].(string); ok {
@@ -88,15 +99,15 @@ func composePodConfiguration(members []any) (Object, error) {
 			for _, v := range list {
 				pair, ok := v.([]any)
 				if !ok || len(pair) != 2 {
-					return nil, ErrEvidence
+					return nil, ErrReview
 				}
 				ip, ok := pair[0].(string)
 				n, numeric := pair[1].(json.Number)
 				if !ok || !numeric {
-					return nil, ErrEvidence
+					return nil, ErrReview
 				}
 				if _, err := n.Int64(); err != nil {
-					return nil, ErrEvidence
+					return nil, ErrReview
 				}
 				binding := Object{"container_port": port, "protocol": proto, "host_port": n}
 				if ip != "" {
@@ -114,7 +125,7 @@ func composePodConfiguration(members []any) (Object, error) {
 		for _, name := range slices.Sorted(maps.Keys(eps)) {
 			ep, ok := eps[name].(Object)
 			if !ok {
-				return nil, ErrEvidence
+				return nil, ErrReview
 			}
 			name = strings.TrimSpace(name)
 			if name == "" {
@@ -158,7 +169,7 @@ func composePodConfiguration(members []any) (Object, error) {
 			for _, v := range ns {
 				s, ok := v.(string)
 				if !ok {
-					return nil, ErrEvidence
+					return nil, ErrReview
 				}
 				names = append(names, s)
 			}

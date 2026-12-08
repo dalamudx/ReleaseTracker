@@ -12,8 +12,14 @@ import (
 )
 
 func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (recovery.Diff, error) {
-	if v.material.Kind == "podman" && !c.MatchesPodmanMember(str(v.podmanMember["container_id"])) {
-		return recovery.Diff{}, recovery.ErrReview
+	if v.material.Kind == "podman" {
+		if v.snapshot["mode"] == "docker_compose" {
+			if !c.MatchesPodmanGroup(v.podmanMembers) {
+				return recovery.Diff{}, recovery.ErrReview
+			}
+		} else if !c.MatchesPodmanMember(str(v.podmanMember["container_id"])) {
+			return recovery.Diff{}, recovery.ErrReview
+		}
 	}
 	ex := maps.Clone(v.executor.Executor)
 	ex["health_check"] = v.executor.Health

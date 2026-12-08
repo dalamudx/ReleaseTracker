@@ -24,13 +24,13 @@ func TestReleasedEngineContainerProjection(t *testing.T) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if err := d.Decode(&cases); err != nil || len(cases) != 13 {
+	if err := d.Decode(&cases); err != nil || len(cases) != 17 {
 		t.Fatal("invalid released projection cases", err)
 	}
 	for i, c := range cases {
 		var compare Comparison
 		if c.Snapshot["mode"] == "docker_compose" {
-			compare, err = CompareDockerCompose(c.Live, c.Snapshot)
+			compare, err = CompareEngineCompose(c.Executor["runtime_type"].(string), c.Live, c.Snapshot)
 		} else {
 			before, _ := json.Marshal(c.Snapshot)
 			got, e := ProjectEngineContainer(c.Snapshot)
@@ -46,7 +46,7 @@ func TestReleasedEngineContainerProjection(t *testing.T) {
 		review, err := compare.Review([]byte("fixture"), c.Executor, c.Connection, c.Snapshot, 9)
 		// The preview masks network alias values; their paths and the private review fingerprint still match.
 		for j, line := range c.Review.Lines {
-			if strings.HasPrefix(line.Path, "/networks/endpoints/net/aliases/") {
+			if strings.HasPrefix(line.Path, "/networks/endpoints/net/aliases/") || strings.HasSuffix(line.Path, "/hostname") {
 				c.Review.Lines[j].Value = "***REDACTED***"
 				c.Review.Lines[j].Redacted = true
 			}
@@ -92,5 +92,44 @@ func TestEngineProjectionRejectsMalformedEndpoint(t *testing.T) {
 		if _, err := ProjectEngineContainer(Object{"create_config": Object{}, "network_config": Object{"endpoints": Object{"net": data}}}); err == nil {
 			t.Fatal("malformed endpoint was accepted")
 		}
+	}
+}
+
+func TestPodmanGroupReviewRequiresCurrentMembersAndMarkers(t *testing.T) {
+	labels := Object{"io.podman.compose.project": "group", "com.docker.compose.service": "api", "io.podman.compose.container-number": "2"}
+	markers := Object{"releasetracker.io/managed-by": "instance", "releasetracker.io/target-id": "target", "releasetracker.io/schema": "1"}
+	group := Object{"project": "group", "runtime_type": "podman", "mode": "docker_compose", "snapshots": []any{Object{"runtime_type": "podman", "container_name": "api-2", "container_id": "current", "create_config": Object{"labels": labels}}}}
+	member := Object{"container_id": "current", "name": "api-2", "project": "group", "service": "api", "replica": "2", "marker_state": "approved_unmanaged", "markers": markers}
+	matches := func() bool {
+		c, err := CompareEngineCompose("podman", group, group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.MatchesPodmanGroup([]Object{member})
+	}
+	if !matches() {
+		t.Fatal("rejected recorded unmanaged member")
+	}
+	for key, value := range (Object{"container_id": "old", "replica": "3", "name": "peer", "service": "worker", "marker_state": "unexpected"}) {
+		old := member[key]
+		member[key] = value
+		if matches() {
+			t.Fatal("accepted changed member", key)
+		}
+		member[key] = old
+	}
+	labels["releasetracker.io/schema"] = "1"
+	if matches() {
+		t.Fatal("accepted partially marked member")
+	}
+	member["marker_state"] = "managed"
+	if matches() {
+		t.Fatal("accepted incomplete owner")
+	}
+	for k, v := range markers {
+		labels[k] = v
+	}
+	if !matches() {
+		t.Fatal("rejected managed member")
 	}
 }

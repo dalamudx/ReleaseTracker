@@ -288,6 +288,28 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	if preview, err := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, true, nil); err != nil || preview.Valid || preview.Diff != nil || preview.Validation == nil {
 		t.Fatal("local metadata authorized recovery", err)
 	}
+	if !fail {
+		preview, err := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, true, rt.ReadKubeRecovery)
+		if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil {
+			t.Fatal("missing live group review", preview.Validation, err)
+		}
+		if mode == "success" && os.Getenv("RT_PODMAN_SNAPSHOT_ORACLE") == "1" {
+			err := reader.transaction(ctx, func(tx *sql.Tx) error {
+				v, e := reader.loadReviewInputs(ctx, tx, 1, sid, "podman")
+				if e != nil {
+					return e
+				}
+				data, e := json.Marshal(fields{"executor": v.executor.Executor, "connection": v.executor.Connection, "key": reader.jwtSecret, "id": sid, "fingerprint": *preview.Diff.Fingerprint})
+				if e != nil {
+					return e
+				}
+				return os.WriteFile(filepath.Join(dir, "review.json"), data, 0600)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
 	want := "2:3"
 	if fail {
 		want = "1:3"

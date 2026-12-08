@@ -24,6 +24,7 @@ type recoveryInputs struct {
 	image            *string
 	podmanGeneration int64
 	podmanMember     fields
+	podmanMembers    []fields
 	composePoint     fields
 }
 
@@ -127,12 +128,22 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 			return v, recovery.ErrReview
 		}
 		var raw string
-		if err := tx.QueryRowContext(ctx, `SELECT generation,json_extract(members,'$[0]') FROM podman_target_lineages WHERE executor_id=? AND json_array_length(members)=1`, executor).Scan(&v.podmanGeneration, &raw); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT generation,members FROM podman_target_lineages WHERE executor_id=? AND mode=?`, executor, mode).Scan(&v.podmanGeneration, &raw); err != nil {
 			return v, err
 		}
-		v.podmanMember, e = materialJSON(&raw)
-		if e != nil || !configDigest.MatchString(str(v.podmanMember["container_id"])) {
+		if err := json.Unmarshal([]byte(raw), &v.podmanMembers); err != nil || len(v.podmanMembers) == 0 {
 			return v, recovery.ErrReview
+		}
+		for _, member := range v.podmanMembers {
+			if !configDigest.MatchString(str(member["container_id"])) {
+				return v, recovery.ErrReview
+			}
+		}
+		if mode == "container" {
+			if len(v.podmanMembers) != 1 {
+				return v, recovery.ErrReview
+			}
+			v.podmanMember = v.podmanMembers[0]
 		}
 	}
 	if e = tx.QueryRowContext(ctx, `SELECT image_at_capture FROM executor_snapshots WHERE id=? AND executor_id=?`, id, executor).Scan(&v.image); e != nil {

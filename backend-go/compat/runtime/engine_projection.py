@@ -54,4 +54,27 @@ for variant in ('unchanged', 'updated', 'added', 'missing', 'replaced'):
     storage = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret='fixture'), get_runtime_connection=AsyncMock(return_value=connection))
     review = asyncio.run(build_review(storage, executor, adapter, SimpleNamespace(id=9, snapshot_data=snapshot)))
     cases.append({'snapshot': snapshot, 'live': live, 'executor': executor_data, 'connection': conn_data, 'review': review})
+from releasetracker.executors.podman import PodmanRuntimeAdapter
+for case in ('podless-added', 'pod-config', 'pod-replaced', 'unchanged'):
+    ref = {'mode': 'docker_compose', 'project': 'fixture'}
+    row = {'runtime_type': 'podman', 'container_id': cid, 'container_name': 'api-1', 'create_config': {'image': 'fixture:old'}}
+    if case != 'podless-added':
+        row.update(pod_id='f'*64, pod_relation_payload={'pod_id': 'f'*64, 'pod_name': 'fixture', 'pod_create_infra': True, 'pod_shared_namespaces': ['ipc', 'uts']})
+    snapshot = dict(ref, runtime_type='podman', snapshots=[row])
+    live = deepcopy(snapshot)
+    if case == 'podless-added':
+        live['snapshots'].append(dict(row, container_id='b'*64, container_name='peer'))
+    elif case == 'pod-config':
+        live['snapshots'][0]['create_config']['hostname'] = 'changed'
+    elif case == 'pod-replaced':
+        live['snapshots'][0].update(pod_id='e'*64, pod_relation_payload=dict(row['pod_relation_payload'], pod_id='e'*64))
+    executor_data, conn_data = {'id': 7, 'runtime_type': 'podman'}, {'id': 8, 'type': 'podman'}
+    executor = SimpleNamespace(target_ref=ref, runtime_connection_id=8, model_dump=Mock(return_value=executor_data))
+    adapter = PodmanRuntimeAdapter(SimpleNamespace(type='podman'), client=object())
+    adapter.get_current_image = AsyncMock(return_value='fixture:old')
+    adapter.capture_snapshot = AsyncMock(return_value=live)
+    connection = SimpleNamespace(model_dump=Mock(return_value=conn_data))
+    storage = SimpleNamespace(system_key_manager=SimpleNamespace(jwt_secret='fixture'), get_runtime_connection=AsyncMock(return_value=connection))
+    review = asyncio.run(build_review(storage, executor, adapter, SimpleNamespace(id=9, snapshot_data=snapshot)))
+    cases.append(dict(snapshot=snapshot, live=live, executor=executor_data, connection=conn_data, review=review))
 print(json.dumps(cases))

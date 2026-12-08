@@ -12,7 +12,7 @@ func (q *Queue) engineReviewInputs(ctx context.Context, tx *sql.Tx, id int64, ki
 		return s, err
 	}
 	mode := objMode(s.Executor["target_ref"])
-	if s.Executor["runtime_type"] != kind || mode != "container" && !(kind == "docker" && mode == "docker_compose") {
+	if s.Executor["runtime_type"] != kind || mode != "container" && mode != "docker_compose" {
 		return s, errSnapshotUnsupported
 	}
 	connID, ok := s.Executor["runtime_connection_id"].(int64)

@@ -109,7 +109,13 @@ if [[ ${RT_PODMAN_QUEUE_CUTOVER:-0} == 1 ]]; then
     if [[ $mode == success && ${RT_PODMAN_SNAPSHOT_ORACLE:-0} == 1 ]]; then
         image=$(jq -er .image backend-go/compat/baseline/release.json)
         oracle=(podman --root "$work/oracle-graph" --runroot "$work/oracle-run" --tmpdir "$work/oracle-tmp" --events-backend none)
-        "${oracle[@]}" run --rm --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$work/group-snapshot.json:/snapshot.json:ro,Z" -v "$PWD/backend-go/compat/runtime/podman_group_readback.py:/readback.py:ro" "$image" python /readback.py
+        mkdir -m 700 "$work/replay"
+        base=http://localhost/v4.0.0/libpod
+        api "$base/info" >"$work/replay/info.json"
+        api "$base/containers/json?all=true" >"$work/replay/list.json"
+        api "$base/pods/$pod/json" | jq '.SharedNamespaces |= sort' >"$work/replay/pod.json"
+        while read -r cid; do api "$base/containers/$cid/json" >"$work/replay/$cid.json"; done < <(jq -r '.[].Id' "$work/replay/list.json")
+        "${oracle[@]}" run --rm --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$work/group-snapshot.json:/snapshot.json:ro,Z" -v "$work/review.json:/review.json:ro,Z" -v "$work/replay:/replay:ro,Z" -v "$PWD/backend-go/compat/runtime/podman_group_readback.py:/readback.py:ro" "$image" python /readback.py
     fi
 else
     (cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)

@@ -64,7 +64,7 @@ func ComposeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targ
 	}
 	observed := Object{"containers": containers}
 	if podBacked {
-		pod, err := composePodConfiguration(members)
+		pod, err := recovery.ComposePodConfiguration(members)
 		if err != nil {
 			return Evidence{}, err
 		}

@@ -7,6 +7,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
 )
 
 // The released lineage covers every replica, including unbound services that must not change.
@@ -51,13 +53,7 @@ func bindPodmanCompose(ctx context.Context, tx *sql.Tx, executor int64, ref, sna
 		if s == "" || row["compose_project"] != project || p != project || labels["com.docker.compose.service"] != s {
 			return nil, errWriteBlocked
 		}
-		r := str(labels["com.docker.compose.container-number"])
-		if r == "" {
-			r = str(labels["io.podman.compose.container-number"])
-		}
-		if r == "" {
-			r = str(m["name"])
-		}
+		r := recovery.PodmanReplicaSlot(labels, str(m["name"]))
 		id, name := str(m["container_id"]), str(m["name"])
 		if seen["id:"+id] || seen["name:"+name] {
 			return nil, errWriteBlocked

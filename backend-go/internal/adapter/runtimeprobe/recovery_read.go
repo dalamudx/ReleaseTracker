@@ -23,6 +23,23 @@ func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot
 			return recovery.Comparison{}, err
 		}
 		defer e.Close()
+		if m.Kind == "podman" && ref["mode"] == "docker_compose" {
+			if recovery.ValidateEngineCompose(m.Kind, ref, snapshot) != "" {
+				return recovery.Comparison{}, recovery.ErrReview
+			}
+			live, err := e.composeReview(ctx, ref)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			again, err := e.composeReview(ctx, ref)
+			if err != nil {
+				return recovery.Comparison{}, err
+			}
+			if !reflect.DeepEqual(live, again) {
+				return recovery.Comparison{}, ErrWorkloadChanged
+			}
+			return recovery.CompareEngineCompose(m.Kind, live, snapshot)
+		}
 		if m.Kind == "podman" {
 			if snapshot["runtime_type"] != "podman" {
 				return recovery.Comparison{}, recovery.ErrReview

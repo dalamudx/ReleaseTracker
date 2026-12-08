@@ -1,47 +1,66 @@
 package recovery
 
-// CompareDockerCompose projects configuration for review. It never selects a write target.
-func CompareDockerCompose(live, saved Object) (Comparison, error) {
+// CompareEngineCompose projects configuration for review. It never selects a write target.
+func CompareEngineCompose(kind string, live, saved Object) (Comparison, error) {
 	project, _ := saved["project"].(string)
-	if project == "" || live["project"] != project {
+	if (kind != "docker" && kind != "podman") || project == "" || live["project"] != project {
 		return Comparison{}, ErrReview
 	}
-	containers := func(group Object) (Object, Object, error) {
+	projectGroup := func(group Object) (Object, Object, error) {
 		rows, _ := group["snapshots"].([]any)
-		if group["runtime_type"] != "docker" || group["mode"] != "docker_compose" || len(rows) == 0 {
+		if group["runtime_type"] != kind || group["mode"] != "docker_compose" || len(rows) == 0 {
 			return nil, nil, ErrReview
 		}
-		out := Object{}
+		containers := Object{}
 		members := make([]any, 0, len(rows))
+		podBacked := false
 		for _, raw := range rows {
 			row, _ := raw.(Object)
 			name, _ := row["container_name"].(string)
-			if row["runtime_type"] != "docker" || name == "" || out[name] != nil {
+			if row["runtime_type"] != kind || name == "" || containers[name] != nil {
 				return nil, nil, ErrReview
 			}
-			config, e := ProjectEngineContainer(row)
-			if e != nil {
-				return nil, nil, e
+			config, err := ProjectEngineContainer(row)
+			if err != nil {
+				return nil, nil, err
 			}
-			out[name] = config
+			containers[name] = config
 			members = append(members, LiveIdentity(row, nil))
+			if pod, _ := row["pod_id"].(string); kind == "podman" && pod != "" {
+				podBacked = true
+			}
+		}
+		config := Object{"containers": containers}
+		if podBacked {
+			pod, err := ComposePodConfiguration(rows)
+			if err != nil {
+				return nil, nil, err
+			}
+			config["pod"] = NormalizeConfiguration(pod)
 		}
 		identity := LiveIdentity(group, nil)
 		identity["members"] = members
-		return out, identity, nil
+		return config, identity, nil
 	}
-	observed, identity, e := containers(live)
-	if e != nil {
-		return Comparison{}, e
+	observed, identity, err := projectGroup(live)
+	if err != nil {
+		return Comparison{}, err
 	}
-	desired, _, e := containers(saved)
-	if e != nil {
-		return Comparison{}, e
+	desired, _, err := projectGroup(saved)
+	if err != nil {
+		return Comparison{}, err
 	}
-	for name, config := range observed {
-		if _, exists := desired[name]; !exists {
-			desired[name] = config
+	if kind == "docker" {
+		captured := desired["containers"].(Object)
+		for name, config := range observed["containers"].(Object) {
+			if _, exists := captured[name]; !exists {
+				captured[name] = config
+			}
 		}
 	}
-	return Comparison{identity, Object{"containers": observed}, Object{"containers": desired}}, nil
+	return Comparison{identity, observed, desired}, nil
+}
+
+func CompareDockerCompose(live, saved Object) (Comparison, error) {
+	return CompareEngineCompose("docker", live, saved)
 }

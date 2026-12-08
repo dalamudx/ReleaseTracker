@@ -61,12 +61,6 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 					message, e = podmanSnapshotLineage(ctx, tx, executor, snap)
 				}
 			}
-			if runtime == "podman" && snap["mode"] == "docker_compose" && e == nil && message == "" && include {
-				preview.Integrity = "verified"
-				why := "Current recovery configuration could not be compared. Refresh and retry."
-				preview.Validation = &why
-				return nil
-			}
 		} else {
 			before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)
 		}
