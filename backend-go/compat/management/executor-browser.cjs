@@ -94,6 +94,11 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
           for (const line of ips) Object.assign(line, {redacted: true, value: '***REDACTED***'});
         }
         if (podman) {
+          for (const [key, before, after] of [['cpu_quota','70000','45000'], ['nano_cpus','700000000','450000000']]) {
+            const cpu = expected.diff.lines.filter(l => l.path === '/create_config/' + key);
+            assert.deepEqual(cpu.map(l => [l.operation, l.value]), [['-', before], ['+', after]]);
+            for (const line of cpu) Object.assign(line, {redacted: true, value: '***REDACTED***'});
+          }
           const limits = expected.diff.lines.filter(l => l.path === '/create_config/mem_limit');
           assert.deepEqual(limits.map(l => [l.operation, l.value]), [['-', '100663296'], ['+', '83886080']]);
           for (const line of limits) Object.assign(line, {redacted: true, value: '***REDACTED***'});

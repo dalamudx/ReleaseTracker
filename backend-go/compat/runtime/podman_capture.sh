@@ -7,8 +7,8 @@ versions=(current)
 if [[ $1 == podman-live-review ]]; then versions=(saved current); fi
 fixture_image=$image
 for version in "${versions[@]}"; do
-    memory=96m; if [[ $version == saved ]]; then memory=80m; fi
-    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 --memory="$memory" --memory-reservation=48m --memory-swap=128m -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$fixture_image" 300)
+    memory=96m; quota=70000; if [[ $version == saved ]]; then memory=80m; quota=45000; fi
+    fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 --cpu-period=100000 --cpu-quota="$quota" --cpu-shares=512 --memory="$memory" --memory-reservation=48m --memory-swap=128m -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$fixture_image" 300)
     curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
     if [[ $version == current ]]; then (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$fixture" RT_ARTIFACT_IMAGE_ID="$(jq -er '.Image' "$work/native.json")" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanMTLSInspect$' -count=1 -v); fi
     "${p[@]}" create --name fixture-group --network=none --label com.docker.compose.project=group --label com.docker.compose.service=api --entrypoint /bin/true "$fixture_image" >/dev/null
@@ -42,7 +42,7 @@ restored=$(jq '.name="restored"' "$work/create.json" | curl -sS --unix-socket "$
 [[ $restored =~ ^[0-9a-f]{64}$ && $restored != "$fixture" ]]
 "${p[@]}" start "$restored" >/dev/null
 "${p[@]}" inspect "$restored" "$fixture" | jq -e '
-    def projection: {Image, Env:(.Config.Env|sort), Labels:.Config.Labels, Cmd:.Config.Cmd, Entrypoint:.Config.Entrypoint, Healthcheck:.Config.Healthcheck, Hostname:.Config.Hostname, WorkingDir:.Config.WorkingDir, ReadonlyRootfs:.HostConfig.ReadonlyRootfs, PidsLimit:.HostConfig.PidsLimit, Memory:.HostConfig.Memory, Reservation:.HostConfig.MemoryReservation, Swap:.HostConfig.MemorySwap, NetworkMode:.HostConfig.NetworkMode};
+    def projection: {Image, Env:(.Config.Env|sort), Labels:.Config.Labels, Cmd:.Config.Cmd, Entrypoint:.Config.Entrypoint, Healthcheck:.Config.Healthcheck, Hostname:.Config.Hostname, WorkingDir:.Config.WorkingDir, ReadonlyRootfs:.HostConfig.ReadonlyRootfs, PidsLimit:.HostConfig.PidsLimit, Memory:.HostConfig.Memory, Reservation:.HostConfig.MemoryReservation, Swap:.HostConfig.MemorySwap, Quota:.HostConfig.CpuQuota, Period:.HostConfig.CpuPeriod, Shares:.HostConfig.CpuShares, NetworkMode:.HostConfig.NetworkMode};
     (.[0]|projection) as $got | (.[1]|projection) as $want |
     [$want|keys[]|select($got[.]!=$want[.])] as $diff |
     if ($diff|length)>0 then error("runtime differs in " + ($diff|join(","))) else .[0].State.Running end' >/dev/null
@@ -54,5 +54,5 @@ if [[ $1 == podman-live-review ]]; then
     [[ $(jq -er .recovery_evidence.image_id "$work/replay/current.json") != $(jq -er .recovery_evidence.image_id "$work/replay/saved.json") ]]
     (cd backend-go && TZ=UTC RT_PODMAN_REVIEW_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestPodmanLiveRecoveryReview$' -count=1 -v)
     [[ $("${p[@]}" inspect --format '{{.Id}} {{.State.Running}}' fixture) == "$(<"$work/replay/restored-id") true" && $(<"$work/replay/restored-id") != "$fixture" ]]
-    "${p[@]}" inspect fixture | jq -e --slurpfile saved "$work/replay/saved.json" '.[0] as $live | ($live.Image|ltrimstr("sha256:"))==($saved[0].recovery_evidence.image_id|ltrimstr("sha256:")) and $live.HostConfig.Memory==83886080 and $live.HostConfig.MemoryReservation==50331648 and $live.HostConfig.MemorySwap==134217728 and ($live.Config.Env|index("REVIEW=private-saved")!=null)' >/dev/null
+    "${p[@]}" inspect fixture | jq -e --slurpfile saved "$work/replay/saved.json" '.[0] as $live | ($live.Image|ltrimstr("sha256:"))==($saved[0].recovery_evidence.image_id|ltrimstr("sha256:")) and $live.HostConfig.CpuQuota==45000 and $live.HostConfig.CpuPeriod==100000 and $live.HostConfig.CpuShares==512 and $live.HostConfig.Memory==83886080 and $live.HostConfig.MemoryReservation==50331648 and $live.HostConfig.MemorySwap==134217728 and ($live.Config.Env|index("REVIEW=private-saved")!=null)' >/dev/null
 fi

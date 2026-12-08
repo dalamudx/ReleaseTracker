@@ -6,6 +6,35 @@ import (
 	"testing"
 )
 
+func TestPodmanRecoveryCPU(t *testing.T) {
+	id := "sha256:" + strings.Repeat("a", 64)
+	for _, tc := range []struct {
+		key, value string
+		valid      bool
+	}{
+		{"period", "100000", true}, {"period", "999", false}, {"period", "1000001", false},
+		{"quota", "45000", true}, {"quota", "-1", true}, {"quota", "500", false}, {"quota", "2.5", false},
+		{"shares", "512", true}, {"shares", "1", false}, {"shares", "262145", false},
+	} {
+		v := json.Number(tc.value)
+		body, err := podmanRecoveryBody(map[string]any{"create_config": map[string]any{"name": "fixture", "cpu_" + tc.key: v}}, id, "v2")
+		if (err == nil) != tc.valid || tc.valid && obj(obj(body["resource_limits"])["cpu"])[tc.key] != v {
+			t.Fatal(tc, err)
+		}
+	}
+}
+func TestPodmanRecoveryNanoCPU(t *testing.T) {
+	id := "sha256:" + strings.Repeat("a", 64)
+	for _, c := range []struct {
+		nanos string
+		quota int64
+	}{{"450005000", 45000}, {"450015000", 45002}, {"1000", 0}} {
+		body, err := podmanRecoveryBody(map[string]any{"create_config": map[string]any{"name": "fixture", "nano_cpus": json.Number(c.nanos)}}, id, "v2")
+		if (err != nil) != (c.quota == 0) || err == nil && obj(obj(body["resource_limits"])["cpu"])["quota"] != c.quota {
+			t.Fatal(c, err)
+		}
+	}
+}
 func TestPodmanRecoveryMemory(t *testing.T) {
 	id := "sha256:" + strings.Repeat("a", 64)
 	for _, group := range []string{"v1", "v2"} {

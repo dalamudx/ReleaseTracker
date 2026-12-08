@@ -15,6 +15,7 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 	body := map[string]any{"image": id}
 	resources := map[string]any{}
 	memory := map[string]any{}
+	cpu := map[string]any{}
 	for k, v := range cfg {
 		switch k {
 		case "image":
@@ -101,6 +102,46 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 				return nil, ErrResponse
 			}
 			body["log_configuration"] = map[string]any{"driver": log["Type"]}
+		case "nano_cpus":
+			n, ok := v.(json.Number)
+			nanos, err := n.Int64()
+			if !ok || err != nil || nanos <= 0 {
+				return nil, ErrResponse
+			}
+			// Libpod inspect also reports NanoCpus derived from the explicit period and quota.
+			if cfg["cpu_period"] != nil || cfg["cpu_quota"] != nil {
+				continue
+			}
+			// At the release's 100 ms period, 10,000 nanocpus are one microsecond of quota.
+			quota, rem := nanos/10000, nanos%10000
+			if rem > 5000 || rem == 5000 && quota%2 != 0 {
+				quota++
+			}
+			if quota < 1000 {
+				return nil, ErrResponse
+			}
+			cpu["period"], cpu["quota"] = int64(100000), quota
+		case "cpu_period", "cpu_quota", "cpu_shares":
+			n, ok := v.(json.Number)
+			value, err := n.Int64()
+			if !ok || err != nil {
+				return nil, ErrResponse
+			}
+			switch k {
+			case "cpu_period":
+				if value < 1000 || value > 1000000 {
+					return nil, ErrResponse
+				}
+			case "cpu_quota":
+				if value != -1 && value < 1000 {
+					return nil, ErrResponse
+				}
+			case "cpu_shares":
+				if value < 2 || value > 262144 {
+					return nil, ErrResponse
+				}
+			}
+			cpu[strings.TrimPrefix(k, "cpu_")] = n
 		case "pids_limit":
 			resources["pids"] = map[string]any{"limit": v}
 		case "mem_limit", "mem_reservation", "memswap_limit":
@@ -148,6 +189,9 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 		default:
 			return nil, ErrResponse
 		}
+	}
+	if len(cpu) > 0 {
+		resources["cpu"] = cpu
 	}
 	if len(memory) != 0 {
 		resources["memory"] = memory
