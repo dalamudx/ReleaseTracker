@@ -156,6 +156,60 @@ func testComposeQueueWrite(t *testing.T, q *Queue, c Claim, run int64, dir, pin,
 			eqQuery(t, reader, "needs_attention:readiness_superseded:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, c.ID)
 		} else {
 			eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, c.ID)
+			if mode := os.Getenv("RT_DOCKER_QUEUE_COMPOSE"); mode == "restore" || mode == "reject-restore" {
+				preview, err := reader.PreviewKubeRollback(ctx, token, 1, sid, rt.ReadKubeRecovery)
+				if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil {
+					t.Fatal("restore preview", err, preview.Validation)
+				}
+				execQueue(t, reader, `UPDATE executor_service_bindings SET service='worker' WHERE executor_id=1`)
+				if _, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery); err == nil {
+					t.Fatal("old review authorized rebound service")
+				}
+				eqQuery(t, reader, "0", `SELECT count(*) FROM tasks WHERE kind='recover'`)
+				execQueue(t, reader, `UPDATE executor_service_bindings SET service='api' WHERE executor_id=1`)
+				confirm := func() int64 {
+					job, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+					if err != nil {
+						t.Fatal("restore confirmation", err)
+					}
+					return job.ID
+				}
+				job := confirm()
+				if confirm() != job {
+					t.Fatal("duplicate rollback")
+				}
+				if err = reader.Close(); err != nil {
+					t.Fatal(err)
+				}
+				restored, err := OpenQueue(ctx, filepath.Dir(path))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer restored.Close()
+				if mode == "reject-restore" {
+					execQueue(t, restored, `CREATE TRIGGER reject_restore BEFORE UPDATE ON tasks WHEN json_array_length(new.result,'$.replica_candidate_ids')=2 BEGIN SELECT RAISE(ABORT,'receipt'); END`)
+				}
+				cl := take(t, restored, "recover", 1, job)
+				err = restored.ExecuteClaimedKubeRecovery(ctx, *cl, rt.PrepareDockerRecovery)
+				if (err != nil) != (mode == "reject-restore") {
+					t.Fatal("execute Compose restore", err)
+				}
+				want := "succeeded:2:1"
+				if mode == "reject-restore" {
+					want = "needs_attention:1:1"
+				}
+				eqQuery(t, restored, want, `SELECT state||':'||json_array_length(result,'$.replica_candidate_ids')||':'||attempts FROM tasks WHERE id=?`, job)
+				if next, err := restored.Claim(ctx, "recover", time.Minute, 1); err != nil || next != nil {
+					t.Fatal("replayed Compose recovery", err)
+				}
+				var ids string
+				if err = restored.db.QueryRow(`SELECT json_extract(result,'$.replica_candidate_ids') FROM tasks WHERE id=?`, job).Scan(&ids); err != nil {
+					t.Fatal(err)
+				}
+				if err = os.WriteFile(filepath.Join(dir, "restored-members"), []byte(ids), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
 		}
 	}
 	if e = os.WriteFile(filepath.Join(dir, "group-receipt"), []byte(cid+"\n"+second.String+"\n"+owner+"\n"), 0600); e != nil {

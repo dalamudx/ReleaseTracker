@@ -57,7 +57,7 @@ compose_fixture() {
 compose_state() { docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.StartedAt}}' "$@"; }
 compose_test() { RT_COMPOSE_REPLACE="$1" RT_DOCKER_UPDATE_DIR="$work/replay" RT_DOCKER_TEST_CERTS="$work/certs/client" RT_APPROVED_PIN="$pin" nsenter -n -t "$pid" "$work/docker-test" -test.run '^TestDedicatedDockerComposeSelectedMembers$' -test.v; }
 (cd backend-go && go test -mod=readonly -c -o "$work/docker-queue-test" ./repository/sqlite)
-for mode in reject-second success rebind; do
+for mode in restore reject-restore reject-second success rebind; do
     compose_fixture
     before=$(compose_state review-api-1 review-api-2 review-worker-1)
     compose_test ''
@@ -76,6 +76,21 @@ for mode in reject-second success rebind; do
         [[ $(compose_state review-api-2) == "$old2" && $(docker_owned inspect -f '{{.State.Status}}' "rt-candidate-${old2%% *}") == created ]]
         docker_owned rm "rt-candidate-${old2%% *}" >/dev/null
     else slots+=(2); fi
+    if [[ $mode == restore || $mode == reject-restore ]]; then
+        for slot in 1 2; do
+            expected=$(jq -r --argjson n "$((slot-1))" '.[$n] // empty' "$work/restored-members")
+            if [[ -n $expected ]]; then
+                [[ $(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.Running}}' "review-api-$slot") == "$expected $(docker_owned image inspect -f '{{.Id}}' fixture:old) true" ]]
+                [[ -z $(docker_owned ps -aq --filter "id=${receipts[slot-1]}") ]]
+                docker_owned inspect "review-api-$slot" | jq -e --arg n "$slot" '.[0]|.Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["com.docker.compose.container-number"]==$n and .Config.Labels["releasetracker.io/deployment-id"]==null and .HostConfig.NetworkMode=="none" and .Config.Cmd==["/bin/busybox","sleep","300"]' >/dev/null
+            else
+                [[ $mode == reject-restore && $slot == 2 && $(docker_owned inspect -f '{{.Id}} {{.Image}} {{.State.Running}}' review-api-2) == "${receipts[1]} $(docker_owned image inspect -f '{{.Id}}' fixture:new) true" ]]
+                [[ $(docker_owned inspect -f '{{.State.Status}}' "rt-restore-${receipts[1]}") == created ]]
+                docker_owned rm "rt-restore-${receipts[1]}" >/dev/null
+            fi
+        done
+        slots=()
+    fi
     for slot in "${slots[@]}"; do
         docker_owned inspect "review-api-$slot" | jq -e --arg cid "${receipts[slot-1]}" --arg owner "${receipts[2]}" --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg slot "$slot" --arg pin "$pin" '.[0]|.Id==$cid and .State.Running and .Image==$iid and .Config.Image==$pin and .Config.Labels["com.docker.compose.container-number"]==$slot and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["releasetracker.io/deployment-id"]==$owner' >/dev/null
     done

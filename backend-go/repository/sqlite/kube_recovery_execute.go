@@ -31,7 +31,12 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 		if v.material.Kind == "podman" {
 			return nil, recovery.ErrReview
 		}
-		return prepare(ctx, v.material, v.executor.Executor["target_ref"].(fields), v.snapshot)
+		ref := v.executor.Executor["target_ref"].(fields)
+		if v.composePoint != nil {
+			ref = maps.Clone(ref)
+			ref["compose_receipt"] = v.composePoint
+		}
+		return prepare(ctx, v.material, ref, v.snapshot)
 	})
 }
 
@@ -99,12 +104,20 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 				if slot == 0 && id == "" {
 					return nil
 				}
-				if admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica" || !configDigest.MatchString(id) {
+				if !configDigest.MatchString(id) || admitted.composePoint == nil && (admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica") {
 					return errWriteBlocked
 				}
 				// Keep the create receipt before permitting the old replica to stop.
 				sub, _ := admitted.snapshot["replica_receipt"].(fields)
 				previous := stackCandidateIDs(sub)
+				if point := admitted.composePoint; point != nil {
+					previous = nil
+					members, _ := point["members"].([]any)
+					for _, raw := range members {
+						member, _ := raw.(fields)
+						previous = append(previous, str(member["candidate_id"]))
+					}
+				}
 				if slot < 1 || slot > len(previous) || slices.Contains(previous, id) {
 					return errWriteBlocked
 				}
@@ -141,7 +154,7 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 		}
 	}
 	var newID string
-	if err == nil && (admitted.material.Kind == "docker" || admitted.material.Kind == "podman") {
+	if err == nil && admitted.composePoint == nil && (admitted.material.Kind == "docker" || admitted.material.Kind == "podman") {
 		result, ok := op.(interface{ RestoredContainerID() string })
 		if !ok || !configDigest.MatchString(result.RestoredContainerID()) {
 			err = errWriteBlocked
@@ -163,6 +176,13 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	var uid string
 	switch v.material.Kind {
 	case "docker":
+		if v.composePoint != nil {
+			if recovery.ValidateDockerCompose(ref, base) != "" || !reflect.DeepEqual(base["engine_identity"], v.snapshot["engine_identity"]) {
+				return 0, errWriteBlocked
+			}
+			uid = "docker-compose:" + str(v.composePoint["engine_id"]) + ":" + str(ref["project"])
+			break
+		}
 		msg, e := recovery.EngineSnapshotValidation("docker", ref, base)
 		if e != nil || msg != "" || !reflect.DeepEqual(base["engine_identity"], v.snapshot["engine_identity"]) {
 			return 0, errWriteBlocked
@@ -246,7 +266,7 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 		at := q.now()
 		now := epoch(at)
 		date := at.Local().Format("2006-01-02T15:04:05.999999")
-		if verified && (newID != "" || admitted.material.Kind == "portainer") {
+		if verified && (newID != "" || admitted.material.Kind == "portainer" || admitted.composePoint != nil) {
 			// A live observation cannot settle a recovery against a binding edited during verification.
 			executor := admitted.executor.Executor["id"].(int64)
 			current, e := q.loadRecoveryInputs(ctx, tx, executor, snapshotID)

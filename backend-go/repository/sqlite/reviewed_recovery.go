@@ -24,6 +24,7 @@ type recoveryInputs struct {
 	image            *string
 	podmanGeneration int64
 	podmanMember     fields
+	composePoint     fields
 }
 
 func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
@@ -49,11 +50,27 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if e != nil {
 		return v, e
 	}
-	if msg, err := recovery.EngineReviewMetadata(kind, v.executor.Executor["target_ref"].(fields), v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
-		return v, recovery.ErrReview
-	}
-	if _, e = recovery.CapturedEngineImage(v.snapshot); e != nil {
-		return v, e
+	ref := v.executor.Executor["target_ref"].(fields)
+	if kind == "docker" && ref["mode"] == "docker_compose" {
+		if v.executor.Connection["enabled"] != true || recovery.ValidateDockerCompose(ref, v.snapshot) != "" {
+			return v, recovery.ErrReview
+		}
+		// Only the originating deployment can supply the IDs this snapshot may replace.
+		var task, run int64
+		if e = tx.QueryRowContext(ctx, `SELECT t.id,s.executor_run_id FROM executor_snapshots s JOIN tasks t ON json_extract(t.result,'$.run_id')=s.executor_run_id AND json_extract(t.result,'$.snapshot_id')=s.id WHERE s.id=? AND s.executor_id=? AND s.trigger='pre_update' AND t.kind='deploy' AND json_extract(t.payload,'$.executor_id')=s.executor_id`, id, executor).Scan(&task, &run); e != nil {
+			return v, e
+		}
+		v.composePoint, _, e = q.composeObservationPoint(ctx, tx, task, executor, run)
+		if e != nil {
+			return v, e
+		}
+	} else {
+		if msg, err := recovery.EngineReviewMetadata(kind, ref, v.snapshot); err != nil || msg != "" || v.executor.Connection["enabled"] != true {
+			return v, recovery.ErrReview
+		}
+		if _, e = recovery.CapturedEngineImage(v.snapshot); e != nil {
+			return v, e
+		}
 	}
 	base, e := storedExecutorSnapshot(ctx, tx, executor, true)
 	if e != nil {
