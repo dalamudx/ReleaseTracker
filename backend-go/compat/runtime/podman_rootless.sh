@@ -83,7 +83,7 @@ for drop in 1 0; do
     fi
 done
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]
-pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
+pod=$("${p[@]}" pod create --name review --share-parent=false "${retained_net[@]}" --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
 [[ $pod =~ ^[a-f0-9]{64}$ ]]
 for name in api-1 api-2 worker; do
     args=(--network=none)
@@ -111,6 +111,10 @@ jq -e --arg pod "$pod" 'all(.[]; .[3]) and .[0][4]==$pod and .[1][4]==$pod and .
 [[ $(inventory) == "$saved" ]]
 # Verify native API semantics independently: joining a specific pod does not require replacing it.
 infra=$("${p[@]}" pod inspect "$pod" | jq -er 'if type=="array" then .[0].InfraContainerID else .InfraContainerID end')
+if [[ ${RT_ROOTLESS_PUBLISHED_PORT:-0} == 1 ]]; then
+    infra_state() { "${p[@]}" inspect "$infra" | jq -ce --arg pod "$pod" '.[0] | select(.Pod==$pod and .State.Running) | .NetworkSettings.Ports["8080/tcp"] as $p | select(($p|length)==1 and $p[0].HostIp=="127.0.0.1" and ($p[0].HostPort|tonumber)>0) | [.Id,.State.StartedAt,$p]'; }
+    infra_before=$(infra_state)
+fi
 api() { curl -fsS --unix-socket "$u/native.sock" "$@"; }
 candidate=$(api -H 'Content-Type: application/json' --data-binary @"$work/pod-create.json" http://localhost/v4.0.0/libpod/containers/create | jq -er .Id)
 [[ $candidate =~ ^[a-f0-9]{64}$ ]]
@@ -171,6 +175,7 @@ for i in 1 2; do
     fi
 done
 [[ $(worker_state) == "$worker_before" ]]
+if [[ ${RT_ROOTLESS_PUBLISHED_PORT:-0} == 1 ]]; then [[ $(infra_state) == "$infra_before" ]]; fi
 if [[ ${RT_PODMAN_GROUP_BINDS:-0} == 1 ]]; then
     for name in api-1 api-2; do
         "${p[@]}" inspect "$name" | jq -e --arg src "$u/source-$name" '.[0].Mounts | map(select(.Destination=="/fixture-bind")) | length==1 and .[0].Type=="bind" and .[0].Source==$src and .[0].RW==false' >/dev/null
