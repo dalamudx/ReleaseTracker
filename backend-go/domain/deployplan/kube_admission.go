@@ -12,6 +12,10 @@ type ServiceAdmissionRead func(context.Context, runtimeconn.Material, Object, []
 
 // StackCheckpoint receives the private snapshot and a separately filtered readiness baseline.
 type StackCheckpoint func(context.Context, Evidence, Object, Object) error
+
+// ContainerCheckpoint returns the recorded Podman member whose ID and markers authorize replacement.
+type ContainerCheckpoint func(context.Context, Evidence, Object, Object) (Object, error)
+type ContainerApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, ContainerCheckpoint, func(context.Context, string) error) error
 type StackApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint) error
 type StackReplicaApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint, func(context.Context, string) error) error
 type ComposeReplicaApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint, func(context.Context, string, string) error) error

@@ -53,6 +53,21 @@ for drop in 1 0; do
         if "${p[@]}" container exists "$RT_RETAINED_CONTAINER"; then exit 1; else [[ $? == 1 ]]; fi
     fi
 done
+# Repeat through an approved SQLite task; compare the stored receipt with the CLI, not with an API acknowledgement.
+"${p[@]}" rm -f -t 1 retained >/dev/null
+RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P)
+source_before=$(source_state)
+for drop in 1 0; do
+    (cd backend-go && RT_DROP_PODMAN_RECEIPT=$drop go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanQueueUpdate$' -count=1 -v)
+    if [[ $drop == 1 ]]; then
+        [[ $(source_state) == "$source_before" ]]
+        candidate=rt-candidate-$RT_RETAINED_CONTAINER
+        "${p[@]}" inspect "$candidate" | jq -e '.[0].State.Running==false' >/dev/null
+        "${p[@]}" rm "$candidate" >/dev/null
+    else
+        "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/podman-receipt")" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+    fi
+done
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]
 pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
 [[ $pod =~ ^[a-f0-9]{64}$ ]]

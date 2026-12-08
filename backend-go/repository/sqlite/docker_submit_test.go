@@ -15,6 +15,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	pool "github.com/dalamudx/ReleaseTracker/backend-go/usecase/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/taskmgmt"
 	"github.com/fernet/fernet-go"
 )
 
@@ -43,6 +44,56 @@ func TestDockerTLSQueueIdentity(t *testing.T) {
 			}
 		})
 	}
+}
+
+func prepareNativeQueueUpdate(t *testing.T, q *Queue, token, kind, digest, compose string) (taskmgmt.Receipt, *Claim, int64) {
+	t.Helper()
+	ctx := t.Context()
+	if e := q.transaction(ctx, func(tx *sql.Tx) error {
+		tag := "2.0"
+		v := selection.Candidate{Release: discovery.Release{Tag: tag, Version: tag, Name: tag, Commit: &digest}, Kind: "container", Digest: &digest}
+		if e := saveCandidates(ctx, tx, 10, "container", []string{tag}, []selection.Candidate{v}, "2026-01-02"); e != nil {
+			return e
+		}
+		return refreshSourceSelections(ctx, tx, 10, "2026-01-02")
+	}); e != nil {
+		t.Fatal(e)
+	}
+	task, e := q.RunExecutor(ctx, token, 1)
+	if e != nil {
+		t.Fatal(e)
+	}
+	clients := pool.New(q, rt.NewEngine)
+	defer clients.Shutdown(ctx)
+	read := func(ctx context.Context, ex, task int64) (deployplan.Evidence, error) {
+		if compose != "" {
+			return q.ReviewComposeTask(ctx, ex, task, kind, rt.ContainerAdmissionReader(clients, ex))
+		}
+		return q.ReviewContainerDeploymentTask(ctx, ex, task, kind, rt.ContainerAdmissionReader(clients, ex))
+	}
+	cl := take(t, q, "deploy", 1, task.ID)
+	ev, e := read(ctx, 1, task.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	plan, e := q.StageDeployment(ctx, *cl, ev)
+	if e != nil || plan == nil || plan.State != "pending" {
+		t.Fatal("stage", e)
+	}
+	approveLiveTask(t, q, token, task.ID, plan.ID, plan.Fingerprint, read)
+	cl = take(t, q, "deploy", 1, task.ID)
+	if _, e = q.StartAttempt(ctx, *cl); e != nil {
+		t.Fatal(e)
+	}
+	ev, e = read(ctx, 1, task.ID)
+	if e != nil {
+		t.Fatal(e)
+	}
+	run, e := q.PrepareDeploymentRun(ctx, *cl, ev)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return task, cl, run
 }
 func TestDedicatedDockerQueueUpdate(t *testing.T) {
 	dir := os.Getenv("RT_DOCKER_QUEUE_DIR")
@@ -84,50 +135,7 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 	if compose != "" {
 		execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review-group"}' WHERE id=1;INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now'); UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`)
 	}
-	if e := q.transaction(ctx, func(tx *sql.Tx) error {
-		tag := "2.0"
-		v := selection.Candidate{Release: discovery.Release{Tag: tag, Version: tag, Name: tag, Commit: &digest}, Kind: "container", Digest: &digest}
-		if e := saveCandidates(ctx, tx, 10, "container", []string{tag}, []selection.Candidate{v}, "2026-01-02"); e != nil {
-			return e
-		}
-		return refreshSourceSelections(ctx, tx, 10, "2026-01-02")
-	}); e != nil {
-		t.Fatal(e)
-	}
-	task, e := q.RunExecutor(ctx, token, 1)
-	if e != nil {
-		t.Fatal(e)
-	}
-	clients := pool.New(q, rt.NewEngine)
-	defer clients.Shutdown(ctx)
-	read := func(ctx context.Context, ex, task int64) (deployplan.Evidence, error) {
-		if compose != "" {
-			return q.ReviewComposeTask(ctx, ex, task, "docker", rt.ContainerAdmissionReader(clients, ex))
-		}
-		return q.ReviewContainerDeploymentTask(ctx, ex, task, "docker", rt.ContainerAdmissionReader(clients, ex))
-	}
-	cl := take(t, q, "deploy", 1, task.ID)
-	ev, e := read(ctx, 1, task.ID)
-	if e != nil {
-		t.Fatal(e)
-	}
-	plan, e := q.StageDeployment(ctx, *cl, ev)
-	if e != nil || plan == nil || plan.State != "pending" {
-		t.Fatal("stage", e)
-	}
-	approveLiveTask(t, q, token, task.ID, plan.ID, plan.Fingerprint, read)
-	cl = take(t, q, "deploy", 1, task.ID)
-	if _, e = q.StartAttempt(ctx, *cl); e != nil {
-		t.Fatal(e)
-	}
-	ev, e = read(ctx, 1, task.ID)
-	if e != nil {
-		t.Fatal(e)
-	}
-	run, e := q.PrepareDeploymentRun(ctx, *cl, ev)
-	if e != nil {
-		t.Fatal(e)
-	}
+	task, cl, run := prepareNativeQueueUpdate(t, q, token, "docker", digest, compose)
 	if compose != "" {
 		testComposeQueueWrite(t, q, *cl, run, dir, pin, token, compose == "reject-second")
 		return

@@ -1,0 +1,91 @@
+package sqlite
+
+import (
+	"database/sql"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/compat/testfixture"
+	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
+)
+
+func TestRootlessPodmanQueueUpdate(t *testing.T) {
+	dir := os.Getenv("RT_ENGINE_TARGET_DIR")
+	if dir == "" {
+		t.Skip("requires a dedicated rootless service")
+	}
+	host, digest := testfixture.RootlessRegistry(t)
+	id := os.Getenv("RT_RETAINED_CONTAINER")
+	if !configDigest.MatchString(id) {
+		t.Fatal("bad fixture ID")
+	}
+	q, token, _ := runExecutorFixture(t)
+	ctx := t.Context()
+	execQueue(t, q, `UPDATE runtime_connections SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry',?,'$.image','fixture') WHERE id=10`, host)
+	execQueue(t, q, `UPDATE executors SET runtime_type='podman',target_ref=json_object('mode','container','container_name','retained','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
+	task, cl, run := prepareNativeQueueUpdate(t, q, token, "podman", digest, "")
+	submit := func() (DeploymentWrite, error) {
+		return q.SubmitPodmanContainer(ctx, *cl, run, rt.SubmitPodmanContainer)
+	}
+	execQueue(t, q, `CREATE TRIGGER reject_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture rejected snapshot'); END`)
+	if w, e := submit(); e == nil || !strings.Contains(e.Error(), "fixture rejected snapshot") || w.task != 0 {
+		t.Fatal("snapshot insert did not fence native write", e)
+	}
+	eqQuery(t, q, "0", `SELECT count(*) FROM podman_target_lineages`)
+	execQueue(t, q, `DROP TRIGGER reject_snapshot`)
+	fail := os.Getenv("RT_DROP_PODMAN_RECEIPT") == "1"
+	if fail {
+		execQueue(t, q, `CREATE TRIGGER reject_receipt BEFORE UPDATE ON tasks WHEN json_type(new.payload,'$.podman_submission.candidate_id') IS NOT NULL BEGIN SELECT RAISE(ABORT,'receipt'); END`)
+	}
+	w, e := submit()
+	if w.task != task.ID || (e != nil) != fail {
+		t.Fatal("unexpected native submission", e)
+	}
+	if _, e = submit(); e == nil {
+		t.Fatal("replayed mutation")
+	}
+	if fail {
+		if ok, e := q.Finish(ctx, *cl, Completion{State: "needs_attention"}); e != nil || !ok {
+			t.Fatal("unconfirmed receipt", e)
+		}
+	}
+	var path string
+	if e = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); e != nil {
+		t.Fatal(e)
+	}
+	if e = q.Close(); e != nil {
+		t.Fatal(e)
+	}
+	reader, e := OpenQueue(ctx, filepath.Dir(path))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reader.Close()
+	var sid int64
+	var previous, pin string
+	var cid sql.NullString
+	if e = reader.db.QueryRow(`SELECT json_extract(result,'$.snapshot_id'),json_extract(payload,'$.podman_submission.previous_id'),json_extract(payload,'$.podman_submission.approved_image'),json_extract(payload,'$.podman_submission.candidate_id') FROM tasks WHERE id=?`, task.ID).Scan(&sid, &previous, &pin, &cid); e != nil || previous != id || pin != host+"/fixture@"+digest || cid.Valid == fail {
+		t.Fatal("bad persisted receipt", e)
+	}
+	s, e := reader.readRecoverySnapshot(ctx, 1, sid)
+	if e != nil || s["container_id"] != id || s["image"] != os.Getenv("RT_ENGINE_IMAGE") {
+		t.Fatal("bad snapshot", e)
+	}
+	if e = reader.transaction(ctx, func(tx *sql.Tx) error {
+		msg, err := podmanSnapshotLineage(ctx, tx, 1, s)
+		if msg != "" {
+			t.Fatal(msg)
+		}
+		return err
+	}); e != nil {
+		t.Fatal(e)
+	}
+	if fail {
+		eqQuery(t, reader, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
+	} else if !configDigest.MatchString(cid.String) || strings.EqualFold(id, cid.String) || os.WriteFile(filepath.Join(dir, "podman-receipt"), []byte(cid.String), 0600) != nil {
+		t.Fatal("bad replacement ID")
+	}
+}

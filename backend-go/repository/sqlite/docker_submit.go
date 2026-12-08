@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"maps"
 	"reflect"
 	"strings"
 
@@ -12,7 +14,23 @@ import (
 
 // SubmitDockerContainer takes a single write lease. Capture the exact saved ref too: named
 // executors omit their container ID from configuration identity but it still fences a rebind.
-func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, apply deployplan.StackReplicaApply) (w DeploymentWrite, err error) {
+func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, apply deployplan.StackReplicaApply) (DeploymentWrite, error) {
+	if apply == nil {
+		return DeploymentWrite{}, errWriteBlocked
+	}
+	return q.submitNativeContainer(ctx, c, run, "docker", func(ctx context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string) error) error {
+		return apply(ctx, m, ref, key, b, owner, func(ctx context.Context, ev deployplan.Evidence, s, base fields) error {
+			_, err := point(ctx, ev, s, base)
+			return err
+		}, record)
+	})
+}
+
+func (q *Queue) SubmitPodmanContainer(ctx context.Context, c Claim, run int64, apply deployplan.ContainerApply) (DeploymentWrite, error) {
+	return q.submitNativeContainer(ctx, c, run, "podman", apply)
+}
+
+func (q *Queue) submitNativeContainer(ctx context.Context, c Claim, run int64, kind string, apply deployplan.ContainerApply) (w DeploymentWrite, err error) {
 	if c.Kind != "deploy" || run <= 0 || apply == nil {
 		return w, errWriteBlocked
 	}
@@ -21,7 +39,7 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 	var ref fields
 	var owner map[string]string
 	load := func(ctx context.Context, tx *sql.Tx) (serviceTaskInputs, fields, map[string]string, error) {
-		s, e := q.serviceTaskInputs(ctx, tx, executor, c.ID, "docker", "container")
+		s, e := q.serviceTaskInputs(ctx, tx, executor, c.ID, kind, "container")
 		if e != nil {
 			return s, nil, nil, e
 		}
@@ -58,13 +76,20 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 		return nil
 	}
 	var snapshot int64
+	var lineage, member fields
+	path := "$." + kind + "_submission"
 	var previous, candidate string
 	active := func(ctx context.Context, tx *sql.Tx) error {
 		if e := check(ctx, tx); e != nil {
 			return e
 		}
+		if kind == "podman" {
+			if err := checkPodmanWriteBinding(ctx, tx, executor, lineage); err != nil {
+				return err
+			}
+		}
 		var n int
-		return tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE `+owned+` AND kind='deploy' AND json_extract(result,'$.run_id')=? AND json_extract(result,'$.snapshot_id')=? AND json_type(result,'$.mutation_started')='true' AND coalesce(json_extract(payload,'$.docker_submission.candidate_id'),'')=? AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required')`, c.ID, c.Owner, epoch(q.now()), run, snapshot, candidate).Scan(&n)
+		return tx.QueryRowContext(ctx, `SELECT 1 FROM tasks WHERE `+owned+` AND kind='deploy' AND json_extract(result,'$.run_id')=? AND json_extract(result,'$.snapshot_id')=? AND json_type(result,'$.mutation_started')='true' AND coalesce(json_extract(payload,?),'')=? AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required')`, c.ID, c.Owner, epoch(q.now()), run, snapshot, path+".candidate_id", candidate).Scan(&n)
 	}
 	point := func(ctx context.Context, ev deployplan.Evidence, snap, base fields) error {
 		if w.task != 0 {
@@ -78,7 +103,7 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 		engine, _ := snap["engine_identity"].(fields)
 		name := str(ref["container_name"])
 		id := str(ref["container_id"])
-		if !ok || len(before.Bindings) != 1 || ev.Recovery != "container_config" || snap["runtime_type"] != "docker" || !configDigest.MatchString(previous) || image == "" || saved["image"] != image || ev.Configuration["current_image"] != image || name != "" && snap["container_name"] != name || id != "" && !strings.HasPrefix(previous, id) || str(engine["daemon_id"]) == "" || engine["kind"] != "docker" || base["kind"] != "container" {
+		if !ok || len(before.Bindings) != 1 || ev.Recovery != "container_config" || snap["runtime_type"] != kind || !configDigest.MatchString(previous) || image == "" || saved["image"] != image || ev.Configuration["current_image"] != image || name != "" && snap["container_name"] != name || id != "" && !strings.HasPrefix(previous, id) || kind == "docker" && (str(engine["daemon_id"]) == "" || engine["kind"] != "docker") || base["kind"] != "container" {
 			return errWriteBlocked
 		}
 		iid := str(proof["image_id"])
@@ -109,11 +134,21 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 				return e
 			}
 			var e error
-			snapshot, e = q.insertEncryptedSnapshot(ctx, tx, executor, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), image, snap)
+			savedSnap := snap
+			if kind == "podman" {
+				lineage, e = bindPodmanWrite(ctx, tx, executor, snap, owner, epoch(q.now()))
+				if e != nil {
+					return e
+				}
+				member = lineage["members"].([]any)[0].(fields)
+				savedSnap = maps.Clone(snap)
+				savedSnap["podman_target_lineage"] = lineage
+			}
+			snapshot, e = q.insertEncryptedSnapshot(ctx, tx, executor, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), image, savedSnap)
 			if e != nil {
 				return e
 			}
-			r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,'$.docker_submission',json(?)),result=json_set(result,'$.snapshot_id',?) WHERE `+owned+` AND json_type(payload,'$.docker_submission') IS NULL`, string(sub), snapshot, c.ID, c.Owner, epoch(q.now()))
+			r, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,?,json(?)),result=json_set(result,'$.snapshot_id',?) WHERE `+owned+` AND json_type(payload,?) IS NULL`, path, string(sub), snapshot, c.ID, c.Owner, epoch(q.now()), path)
 			if e != nil {
 				return e
 			}
@@ -125,7 +160,12 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 		})
 		return e
 	}
-	err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, point, func(ctx context.Context, cid string) error {
+	err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, b fields) (fields, error) {
+		if err := point(ctx, ev, s, b); err != nil {
+			return nil, err
+		}
+		return member, nil
+	}, func(ctx context.Context, cid string) error {
 		if w.task == 0 || !configDigest.MatchString(cid) || cid == previous || candidate != "" {
 			return errWriteBlocked
 		}
@@ -133,7 +173,7 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 			if e := active(ctx, tx); e != nil {
 				return e
 			}
-			_, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,'$.docker_submission.candidate_id',?) WHERE id=?`, cid, c.ID)
+			_, e := tx.ExecContext(ctx, `UPDATE tasks SET payload=json_set(payload,?,?) WHERE id=?`, path+".candidate_id", cid, c.ID)
 			return e
 		})
 		if e == nil {

@@ -131,7 +131,8 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		}
 		if docker != nil {
 			mode := objMode(s.Executor["target_ref"])
-			if s.Executor["runtime_type"] != "docker" || mode != "container" && mode != "docker_compose" {
+			kind := s.Executor["runtime_type"]
+			if !(kind == "docker" && (mode == "container" || mode == "docker_compose") || kind == "podman" && mode == "container") {
 				return errWriteBlocked
 			}
 			if e = docker(tx, id); e != nil {
