@@ -89,11 +89,28 @@ infra=$("${p[@]}" pod inspect "$pod" | jq -er 'if type=="array" then .[0].InfraC
 api() { curl -fsS --unix-socket "$u/native.sock" "$@"; }
 candidate=$(api -H 'Content-Type: application/json' --data-binary @"$work/pod-create.json" http://localhost/v4.0.0/libpod/containers/create | jq -er .Id)
 [[ $candidate =~ ^[a-f0-9]{64}$ ]]
+"${p[@]}" inspect api-1 "$candidate" | jq -e '(.[0].Config.Hostname == .[1].Config.Hostname) and ((.[0].Config.Env - ["HOSTNAME=" + .[0].Config.Hostname] | sort) == (.[1].Config.Env | sort))' >/dev/null
 api -X POST "http://localhost/v4.0.0/libpod/containers/$candidate/start" >/dev/null
 "${p[@]}" inspect "$candidate" | jq -e --arg pod "$pod" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .State.Running and .Pod==$pod and (.Image|ltrimstr("sha256:"))==$iid and (.Config.Env|index("FIXTURE=retained")!=null) and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["com.docker.compose.container-number"]=="1"' >/dev/null
+"${p[@]}" inspect api-1 "$candidate" | jq -e '([.[0].Config.Env[]]|sort) == ([.[1].Config.Env[]]|sort)' >/dev/null
 for ns in net ipc uts; do
     ns_id() { local pid; pid=$("${p[@]}" inspect --format '{{.State.Pid}}' "$1"); runuser -u nobody -- readlink "/proc/$pid/ns/$ns"; }
     candidate_ns=$(ns_id "$candidate"); source_ns=$(ns_id api-1); infra_ns=$(ns_id "$infra")
     [[ -n $candidate_ns && $candidate_ns == "$source_ns" && $candidate_ns == "$infra_ns" ]]
 done
 [[ $(inventory) == "$saved" ]]
+"${p[@]}" rm -f -t 1 "$candidate" >/dev/null
+worker_state() { "${p[@]}" inspect worker | jq -ce '.[0] | [.Id,.Image,.Config,.HostConfig,.State.StartedAt,.State.Running]'; }
+worker_before=$(worker_state)
+mode=${RT_PODMAN_CUTOVER_CASE:-success}
+(cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
+for i in 1 2; do
+    receipt=$(<"$work/api-$i.receipt")
+    if [[ $i == 2 && $mode == reject-second ]]; then
+        [[ $(inventory | jq -c '.[1]') == "$(jq -c '.[1]' <<<"$saved")" ]]
+        "${p[@]}" inspect "$receipt" | jq -e '.[0].State.Running==false' >/dev/null
+    else
+        "${p[@]}" inspect "api-$i" | jq -e --arg cid "$receipt" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" --arg pod "$pod" --arg i "$i" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .Pod==$pod and .State.Running and .Config.Labels["com.docker.compose.container-number"]==$i and .Config.Labels["releasetracker.io/deployment-id"]=="group-update" and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+    fi
+done
+[[ $(worker_state) == "$worker_before" ]]

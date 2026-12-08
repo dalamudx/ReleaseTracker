@@ -123,6 +123,41 @@ func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
 	if body, err := e.podmanUpdateCreate(t.Context(), bad, pin, iid); err == nil || body != nil {
 		t.Fatal("accepted changed IPC dependency")
 	}
+	if mode := os.Getenv("RT_PODMAN_GROUP_REPLACE"); mode != "" {
+		owner := map[string]string{"releasetracker.io/target-id": "group", "releasetracker.io/schema": "1", "releasetracker.io/managed-by": "fixture", "releasetracker.io/deployment-id": "group-update"}
+		markers := map[string]any{}
+		for k, v := range owner {
+			if k != "releasetracker.io/deployment-id" {
+				markers[k] = v
+			}
+		}
+		denied := errors.New("refused second receipt")
+		for i, m := range members {
+			snap := m.snapshot
+			labels := obj(obj(snap["create_config"])["labels"])
+			name := text(snap["container_name"])
+			member := map[string]any{"container_id": snap["container_id"], "name": name, "project": "review", "service": "api", "replica": labels["com.docker.compose.container-number"], "markers": markers, "marker_state": "approved_unmanaged"}
+			id, err := e.replacePodmanUpdate(t.Context(), snap, member, m.target, m.pin, iid, owner, func(context.Context) error { return nil }, func(_ context.Context, id string) error {
+				if err := os.WriteFile(filepath.Join(os.Getenv("RT_ENGINE_TARGET_DIR"), name+".receipt"), []byte(id), 0600); err != nil {
+					return err
+				}
+				if mode == "reject-second" && i == 1 {
+					return denied
+				}
+				return nil
+			})
+			if mode == "reject-second" && i == 1 {
+				if !errors.Is(err, denied) || id != "" {
+					t.Fatal("receipt rejection did not block cutover", err)
+				}
+				return
+			}
+			if err != nil || !nativeContainerID.MatchString(id) {
+				t.Fatal("replace", name, err)
+			}
+		}
+		return
+	}
 	body, err := e.podmanUpdateCreate(t.Context(), members[0].snapshot, pin, iid)
 	if err != nil {
 		t.Fatal("pod member create spec", err)

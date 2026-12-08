@@ -41,6 +41,10 @@ func checkPodmanMember(inspect, member map[string]any) error {
 	if member["service"] != nil || member["project"] != nil || member["replica"] != nil || obj(inspect["Config"]) == nil {
 		return ErrResponse
 	}
+	return checkPodmanMarkers(inspect, member)
+}
+
+func checkPodmanMarkers(inspect, member map[string]any) error {
 	labels := obj(obj(inspect["Config"])["Labels"])
 	expected := obj(member["markers"])
 	for _, k := range []string{"releasetracker.io/managed-by", "releasetracker.io/target-id", "releasetracker.io/schema"} {

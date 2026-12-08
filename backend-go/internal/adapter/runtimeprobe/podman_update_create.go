@@ -143,6 +143,10 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, snap map[string]any, i
 	if err != nil {
 		return nil, err
 	}
+	// Libpod appends HOSTNAME for the shared UTS namespace; replaying it creates a duplicate.
+	if env := obj(body["env"]); slices.Contains(shared, any("uts")) && env["HOSTNAME"] == obj(snap["create_config"])["hostname"] && text(env["HOSTNAME"]) != "" {
+		delete(env, "HOSTNAME")
+	}
 	body["pod"] = pod
 	return body, nil
 }

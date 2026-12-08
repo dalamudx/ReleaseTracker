@@ -23,14 +23,14 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 	if err != nil {
 		return "", err
 	}
-	if err = checkPodmanMember(before, member); err != nil {
+	if err = checkPodmanUpdateMember(before, member, snap); err != nil {
 		return "", err
 	}
 	image, err := e.containerImage(ctx, before)
 	if err != nil {
 		return "", err
 	}
-	fresh, err := engineReviewSnapshot("podman", before, image, nil)
+	fresh, err := e.podmanReplacementReview(ctx, before, image, snap)
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +82,7 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		if err != nil {
 			return err
 		}
-		if inspect["Id"] != reply.ID || inspect["Name"] != name || obj(inspect["State"])["Running"] != running || inspectNonempty(inspect["Pod"]) {
+		if inspect["Id"] != reply.ID || inspect["Name"] != name || obj(inspect["State"])["Running"] != running {
 			return ErrWorkloadChanged
 		}
 		image, err := e.containerImage(ctx, inspect)
@@ -92,7 +92,7 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		if image != target {
 			return ErrWorkloadChanged
 		}
-		review, err := engineReviewSnapshot("podman", inspect, image, nil)
+		review, err := e.podmanReplacementReview(ctx, inspect, image, snap)
 		if err != nil {
 			return err
 		}
@@ -106,6 +106,13 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		}
 		cfg := obj(want["create_config"])
 		cfg["name"], cfg["image"], cfg["labels"] = name, iid, labels
+		// Libpod adds the inherited HOSTNAME only at start. Verify it in full after start.
+		if !running && body["pod"] != nil && obj(body["env"])["HOSTNAME"] == nil {
+			env := obj(cfg["environment"])
+			if text(cfg["hostname"]) != "" && env["HOSTNAME"] == cfg["hostname"] {
+				delete(env, "HOSTNAME")
+			}
+		}
 		if !reflect.DeepEqual(got, want) {
 			return replicaConfigDifference("native create", cfg, obj(got["create_config"]))
 		}
@@ -118,7 +125,7 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 	if err != nil {
 		return "", err
 	}
-	if err = checkPodmanMember(now, member); err != nil {
+	if err = checkPodmanUpdateMember(now, member, snap); err != nil {
 		return "", err
 	}
 	for _, k := range []string{"Config", "HostConfig", "Mounts", "Image", "Name", "NetworkSettings"} {
@@ -153,4 +160,40 @@ func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[strin
 		return "", ErrSubmissionUnknown
 	}
 	return reply.ID, nil
+}
+
+func checkPodmanUpdateMember(inspect, member, snap map[string]any) error {
+	pod := text(snap["pod_id"])
+	if pod == "" {
+		return checkPodmanMember(inspect, member)
+	}
+	if !nativeContainerID.MatchString(pod) || inspect["Pod"] != pod || inspect["Id"] != member["container_id"] || inspect["Name"] != member["name"] {
+		return ErrWorkloadChanged
+	}
+	labels := engineComposeLabels(inspect, true)
+	project := text(labels["com.docker.compose.project"])
+	if project == "" {
+		project = text(labels["io.podman.compose.project"])
+	}
+	if project == "" || project != member["project"] || text(labels["com.docker.compose.service"]) == "" || labels["com.docker.compose.service"] != member["service"] || labels["com.docker.compose.container-number"] != member["replica"] {
+		return ErrWorkloadChanged
+	}
+	return checkPodmanMarkers(inspect, member)
+}
+
+func (e *Engine) podmanReplacementReview(ctx context.Context, inspect map[string]any, image string, snap map[string]any) (map[string]any, error) {
+	if text(snap["pod_id"]) == "" {
+		return engineReviewSnapshot("podman", inspect, image, nil)
+	}
+	if inspect["Pod"] != snap["pod_id"] {
+		return nil, ErrWorkloadChanged
+	}
+	rel, err := e.composePodRelation(ctx, inspect, engineComposeLabels(inspect, true))
+	if err != nil {
+		return nil, err
+	}
+	if !reflect.DeepEqual(rel, snap["pod_relation_payload"]) {
+		return nil, ErrWorkloadChanged
+	}
+	return engineMemberReview("podman", inspect, image, nil, rel)
 }
