@@ -19,6 +19,7 @@ type ContainerApply func(context.Context, runtimeconn.Material, Object, []byte, 
 type StackApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint) error
 type StackReplicaApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint, func(context.Context, string) error) error
 type ComposeReplicaApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint, func(context.Context, string, string) error) error
+type PodmanComposeApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, ContainerCheckpoint, func(context.Context, string, string) error) error
 
 // KubeAdmissionEvidence projects an adapter-verified snapshot and frozen targets. It neither verifies Pod artifacts nor authorizes a write.
 func KubeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {

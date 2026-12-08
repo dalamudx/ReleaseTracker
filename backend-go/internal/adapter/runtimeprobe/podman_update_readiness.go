@@ -10,9 +10,7 @@ import (
 
 // ReadPodmanReplacement inspects only the recorded native ID. A tag or matching container name cannot stand in for the approved manifest.
 func ReadPodmanReplacement(ctx context.Context, m runtimeconn.Material, point map[string]any) (map[string]any, error) {
-	cid, name := text(point["candidate_id"]), text(point["name"])
-	repo, digest, ok := dockerUpdatePin(text(point["approved_image"]))
-	if m.Kind != "podman" || !ok || !nativeContainerID.MatchString(cid) || !nativeContainerID.MatchString(text(point["previous_id"])) || cid == point["previous_id"] || name == "" {
+	if m.Kind != "podman" {
 		return nil, ErrWorkloadChanged
 	}
 	e, err := NewEngine(m)
@@ -20,12 +18,20 @@ func ReadPodmanReplacement(ctx context.Context, m runtimeconn.Material, point ma
 		return nil, err
 	}
 	defer e.Close()
+	return e.readPodmanReplacement(ctx, point, "")
+}
+func (e *Engine) readPodmanReplacement(ctx context.Context, point map[string]any, pod string) (map[string]any, error) {
+	cid, name := text(point["candidate_id"]), text(point["name"])
+	repo, digest, ok := dockerUpdatePin(text(point["approved_image"]))
+	if !ok || !nativeContainerID.MatchString(cid) || !nativeContainerID.MatchString(text(point["previous_id"])) || cid == point["previous_id"] || name == "" {
+		return nil, ErrWorkloadChanged
+	}
 	ref := map[string]any{"mode": "container", "container_id": cid, "container_name": name}
 	c, err := e.inspectContainer(ctx, ref)
 	if err != nil {
 		return nil, err
 	}
-	if _, err = currentContainer(c, ref); err != nil || inspectNonempty(c["Pod"]) {
+	if _, err = currentContainer(c, ref); err != nil || pod == "" && inspectNonempty(c["Pod"]) || pod != "" && c["Pod"] != pod {
 		return nil, ErrWorkloadChanged
 	}
 	row, err := stackBaselineMember(c)

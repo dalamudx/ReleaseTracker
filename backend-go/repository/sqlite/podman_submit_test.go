@@ -198,3 +198,120 @@ func TestRootlessPodmanQueueRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestRootlessPodmanComposeQueue(t *testing.T) {
+	dir, mode := os.Getenv("RT_ENGINE_TARGET_DIR"), os.Getenv("RT_PODMAN_COMPOSE_QUEUE")
+	if mode == "" {
+		t.Skip("requires an isolated rootless Podman project")
+	}
+	if mode != "success" && mode != "reject-second" || filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
+		t.Fatal("invalid fixture")
+	}
+	host, digest := testfixture.RootlessRegistry(t)
+	q, token, _ := runExecutorFixture(t)
+	ctx := t.Context()
+	execQueue(t, q, `UPDATE runtime_connections SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry',?,'$.image','fixture','$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`, host)
+	execQueue(t, q, `UPDATE executors SET runtime_type='podman', tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review"}',image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1;INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
+	task, cl, run := prepareNativeQueueUpdate(t, q, token, "podman", digest, mode)
+	submit := func() (DeploymentWrite, error) { return q.SubmitPodmanCompose(ctx, *cl, run, rt.SubmitPodmanCompose) }
+	execQueue(t, q, `CREATE TRIGGER reject_group_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'group snapshot rejected');END`)
+	if w, e := submit(); w.task != 0 || e == nil || !strings.Contains(e.Error(), "group snapshot rejected") {
+		t.Fatal("missing snapshot fence", e)
+	}
+	eqQuery(t, q, "0", `SELECT count(*) FROM podman_target_lineages`)
+	execQueue(t, q, `DROP TRIGGER reject_group_snapshot`)
+	fail := mode == "reject-second"
+	if fail {
+		execQueue(t, q, `CREATE TRIGGER reject_second BEFORE UPDATE ON tasks WHEN json_type(new.payload,'$.podman_compose_submission.members[1].candidate_id') IS NOT NULL BEGIN SELECT RAISE(ABORT,'second receipt');END`)
+	}
+	w, e := submit()
+	if w.task != task.ID || (e != nil) != fail || fail && !strings.Contains(e.Error(), "second receipt") {
+		t.Fatal("submit group", e)
+	}
+	if _, e := submit(); e == nil {
+		t.Fatal("replayed group write")
+	}
+	if fail {
+		if ok, e := q.Finish(ctx, *cl, Completion{State: "needs_attention"}); e != nil || !ok {
+			t.Fatal(e)
+		}
+	}
+	var path string
+	if e = q.db.QueryRow(`SELECT file FROM pragma_database_list WHERE name='main'`).Scan(&path); e != nil {
+		t.Fatal(e)
+	}
+	q.Close()
+	reader, e := OpenQueue(ctx, filepath.Dir(path))
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer reader.Close()
+	var sid int64
+	var raw string
+	if e = reader.db.QueryRow(`SELECT json_extract(result,'$.snapshot_id'),json_extract(payload,'$.podman_compose_submission') FROM tasks WHERE id=?`, task.ID).Scan(&sid, &raw); e != nil {
+		t.Fatal(e)
+	}
+	p, e := materialJSON(&raw)
+	if e != nil {
+		t.Fatal(e)
+	}
+	snap, e := reader.readRecoverySnapshot(ctx, 1, sid)
+	if e != nil || len(snap["snapshots"].([]any)) != 3 || len(snap["podman_target_lineage"].(fields)["members"].([]any)) != 3 {
+		t.Fatal("missing group lineage", e)
+	}
+	eqQuery(t, reader, "1:3", `SELECT generation||':'||json_array_length(members) FROM podman_target_lineages WHERE executor_id=1 AND mode='docker_compose'`)
+	rows := p["members"].([]any)
+	m, err := reader.RuntimeMaterial(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observe := func() (fields, error) { return rt.ReadDockerComposeReplacements(ctx, m, []byte(reader.jwtSecret), p) }
+	observed, err := observe()
+	if (err != nil) != fail {
+		t.Fatal("reopened Podman group", err)
+	}
+	if !fail {
+		if len(observed["containers"].(fields)["api"].([]any)) != 2 {
+			t.Fatal("missing observed replicas")
+		}
+		one, two := rows[0].(fields), rows[1].(fields)
+		for _, key := range []string{"candidate_id", "approved_image", "pod_id"} {
+			old := one[key]
+			one[key] = two["candidate_id"]
+			if v, e := observe(); e == nil || v != nil {
+				t.Fatal("accepted changed receipt", key)
+			}
+			one[key] = old
+		}
+	}
+	if len(rows) != 2 {
+		t.Fatal("wrong receipts")
+	}
+	for i, v := range rows {
+		r := v.(fields)
+		name := []string{"api-1", "api-2"}[i]
+		id := str(r["candidate_id"])
+		if r["name"] != name || r["service"] != "api" || r["approved_image"] != host+"/fixture@"+digest {
+			t.Fatal("wrong member")
+		}
+		if i == 1 && fail {
+			if id != "" {
+				t.Fatal("stored rejected receipt")
+			}
+			continue
+		}
+		if !configDigest.MatchString(id) || os.WriteFile(filepath.Join(dir, name+".receipt"), []byte(id), 0600) != nil {
+			t.Fatal("missing receipt")
+		}
+	}
+	if e := os.WriteFile(filepath.Join(dir, "group-owner"), []byte(str(p["owner"].(fields)["releasetracker.io/deployment-id"])), 0600); e != nil {
+		t.Fatal(e)
+	}
+	if fail {
+		eqQuery(t, reader, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
+		if next, e := reader.Claim(ctx, "deploy", time.Minute, 1); e != nil || next != nil {
+			t.Fatal("reclaimed rejected write", e)
+		}
+	}
+}

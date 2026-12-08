@@ -63,7 +63,23 @@ func composeUpdateMembers(kind string, project map[string]any, bindings deploypl
 
 // SubmitDockerCompose derives the write set from database bindings and checkpoints the group before pulling images.
 func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string, string) error) error {
-	if m.Kind != "docker" || ref["mode"] != "docker_compose" || point == nil || record == nil {
+	if m.Kind != "docker" || point == nil {
+		return ErrResponse
+	}
+	return submitNativeCompose(ctx, m, ref, key, bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, base map[string]any) (map[string]any, error) {
+		return nil, point(ctx, ev, s, base)
+	}, record)
+}
+
+func SubmitPodmanCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
+	if m.Kind != "podman" {
+		return ErrResponse
+	}
+	return submitNativeCompose(ctx, m, ref, key, bindings, owner, point, record)
+}
+
+func submitNativeCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
+	if ref["mode"] != "docker_compose" || point == nil || record == nil {
 		return ErrResponse
 	}
 	e, err := NewEngine(m)
@@ -83,13 +99,63 @@ func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[st
 		groups[name] = append(rows, map[string]any{"id": member["container_id"], "image": member["image"], "image_id": obj(member["recovery_evidence"])["image_id"]})
 	}
 	base := map[string]any{"kind": "docker_compose", "containers": groups}
-	permit := func(ctx context.Context) error { return point(ctx, sample.evidence, sample.snapshot, base) }
+	var binding map[string]any
+	permit := func(ctx context.Context) error {
+		var err error
+		binding, err = point(ctx, sample.evidence, sample.snapshot, base)
+		return err
+	}
 	writes, err := deployplan.DockerComposeWrites(bindings, sample.evidence)
 	if err != nil {
 		return err
 	}
 	if len(writes) == 0 {
 		return ErrWorkloadChanged
+	}
+	if m.Kind == "podman" {
+		members, err := composeUpdateMembers("podman", sample.snapshot, writes)
+		if err != nil {
+			return err
+		}
+		if err := permit(ctx); err != nil {
+			return err
+		}
+		byID := map[string]map[string]any{}
+		rows, _ := binding["members"].([]any)
+		for _, v := range rows {
+			row := obj(v)
+			byID[text(row["container_id"])] = row
+		}
+		images := map[string]string{}
+		for _, m := range members {
+			id := text(m.snapshot["container_id"])
+			if byID[id] == nil {
+				return ErrWorkloadChanged
+			}
+			if images[m.pin] == "" {
+				images[m.pin], err = e.pullPodmanUpdateImage(ctx, m.pin, permit)
+				if err != nil {
+					return err
+				}
+			}
+			if _, err := e.podmanUpdateCreate(ctx, m.snapshot, m.pin, images[m.pin]); err != nil {
+				return err
+			}
+		}
+		live, err := e.composeReview(ctx, ref)
+		if err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(live, sample.snapshot) {
+			return ErrWorkloadChanged
+		}
+		for _, m := range members {
+			old := text(m.snapshot["container_id"])
+			if _, err := e.replacePodmanUpdate(ctx, m.snapshot, byID[old], m.target, m.pin, images[m.pin], owner, permit, func(ctx context.Context, id string) error { return record(ctx, old, id) }); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
 	return e.replaceDockerCompose(ctx, sample.snapshot, writes, owner, permit, record)
 }

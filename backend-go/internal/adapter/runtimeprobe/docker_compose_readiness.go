@@ -12,7 +12,7 @@ import (
 // ReadDockerComposeReplacements never enrolls new members from discovery: each selected ID must have a saved receipt.
 func ReadDockerComposeReplacements(ctx context.Context, m runtimeconn.Material, key []byte, p map[string]any) (map[string]any, error) {
 	rows, _ := p["members"].([]any)
-	if m.Kind != "docker" || len(rows) == 0 || text(p["project"]) == "" {
+	if (m.Kind != "docker" && m.Kind != "podman") || len(rows) == 0 || text(p["project"]) == "" {
 		return nil, ErrWorkloadChanged
 	}
 	e, err := NewEngine(m)
@@ -25,7 +25,7 @@ func ReadDockerComposeReplacements(ctx context.Context, m runtimeconn.Material, 
 	if err != nil {
 		return nil, err
 	}
-	if obj(group["engine_identity"])["daemon_id"] != p["engine_id"] {
+	if m.Kind == "docker" && (text(p["engine_id"]) == "" || obj(group["engine_identity"])["daemon_id"] != p["engine_id"]) {
 		return nil, ErrWorkloadChanged
 	}
 	peers := map[string]any{}
@@ -44,7 +44,16 @@ func ReadDockerComposeReplacements(ctx context.Context, m runtimeconn.Material, 
 		delete(peers, cid)
 		point := maps.Clone(member)
 		point["engine_id"], point["owner"] = p["engine_id"], p["owner"]
-		observed, err := e.readDockerReplacement(ctx, point)
+		var observed map[string]any
+		if m.Kind == "podman" {
+			pod := text(member["pod_id"])
+			if !nativeContainerID.MatchString(pod) || row["pod_id"] != pod {
+				return nil, ErrWorkloadChanged
+			}
+			observed, err = e.readPodmanReplacement(ctx, point, pod)
+		} else {
+			observed, err = e.readDockerReplacement(ctx, point)
+		}
 		if err != nil {
 			return nil, err
 		}

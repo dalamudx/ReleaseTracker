@@ -103,14 +103,21 @@ done
 worker_state() { "${p[@]}" inspect worker | jq -ce '.[0] | [.Id,.Image,.Config,.HostConfig,.State.StartedAt,.State.Running]'; }
 worker_before=$(worker_state)
 mode=${RT_PODMAN_CUTOVER_CASE:-success}
-(cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
+if [[ ${RT_PODMAN_QUEUE_CUTOVER:-0} == 1 ]]; then
+    (cd backend-go && RT_PODMAN_COMPOSE_QUEUE=$mode go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanComposeQueue$' -count=1 -v)
+    owner=$(<"$work/group-owner")
+else
+    (cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
+    owner=group-update
+fi
 for i in 1 2; do
-    receipt=$(<"$work/api-$i.receipt")
+    receipt=rt-candidate-$(jq -r --argjson i "$((i-1))" '.[$i][0]' <<<"$saved")
+    if [[ -f $work/api-$i.receipt ]]; then receipt=$(<"$work/api-$i.receipt"); fi
     if [[ $i == 2 && $mode == reject-second ]]; then
         [[ $(inventory | jq -c '.[1]') == "$(jq -c '.[1]' <<<"$saved")" ]]
         "${p[@]}" inspect "$receipt" | jq -e '.[0].State.Running==false' >/dev/null
     else
-        "${p[@]}" inspect "api-$i" | jq -e --arg cid "$receipt" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" --arg pod "$pod" --arg i "$i" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .Pod==$pod and .State.Running and .Config.Labels["com.docker.compose.container-number"]==$i and .Config.Labels["releasetracker.io/deployment-id"]=="group-update" and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+        "${p[@]}" inspect "api-$i" | jq -e --arg owner "$owner" --arg cid "$receipt" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" --arg pod "$pod" --arg i "$i" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .Pod==$pod and .State.Running and .Config.Labels["com.docker.compose.container-number"]==$i and .Config.Labels["releasetracker.io/deployment-id"]==$owner and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
     fi
 done
 [[ $(worker_state) == "$worker_before" ]]

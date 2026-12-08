@@ -15,8 +15,19 @@ import (
 
 // Called inside the admitted write transaction: a rejected capture must not establish ownership.
 func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap fields, owner map[string]string, stamp float64) (fields, error) {
+	if snap["pod_id"] != nil && snap["pod_id"] != "" || snap["snapshots"] != nil {
+		return nil, errWriteBlocked
+	}
+	m, err := podmanWriteMember(snap, owner)
+	if err != nil {
+		return nil, err
+	}
+	return bindPodmanMembers(ctx, tx, executor, fields{"mode": "container", "container_name": m["name"]}, owner, []any{m}, stamp)
+}
+
+func podmanWriteMember(snap fields, owner map[string]string) (fields, error) {
 	id, name := str(snap["container_id"]), str(snap["container_name"])
-	if executor < 1 || snap["runtime_type"] != "podman" || snap["pod_id"] != nil && snap["pod_id"] != "" || !configDigest.MatchString(id) || name == "" || name != strings.TrimLeft(strings.TrimSpace(name), "/") || snap["snapshots"] != nil {
+	if snap["runtime_type"] != "podman" || !configDigest.MatchString(id) || name == "" || name != strings.TrimLeft(strings.TrimSpace(name), "/") {
 		return nil, errWriteBlocked
 	}
 	cfg, ok := snap["create_config"].(fields)
@@ -52,9 +63,15 @@ func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap field
 	} else if seen != 0 {
 		return nil, errWriteBlocked
 	}
-	member := fields{"container_id": id, "name": name, "project": nil, "service": nil, "replica": nil, "markers": markers, "marker_state": state}
-	members := []any{member}
-	stable, err := legacyjson.Compact(fields{"mode": "container", "container_name": name})
+	return fields{"container_id": id, "name": name, "project": nil, "service": nil, "replica": nil, "markers": markers, "marker_state": state}, nil
+}
+
+func bindPodmanMembers(ctx context.Context, tx *sql.Tx, executor int64, ref fields, owner map[string]string, members []any, stamp float64) (fields, error) {
+	target := owner["releasetracker.io/target-id"]
+	if executor < 1 || target == "" || len(members) == 0 {
+		return nil, errWriteBlocked
+	}
+	stable, err := legacyjson.Compact(ref)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +86,7 @@ func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap field
 		if err != nil {
 			return nil, err
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO podman_target_lineages(executor_id,target_id,mode,target_fingerprint,generation,members,created_at,updated_at) VALUES(?,?,'container',?,1,?,?,?)`, executor, target, fp, string(data), stamp, stamp)
+		_, err = tx.ExecContext(ctx, `INSERT INTO podman_target_lineages(executor_id,target_id,mode,target_fingerprint,generation,members,created_at,updated_at) VALUES(?,?,?,?,1,?,?,?)`, executor, target, ref["mode"], fp, string(data), stamp, stamp)
 		if err != nil {
 			return nil, err
 		}
@@ -78,7 +95,7 @@ func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap field
 		return nil, err
 	default:
 		var recorded []any
-		if existing != target || mode != "container" || fingerprint != fp || gen < 1 || json.Unmarshal([]byte(raw), &recorded) != nil || !sameBindingJSON(recorded, members) {
+		if existing != target || mode != ref["mode"] || fingerprint != fp || gen < 1 || json.Unmarshal([]byte(raw), &recorded) != nil || !sameBindingJSON(recorded, members) {
 			return nil, errPayloadChanged
 		}
 	}
@@ -105,8 +122,11 @@ func advancePodmanMember(ctx context.Context, tx *sql.Tx, executor, run, generat
 	return nil
 }
 func checkPodmanWriteBinding(ctx context.Context, tx *sql.Tx, executor int64, binding fields) error {
+	return checkPodmanBindingMode(ctx, tx, executor, "container", binding)
+}
+func checkPodmanBindingMode(ctx context.Context, tx *sql.Tx, executor int64, mode string, binding fields) error {
 	var raw string
-	err := tx.QueryRowContext(ctx, `SELECT members FROM podman_target_lineages WHERE executor_id=? AND mode='container' AND target_id=? AND target_fingerprint=? AND generation=?`, executor, binding["target_id"], binding["target_fingerprint"], binding["generation"]).Scan(&raw)
+	err := tx.QueryRowContext(ctx, `SELECT members FROM podman_target_lineages WHERE executor_id=? AND mode=? AND target_id=? AND target_fingerprint=? AND generation=?`, executor, mode, binding["target_id"], binding["target_fingerprint"], binding["generation"]).Scan(&raw)
 	if err != nil {
 		return err
 	}

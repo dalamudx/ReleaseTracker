@@ -117,6 +117,9 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		if (p["podman_submission"] != nil) != (w.podmanLineage != nil) || p["podman_submission"] != nil && p["docker_submission"] != nil {
 			return errWriteBlocked
 		}
+		if p["podman_compose_submission"] != nil {
+			return errWriteBlocked
+		}
 		if submitted := p["docker_compose_submission"]; submitted != nil {
 			if !w.composeSubmitted || !reflect.DeepEqual(submitted, point) || baseline["kind"] != "docker_compose" {
 				return errWriteBlocked
