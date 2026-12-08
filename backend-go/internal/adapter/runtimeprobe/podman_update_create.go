@@ -36,7 +36,7 @@ func (e *Engine) podmanUpdateCreate(ctx context.Context, snap map[string]any, pi
 	if text(snap["pod_id"]) != "" {
 		body, err = e.podmanComposeCreate(ctx, snap, snap, pulledID)
 	} else {
-		body, err = e.podmanReplacementBody(ctx, snap, pulledID)
+		body, err = e.podmanReplacementBody(ctx, snap, snap, pulledID)
 	}
 	if err != nil {
 		return nil, err
@@ -143,23 +143,15 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, current, snap map[stri
 		}
 		delete(cfg, pair[1])
 	}
-	binds, err := podmanComposeBinds(cfg, obj(current["create_config"]))
-	if err != nil {
-		return nil, err
-	}
-	delete(cfg, "mounts")
 	input := maps.Clone(snap)
 	input["create_config"], input["network_config"] = cfg, network
-	body, err := e.podmanReplacementBody(ctx, input, id)
+	body, err := e.podmanReplacementBody(ctx, current, input, id)
 	if err != nil {
 		return nil, err
 	}
 	// Libpod appends HOSTNAME for the shared UTS namespace; replaying it creates a duplicate.
 	if env := obj(body["env"]); slices.Contains(shared, any("uts")) && env["HOSTNAME"] == obj(snap["create_config"])["hostname"] && text(env["HOSTNAME"]) != "" {
 		delete(env, "HOSTNAME")
-	}
-	if len(binds) > 0 {
-		body["mounts"] = binds
 	}
 	body["pod"] = pod
 	return body, nil

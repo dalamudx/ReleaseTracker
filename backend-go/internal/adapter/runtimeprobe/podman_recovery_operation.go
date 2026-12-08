@@ -69,7 +69,7 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	if err != nil {
 		return nil, nil, err
 	}
-	body, err := o.e.podmanReplacementBody(ctx, o.snap, id)
+	body, err := o.e.podmanReplacementBody(ctx, base, o.snap, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -92,7 +92,7 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	return base, body, nil
 }
 
-func (e *Engine) podmanReplacementBody(ctx context.Context, snap map[string]any, id string) (map[string]any, error) {
+func (e *Engine) podmanReplacementBody(ctx context.Context, current, snap map[string]any, id string) (map[string]any, error) {
 	var info struct {
 		Host struct{ CgroupVersion string }
 	}
@@ -109,9 +109,23 @@ func (e *Engine) podmanReplacementBody(ctx context.Context, snap map[string]any,
 	if obj(snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(snap["create_config"])["network_mode"]) || len(endpoints) > 0 && (len(endpoints) != 1 || (mode != "none" && mode != "host" && mode != "bridge") || !reflect.DeepEqual(endpoints[mode], map[string]any{})) {
 		return nil, ErrResponse
 	}
+	cfg := obj(snap["create_config"])
+	binds, err := podmanComposeBinds(cfg, obj(current["create_config"]))
+	if err != nil {
+		return nil, err
+	}
+	if len(binds) != 0 {
+		snap = maps.Clone(snap)
+		cfg = maps.Clone(cfg)
+		delete(cfg, "mounts")
+		snap["create_config"] = cfg
+	}
 	body, err := podmanRecoveryBody(snap, id, info.Host.CgroupVersion)
 	if err != nil {
 		return nil, err
+	}
+	if len(binds) != 0 {
+		body["mounts"] = binds
 	}
 	volumes, _ := body["volumes"].([]any)
 	for _, v := range volumes {
