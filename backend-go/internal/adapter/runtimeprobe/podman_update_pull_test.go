@@ -160,21 +160,27 @@ func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
 	if err != nil || b["image"] != id || obj(b["env"])["FIXTURE"] != "retained" {
 		t.Fatal("approved configuration did not preserve environment", err)
 	}
-	// Inspect the actual stopped candidate; the running source is never renamed or stopped here.
-	b["name"] = "preflight-candidate"
-	raw, err := json.Marshal(b)
-	if err != nil {
-		t.Fatal(err)
+	markers := map[string]any{"releasetracker.io/managed-by": "fixture", "releasetracker.io/schema": "1", "releasetracker.io/target-id": "unit"}
+	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/schema": "1", "releasetracker.io/target-id": "unit", "releasetracker.io/deployment-id": "1"}
+	member := map[string]any{"container_id": ref["container_id"], "name": "retained", "marker_state": "approved_unmanaged", "markers": markers}
+	var saved string
+	cid, err := e.stagePodmanUpdate(t.Context(), snap, member, pin, pin, id, owner, permit, func(_ context.Context, cid string) error {
+		saved = cid
+		if os.Getenv("RT_DROP_PODMAN_RECEIPT") == "1" {
+			return denied
+		}
+		return nil
+	})
+	if os.Getenv("RT_DROP_PODMAN_RECEIPT") == "1" {
+		if !errors.Is(err, denied) || cid != "" || !nativeContainerID.MatchString(saved) {
+			t.Fatal("receipt did not stop staging", err)
+		}
+		return
 	}
-	reply, err := e.recoveryWrite(t.Context(), permit, "POST", "/containers/create", raw, 201)
-	if err != nil {
-		t.Fatal("native candidate create", err)
+	if err != nil || cid != saved || !nativeContainerID.MatchString(cid) {
+		t.Fatal("native staged receipt", err)
 	}
-	var result struct{ ID string }
-	if json.Unmarshal(reply, &result) != nil || !nativeContainerID.MatchString(result.ID) {
-		t.Fatal("bad create receipt")
-	}
-	staged, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": result.ID})
+	staged, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": cid})
 	if err != nil {
 		t.Fatal(err)
 	}

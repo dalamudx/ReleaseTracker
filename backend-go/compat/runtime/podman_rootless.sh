@@ -11,7 +11,7 @@ p=(runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$u/home" TMPDIR="$u/tmp"
 cleanup() {
     if [[ -n $svc ]]; then kill "$svc" 2>/dev/null || :; wait "$svc" 2>/dev/null || :; fi
     if [[ -d $u/graph ]]; then
-        "${p[@]}" pod rm --ignore -f -t 1 review >/dev/null && "${p[@]}" rm -f --ignore -t 1 approval worker retained preflight-candidate >/dev/null && "${p[@]}" system migrate >/dev/null || return 1
+        "${p[@]}" pod rm --ignore -f -t 1 review >/dev/null && "${p[@]}" rm -f --ignore -t 1 approval worker retained "rt-candidate-${RT_RETAINED_CONTAINER:-unused}" >/dev/null && "${p[@]}" system migrate >/dev/null || return 1
     fi
     if findmnt -rn -o TARGET | grep -F "$work/" >/dev/null; then echo "Mounted: $work" >&2; return 1; fi
     rm -rf -- "$work" && test ! -e "$work"
@@ -41,9 +41,13 @@ RT_APPROVED_PODMAN_ID=$("${p[@]}" image inspect --format '{{.Id}}' localhost/rt-
 RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P); export RT_RETAINED_CONTAINER
 source_state() { "${p[@]}" inspect retained | jq -ce '.[0] | [.Id,.Image,.Config,.HostConfig,.State.StartedAt,.State.Running]'; }
 source_before=$(source_state)
-(cd backend-go && go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanPullApprovedManifest$' -count=1 -v)
-[[ $(source_state) == "$source_before" ]]
-"${p[@]}" inspect preflight-candidate | jq -e --arg id "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | (.Image|ltrimstr("sha256:"))==$id and .State.Running==false and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+for drop in 1 0; do
+    (cd backend-go && RT_DROP_PODMAN_RECEIPT=$drop go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanPullApprovedManifest$' -count=1 -v)
+    [[ $(source_state) == "$source_before" ]]
+    candidate=rt-candidate-$RT_RETAINED_CONTAINER
+    "${p[@]}" inspect "$candidate" | jq -e --arg id "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | (.Image|ltrimstr("sha256:"))==$id and .State.Running==false and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+    "${p[@]}" rm "$candidate" >/dev/null
+done
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]
 pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
 [[ $pod =~ ^[a-f0-9]{64}$ ]]
