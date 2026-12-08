@@ -82,4 +82,5 @@ inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.St
 saved=$(inventory)
 jq -e --arg pod "$pod" 'all(.[]; .[3]) and .[0][4]==$pod and .[1][4]==$pod and .[2][4]==""' <<<"$saved" >/dev/null
 (cd backend-go && RT_COMPOSE_REVIEW_SOCKET="unix://$work/native.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
+(cd backend-go && RT_PARENT_POD=$pod go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
 [[ $(inventory) == "$saved" ]]

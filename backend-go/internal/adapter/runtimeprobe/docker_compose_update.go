@@ -10,10 +10,11 @@ import (
 )
 
 // Select every bound replica in dependency order, without touching the engine.
-func (e *Engine) dockerComposeUpdateMembers(ctx context.Context, project map[string]any, bindings deployplan.BoundServices) ([]dockerComposeMember, error) {
-	if project["runtime_type"] != "docker" || project["mode"] != "docker_compose" || len(bindings) == 0 {
+func composeUpdateMembers(kind string, project map[string]any, bindings deployplan.BoundServices) ([]dockerComposeMember, error) {
+	if kind != "docker" && kind != "podman" || project["runtime_type"] != kind || project["mode"] != "docker_compose" || text(project["project"]) == "" || len(bindings) == 0 {
 		return nil, ErrResponse
 	}
+	var pod string
 	rows, _ := project["snapshots"].([]any)
 	seen := map[string]bool{}
 	members := []dockerComposeMember{}
@@ -25,7 +26,18 @@ func (e *Engine) dockerComposeUpdateMembers(ctx context.Context, project map[str
 			continue
 		}
 		labels := obj(obj(row["create_config"])["labels"])
-		if service == "" || row["compose_project"] != project["project"] || labels["com.docker.compose.project"] != project["project"] || labels["com.docker.compose.service"] != service || !nativeContainerID.MatchString(text(row["container_id"])) {
+		owner := text(labels["com.docker.compose.project"])
+		if kind == "podman" {
+			if owner == "" {
+				owner = text(labels["io.podman.compose.project"])
+			}
+			id := text(row["pod_id"])
+			if !nativeContainerID.MatchString(id) || obj(row["pod_relation_payload"])["pod_id"] != id || pod != "" && pod != id {
+				return nil, ErrWorkloadChanged
+			}
+			pod = id
+		}
+		if service == "" || row["compose_project"] != project["project"] || owner != project["project"] || labels["com.docker.compose.service"] != service || !nativeContainerID.MatchString(text(row["container_id"])) {
 			return nil, ErrWorkloadChanged
 		}
 		image := text(row["image"])
@@ -95,7 +107,7 @@ func (e *Engine) replaceDockerCompose(ctx context.Context, project map[string]an
 	if !reflect.DeepEqual(live, project) {
 		return ErrWorkloadChanged
 	}
-	members, err := e.dockerComposeUpdateMembers(ctx, live, bindings)
+	members, err := composeUpdateMembers("docker", live, bindings)
 	if err != nil {
 		return err
 	}

@@ -32,7 +32,7 @@ func TestDedicatedDockerComposeSelectedMembers(t *testing.T) {
 	}
 	b := deployplan.ServiceCoordinate{SourceImage: repo, Tag: "approved", Digest: digest, Selection: "use_tracker_image_and_tag", Reference: "digest"}
 	bindings := deployplan.BoundServices{"api": b}
-	members, err := e.dockerComposeUpdateMembers(ctx, group, bindings)
+	members, err := composeUpdateMembers("docker", group, bindings)
 	if err != nil || len(members) != 2 {
 		t.Fatal("selected replicas", err, len(members))
 	}
@@ -42,7 +42,7 @@ func TestDedicatedDockerComposeSelectedMembers(t *testing.T) {
 		}
 	}
 	bindings["missing"] = b
-	if partial, err := e.dockerComposeUpdateMembers(ctx, group, bindings); err == nil || partial != nil {
+	if partial, err := composeUpdateMembers("docker", group, bindings); err == nil || partial != nil {
 		t.Fatal("partial group admitted")
 	}
 	mode := os.Getenv("RT_COMPOSE_REPLACE")
@@ -83,5 +83,38 @@ func TestDedicatedDockerComposeSelectedMembers(t *testing.T) {
 	}
 	if receipts != 2 || mode == "reject-second" && !errors.Is(err, refused) || mode == "success" && err != nil {
 		t.Fatal("replacement", receipts, err)
+	}
+}
+
+func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
+	if os.Getenv("RT_ENGINE_KIND") != "podman" || os.Getenv("RT_ENGINE_TARGET_DIR") == "" {
+		t.Skip("requires dedicated rootless pod")
+	}
+	e := dedicatedEngine(t)
+	group, err := e.composeReview(t.Context(), map[string]any{"mode": "docker_compose", "project": "review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := deployplan.ServiceCoordinate{SourceImage: "example.test/fixture", Tag: "approved", Digest: "sha256:" + strings.Repeat("a", 64), Selection: "use_tracker_image_and_tag", Reference: "digest"}
+	bindings := deployplan.BoundServices{"api": b}
+	members, err := composeUpdateMembers("podman", group, bindings)
+	if err != nil || len(members) != 2 {
+		t.Fatal("wrong candidates", err, len(members))
+	}
+	for i, m := range members {
+		if m.service != "api" || m.pin != m.target || m.pin != "example.test/fixture@"+b.Digest || m.snapshot["pod_id"] != os.Getenv("RT_PARENT_POD") || m.snapshot["container_name"] != []string{"api-1", "api-2"}[i] {
+			t.Fatal("incorrect member, pod or image")
+		}
+	}
+	bindings["worker"] = b
+	if partial, e := composeUpdateMembers("podman", group, bindings); e == nil || partial != nil {
+		t.Fatal("authorized non-pod service")
+	}
+	delete(bindings, "worker")
+	row := obj(group["snapshots"].([]any)[2])
+	row["pod_id"] = strings.Repeat("b", 64)
+	obj(row["pod_relation_payload"])["pod_id"] = row["pod_id"]
+	if partial, e := composeUpdateMembers("podman", group, bindings); e == nil || partial != nil {
+		t.Fatal("authorized multiple parent pods")
 	}
 }
