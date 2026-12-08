@@ -105,7 +105,22 @@ func (e *Engine) podmanReplacementBody(ctx context.Context, snap map[string]any,
 	if obj(snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(snap["create_config"])["network_mode"]) || len(endpoints) > 0 && (len(endpoints) != 1 || (mode != "none" && mode != "host" && mode != "bridge") || !reflect.DeepEqual(endpoints[mode], map[string]any{})) {
 		return nil, ErrResponse
 	}
-	return podmanRecoveryBody(snap, id, info.Host.CgroupVersion)
+	body, err := podmanRecoveryBody(snap, id, info.Host.CgroupVersion)
+	if err != nil {
+		return nil, err
+	}
+	volumes, _ := body["volumes"].([]any)
+	for _, v := range volumes {
+		name := text(obj(v)["Name"])
+		var vol struct{ Name string }
+		if err = e.getJSON(ctx, strings.TrimSuffix(e.target, "/version")+"/volumes/"+name+"/json", &vol); err != nil {
+			return nil, err
+		}
+		if vol.Name != name {
+			return nil, ErrWorkloadChanged
+		}
+	}
+	return body, nil
 }
 func (o *podmanRecovery) Submit(ctx context.Context, permit func(context.Context) error) error {
 	if o.attempted || permit == nil {

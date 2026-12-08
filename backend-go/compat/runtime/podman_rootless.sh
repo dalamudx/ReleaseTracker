@@ -76,6 +76,14 @@ pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --i
 for name in api-1 api-2 worker; do
     args=(--network=none)
     if [[ $name == api-* ]]; then args=(--pod "$pod" -e FIXTURE=retained --label "com.docker.compose.container-number=${name#api-}" --label com.docker.compose.depends_on=worker); fi
+    if [[ ${RT_PODMAN_GROUP_VOLUMES:-0} == 1 && $name == api-* ]]; then
+        vol=review-$name
+        "${p[@]}" volume create "$vol" >/dev/null
+        data=$("${p[@]}" volume inspect --format '{{.Mountpoint}}' "$vol")
+        [[ $data == "$u/graph/volumes/$vol/_data" ]]
+        printf '%s\n' "$name" >"$data/proof"
+        args+=(--volume "$vol:/fixture:ro")
+    fi
     "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" localhost/rt-rootless:1 /catatonit -P >/dev/null
 done
 inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.State.StartedAt,.State.Running,.Pod])'; }
@@ -146,3 +154,10 @@ for i in 1 2; do
     fi
 done
 [[ $(worker_state) == "$worker_before" ]]
+if [[ ${RT_PODMAN_GROUP_VOLUMES:-0} == 1 ]]; then
+    for name in api-1 api-2; do
+        vol=review-$name
+        "${p[@]}" inspect "$name" | jq -e --arg v "$vol" '.[0].Mounts | map(select(.Destination=="/fixture")) | length==1 and .[0].Name==$v and .[0].Type=="volume" and .[0].RW==false' >/dev/null
+        [[ $(<"$u/graph/volumes/$vol/_data/proof") == "$name" ]]
+    done
+fi

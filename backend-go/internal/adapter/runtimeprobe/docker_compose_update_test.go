@@ -196,6 +196,15 @@ func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal("pod member create spec", err)
 	}
+	if os.Getenv("RT_PODMAN_GROUP_VOLUMES") == "1" {
+		missing := maps.Clone(members[0].snapshot)
+		cfg := maps.Clone(obj(missing["create_config"]))
+		missing["create_config"] = cfg
+		cfg["volumes"] = map[string]any{"missing-fixture-volume": map[string]any{"bind": "/fixture", "mode": "ro"}}
+		if b, e := e.podmanUpdateCreate(t.Context(), missing, pin, iid); e == nil || b != nil {
+			t.Fatal("accepted missing named volume")
+		}
+	}
 	body["name"], body["image"] = "review-candidate", pin
 	raw, err := json.Marshal(body)
 	if err != nil {

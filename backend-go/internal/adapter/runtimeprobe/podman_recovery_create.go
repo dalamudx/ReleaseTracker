@@ -176,6 +176,12 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			default:
 				return nil, ErrResponse
 			}
+		case "volumes":
+			volumes, err := podmanNamedVolumes(v)
+			if err != nil {
+				return nil, err
+			}
+			body["volumes"] = volumes
 		case "ulimits":
 			a, ok := v.([]any)
 			if !ok {

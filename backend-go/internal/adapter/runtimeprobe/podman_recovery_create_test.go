@@ -6,6 +6,20 @@ import (
 	"testing"
 )
 
+func TestPodmanNamedVolumes(t *testing.T) {
+	spec := func(name, dest string, opts []any) map[string]any {
+		return map[string]any{name: map[string]any{"bind": dest, "extended_mode": opts}}
+	}
+	got, e := podmanNamedVolumes(spec("fixture", "/data", []any{"ro", "nodev"}))
+	if e != nil || len(got) != 1 || obj(got[0])["Name"] != "fixture" || obj(got[0])["Dest"] != "/data" {
+		t.Fatal(got, e)
+	}
+	for _, v := range []any{spec("/host", "/data", []any{"ro"}), spec("fixture", "relative", []any{"rw"}), spec("fixture", "/data", []any{"U"}), spec("fixture", "/data", nil)} {
+		if got, e := podmanNamedVolumes(v); e == nil || got != nil {
+			t.Fatal("accepted lossy volume", v)
+		}
+	}
+}
 func TestPodmanRecoveryCPU(t *testing.T) {
 	id := "sha256:" + strings.Repeat("a", 64)
 	for _, tc := range []struct {
