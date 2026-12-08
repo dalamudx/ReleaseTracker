@@ -85,6 +85,25 @@ func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap field
 	return fields{"schema": json.Number("1"), "target_id": target, "generation": json.Number(strconv.FormatInt(gen, 10)), "target_fingerprint": fp, "members": members}, nil
 }
 
+func podmanTransitionCurrent(ctx context.Context, tx *sql.Tx, executor, run, id any) (bool, error) {
+	var ok bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM podman_target_lineages l JOIN podman_target_lineage_transitions s ON s.executor_id=l.executor_id AND s.to_generation=l.generation AND s.new_members=l.members WHERE l.executor_id=? AND l.mode='container' AND s.executor_run_id=? AND json_array_length(l.members)=1 AND json_extract(l.members,'$[0].container_id')=? AND json_extract(l.members,'$[0].marker_state')='managed')`, executor, run, id).Scan(&ok)
+	return ok, err
+}
+func advancePodmanMember(ctx context.Context, tx *sql.Tx, executor, run, generation int64, newID, markerState string, now float64) error {
+	_, e := tx.ExecContext(ctx, `INSERT INTO podman_target_lineage_transitions(executor_id,executor_run_id,from_generation,to_generation,old_members,new_members,created_at) SELECT executor_id,?,generation,generation+1,members,json_set(members,'$[0].container_id',?,'$[0].marker_state',?),? FROM podman_target_lineages WHERE executor_id=? AND generation=?`, run, newID, markerState, now, executor, generation)
+	if e != nil {
+		return e
+	}
+	r, e := tx.ExecContext(ctx, `UPDATE podman_target_lineages SET generation=generation+1,members=(SELECT new_members FROM podman_target_lineage_transitions WHERE executor_id=? AND to_generation=?),updated_at=? WHERE executor_id=? AND generation=?`, executor, generation+1, now, executor, generation)
+	if e != nil {
+		return e
+	}
+	if n, e := r.RowsAffected(); e != nil || n != 1 {
+		return errWriteBlocked
+	}
+	return nil
+}
 func checkPodmanWriteBinding(ctx context.Context, tx *sql.Tx, executor int64, binding fields) error {
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT members FROM podman_target_lineages WHERE executor_id=? AND mode='container' AND target_id=? AND target_fingerprint=? AND generation=?`, executor, binding["target_id"], binding["target_fingerprint"], binding["generation"]).Scan(&raw)

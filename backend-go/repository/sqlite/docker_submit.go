@@ -186,6 +186,7 @@ func (q *Queue) submitNativeContainer(ctx context.Context, c Claim, run int64, k
 	}
 	if err == nil {
 		w.dockerCandidate = candidate
+		w.podmanLineage = lineage
 		w.dockerMaterial, err = before.Material.Fingerprint()
 	}
 	return

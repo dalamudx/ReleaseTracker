@@ -85,12 +85,24 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		if diagnostics == nil {
 			diagnostics = fields{}
 		}
-		if current && status == "success" && cfg["runtime_type"] == "docker" && ref["mode"] == "container" {
+		kind := str(cfg["runtime_type"])
+		if current && status == "success" && (kind == "docker" || kind == "podman") && ref["mode"] == "container" {
 			// Fence a rebind between the last successful probe and this commit.
 			var valid int
-			e := tx.QueryRowContext(ctx, `SELECT json_type(t.payload,'$.docker_submission') IS NULL OR (e.enabled=1 AND e.runtime_type='docker' AND e.runtime_connection_id=? AND json_extract(e.target_ref,'$.mode')='container' AND json_extract(e.target_ref,'$.container_id')=json_extract(t.payload,'$.docker_submission.candidate_id') AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=?) FROM tasks t JOIN executors e ON e.id=? WHERE t.id=?`, cfg["runtime_connection_id"], str(ref["container_name"]), executor, original).Scan(&valid)
+			key := "$." + kind + "_submission"
+			var candidate *string
+			e := tx.QueryRowContext(ctx, `SELECT json_type(t.payload,?) IS NULL OR (e.enabled=1 AND e.runtime_type=? AND e.runtime_connection_id=? AND json_extract(e.target_ref,'$.mode')='container' AND json_extract(e.target_ref,'$.container_id')=json_extract(t.payload,?) AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=?),json_extract(t.payload,?) FROM tasks t JOIN executors e ON e.id=? WHERE t.id=?`, key, kind, cfg["runtime_connection_id"], key+".candidate_id", str(ref["container_name"]), key+".candidate_id", executor, original).Scan(&valid, &candidate)
 			if e != nil {
 				return e
+			}
+			if kind == "podman" && valid == 1 && candidate != nil {
+				ok, e := podmanTransitionCurrent(ctx, tx, executor, run, *candidate)
+				if e != nil {
+					return e
+				}
+				if !ok {
+					valid = 0
+				}
 			}
 			if valid != 1 {
 				current = false

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/compat/testfixture"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
@@ -50,6 +51,18 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 	if fail {
 		if ok, e := q.Finish(ctx, *cl, Completion{State: "needs_attention"}); e != nil || !ok {
 			t.Fatal("unconfirmed receipt", e)
+		}
+	}
+	if !fail {
+		execQueue(t, q, `CREATE TRIGGER reject_observation BEFORE INSERT ON deployment_observations BEGIN SELECT RAISE(ABORT,'fixture refused handoff'); END`)
+		if err := q.HandoffReadiness(ctx, w, Submission{}); err == nil || !strings.Contains(err.Error(), "fixture refused handoff") {
+			t.Fatal("did not reach atomic handoff", err)
+		}
+		eqQuery(t, q, "1", `SELECT generation FROM podman_target_lineages WHERE executor_id=1`)
+		eqQuery(t, q, id, `SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=1`)
+		execQueue(t, q, `DROP TRIGGER reject_observation`)
+		if err := q.HandoffReadiness(ctx, w, Submission{}); err != nil {
+			t.Fatal("native handoff", err)
 		}
 	}
 	var path string
@@ -105,6 +118,19 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 		if e != nil || row["id"] != cid.String || row["image_id"] != "sha256:"+strings.TrimPrefix(os.Getenv("RT_APPROVED_PODMAN_ID"), "sha256:") || row["image"] != pin {
 			t.Fatal("reopened receipt did not verify native state", e)
 		}
+		for i := 0; i < 12; i++ {
+			if _, e := reader.ObserveReadiness(ctx, nil); e != nil {
+				t.Fatal(e)
+			}
+			if ok, e := reader.FinalizeReadiness(ctx); e != nil {
+				t.Fatal(e)
+			} else if ok {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
+		eqQuery(t, reader, cid.String, `SELECT json_extract(members,'$[0].container_id') FROM podman_target_lineages WHERE executor_id=1 AND generation=2`)
 		for k, v := range (fields{"candidate_id": id, "approved_image": host + "/fixture@sha256:" + strings.Repeat("e", 64), "name": "approval", "owner": fields{}}) {
 			original := point[k]
 			point[k] = v

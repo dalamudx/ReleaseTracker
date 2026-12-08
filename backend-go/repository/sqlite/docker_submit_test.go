@@ -49,6 +49,7 @@ func TestDockerTLSQueueIdentity(t *testing.T) {
 func prepareNativeQueueUpdate(t *testing.T, q *Queue, token, kind, digest, compose string) (taskmgmt.Receipt, *Claim, int64) {
 	t.Helper()
 	ctx := t.Context()
+	execQueue(t, q, `UPDATE executors SET health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"strategy":"runtime_native","attempt_timeout_seconds":3,"interval_seconds":1,"probe_window_seconds":10,"readiness_timeout_seconds":90,"readiness_interval_seconds":1,"readiness_stable_seconds":1}'`)
 	if e := q.transaction(ctx, func(tx *sql.Tx) error {
 		tag := "2.0"
 		v := selection.Candidate{Release: discovery.Release{Tag: tag, Version: tag, Name: tag, Commit: &digest}, Kind: "container", Digest: &digest}
@@ -130,7 +131,6 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'dedicated','docker_runtime','',?,'now','now')`, string(data))
 	execQueue(t, q, `UPDATE runtime_connections SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99 WHERE id=1`)
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','127.0.0.1:5000','$.image','review/app') WHERE id=10;UPDATE executors SET target_ref=json_object('mode','container','container_name','queue-source','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
-	execQueue(t, q, `UPDATE executors SET health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"strategy":"runtime_native","attempt_timeout_seconds":3,"interval_seconds":1,"probe_window_seconds":10,"readiness_timeout_seconds":90,"readiness_interval_seconds":1,"readiness_stable_seconds":1}'`)
 	compose := os.Getenv("RT_DOCKER_QUEUE_COMPOSE")
 	if compose != "" {
 		execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review-group"}' WHERE id=1;INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now'); UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`)

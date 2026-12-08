@@ -292,16 +292,8 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 				if markerState != "managed" && markerState != "approved_unmanaged" {
 					return errWriteBlocked
 				}
-				_, e = tx.ExecContext(ctx, `INSERT INTO podman_target_lineage_transitions(executor_id,executor_run_id,from_generation,to_generation,old_members,new_members,created_at) SELECT executor_id,?,generation,generation+1,members,json_set(members,'$[0].container_id',?,'$[0].marker_state',?),? FROM podman_target_lineages WHERE executor_id=? AND generation=?`, run, newID, markerState, now, executor, admitted.podmanGeneration)
-				if e != nil {
+				if e = advancePodmanMember(ctx, tx, executor, run, admitted.podmanGeneration, newID, markerState, now); e != nil {
 					return e
-				}
-				r, e := tx.ExecContext(ctx, `UPDATE podman_target_lineages SET generation=generation+1,members=(SELECT new_members FROM podman_target_lineage_transitions WHERE executor_id=? AND to_generation=?),updated_at=? WHERE executor_id=? AND generation=?`, executor, admitted.podmanGeneration+1, now, executor, admitted.podmanGeneration)
-				if e != nil {
-					return e
-				}
-				if n, e := r.RowsAffected(); e != nil || n != 1 {
-					return errWriteBlocked
 				}
 			}
 		}

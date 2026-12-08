@@ -20,6 +20,7 @@ type DeploymentWrite struct {
 	replicaSubmitted    bool
 	composeSubmitted    bool
 	dockerCandidate     string
+	podmanLineage       fields
 	dockerMaterial      [32]byte
 }
 
@@ -113,7 +114,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return e
 			}
 		}
-		if p["podman_submission"] != nil {
+		if (p["podman_submission"] != nil) != (w.podmanLineage != nil) || p["podman_submission"] != nil && p["docker_submission"] != nil {
 			return errWriteBlocked
 		}
 		if submitted := p["docker_compose_submission"]; submitted != nil {
@@ -130,7 +131,11 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			target = row
 			sub = Submission{Diagnostics: fields{"readiness_context": point}}
 		}
-		if submitted, ok := p["docker_submission"].(fields); ok {
+		key := "docker_submission"
+		if w.podmanLineage != nil {
+			key = "podman_submission"
+		}
+		if submitted, ok := p[key].(fields); ok {
 			if w.dockerCandidate == "" || !reflect.DeepEqual(point, submitted) {
 				return errWriteBlocked
 			}
@@ -149,6 +154,18 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			ref, e := materialJSON(&raw)
 			if e != nil || !sameBindingJSON(ref, point["original_ref"]) {
 				return errPayloadChanged
+			}
+			if w.podmanLineage != nil {
+				if e = checkPodmanWriteBinding(ctx, tx, w.executor, w.podmanLineage); e != nil {
+					return e
+				}
+				gen, e := w.podmanLineage["generation"].(json.Number).Int64()
+				if e != nil {
+					return e
+				}
+				if e = advancePodmanMember(ctx, tx, w.executor, w.run, gen, w.dockerCandidate, "managed", stamp); e != nil {
+					return e
+				}
 			}
 			if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?) WHERE id=?`, w.dockerCandidate, w.executor); e != nil {
 				return e

@@ -53,7 +53,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 		return false, e
 	}
 	o.Recheck = parent != nil
-	if submitted, _ := o.Verification["readiness_context"].(fields); o.Executor["runtime_type"] == "docker" && submitted["candidate_id"] != nil {
+	if submitted, _ := o.Verification["readiness_context"].(fields); (o.Executor["runtime_type"] == "docker" || o.Executor["runtime_type"] == "podman") && submitted["candidate_id"] != nil {
 		probe = q.dockerDeploymentReadiness
 	}
 	if p, _ := o.Verification["readiness_context"].(fields); o.Executor["runtime_type"] == "docker" && p["members"] != nil && p["peer_hash"] != nil {
