@@ -9,13 +9,17 @@ import (
 	"syscall"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/bootstrap"
+	rtpl "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/templates"
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "render-template" {
+		os.Exit(rtpl.RunSubcommand(os.Stdin, os.Stdout))
+	}
 	gin.SetMode(gin.ReleaseMode)
 	if len(os.Args) != 2 || os.Args[1] != "serve" {
-		fmt.Fprintln(os.Stderr, "usage: releasetracker serve")
+		fmt.Fprintln(os.Stderr, "usage: releasetracker serve|render-template")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
