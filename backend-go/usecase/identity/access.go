@@ -24,12 +24,17 @@ type Reader interface {
 	Session(context.Context, string) (*identity.Session, error)
 }
 type Access struct {
-	Reader Reader
-	Key    []byte
+	Reader  Reader
+	Key     []byte
+	KeyFunc func() []byte
 }
 
 func (a Access) Read(ctx context.Context, token string, admin bool) (*identity.User, error) {
-	if a.Reader == nil || len(a.Key) == 0 {
+	key := a.Key
+	if a.KeyFunc != nil {
+		key = a.KeyFunc()
+	}
+	if a.Reader == nil || len(key) == 0 {
 		return nil, ErrUnavailable
 	}
 	reset, err := a.Reader.PasswordResetRequired(ctx)
@@ -39,7 +44,7 @@ func (a Access) Read(ctx context.Context, token string, admin bool) (*identity.U
 	if reset {
 		return nil, ErrReset
 	}
-	claims, err := verifiedClaims(a.Key, token)
+	claims, err := verifiedClaims(key, token)
 	if err != nil || claims.Subject == "" {
 		return nil, ErrInvalid
 	}

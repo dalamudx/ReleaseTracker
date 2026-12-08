@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
-	"github.com/fernet/fernet-go"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -78,34 +77,6 @@ func (q *Queue) VerifyAdminPasswordForReauth(ctx context.Context, userID int64, 
 		return false, err
 	}
 	return bcrypt.CompareHashAndPassword([]byte(hash.String), []byte(currentPassword)) == nil, nil
-}
-
-func (q *Queue) encryptSecret(plain string) (string, error) {
-	if plain == "" {
-		return "", nil
-	}
-	tok, err := fernet.EncryptAndSign([]byte(plain), q.key)
-	if err != nil {
-		return "", err
-	}
-	return string(tok), nil
-}
-
-func (q *Queue) decryptSecret(enc string) (string, error) {
-	if enc == "" {
-		return "", nil
-	}
-	if strings.HasPrefix(enc, "gAAAAA") {
-		plain, err := decryptFernet(enc, q.key)
-		if err != nil {
-			return "", err
-		}
-		return string(plain), nil
-	}
-	if plain, err := decryptFernet(enc, q.key); err == nil {
-		return string(plain), nil
-	}
-	return enc, nil
 }
 
 func scanOIDCProvider(q *Queue, row interface{ Scan(...any) error }, decrypt bool) (identity.OIDCProvider, error) {
