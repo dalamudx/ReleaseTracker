@@ -33,6 +33,12 @@ export RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR=$work RT_ENGINE_CONTAINER=$id
 RT_ARTIFACT_IMAGE_ID=$(jq -er '.[1]' <<<"$before"); export RT_ARTIFACT_IMAGE_ID
 RT_ENGINE_IMAGE=$(jq -er '.[2]' <<<"$before"); export RT_ENGINE_IMAGE
 (cd backend-go && go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanMTLSInspect$' -count=1 -v && go test -mod=readonly ./repository/sqlite -run '^TestDedicatedPodmanTaskApproval$' -count=1 -v)
+# Serve a second image from the test-owned digest-only TLS registry.
+tar -C /usr/bin --owner=0 --group=0 -cf - catatonit | "${p[@]}" import --change 'ENV FIXTURE=approved' - localhost/rt-rootless:2 >/dev/null
+RT_APPROVED_PODMAN_ID=$("${p[@]}" image inspect --format '{{.Id}}' localhost/rt-rootless:2); export RT_APPROVED_PODMAN_ID
+"${p[@]}" save -q --format oci-dir -o "$u/image" localhost/rt-rootless:2
+"${p[@]}" rmi localhost/rt-rootless:2 >/dev/null
+(cd backend-go && go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanPullApprovedManifest$' -count=1 -v)
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]
 pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
 [[ $pod =~ ^[a-f0-9]{64}$ ]]
