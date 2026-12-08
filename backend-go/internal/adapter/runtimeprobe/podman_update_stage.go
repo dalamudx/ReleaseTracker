@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"net/url"
 	"reflect"
 	"strings"
 
@@ -11,7 +12,7 @@ import (
 )
 
 // Do not grant a cutover until the stopped candidate's receipt is durable and its native configuration matches.
-func (e *Engine) stagePodmanUpdate(ctx context.Context, snap, member map[string]any, target, pin, iid string, owner map[string]string, permit func(context.Context) error, record func(context.Context, string) error) (string, error) {
+func (e *Engine) replacePodmanUpdate(ctx context.Context, snap, member map[string]any, target, pin, iid string, owner map[string]string, permit func(context.Context) error, record func(context.Context, string) error) (string, error) {
 	old := text(snap["container_id"])
 	repo, digest, ok := dockerUpdatePin(pin)
 	if !ok || permit == nil || record == nil || !nativeContainerID.MatchString(old) || target != pin && (!strings.HasPrefix(target, repo+":") || strings.Contains(target, "@") || imageRepository(target) != repo) {
@@ -76,36 +77,80 @@ func (e *Engine) stagePodmanUpdate(ctx context.Context, snap, member map[string]
 	if err = record(ctx, reply.ID); err != nil {
 		return "", err
 	}
-	staged, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": reply.ID})
+	verify := func(name string, running bool) error {
+		inspect, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": reply.ID})
+		if err != nil {
+			return err
+		}
+		if inspect["Id"] != reply.ID || inspect["Name"] != name || obj(inspect["State"])["Running"] != running || inspectNonempty(inspect["Pod"]) {
+			return ErrWorkloadChanged
+		}
+		image, err := e.containerImage(ctx, inspect)
+		if err != nil {
+			return err
+		}
+		if image != target {
+			return ErrWorkloadChanged
+		}
+		review, err := engineReviewSnapshot("podman", inspect, image, nil)
+		if err != nil {
+			return err
+		}
+		got, err := recovery.ProjectEngineContainer(review)
+		if err != nil {
+			return err
+		}
+		want, err := recovery.ProjectEngineContainer(snap)
+		if err != nil {
+			return err
+		}
+		cfg := obj(want["create_config"])
+		cfg["name"], cfg["image"], cfg["labels"] = name, iid, labels
+		if !reflect.DeepEqual(got, want) {
+			return replicaConfigDifference("native create", cfg, obj(got["create_config"]))
+		}
+		return nil
+	}
+	if err := verify(name, false); err != nil {
+		return "", err
+	}
+	now, err := e.inspectContainer(ctx, ref)
 	if err != nil {
 		return "", err
 	}
-	if staged["Id"] != reply.ID || staged["Name"] != name || obj(staged["State"])["Running"] != false || inspectNonempty(staged["Pod"]) {
+	if err = checkPodmanMember(now, member); err != nil {
+		return "", err
+	}
+	for _, k := range []string{"Config", "HostConfig", "Mounts", "Image", "Name", "NetworkSettings"} {
+		if !reflect.DeepEqual(now[k], before[k]) {
+			return "", ErrWorkloadChanged
+		}
+	}
+	if obj(now["State"])["Running"] != true || obj(now["State"])["StartedAt"] != obj(before["State"])["StartedAt"] {
 		return "", ErrWorkloadChanged
 	}
-	refImage, err := e.containerImage(ctx, staged)
+	original := text(snap["container_name"])
+	for _, step := range []struct {
+		path   string
+		status int
+	}{{old + "/stop", 204}, {old + "/rename?name=rt-retired-" + old, 204}, {reply.ID + "/rename?name=" + url.QueryEscape(original), 204}, {reply.ID + "/start", 204}} {
+		if _, err := e.recoveryWrite(ctx, permit, "POST", "/containers/"+step.path, nil, step.status); err != nil {
+			return "", err
+		}
+	}
+	if err := verify(original, true); err != nil {
+		return "", err
+	}
+	removed, err := e.recoveryWrite(ctx, permit, "DELETE", "/containers/"+old+"?volumes=false", nil, 200)
 	if err != nil {
 		return "", err
 	}
-	if refImage != target {
-		return "", ErrWorkloadChanged
+	var report []struct {
+		ID  string
+		Err any
 	}
-	review, err := engineReviewSnapshot("podman", staged, refImage, nil)
-	if err != nil {
-		return "", err
-	}
-	got, err := recovery.ProjectEngineContainer(review)
-	if err != nil {
-		return "", err
-	}
-	want, err := recovery.ProjectEngineContainer(snap)
-	if err != nil {
-		return "", err
-	}
-	cfg := obj(want["create_config"])
-	cfg["name"], cfg["image"], cfg["labels"] = name, iid, labels
-	if !reflect.DeepEqual(got, want) {
-		return "", replicaConfigDifference("native create", obj(want["create_config"]), obj(got["create_config"]))
+	if json.Unmarshal(removed, &report) != nil || len(report) != 1 || report[0].ID != old || report[0].Err != nil {
+		return "", ErrSubmissionUnknown
 	}
 	return reply.ID, nil
 }

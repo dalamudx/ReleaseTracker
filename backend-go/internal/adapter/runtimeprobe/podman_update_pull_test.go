@@ -164,7 +164,7 @@ func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
 	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/schema": "1", "releasetracker.io/target-id": "unit", "releasetracker.io/deployment-id": "1"}
 	member := map[string]any{"container_id": ref["container_id"], "name": "retained", "marker_state": "approved_unmanaged", "markers": markers}
 	var saved string
-	cid, err := e.stagePodmanUpdate(t.Context(), snap, member, pin, pin, id, owner, permit, func(_ context.Context, cid string) error {
+	cid, err := e.replacePodmanUpdate(t.Context(), snap, member, pin, pin, id, owner, permit, func(_ context.Context, cid string) error {
 		saved = cid
 		if os.Getenv("RT_DROP_PODMAN_RECEIPT") == "1" {
 			return denied
@@ -194,7 +194,7 @@ func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
 			seen = true
 		}
 	}
-	if !seen || obj(staged["State"])["Running"] != false || strings.TrimPrefix(text(staged["Image"]), "sha256:") != strings.TrimPrefix(id, "sha256:") || !reflect.DeepEqual(obj(staged["Config"])["Entrypoint"], obj(live["Config"])["Entrypoint"]) {
+	if !seen || obj(staged["State"])["Running"] != true || strings.TrimPrefix(text(staged["Image"]), "sha256:") != strings.TrimPrefix(id, "sha256:") || !reflect.DeepEqual(obj(staged["Config"])["Entrypoint"], obj(live["Config"])["Entrypoint"]) {
 		t.Fatal("candidate image, state or entrypoint differs")
 	}
 }
