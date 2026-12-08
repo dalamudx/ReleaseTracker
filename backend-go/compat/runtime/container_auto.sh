@@ -14,7 +14,7 @@ engine= pid=
 cleanup() {
     if [[ -n $engine ]]; then podman rm -f -v "$engine" >/dev/null && ! podman container exists "$engine" || return 1; fi
     if [[ -n $pid ]]; then kill "$pid" 2>/dev/null || :; wait "$pid" || :; fi
-    if [[ $kind == podman ]]; then "${p[@]}" rm --ignore -f -t 1 auto-probe auto-worker auto-extra >/dev/null || return 1; fi
+    if [[ $kind == podman ]]; then "${p[@]}" rm --ignore -f -t 1 auto-probe auto-worker auto-extra auto-candidate >/dev/null || return 1; fi
     if findmnt -rn -o TARGET | grep -F "$work/" >/dev/null; then echo "mounts remain under $work" >&2; return 1; fi
     rm -rf -- "$work" && test ! -e "$work"
 }
@@ -59,6 +59,13 @@ fi
 owned inspect auto-probe | jq -e '.[0]' > "$work/inspect.json"
 jq -c '{healthcheck:.Config.Healthcheck,stateHealth:.State.Health,stateHealthcheck:.State.Healthcheck,ports:.NetworkSettings.Ports}' "$work/inspect.json"
 port=$(jq -er '.NetworkSettings.Ports["8080/tcp"][0].HostPort' "$work/inspect.json")
+if [[ $kind == podman && $RT_AUTO_MODE == container ]]; then
+    (cd backend-go && RT_NATIVE_PORT_INSPECT="$work/inspect.json" RT_NATIVE_HOST_PORT="$port" RT_NATIVE_PORT_OUTPUT="$work/mappings.json" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanPublishedPort$' -count=1 -v)
+    api=http://localhost/v4.0.0/libpod
+    candidate=$(jq -n --arg id "$image" --slurpfile mappings "$work/mappings.json" '{name:"auto-candidate",image:$id,entrypoint:["/bin/busybox"],command:["sleep","240"],portmappings:$mappings[0]}' | curl -fsS --unix-socket "$work/socket/engine.sock" -H 'Content-Type: application/json' --data-binary @- "$api/containers/create" | jq -er .Id)
+    [[ $candidate =~ ^[a-f0-9]{64}$ ]]
+    owned inspect "$candidate" | jq -e --arg p "$port" '.[0] | .State.Running==false and (.HostConfig.PortBindings["8080/tcp"]==[{HostIp:"127.0.0.1",HostPort:$p}])' >/dev/null
+fi
 probe() { (cd backend-go && RT_AUTO_EXPECTED="$1" RT_AUTO_SOCKET="unix://$work/socket/engine.sock" RT_AUTO_INSPECT="$work/inspect.json" RT_ENGINE_KIND="$kind" "${ns[@]}" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedContainerAutoProbe$' -count=1 -v); }
 probe probe_connection_refused
 if [[ $RT_AUTO_MODE == http ]]; then
@@ -75,6 +82,14 @@ if [[ $RT_AUTO_MODE == compose ]]; then
 fi
 probe probe_passed
 owned inspect auto-probe | jq -e --slurpfile old "$work/inspect.json" '.[0] as $n | $old[0] as $o | $n.Id==$o.Id and $n.Image==$o.Image and $n.State.StartedAt==$o.State.StartedAt and $n.State.Running' >/dev/null
+if [[ $kind == podman && $RT_AUTO_MODE == container ]]; then
+    owned stop -t 1 auto-probe >/dev/null
+    owned start "$candidate" >/dev/null
+    owned inspect "$candidate" | jq -e --arg p "$port" '.[0] | .State.Running and (.NetworkSettings.Ports["8080/tcp"]==[{HostIp:"127.0.0.1",HostPort:$p}])' >/dev/null
+    owned exec -d "$candidate" /bin/busybox nc -lk -p 8080 -e /bin/busybox cat
+    for _ in {1..20}; do if (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null; then break; fi; sleep 0.2; done
+    exec 3<>"/dev/tcp/127.0.0.1/$port"; printf 'restored\n' >&3; read -r -t 3 answer <&3; [[ $answer == restored ]]; exec 3>&-
+fi
 if [[ $RT_AUTO_MODE == compose ]]; then
     owned inspect auto-worker | jq -e --slurpfile old "$work/worker.json" '.[0] as $n | $old[0] as $o | $n.Id==$o.Id and $n.Image==$o.Image and $n.State.StartedAt==$o.State.StartedAt and $n.Config==$o.Config' >/dev/null
 fi
