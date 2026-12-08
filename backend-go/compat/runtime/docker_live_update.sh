@@ -49,6 +49,13 @@ fi
 docker_owned inspect update-source | jq -e --arg id "$(cat "$work/replay/updated-id")" --arg iid "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" --arg target "$repo:approved" --slurpfile before "$work/replay/before-update.json" '.[0] as $n | $before[0][0] as $o | $n.Id==$id and $n.Id!=$o.Id and $n.State.Running and $n.Image==$iid and $n.Config.Image==$target and $n.Mounts==$o.Mounts and $n.Config.Env==$o.Config.Env and $n.Config.Labels["releasetracker.io/deployment-id"]=="run"' >/dev/null
 [[ -z $(docker_owned ps -aq --filter "id=${original%% *}") ]]
 echo 'Docker mTLS replacement: moved tag and rejected receipt protected source; acknowledged candidate replaced original by exact ID.'
+# Exercise the forward path with the two saved network identities, aliases and an explicitly assigned address.
+docker_owned rm -f update-source >/dev/null
+docker_owned run --network fixture-net --network-alias update-api --name update-source -d fixture:old /bin/busybox sleep 300 >/dev/null
+docker_owned network connect --ip 192.0.2.30 --alias update-peer fixture-aux update-source
+net_state() { docker_owned inspect update-source | jq -cS '.[0].NetworkSettings.Networks|with_entries(.value|={NetworkID,Aliases:(.Aliases|sort),IPAMConfig})'; }
+before_net=$(net_state); run_replace success; [[ $(net_state) == "$before_net" ]]
+docker_owned inspect update-source | jq -e --arg id "$(docker_owned image inspect -f '{{.Id}}' fixture:new)" '.[0]|.State.Running and .Image==$id and .NetworkSettings.Networks["fixture-aux"].IPAddress=="192.0.2.30"' >/dev/null
 compose_fixture() {
     for member in api-1 api-2 worker-1; do
         docker_owned run -d --name "review-$member" --network none --label com.docker.compose.project=review-group --label "com.docker.compose.service=${member%-*}" --label "com.docker.compose.container-number=${member##*-}" fixture:old /bin/busybox sleep 300 >/dev/null

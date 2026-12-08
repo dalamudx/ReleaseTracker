@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"maps"
 	"net/http"
 	"net/url"
 	"reflect"
-	"slices"
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
@@ -123,12 +121,7 @@ func (o *dockerRecovery) Submit(ctx context.Context, permit func(context.Context
 	if err != nil || !reflect.DeepEqual(o.body, body) {
 		return recovery.ErrReview
 	}
-	// Older Docker APIs accept only the primary endpoint at create time.
-	endpoints := obj(obj(body["NetworkingConfig"])["EndpointsConfig"])
-	primary := text(obj(body["HostConfig"])["NetworkMode"])
-	if len(endpoints) > 1 {
-		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{primary: endpoints[primary]}}
-	}
+	extra := splitDockerEndpoints(body)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return ErrResponse
@@ -155,18 +148,10 @@ func (o *dockerRecovery) Submit(ctx context.Context, permit func(context.Context
 		return ErrSubmissionUnknown
 	}
 	o.created = reply.ID
-	for _, name := range slices.Sorted(maps.Keys(endpoints)) {
-		if name == primary {
-			continue
-		}
-		ep := obj(endpoints[name])
-		data, err := json.Marshal(map[string]any{"Container": reply.ID, "EndpointConfig": ep})
-		if err != nil {
-			return ErrResponse
-		}
-		if _, err := o.write(ctx, permit, "POST", "/networks/"+text(ep["NetworkID"])+"/connect", data, 200); err != nil {
-			return err
-		}
+	if err := connectDockerEndpoints(o.created, extra, func(method, path string, b []byte, status int) ([]byte, error) {
+		return o.write(ctx, permit, method, path, b, status)
+	}); err != nil {
+		return err
 	}
 	_, err = o.write(ctx, permit, "POST", "/containers/"+reply.ID+"/start", nil, 204)
 	return err

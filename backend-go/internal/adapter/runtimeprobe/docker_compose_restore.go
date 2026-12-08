@@ -139,11 +139,7 @@ func (g *composeRecovery) restoreMember(ctx context.Context, slot int, o *docker
 	if err != nil || !reflect.DeepEqual(body, o.body) {
 		return ErrWorkloadChanged
 	}
-	endpoints := obj(obj(body["NetworkingConfig"])["EndpointsConfig"])
-	primary := text(obj(body["HostConfig"])["NetworkMode"])
-	if len(endpoints) > 1 {
-		body["NetworkingConfig"] = map[string]any{"EndpointsConfig": map[string]any{primary: endpoints[primary]}}
-	}
+	extra := splitDockerEndpoints(body)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -191,18 +187,10 @@ func (g *composeRecovery) restoreMember(ctx context.Context, slot int, o *docker
 			return err
 		}
 	}
-	for _, n := range slices.Sorted(maps.Keys(endpoints)) {
-		if n == primary {
-			continue
-		}
-		ep := obj(endpoints[n])
-		b, err := json.Marshal(map[string]any{"Container": o.created, "EndpointConfig": ep})
-		if err != nil {
-			return err
-		}
-		if _, err := o.write(ctx, permit, "POST", "/networks/"+text(ep["NetworkID"])+"/connect", b, 200); err != nil {
-			return err
-		}
+	if err := connectDockerEndpoints(o.created, extra, func(method, path string, b []byte, status int) ([]byte, error) {
+		return o.write(ctx, permit, method, path, b, status)
+	}); err != nil {
+		return err
 	}
 	if _, err = o.write(ctx, permit, "POST", "/containers/"+o.created+"/start", nil, 204); err != nil {
 		return err

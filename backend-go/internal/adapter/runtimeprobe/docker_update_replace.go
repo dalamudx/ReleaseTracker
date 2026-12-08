@@ -6,6 +6,7 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -61,9 +62,7 @@ func (e *Engine) replaceDockerUpdate(ctx context.Context, ref, snap map[string]a
 			obj(body["HostConfig"])[key] = v
 		}
 	}
-	if len(obj(obj(body["NetworkingConfig"])["EndpointsConfig"])) > 1 {
-		return ErrResponse
-	}
+	extra := splitDockerEndpoints(body)
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -118,10 +117,16 @@ func (e *Engine) replaceDockerUpdate(ctx context.Context, ref, snap map[string]a
 	if obj(now["State"])["Running"] != true || obj(now["State"])["StartedAt"] != obj(before["State"])["StartedAt"] {
 		return ErrWorkloadChanged
 	}
-	for _, step := range []string{oldID + "/stop", oldID + "/rename?name=rt-retired-" + oldID, cid + "/rename?name=" + url.QueryEscape(name), cid + "/start"} {
+	for _, step := range []string{oldID + "/stop", oldID + "/rename?name=rt-retired-" + oldID, cid + "/rename?name=" + url.QueryEscape(name)} {
 		if _, err := write("POST", "/containers/"+step, nil, 204); err != nil {
 			return err
 		}
+	}
+	if err := connectDockerEndpoints(cid, extra, write); err != nil {
+		return err
+	}
+	if _, err := write("POST", "/containers/"+cid+"/start", nil, 204); err != nil {
+		return err
 	}
 	started, err := inspect(cid)
 	if err != nil {
@@ -135,7 +140,7 @@ func (e *Engine) replaceDockerUpdate(ctx context.Context, ref, snap map[string]a
 	}
 	for net, raw := range obj(obj(before["NetworkSettings"])["Networks"]) {
 		actual := obj(obj(obj(started["NetworkSettings"])["Networks"])[net])
-		if text(obj(raw)["NetworkID"]) == "" || actual["NetworkID"] != obj(raw)["NetworkID"] || !reflect.DeepEqual(actual["IPAMConfig"], obj(raw)["IPAMConfig"]) {
+		if text(obj(raw)["NetworkID"]) == "" || actual["NetworkID"] != obj(raw)["NetworkID"] || !reflect.DeepEqual(actual["IPAMConfig"], obj(raw)["IPAMConfig"]) || !slices.Equal(dockerEndpointAliases(actual, cid), dockerEndpointAliases(obj(raw), oldID)) {
 			return ErrWorkloadChanged
 		}
 	}
