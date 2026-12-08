@@ -13,7 +13,12 @@ import httpx
 from fastapi import FastAPI
 from releasetracker.models import Credential, LoginRequest, User
 from releasetracker.paths import database_path, system_secrets_path
-from releasetracker.routers import auth, browser_auth
+from releasetracker.routers import (
+    auth,
+    browser_auth,
+    oidc as oidc_router,
+    oidc_admin as oidc_admin_router,
+)
 from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.browser_sessions import _csrf
 from releasetracker.services.system_keys import SystemKeyManager
@@ -150,6 +155,11 @@ async def main():
             await db.backup(target)
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         (root / "issued.json").write_text(a.model_dump_json())
+        if sys.argv[1:] == ["oidc"]:
+            app.include_router(oidc_router.router)
+            app.include_router(oidc_admin_router.router)
+            await oidc_cases(app, store, a.access_token, secret, root)
+            return
         if sys.argv[1:] == ["local-auth"]:
             app.include_router(browser_auth.router)
             await local_auth_cases(app, store, user, secret, root)
@@ -381,9 +391,151 @@ async def check_local_auth_readback():
         await store.close()
 
 
+async def oidc_cases(app, store, admin_token, secret, root):
+    await store.set_setting("system.base_url", "https://console.example:443/")
+    db = await store._get_connection()
+    with sqlite3.connect(root / "releases.db") as target:
+        await db.backup(target)
+    client_secret = "oidc-secret-" + secrets.token_urlsafe(12)
+    (root / "oidc_creds.json").write_text(
+        json.dumps(
+            dict(
+                admin_token=admin_token,
+                admin_secret=secret,
+                client_secret=client_secret,
+            )
+        )
+    )
+    auth_h = {"Authorization": "Bearer " + admin_token}
+    provider_payload = dict(
+        name="Corp SSO",
+        slug="corp-sso",
+        issuer_url="https://idp.example.test/realms/main",
+        discovery_enabled=False,
+        client_id="rt-client",
+        client_secret=client_secret,
+        authorization_url="https://idp.example.test/auth",
+        token_url="https://idp.example.test/token",
+        jwks_uri="https://idp.example.test/jwks",
+        scopes="openid email profile",
+        enabled=True,
+        description="Primary IdP",
+    )
+    cases = []
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://console.example"
+    ) as client:
+
+        async def record(name, method, path, headers=None, body=None):
+            client.cookies.clear()
+            res = await client.request(method, path, headers=headers or {}, json=body)
+            data = res.json()
+            if name in ("list-admin", "get-admin"):
+                items = data if isinstance(data, list) else [data]
+                for item in items:
+                    assert "client_secret" not in item
+                    item.pop("created_at", None)
+                    item.pop("updated_at", None)
+            cases.append(
+                dict(
+                    name=name, method=method, path=path, code=res.status_code, body=data
+                )
+            )
+            return res, data
+
+        await record("list-unauth", "GET", "/api/oidc-providers")
+        await record(
+            "create-http-rejected",
+            "POST",
+            "/api/oidc-providers",
+            auth_h,
+            {**provider_payload, "issuer_url": "http://idp.example.test"},
+        )
+        _, created = await record(
+            "create-ok", "POST", "/api/oidc-providers", auth_h, provider_payload
+        )
+        pid = created["id"]
+        await record(
+            "create-second-409",
+            "POST",
+            "/api/oidc-providers",
+            auth_h,
+            {**provider_payload, "slug": "second"},
+        )
+        await record("list-admin", "GET", "/api/oidc-providers", auth_h)
+        await record("get-admin", "GET", f"/api/oidc-providers/{pid}", auth_h)
+        await record("public-unbound", "GET", "/api/auth/oidc/providers")
+        await record("authorize-unbound", "GET", "/api/auth/oidc/corp-sso/authorize")
+        await record(
+            "binding-status-unbound", "GET", "/api/oidc-providers/admin-binding", auth_h
+        )
+        await record(
+            "update-unbound-keep-secret",
+            "PUT",
+            f"/api/oidc-providers/{pid}",
+            auth_h,
+            dict(name="Corp SSO v2"),
+        )
+        # Verify secret preserved after update without client_secret
+        stored = await store.get_oauth_provider("corp-sso")
+        assert stored is not None and stored.client_secret == client_secret
+        await store.bind_admin_oidc_identity(
+            "https://idp.example.test/realms/main", "admin-sub-1"
+        )
+        await record(
+            "binding-status-bound", "GET", "/api/oidc-providers/admin-binding", auth_h
+        )
+        await record("public-bound", "GET", "/api/auth/oidc/providers")
+        await record(
+            "update-bound-409",
+            "PUT",
+            f"/api/oidc-providers/{pid}",
+            auth_h,
+            dict(name="Blocked"),
+        )
+        await record("delete-bound-409", "DELETE", f"/api/oidc-providers/{pid}", auth_h)
+        await record(
+            "unbind-wrong-pw",
+            "POST",
+            "/api/oidc-providers/admin-binding/unbind",
+            auth_h,
+            dict(current_password="wrong"),
+        )
+        await record(
+            "unbind-ok",
+            "POST",
+            "/api/oidc-providers/admin-binding/unbind",
+            auth_h,
+            dict(current_password=secret),
+        )
+        await record("delete-ok", "DELETE", f"/api/oidc-providers/{pid}", auth_h)
+        await record("get-deleted-404", "GET", f"/api/oidc-providers/{pid}", auth_h)
+    (root / "oidc_cases.json").write_text(json.dumps(cases))
+
+
+async def check_oidc_readback():
+    root = Path("/replay")
+    out = json.loads((root / "oidc_out.json").read_text())
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        p = await store.get_oauth_provider(out["slug"])
+        assert p is not None and p.client_secret == out["client_secret"]
+        binding = await store.get_admin_oidc_binding()
+        assert binding == (out["issuer"], out["subject"])
+        svc = AuthService(store, keys)
+        assert (await svc.get_current_user(out["access_token"])).username == "admin"
+    finally:
+        await store.close()
+
+
 if sys.argv[1:] == ["readback"]:
     asyncio.run(check_rotated())
 elif sys.argv[1:] == ["local-auth-readback"]:
     asyncio.run(check_local_auth_readback())
+elif sys.argv[1:] == ["oidc-readback"]:
+    asyncio.run(check_oidc_readback())
 else:
     asyncio.run(main())
