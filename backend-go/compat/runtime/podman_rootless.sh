@@ -66,6 +66,8 @@ for drop in 1 0; do
         "${p[@]}" rm "$candidate" >/dev/null
     else
         "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/podman-receipt")" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+        (cd backend-go && go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanQueueRestore$' -count=1 -v)
+        "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/restored-id")" --arg prev "$(<"$work/podman-receipt")" --arg iid "${RT_ARTIFACT_IMAGE_ID#sha256:}" '.[0] | .Id==$cid and .Id!=$prev and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null) and .Config.Labels["releasetracker.io/managed-by"]==null' >/dev/null
     fi
 done
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]

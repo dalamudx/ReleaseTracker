@@ -139,5 +139,62 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 			}
 			point[k] = original
 		}
+		preview, err := reader.PreviewKubeRollback(ctx, token, 1, sid, rt.ReadKubeRecovery)
+		if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Fingerprint == nil {
+			t.Fatal("review pre-update snapshot", err, preview.Valid)
+		}
+		confirm, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+		if err != nil {
+			t.Fatal(err)
+		}
+		duplicate, err := reader.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, rt.ReadKubeRecovery)
+		if err != nil || duplicate.ID != confirm.ID {
+			t.Fatal("duplicate restore", err)
+		}
+		// The shell inspects the update before starting a separate recovery process.
+		dst := filepath.Join(dir, "queue")
+		if err = os.Mkdir(dst, 0700); err != nil {
+			t.Fatal(err)
+		}
+		execQueue(t, reader, `VACUUM INTO ?`, filepath.Join(dst, "releases.db"))
+		keys, err := os.ReadFile(filepath.Join(filepath.Dir(path), "system-secrets.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dst, "system-secrets.json"), keys, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestRootlessPodmanQueueRestore(t *testing.T) {
+	dir := os.Getenv("RT_ENGINE_TARGET_DIR")
+	if dir == "" {
+		t.Skip("requires completed rootless queue update")
+	}
+	if filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
+		t.Fatal("invalid fixture directory")
+	}
+	ctx := t.Context()
+	q, err := OpenQueue(ctx, filepath.Join(dir, "queue"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	cl, err := q.Claim(ctx, "recover", time.Minute, 1)
+	if err != nil || cl == nil {
+		t.Fatal("claim restore", err)
+	}
+	if err = q.ExecuteClaimedPodmanRecovery(ctx, *cl, rt.PreparePodmanRecovery); err != nil {
+		t.Fatal("restore pre-update snapshot", err)
+	}
+	eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, cl.ID)
+	eqQuery(t, q, "2", `SELECT count(*) FROM tasks`)
+	var id string
+	if err = q.db.QueryRow(`SELECT json_extract(e.target_ref,'$.container_id') FROM executors e JOIN podman_target_lineages l ON l.executor_id=e.id AND l.generation=3 AND json_extract(l.members,'$[0].container_id')=json_extract(e.target_ref,'$.container_id') AND json_extract(l.members,'$[0].marker_state')='approved_unmanaged' WHERE e.id=1`).Scan(&id); err != nil || !configDigest.MatchString(id) {
+		t.Fatal("invalid restored lineage", err)
+	}
+	if err = os.WriteFile(filepath.Join(dir, "restored-id"), []byte(id), 0600); err != nil {
+		t.Fatal(err)
 	}
 }
