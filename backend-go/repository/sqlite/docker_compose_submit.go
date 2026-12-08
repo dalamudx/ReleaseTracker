@@ -153,11 +153,6 @@ func (q *Queue) submitCompose(ctx context.Context, c Claim, run int64, kind stri
 			return e
 		}
 		sub["connection_fingerprint"] = hex.EncodeToString(fingerprint[:])
-		blob, e := json.Marshal(sub)
-		if e != nil {
-			return e
-		}
-		saved = string(blob)
 		baseline, e := json.Marshal(base)
 		if e != nil {
 			return e
@@ -181,7 +176,13 @@ func (q *Queue) submitCompose(ctx context.Context, c Claim, run int64, kind stri
 					return e
 				}
 				payload["podman_target_lineage"] = lineage
+				sub["lineage"] = lineage
 			}
+			blob, e := json.Marshal(sub)
+			if e != nil {
+				return e
+			}
+			saved = string(blob)
 			sid, e = q.insertEncryptedSnapshot(ctx, tx, ex, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), payload["image"], payload)
 			if e != nil {
 				return e

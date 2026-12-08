@@ -112,7 +112,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 				h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
 			}
 		}
-		if current && status == "success" && cfg["runtime_type"] == "docker" && ref["mode"] == "docker_compose" {
+		if current && status == "success" && (kind == "docker" || kind == "podman") && ref["mode"] == "docker_compose" {
 			if p, _ := diagnostics["readiness_context"].(fields); p["peer_hash"] != nil {
 				fresh, _, e := q.composeObservationPoint(ctx, tx, original, executor, run)
 				if e != nil && !errors.Is(e, errPayloadChanged) && !errors.Is(e, errSnapshotUnsupported) && !errors.Is(e, sql.ErrNoRows) {

@@ -3,6 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -73,4 +75,67 @@ func bindPodmanCompose(ctx context.Context, tx *sql.Tx, executor int64, ref, sna
 		return 0
 	})
 	return bindPodmanMembers(ctx, tx, executor, fields{"mode": "docker_compose", "project": project, "services": normalized}, owner, members, stamp)
+}
+
+// Advance only the slots with verified receipts; keep unselected members at their original IDs and marker states.
+func advancePodmanCompose(ctx context.Context, tx *sql.Tx, executor, run int64, point fields, stamp float64) error {
+	b, _ := point["lineage"].(fields)
+	if e := checkPodmanBindingMode(ctx, tx, executor, "docker_compose", b); e != nil {
+		return e
+	}
+	rows, _ := point["members"].([]any)
+	old, _ := b["members"].([]any)
+	if len(rows) == 0 || len(old) == 0 {
+		return errWriteBlocked
+	}
+	replacements := map[string]fields{}
+	used := map[string]bool{}
+	for _, v := range rows {
+		r, _ := v.(fields)
+		prev, id := str(r["previous_id"]), str(r["candidate_id"])
+		if !configDigest.MatchString(prev) || !configDigest.MatchString(id) || replacements[prev] != nil || used[id] {
+			return errWriteBlocked
+		}
+		replacements[prev] = r
+		used[id] = true
+	}
+	next := make([]fields, 0, len(old))
+	for _, v := range old {
+		member, _ := v.(fields)
+		id := str(member["container_id"])
+		if used[id] {
+			return errWriteBlocked
+		}
+		if r := replacements[id]; r != nil {
+			if member["name"] != r["name"] || member["service"] != r["service"] || member["project"] != point["project"] {
+				return errWriteBlocked
+			}
+			member = maps.Clone(member)
+			member["container_id"], member["marker_state"] = r["candidate_id"], "managed"
+			delete(replacements, id)
+		}
+		next = append(next, member)
+	}
+	if len(replacements) > 0 {
+		return errWriteBlocked
+	}
+	raw, e := json.Marshal(next)
+	if e != nil {
+		return e
+	}
+	r, e := tx.ExecContext(ctx, `INSERT INTO podman_target_lineage_transitions(executor_id,executor_run_id,from_generation,to_generation,old_members,new_members,created_at) SELECT executor_id,?,generation,generation+1,members,?,? FROM podman_target_lineages WHERE executor_id=? AND generation=? AND mode='docker_compose'`, run, string(raw), stamp, executor, b["generation"])
+	if e != nil {
+		return e
+	}
+	if n, e := r.RowsAffected(); e != nil || n != 1 {
+		return errWriteBlocked
+	}
+	r, e = tx.ExecContext(ctx, `UPDATE podman_target_lineages SET members=?,generation=generation+1,updated_at=? WHERE executor_id=? AND generation=?`, string(raw), stamp, executor, b["generation"])
+	if e != nil {
+		return e
+	}
+	if n, e := r.RowsAffected(); e != nil || n != 1 {
+		return errWriteBlocked
+	}
+	return nil
 }

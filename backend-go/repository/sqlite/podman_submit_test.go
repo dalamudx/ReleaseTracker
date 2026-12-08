@@ -204,7 +204,7 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	if mode == "" {
 		t.Skip("requires an isolated rootless Podman project")
 	}
-	if mode != "success" && mode != "reject-second" || filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
+	if mode != "success" && mode != "reject-second" && mode != "lineage-drift" || filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
 		t.Fatal("invalid fixture")
 	}
 	host, digest := testfixture.RootlessRegistry(t)
@@ -231,6 +231,17 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	}
 	if _, e := submit(); e == nil {
 		t.Fatal("replayed group write")
+	}
+	if !fail {
+		execQueue(t, q, `CREATE TRIGGER reject_transition BEFORE INSERT ON podman_target_lineage_transitions BEGIN SELECT RAISE(ABORT,'transition rejected');END`)
+		if err := q.HandoffReadiness(ctx, w, Submission{}); err == nil || !strings.Contains(err.Error(), "transition rejected") {
+			t.Fatal("missing atomic transition", err)
+		}
+		eqQuery(t, q, "1:0", `SELECT generation||':'||(SELECT count(*) FROM deployment_observations) FROM podman_target_lineages`)
+		execQueue(t, q, `DROP TRIGGER reject_transition`)
+	}
+	if err := q.HandoffReadiness(ctx, w, Submission{}); (err != nil) != fail {
+		t.Fatal("Podman group handoff", err)
 	}
 	if fail {
 		if ok, e := q.Finish(ctx, *cl, Completion{State: "needs_attention"}); e != nil || !ok {
@@ -260,7 +271,11 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	if e != nil || len(snap["snapshots"].([]any)) != 3 || len(snap["podman_target_lineage"].(fields)["members"].([]any)) != 3 {
 		t.Fatal("missing group lineage", e)
 	}
-	eqQuery(t, reader, "1:3", `SELECT generation||':'||json_array_length(members) FROM podman_target_lineages WHERE executor_id=1 AND mode='docker_compose'`)
+	want := "2:3"
+	if fail {
+		want = "1:3"
+	}
+	eqQuery(t, reader, want, `SELECT generation||':'||json_array_length(members) FROM podman_target_lineages WHERE executor_id=1 AND mode='docker_compose'`)
 	rows := p["members"].([]any)
 	m, err := reader.RuntimeMaterial(ctx, 1)
 	if err != nil {
@@ -283,6 +298,30 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 				t.Fatal("accepted changed receipt", key)
 			}
 			one[key] = old
+		}
+	}
+	if !fail {
+		eqQuery(t, reader, "2", `SELECT count(*) FROM podman_target_lineages l,json_each(l.members) m,json_each((SELECT json_extract(payload,'$.podman_compose_submission.members') FROM tasks WHERE id=?)) r WHERE json_extract(m.value,'$.container_id')=json_extract(r.value,'$.candidate_id') AND json_extract(m.value,'$.marker_state')='managed'`, task.ID)
+		for i := 0; i < 14; i++ {
+			if _, err := reader.ObserveReadiness(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "lineage-drift" {
+				execQueue(t, reader, `UPDATE podman_target_lineages SET generation=generation+1 WHERE executor_id=1 AND EXISTS (SELECT 1 FROM deployment_observations WHERE state='finalizing')`)
+			}
+			done, err := reader.FinalizeReadiness(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if done {
+				break
+			}
+			time.Sleep(time.Second)
+		}
+		if mode == "lineage-drift" {
+			eqQuery(t, reader, "needs_attention:readiness_superseded:1", `SELECT state||':'||error_code||':'||attempts FROM tasks WHERE id=?`, task.ID)
+		} else {
+			eqQuery(t, reader, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, task.ID)
 		}
 	}
 	if len(rows) != 2 {

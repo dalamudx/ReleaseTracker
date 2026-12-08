@@ -14,7 +14,9 @@ import (
 func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, executor, run int64) (fields, runtimeconn.Material, error) {
 	var zero runtimeconn.Material
 	var raw, identity string
-	if e := tx.QueryRowContext(ctx, `SELECT json_extract(payload,'$.docker_compose_submission'),json_extract(payload,'$.config_identity') FROM tasks WHERE id=? AND kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.run_id')=? AND json_type(result,'$.mutation_started')='true'`, task, executor, run).Scan(&raw, &identity); e != nil {
+	var complete bool
+	var kind string
+	if e := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(payload,'$.docker_compose_submission'),json_extract(payload,'$.podman_compose_submission')),CASE WHEN json_type(payload,'$.podman_compose_submission') IS NULL THEN 'docker' ELSE 'podman' END,json_extract(payload,'$.config_identity'),coalesce(json_extract(result,'$.mutation_complete'),0) FROM tasks WHERE id=? AND kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.run_id')=? AND json_type(result,'$.mutation_started')='true' AND (json_type(payload,'$.docker_compose_submission') IS NULL OR json_type(payload,'$.podman_compose_submission') IS NULL)`, task, executor, run).Scan(&raw, &kind, &identity, &complete); e != nil {
 		return nil, zero, e
 	}
 	point, e := materialJSON(&raw)
@@ -25,7 +27,7 @@ func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, e
 	if e != nil {
 		return nil, zero, e
 	}
-	if s.Identity != identity || s.Executor["runtime_type"] != "docker" || objMode(s.Executor["target_ref"]) != "docker_compose" {
+	if s.Identity != identity || s.Executor["runtime_type"] != kind || objMode(s.Executor["target_ref"]) != "docker_compose" {
 		return nil, zero, errPayloadChanged
 	}
 	m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
@@ -35,6 +37,21 @@ func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, e
 	fp, e := m.Fingerprint()
 	if e != nil || hex.EncodeToString(fp[:]) != point["connection_fingerprint"] {
 		return nil, zero, errPayloadChanged
+	}
+	if kind == "podman" {
+		b, _ := point["lineage"].(fields)
+		if !complete {
+			e = checkPodmanBindingMode(ctx, tx, executor, "docker_compose", b)
+		} else {
+			var valid bool
+			e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM podman_target_lineages l JOIN podman_target_lineage_transitions s ON s.executor_id=l.executor_id AND s.to_generation=l.generation AND s.new_members=l.members WHERE l.executor_id=? AND l.mode='docker_compose' AND l.target_id=? AND l.target_fingerprint=? AND s.executor_run_id=? AND s.from_generation=? AND l.generation=s.from_generation+1)`, executor, b["target_id"], b["target_fingerprint"], run, b["generation"]).Scan(&valid)
+			if e == nil && !valid {
+				return nil, zero, errPayloadChanged
+			}
+		}
+		if e != nil {
+			return nil, zero, e
+		}
 	}
 	return point, m, nil
 }
