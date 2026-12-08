@@ -84,6 +84,11 @@ for name in api-1 api-2 worker; do
         printf '%s\n' "$name" >"$data/proof"
         args+=(--volume "$vol:/fixture:ro")
     fi
+    if [[ ${RT_PODMAN_GROUP_BINDS:-0} == 1 && $name == api-* ]]; then
+        install -d -m 700 -o nobody -g "$(id -gn nobody)" "$u/source-$name"
+        printf '%s\n' "$name" >"$u/source-$name/proof"
+        args+=(--volume "$u/source-$name:/fixture-bind:ro")
+    fi
     "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" localhost/rt-rootless:1 /catatonit -P >/dev/null
 done
 inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.State.StartedAt,.State.Running,.Pod])'; }
@@ -154,6 +159,12 @@ for i in 1 2; do
     fi
 done
 [[ $(worker_state) == "$worker_before" ]]
+if [[ ${RT_PODMAN_GROUP_BINDS:-0} == 1 ]]; then
+    for name in api-1 api-2; do
+        "${p[@]}" inspect "$name" | jq -e --arg src "$u/source-$name" '.[0].Mounts | map(select(.Destination=="/fixture-bind")) | length==1 and .[0].Type=="bind" and .[0].Source==$src and .[0].RW==false' >/dev/null
+        [[ $(<"$u/source-$name/proof") == "$name" ]]
+    done
+fi
 if [[ ${RT_PODMAN_GROUP_VOLUMES:-0} == 1 ]]; then
     for name in api-1 api-2; do
         vol=review-$name
