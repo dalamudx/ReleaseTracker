@@ -88,4 +88,30 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 	} else if !configDigest.MatchString(cid.String) || strings.EqualFold(id, cid.String) || os.WriteFile(filepath.Join(dir, "podman-receipt"), []byte(cid.String), 0600) != nil {
 		t.Fatal("bad replacement ID")
 	}
+	if !fail {
+		var raw string
+		if e = reader.db.QueryRow(`SELECT json_extract(payload,'$.podman_submission') FROM tasks WHERE id=?`, task.ID).Scan(&raw); e != nil {
+			t.Fatal(e)
+		}
+		point, e := materialJSON(&raw)
+		if e != nil {
+			t.Fatal(e)
+		}
+		m, e := reader.RuntimeMaterial(ctx, 1)
+		if e != nil {
+			t.Fatal(e)
+		}
+		row, e := rt.ReadPodmanReplacement(ctx, m, point)
+		if e != nil || row["id"] != cid.String || row["image_id"] != "sha256:"+strings.TrimPrefix(os.Getenv("RT_APPROVED_PODMAN_ID"), "sha256:") || row["image"] != pin {
+			t.Fatal("reopened receipt did not verify native state", e)
+		}
+		for k, v := range (fields{"candidate_id": id, "approved_image": host + "/fixture@sha256:" + strings.Repeat("e", 64), "name": "approval", "owner": fields{}}) {
+			original := point[k]
+			point[k] = v
+			if got, e := rt.ReadPodmanReplacement(ctx, m, point); e == nil || got != nil {
+				t.Fatal("accepted mismatched receipt field", k)
+			}
+			point[k] = original
+		}
+	}
 }
