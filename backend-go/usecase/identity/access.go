@@ -3,14 +3,11 @@ package identity
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"strconv"
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/identity"
-	"github.com/golang-jwt/jwt/v5"
 )
 
 var (
@@ -42,21 +39,11 @@ func (a Access) Read(ctx context.Context, token string, admin bool) (*identity.U
 	if reset {
 		return nil, ErrReset
 	}
-	var claims struct {
-		jwt.RegisteredClaims
-		Type string `json:"type"`
-	}
-	_, err = jwt.ParseWithClaims(token, &claims, func(t *jwt.Token) (any, error) {
-		if _, ok := t.Header["crit"]; ok {
-			return nil, ErrInvalid
-		}
-		return a.Key, nil
-	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithExpirationRequired(), jwt.WithIssuedAt())
+	claims, err := verifiedClaims(a.Key, token)
 	if err != nil || claims.Subject == "" {
 		return nil, ErrInvalid
 	}
-	hash := sha256.Sum256([]byte(token))
-	session, err := a.Reader.Session(ctx, hex.EncodeToString(hash[:]))
+	session, err := a.Reader.Session(ctx, TokenHash(token))
 	if err != nil {
 		return nil, ErrUnavailable
 	}

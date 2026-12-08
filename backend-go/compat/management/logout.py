@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import secrets
 import shutil
+import sys
 import sqlite3
 import subprocess
 
@@ -17,6 +18,34 @@ from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.browser_sessions import _csrf
 from releasetracker.services.system_keys import SystemKeyManager
 from releasetracker.storage.sqlite import SQLiteStorage
+
+
+async def check_rotated():
+    root = Path("/replay")
+    pair = json.loads((root / "rotated.json").read_text())
+    old = json.loads((root / "issued.json").read_text())
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        svc = AuthService(store, keys)
+        assert pair["token_type"] == "Bearer" and pair["expires_in"] == 1800
+        assert (await svc.get_current_user(pair["access_token"])).username == "admin"
+        for check, token in [
+            (svc.get_current_user, old["access_token"]),
+            (svc.refresh_token, old["refresh_token"]),
+        ]:
+            try:
+                await check(token)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError("rotated session still accepted")
+        fresh = await svc.refresh_token(pair["refresh_token"])
+        assert (await svc.get_current_user(fresh.access_token)).username == "admin"
+    finally:
+        await store.close()
 
 
 async def main():
@@ -53,6 +82,7 @@ async def main():
         with sqlite3.connect(root / "releases.db") as target:
             await db.backup(target)
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
+        (root / "issued.json").write_text(a.model_dump_json())
         csrf = _csrf(b.refresh_token, "fixture")
         cookie = f"releasetracker-access={b.access_token}; releasetracker-refresh={b.refresh_token}; releasetracker-csrf={csrf}"
         cases = []
@@ -84,4 +114,4 @@ async def main():
         await store.close()
 
 
-asyncio.run(main())
+asyncio.run(check_rotated() if sys.argv[1:] == ["readback"] else main())
