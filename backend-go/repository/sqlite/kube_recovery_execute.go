@@ -110,12 +110,16 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 				if slot == 0 && id == "" {
 					return nil
 				}
-				if !configDigest.MatchString(id) || admitted.composePoint == nil && (admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica") {
+				singlePodman := admitted.material.Kind == "podman" && admitted.composePoint == nil && admitted.podmanMember != nil
+				if !configDigest.MatchString(id) || !singlePodman && admitted.composePoint == nil && (admitted.material.Kind != "portainer" || admitted.snapshot["stack_type"] != "standalone_replica") {
 					return errWriteBlocked
 				}
 				// Keep the create receipt before permitting the old replica to stop.
 				sub, _ := admitted.snapshot["replica_receipt"].(fields)
 				previous := stackCandidateIDs(sub)
+				if singlePodman {
+					previous = []string{str(admitted.podmanMember["container_id"])}
+				}
 				if point := admitted.composePoint; point != nil {
 					previous = nil
 					members, _ := point["members"].([]any)
@@ -291,6 +295,15 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 			// A live observation cannot settle a recovery against a binding edited during verification.
 			executor := admitted.executor.Executor["id"].(int64)
 			current, e := q.loadRecoveryInputs(ctx, tx, executor, snapshotID)
+			if e == nil && newID != "" && admitted.material.Kind == "podman" {
+				var matches bool
+				if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(result,'$.replica_candidate_id')=?,0) FROM tasks WHERE id=?`, newID, c.ID).Scan(&matches); err != nil {
+					return err
+				}
+				if !matches {
+					e = recovery.ErrReview
+				}
+			}
 			if e != nil || !reflect.DeepEqual(current, admitted) {
 				verified = false
 				changed = true

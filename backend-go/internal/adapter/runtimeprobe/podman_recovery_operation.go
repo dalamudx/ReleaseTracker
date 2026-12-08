@@ -2,7 +2,6 @@ package runtimeprobe
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"reflect"
 	"strings"
@@ -15,6 +14,8 @@ import (
 type podmanRecovery struct {
 	dockerRecovery
 	member, restored map[string]any
+	before           map[string]any
+	pending          string
 }
 
 func PreparePodmanRecovery(ctx context.Context, m runtimeconn.Material, ref, snap, member recovery.Object) (recovery.Prepared, error) {
@@ -89,6 +90,7 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 		return nil, nil, ErrResponse
 	}
 	o.restored = maps.Clone(old)
+	o.before = inspect
 	return base, body, nil
 }
 
@@ -140,6 +142,12 @@ func (e *Engine) podmanReplacementBody(ctx context.Context, current, snap map[st
 	}
 	return body, nil
 }
+func (o *podmanRecovery) ReplicaCandidate() (int, string) {
+	if o.pending == "" {
+		return 0, ""
+	}
+	return 1, o.pending
+}
 func (o *podmanRecovery) Submit(ctx context.Context, permit func(context.Context) error) error {
 	if o.attempted || permit == nil {
 		return ErrSubmissionUnknown
@@ -152,34 +160,16 @@ func (o *podmanRecovery) Submit(ctx context.Context, permit func(context.Context
 	if !reflect.DeepEqual(o.base, base) || !reflect.DeepEqual(o.body, body) {
 		return recovery.ErrReview
 	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return ErrResponse
-	}
-	id := text(o.member["container_id"])
-	removed, err := o.e.recoveryWrite(ctx, permit, "DELETE", "/containers/"+id+"?force=true&volumes=false", nil, 200)
-	if err != nil {
-		return err
-	}
-	var report []struct {
-		ID  string
-		Err any
-	}
-	if json.Unmarshal(removed, &report) != nil || len(report) != 1 || report[0].ID != id || report[0].Err != nil {
-		return ErrSubmissionUnknown
-	}
-	r, err := o.e.recoveryWrite(ctx, permit, "POST", "/containers/create", raw, 201)
+	id, err := o.e.cutoverPodman(ctx, base, o.snap, o.member, o.before, body, text(body["image"]), permit, func(ctx context.Context, id string) error {
+		o.pending = id
+		defer func() { o.pending = "" }()
+		return permit(ctx)
+	})
 	if err != nil {
 		return err
 	}
-	var reply struct{ ID string }
-	if json.Unmarshal(r, &reply) != nil || !nativeContainerID.MatchString(reply.ID) || id == reply.ID {
-		return ErrSubmissionUnknown
-	}
-	o.created = reply.ID
-	o.restored["container_id"] = reply.ID
-	_, err = o.e.recoveryWrite(ctx, permit, "POST", "/containers/"+reply.ID+"/start", nil, 204)
-	return err
+	o.created, o.restored["container_id"] = id, id
+	return nil
 }
 
 func (o *podmanRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, error) {

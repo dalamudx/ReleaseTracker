@@ -256,6 +256,18 @@ func TestRootlessPodmanQueueRestore(t *testing.T) {
 	if err != nil || cl == nil {
 		t.Fatal("claim restore", err)
 	}
+	if os.Getenv("RT_PODMAN_DROP_RESTORE_RECEIPT") == "1" {
+		execQueue(t, q, `CREATE TRIGGER reject_restore_candidate BEFORE UPDATE OF result ON tasks WHEN new.kind='recover' AND json_extract(new.result,'$.replica_candidate_id') IS NOT NULL BEGIN SELECT RAISE(ABORT,'fixture'); END`)
+		if err = q.ExecuteClaimedPodmanRecovery(ctx, *cl, rt.PreparePodmanRecovery); err == nil {
+			t.Fatal("restore without durable receipt")
+		}
+		eqQuery(t, q, "needs_attention:1", `SELECT state||':'||attempts FROM tasks WHERE id=? AND json_type(result,'$.replica_candidate_id') IS NULL`, cl.ID)
+		eqQuery(t, q, "2", `SELECT generation FROM podman_target_lineages`)
+		if next, err := q.Claim(ctx, "recover", time.Minute, 1); err != nil || next != nil {
+			t.Fatal("reclaimed failed restore", err)
+		}
+		return
+	}
 	if err = q.ExecuteClaimedPodmanRecovery(ctx, *cl, rt.PreparePodmanRecovery); err != nil {
 		t.Fatal("restore pre-update snapshot", err)
 	}
@@ -265,6 +277,7 @@ func TestRootlessPodmanQueueRestore(t *testing.T) {
 	if err = q.db.QueryRow(`SELECT json_extract(e.target_ref,'$.container_id') FROM executors e JOIN podman_target_lineages l ON l.executor_id=e.id AND l.generation=3 AND json_extract(l.members,'$[0].container_id')=json_extract(e.target_ref,'$.container_id') AND json_extract(l.members,'$[0].marker_state')='approved_unmanaged' WHERE e.id=1`).Scan(&id); err != nil || !configDigest.MatchString(id) {
 		t.Fatal("invalid restored lineage", err)
 	}
+	eqQuery(t, q, id, `SELECT json_extract(result,'$.replica_candidate_id') FROM tasks WHERE id=?`, cl.ID)
 	if err = os.WriteFile(filepath.Join(dir, "restored-id"), []byte(id), 0600); err != nil {
 		t.Fatal(err)
 	}

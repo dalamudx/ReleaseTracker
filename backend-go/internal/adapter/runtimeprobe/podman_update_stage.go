@@ -114,7 +114,10 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 			return err
 		}
 		cfg := obj(want["create_config"])
-		cfg["name"], cfg["image"], cfg["labels"] = name, iid, labels
+		cfg["name"], cfg["image"] = name, iid
+		if labels != nil {
+			cfg["labels"] = labels
+		}
 		// Libpod adds the inherited HOSTNAME only at start. Verify it in full after start.
 		if !running && body["pod"] != nil && obj(body["env"])["HOSTNAME"] == nil {
 			env := obj(cfg["environment"])
@@ -146,14 +149,20 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 			return "", ErrWorkloadChanged
 		}
 	}
-	if obj(now["State"])["Running"] != true || obj(now["State"])["StartedAt"] != obj(before["State"])["StartedAt"] {
+	running, ok := obj(before["State"])["Running"].(bool)
+	if !ok || obj(now["State"])["Running"] != running || obj(now["State"])["StartedAt"] != obj(before["State"])["StartedAt"] {
 		return "", ErrWorkloadChanged
 	}
 	original := text(snap["container_name"])
+	if running {
+		if _, err := e.recoveryWrite(ctx, permit, "POST", "/containers/"+old+"/stop", nil, 204); err != nil {
+			return "", err
+		}
+	}
 	for _, step := range []struct {
 		path   string
 		status int
-	}{{old + "/stop", 204}, {old + "/rename?name=rt-retired-" + old, 204}, {reply.ID + "/rename?name=" + url.QueryEscape(original), 204}, {reply.ID + "/start", 204}} {
+	}{{old + "/rename?name=rt-retired-" + old, 204}, {reply.ID + "/rename?name=" + url.QueryEscape(original), 204}, {reply.ID + "/start", 204}} {
 		if _, err := e.recoveryWrite(ctx, permit, "POST", "/containers/"+step.path, nil, step.status); err != nil {
 			return "", err
 		}

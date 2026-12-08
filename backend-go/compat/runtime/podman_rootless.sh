@@ -87,7 +87,13 @@ for drop in 1 0; do
     else
         "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/podman-receipt")" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
         check_forwarding
+        updated=$(source_state)
         (cd backend-go && go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanQueueRestore$' -count=1 -v)
+        if [[ ${RT_PODMAN_DROP_RESTORE_RECEIPT:-0} == 1 ]]; then
+            [[ $(source_state) == "$updated" ]]
+            "${p[@]}" inspect "rt-candidate-$(<"$work/podman-receipt")" | jq -e '.[0].State.Running==false' >/dev/null
+            exit 0
+        fi
         "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/restored-id")" --arg prev "$(<"$work/podman-receipt")" --arg iid "${RT_ARTIFACT_IMAGE_ID#sha256:}" '.[0] | .Id==$cid and .Id!=$prev and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null) and .Config.Labels["releasetracker.io/managed-by"]==null' >/dev/null
         check_forwarding
     fi

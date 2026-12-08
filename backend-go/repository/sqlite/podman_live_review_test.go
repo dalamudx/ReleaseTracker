@@ -15,6 +15,9 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 )
 
+type editedPodmanBinding struct{ editedDockerBinding }
+
+func (o editedPodmanBinding) ReplicaCandidate() (int, string) { return 1, o.RestoredContainerID() }
 func TestPodmanLiveRecoveryReview(t *testing.T) {
 	q, root, _ := mutationFixture(t, "RT_PODMAN_REVIEW_DB")
 	router, _ := managementSPARouter(q)
@@ -86,7 +89,7 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 	if err != nil || cl == nil {
 		t.Fatal("claim", err)
 	}
-	for _, failure := range []string{"concurrent-member-edit", "transition-insert-fails"} {
+	for _, failure := range []string{"concurrent-member-edit", "transition-insert-fails", "receipt-changed"} {
 		t.Run(failure, func(t *testing.T) {
 			fork, e := OpenQueue(t.Context(), cloneFetchSnapshot(t, q, root))
 			if e != nil {
@@ -102,13 +105,15 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 				if e != nil {
 					return nil, e
 				}
-				return editedDockerBinding{op, func() {
-					if failure == "concurrent-member-edit" {
+				return editedPodmanBinding{editedDockerBinding{op, func() {
+					if failure == "receipt-changed" {
+						execQueue(t, fork, `UPDATE tasks SET result=json_set(result,'$.replica_candidate_id',?) WHERE id=?`, strings.Repeat("b", 64), cl.ID)
+					} else if failure == "concurrent-member-edit" {
 						execQueue(t, fork, `UPDATE podman_target_lineages SET members=json_set(members,'$[0].container_id',?) WHERE executor_id=4`, strings.Repeat("d", 64))
 					} else {
 						execQueue(t, fork, `CREATE TRIGGER inject_failure BEFORE INSERT ON podman_target_lineage_transitions BEGIN SELECT RAISE(ABORT,'fixture'); END`)
 					}
-				}}, nil
+				}}}, nil
 			}
 			e = fork.ExecuteClaimedPodmanRecovery(t.Context(), *cl, prepare)
 			if e == nil {
@@ -116,7 +121,7 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 			}
 			eqQuery(t, fork, previous, `SELECT target_ref FROM executors WHERE id=4`)
 			eqQuery(t, fork, "0", `SELECT count(*) FROM podman_target_lineage_transitions WHERE executor_id=4 AND to_generation=3`)
-			if failure == "concurrent-member-edit" {
+			if failure != "transition-insert-fails" {
 				eqQuery(t, fork, "needs_attention", `SELECT state FROM tasks WHERE id=?`, cl.ID)
 			} else {
 				eqQuery(t, fork, "running", `SELECT state FROM tasks WHERE id=?`, cl.ID)
