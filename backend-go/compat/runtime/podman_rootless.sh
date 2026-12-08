@@ -75,7 +75,7 @@ pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --i
 [[ $pod =~ ^[a-f0-9]{64}$ ]]
 for name in api-1 api-2 worker; do
     args=(--network=none)
-    if [[ $name == api-* ]]; then args=(--pod "$pod" --label "com.docker.compose.container-number=${name#api-}" --label com.docker.compose.depends_on=worker); fi
+    if [[ $name == api-* ]]; then args=(--pod "$pod" -e FIXTURE=retained --label "com.docker.compose.container-number=${name#api-}" --label com.docker.compose.depends_on=worker); fi
     "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" localhost/rt-rootless:1 /catatonit -P >/dev/null
 done
 inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.State.StartedAt,.State.Running,.Pod])'; }
@@ -83,4 +83,17 @@ saved=$(inventory)
 jq -e --arg pod "$pod" 'all(.[]; .[3]) and .[0][4]==$pod and .[1][4]==$pod and .[2][4]==""' <<<"$saved" >/dev/null
 (cd backend-go && RT_COMPOSE_REVIEW_SOCKET="unix://$work/native.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
 (cd backend-go && RT_PARENT_POD=$pod go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
+[[ $(inventory) == "$saved" ]]
+# Verify native API semantics independently: joining a specific pod does not require replacing it.
+infra=$("${p[@]}" pod inspect "$pod" | jq -er 'if type=="array" then .[0].InfraContainerID else .InfraContainerID end')
+api() { curl -fsS --unix-socket "$u/native.sock" "$@"; }
+candidate=$(api -H 'Content-Type: application/json' --data-binary @"$work/pod-create.json" http://localhost/v4.0.0/libpod/containers/create | jq -er .Id)
+[[ $candidate =~ ^[a-f0-9]{64}$ ]]
+api -X POST "http://localhost/v4.0.0/libpod/containers/$candidate/start" >/dev/null
+"${p[@]}" inspect "$candidate" | jq -e --arg pod "$pod" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .State.Running and .Pod==$pod and (.Image|ltrimstr("sha256:"))==$iid and (.Config.Env|index("FIXTURE=retained")!=null) and .Config.Labels["com.docker.compose.service"]=="api" and .Config.Labels["com.docker.compose.container-number"]=="1"' >/dev/null
+for ns in net ipc uts; do
+    ns_id() { local pid; pid=$("${p[@]}" inspect --format '{{.State.Pid}}' "$1"); runuser -u nobody -- readlink "/proc/$pid/ns/$ns"; }
+    candidate_ns=$(ns_id "$candidate"); source_ns=$(ns_id api-1); infra_ns=$(ns_id "$infra")
+    [[ -n $candidate_ns && $candidate_ns == "$source_ns" && $candidate_ns == "$infra_ns" ]]
+done
 [[ $(inventory) == "$saved" ]]

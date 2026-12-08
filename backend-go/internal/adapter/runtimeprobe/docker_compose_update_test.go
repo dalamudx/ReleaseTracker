@@ -2,8 +2,12 @@ package runtimeprobe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend-go/compat/testfixture"
+	"maps"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -95,16 +99,41 @@ func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := deployplan.ServiceCoordinate{SourceImage: "example.test/fixture", Tag: "approved", Digest: "sha256:" + strings.Repeat("a", 64), Selection: "use_tracker_image_and_tag", Reference: "digest"}
+	host, digest := testfixture.RootlessRegistry(t)
+	pin := host + "/fixture@" + digest
+	iid, err := e.pullPodmanUpdateImage(t.Context(), pin, func(context.Context) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := deployplan.ServiceCoordinate{SourceImage: host + "/fixture", Tag: "approved", Digest: digest, Selection: "use_tracker_image_and_tag", Reference: "digest"}
 	bindings := deployplan.BoundServices{"api": b}
 	members, err := composeUpdateMembers("podman", group, bindings)
 	if err != nil || len(members) != 2 {
 		t.Fatal("wrong candidates", err, len(members))
 	}
 	for i, m := range members {
-		if m.service != "api" || m.pin != m.target || m.pin != "example.test/fixture@"+b.Digest || m.snapshot["pod_id"] != os.Getenv("RT_PARENT_POD") || m.snapshot["container_name"] != []string{"api-1", "api-2"}[i] {
+		if m.service != "api" || m.pin != m.target || m.pin != pin || m.snapshot["pod_id"] != os.Getenv("RT_PARENT_POD") || m.snapshot["container_name"] != []string{"api-1", "api-2"}[i] {
 			t.Fatal("incorrect member, pod or image")
 		}
+	}
+	bad := maps.Clone(members[0].snapshot)
+	cfg := maps.Clone(obj(bad["create_config"]))
+	bad["create_config"] = cfg
+	cfg["ipc_mode"] = "container:" + strings.Repeat("d", 64)
+	if body, err := e.podmanUpdateCreate(t.Context(), bad, pin, iid); err == nil || body != nil {
+		t.Fatal("accepted changed IPC dependency")
+	}
+	body, err := e.podmanUpdateCreate(t.Context(), members[0].snapshot, pin, iid)
+	if err != nil {
+		t.Fatal("pod member create spec", err)
+	}
+	body["name"], body["image"] = "review-candidate", pin
+	raw, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(os.Getenv("RT_ENGINE_TARGET_DIR"), "pod-create.json"), raw, 0600); err != nil {
+		t.Fatal(err)
 	}
 	bindings["worker"] = b
 	if partial, e := composeUpdateMembers("podman", group, bindings); e == nil || partial != nil {
