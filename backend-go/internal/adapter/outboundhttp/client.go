@@ -1,6 +1,7 @@
 package outboundhttp
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -28,9 +29,10 @@ var (
 )
 
 type Response struct {
-	Status    int
-	Body      []byte
-	Truncated bool
+	Status     int
+	Body       []byte
+	Truncated  bool
+	RetryAfter string
 }
 
 type Client struct {
@@ -42,13 +44,25 @@ type Client struct {
 
 // Probe performs a single GET or HEAD. A fresh transport cannot reuse a connection approved under an old policy.
 func (c Client) Probe(ctx context.Context, method, rawURL string, headers map[string]string, verify bool) (Response, error) {
+	if method != "GET" && method != "HEAD" {
+		return Response{}, ErrDestination
+	}
+	return c.do(ctx, method, rawURL, headers, nil, verify)
+}
+
+// PostJSON performs a single protected JSON POST using strict TLS verification and the shared address policy.
+func (c Client) PostJSON(ctx context.Context, rawURL string, body []byte) (Response, error) {
+	return c.do(ctx, "POST", rawURL, map[string]string{"Content-Type": "application/json"}, body, true)
+}
+
+func (c Client) do(ctx context.Context, method, rawURL string, headers map[string]string, reqBody []byte, verify bool) (Response, error) {
 	var none Response
 	if _, bounded := ctx.Deadline(); !bounded {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 	}
-	if method != "GET" && method != "HEAD" || len(rawURL) > 4096 || strings.ContainsAny(rawURL, "\r\n\x00") {
+	if len(rawURL) > 4096 || strings.ContainsAny(rawURL, "\r\n\x00") {
 		return none, ErrDestination
 	}
 	u, e := url.Parse(rawURL)
@@ -80,9 +94,16 @@ func (c Client) Probe(ctx context.Context, method, rawURL string, headers map[st
 	if u.Scheme == "https" && port != 443 || u.Scheme == "http" && port != 80 {
 		u.Host = net.JoinHostPort(host, strconv.Itoa(port))
 	}
-	req, e := http.NewRequestWithContext(ctx, method, u.String(), nil)
+	var bodyReader io.Reader
+	if reqBody != nil {
+		bodyReader = bytes.NewReader(reqBody)
+	}
+	req, e := http.NewRequestWithContext(ctx, method, u.String(), bodyReader)
 	if e != nil {
 		return none, ErrDestination
+	}
+	if reqBody != nil {
+		req.ContentLength = int64(len(reqBody))
 	}
 	for name, value := range headers {
 		switch strings.ToLower(name) {
@@ -146,7 +167,12 @@ func (c Client) Probe(ctx context.Context, method, rawURL string, headers map[st
 	if e != nil {
 		return none, requestError(ctx, e)
 	}
-	return Response{Status: resp.StatusCode, Body: body[:min(len(body), capBytes)], Truncated: len(body) > capBytes}, nil
+	return Response{
+		Status:     resp.StatusCode,
+		Body:       body[:min(len(body), capBytes)],
+		Truncated:  len(body) > capBytes,
+		RetryAfter: resp.Header.Get("Retry-After"),
+	}, nil
 }
 
 // Bound each read and write even when the caller supplies a long overall observation budget.
