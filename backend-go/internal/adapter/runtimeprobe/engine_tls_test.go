@@ -15,31 +15,32 @@ import (
 	"time"
 )
 
-func TestEngineMTLSRequiresNamedPeer(t *testing.T) {
-	issue := func(usage x509.ExtKeyUsage, ips ...net.IP) (tls.Certificate, string, string) {
-		t.Helper()
-		pub, priv, e := ed25519.GenerateKey(rand.Reader)
-		if e != nil {
-			t.Fatal(e)
-		}
-		tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"localhost", "127.0.0.1"}, IPAddresses: ips, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{usage}, IsCA: true, BasicConstraintsValid: true}
-		data, e := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
-		if e != nil {
-			t.Fatal(e)
-		}
-		key, e := x509.MarshalPKCS8PrivateKey(priv)
-		if e != nil {
-			t.Fatal(e)
-		}
-		cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: data})
-		k := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
-		pair, e := tls.X509KeyPair(cert, k)
-		if e != nil {
-			t.Fatal(e)
-		}
-		return pair, string(cert), string(k)
+func issueEngineTestCert(t *testing.T, usage x509.ExtKeyUsage, ips ...net.IP) (tls.Certificate, string, string) {
+	t.Helper()
+	pub, priv, e := ed25519.GenerateKey(rand.Reader)
+	if e != nil {
+		t.Fatal(e)
 	}
-	_, client, key := issue(x509.ExtKeyUsageClientAuth)
+	tmpl := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"localhost", "127.0.0.1"}, IPAddresses: ips, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign, ExtKeyUsage: []x509.ExtKeyUsage{usage}, IsCA: true, BasicConstraintsValid: true}
+	data, e := x509.CreateCertificate(rand.Reader, tmpl, tmpl, pub, priv)
+	if e != nil {
+		t.Fatal(e)
+	}
+	key, e := x509.MarshalPKCS8PrivateKey(priv)
+	if e != nil {
+		t.Fatal(e)
+	}
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: data})
+	k := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
+	pair, e := tls.X509KeyPair(cert, k)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return pair, string(cert), string(k)
+}
+
+func TestEngineMTLSRequiresNamedPeer(t *testing.T) {
+	_, client, key := issueEngineTestCert(t, x509.ExtKeyUsageClientAuth)
 	pool := x509.NewCertPool()
 	pool.AppendCertsFromPEM([]byte(client))
 	for _, name := range []string{"matching-IP", "different-IP", "DNS-only"} {
@@ -59,7 +60,7 @@ func TestEngineMTLSRequiresNamedPeer(t *testing.T) {
 			case "different-IP":
 				ips = []net.IP{net.ParseIP("192.0.2.1")}
 			}
-			host, ca, _ := issue(x509.ExtKeyUsageServerAuth, ips...)
+			host, ca, _ := issueEngineTestCert(t, x509.ExtKeyUsageServerAuth, ips...)
 			server.TLS = &tls.Config{Certificates: []tls.Certificate{host}, ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert, MinVersion: tls.VersionTLS12}
 			server.StartTLS()
 			ip, port, e := net.SplitHostPort(addr.String())

@@ -9,6 +9,7 @@ fixture_image=$image
 for version in "${versions[@]}"; do
     fixture=$("${p[@]}" run --name fixture --pull=never --network=none --no-healthcheck --cap-drop=ALL --read-only --pids-limit=80 -e "REVIEW=private-$version" --label releasetracker.io/managed-by=installation --label releasetracker.io/target-id=executor:4 --label releasetracker.io/schema=1 --entrypoint /bin/sleep -d "$fixture_image" 300)
     curl -fsS --retry 12 --retry-all-errors --retry-delay 1 --unix-socket "$work/native.sock" "http://localhost/v4.0.0/libpod/containers/$fixture/json" > "$work/native.json"
+    if [[ $version == current ]]; then (cd backend-go && RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$fixture" RT_ARTIFACT_IMAGE_ID="$(jq -er '.Image' "$work/native.json")" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanMTLSInspect$' -count=1 -v); fi
     "${p[@]}" create --name fixture-group --network=none --label com.docker.compose.project=group --label com.docker.compose.service=api --entrypoint /bin/true "$fixture_image" >/dev/null
     (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_KIND=podman RT_ENGINE_CONTAINER="$fixture" RT_ENGINE_IMAGE="$(jq -er '.Config.Image // .ImageName' "$work/native.json")" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedEngineTargetHTTP$' -count=1 -v)
     "${p[@]}" tag "$fixture_image" localhost/rt-proof:1.0
@@ -17,8 +18,10 @@ for version in "${versions[@]}"; do
     [[ $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == created || $("${p[@]}" inspect --format '{{.State.Status}}' fixture-group) == configured ]]
     "${p[@]}" rm fixture-group >/dev/null
     if [[ $version == current ]]; then
-        approval=$("${p[@]}" run --name approval --pull=never --network=none --read-only --cap-drop=ALL --entrypoint /bin/sleep -d "$fixture_image" 120)
-        (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$approval" RT_ENGINE_IMAGE="$(jq -er '.Config.Image // .ImageName' "$work/native.json")" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedPodmanTaskApproval$' -count=1 -v)
+        # The committed review image inherits the recovery fixture's ownership labels.
+        approval=$("${p[@]}" run --name approval --pull=never --network=none --read-only --cap-drop=ALL --entrypoint /bin/sleep -d "$image" 120)
+        approval_image=$("${p[@]}" inspect approval | jq -er '.[0] | .Config.Image // .ImageName')
+        (cd backend-go && RT_ENGINE_TARGET_DIR="$work" RT_ENGINE_CONTAINER="$approval" RT_ENGINE_IMAGE="$approval_image" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedPodmanTaskApproval$' -count=1 -v)
         [[ $("${p[@]}" inspect --format '{{.Id}} {{.State.Running}}' approval) == "$approval true" ]]
         "${p[@]}" rm -f -t 1 approval >/dev/null
     fi
