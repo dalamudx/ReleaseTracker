@@ -101,11 +101,22 @@ for name in api-1 api-2 worker; do
         printf '%s\n' "$name" >"$u/source-$name/proof"
         args+=(--volume "$u/source-$name:/fixture-bind:ro")
     fi
-    "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" localhost/rt-rootless:1 /catatonit -P >/dev/null
+    image=localhost/rt-rootless:1
+    if [[ ${RT_PODMAN_MIXED_REFS:-0} == 1 && $name == api-2 ]]; then
+        image=localhost/rt-rootless:other
+        "${p[@]}" tag localhost/rt-rootless:1 "$image"
+    fi
+    "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" "$image" /catatonit -P >/dev/null
 done
 inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.State.StartedAt,.State.Running,.Pod])'; }
 saved=$(inventory)
 jq -e --arg pod "$pod" 'all(.[]; .[3]) and .[0][4]==$pod and .[1][4]==$pod and .[2][4]==""' <<<"$saved" >/dev/null
+if [[ ${RT_PODMAN_MIXED_REFS:-0} == 1 ]]; then
+    "${p[@]}" inspect api-1 api-2 | jq -e '.[0].Image==.[1].Image and .[0].Config.Image!=.[1].Config.Image' >/dev/null
+    (cd backend-go && go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
+    [[ $(inventory) == "$saved" ]]
+    exit 0
+fi
 (cd backend-go && RT_COMPOSE_REVIEW_SOCKET="unix://$work/native.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
 (cd backend-go && RT_PARENT_POD=$pod go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
 [[ $(inventory) == "$saved" ]]

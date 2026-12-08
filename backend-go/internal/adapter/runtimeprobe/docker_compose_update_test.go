@@ -96,6 +96,12 @@ func TestRootlessPodmanComposeSelectedMembers(t *testing.T) {
 	}
 	e := dedicatedEngine(t)
 	group, err := e.composeReview(t.Context(), map[string]any{"mode": "docker_compose", "project": "review"})
+	if os.Getenv("RT_PODMAN_MIXED_REFS") == "1" {
+		if !errors.Is(err, ErrResponse) || group != nil {
+			t.Fatal("accepted inconsistent configured images in one service", err)
+		}
+		return
+	}
 	if err != nil {
 		t.Fatal(err)
 	}
