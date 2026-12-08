@@ -75,6 +75,32 @@ func TestPodmanPullRejectsUnverifiedImage(t *testing.T) {
 		})
 	}
 }
+func TestRootlessPodmanAmbiguousNetwork(t *testing.T) {
+	cid := os.Getenv("RT_PROOF_CONTAINER")
+	if cid == "" {
+		t.Skip("requires isolated native Podman network")
+	}
+	e := dedicatedEngine(t)
+	live, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": cid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image, err := e.containerImage(t.Context(), live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := engineReviewSnapshot("podman", live, image, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	iid := "sha256:" + strings.TrimPrefix(text(live["Image"]), "sha256:")
+	if !nativeContainerID.MatchString(strings.TrimPrefix(iid, "sha256:")) || obj(obj(snap["network_config"])["endpoints"])["rt-review"] == nil {
+		t.Fatal("fixture lacks native network evidence")
+	}
+	if body, err := e.podmanReplacementBody(t.Context(), snap, snap, iid); !errors.Is(err, ErrResponse) || body != nil {
+		t.Fatal("accepted ambiguous native network", err)
+	}
+}
 func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
 	e := dedicatedEngine(t)
 	host, digest := testfixture.RootlessRegistry(t)

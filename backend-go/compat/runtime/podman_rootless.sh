@@ -11,7 +11,7 @@ p=(runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$u/home" TMPDIR="$u/tmp"
 cleanup() {
     if [[ -n $svc ]]; then kill "$svc" 2>/dev/null || :; wait "$svc" 2>/dev/null || :; fi
     if [[ -d $u/graph ]]; then
-        "${p[@]}" pod rm --ignore -f -t 1 review >/dev/null && "${p[@]}" rm -f --ignore -t 1 approval worker retained "rt-retired-${RT_RETAINED_CONTAINER:-unused}" "rt-candidate-${RT_RETAINED_CONTAINER:-unused}" >/dev/null && "${p[@]}" system migrate >/dev/null || return 1
+        "${p[@]}" pod rm --ignore -f -t 1 review >/dev/null && "${p[@]}" rm -f --ignore -t 1 approval worker retained static-proof "rt-retired-${RT_RETAINED_CONTAINER:-unused}" "rt-candidate-${RT_RETAINED_CONTAINER:-unused}" >/dev/null && "${p[@]}" system migrate >/dev/null || return 1
     fi
     if findmnt -rn -o TARGET | grep -F "$work/" >/dev/null; then echo "Mounted: $work" >&2; return 1; fi
     rm -rf -- "$work" && test ! -e "$work"
@@ -21,6 +21,10 @@ trap 'exit 130' INT TERM
 chmod 711 "$work"
 mkdir -m 700 "$work/build"
 install -d -m 700 -o nobody -g "$(id -gn nobody)" "$u" "$u/home" "$u/runtime" "$u/tmp"
+if [[ ${RT_PODMAN_NAMED_NET:-0} == 1 ]]; then
+    install -d -m 700 -o nobody -g "$(id -gn nobody)" "$u/home/.config" "$u/home/.config/containers"
+    printf '[network]\ndefault_rootless_network_cmd="slirp4netns"\n' > "$u/home/.config/containers/containers.conf"
+fi
 # catatonit is the static pause binary shipped with Podman on the acceptance host.
 tar -C /usr/bin --owner=0 --group=0 -cf - catatonit | "${p[@]}" import - localhost/rt-rootless:1 >/dev/null
 id=$("${p[@]}" run -d --name approval --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only localhost/rt-rootless:1 /catatonit -P)
@@ -45,11 +49,30 @@ if [[ ${RT_PODMAN_SINGLE_BIND:-0} == 1 ]]; then
     single_mount=(--volume "$u/source-retained:/fixture-bind:ro")
 fi
 retained_net=(--network=none)
+if [[ ${RT_PODMAN_NAMED_NET:-0} == 1 ]]; then
+    [[ $(readlink /proc/self/ns/net) != "$(readlink /proc/1/ns/net)" && ${RT_ROOTLESS_PUBLISHED_PORT:-0} != 1 ]]
+    "${p[@]}" network create --disable-dns --subnet 192.0.2.0/24 rt-review >/dev/null
+    retained_net=(--network rt-review --network-alias review-api)
+fi
 if [[ ${RT_ROOTLESS_PUBLISHED_PORT:-0} == 1 ]]; then
     [[ $(readlink /proc/self/ns/net) != "$(readlink /proc/1/ns/net)" ]] || { echo 'requires isolated network namespace' >&2; exit 2; }
     retained_net=(--network=slirp4netns -p 127.0.0.1::8080)
 fi
 RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained "${retained_net[@]}" "${single_mount[@]}" --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P); export RT_RETAINED_CONTAINER
+if [[ ${RT_PODMAN_NAMED_NET:-0} == 1 ]]; then
+    addr=192.0.2.100
+    static=$("${p[@]}" run -d --name static-proof --network "rt-review:ip=$addr" --network-alias review-api --cgroups=disabled --pull=never localhost/rt-rootless:1 /catatonit -P)
+    for c in "$static" "$RT_RETAINED_CONTAINER"; do
+        want=dynamic; [[ $c != "$static" ]] || want=static
+        api="http://localhost/v4.0.0/libpod/containers/$c/json"
+        before=$(curl -fsS --unix-socket "$work/native.sock" "$api" | jq -cer '[.Id,.State.StartedAt,.State.Running]')
+        curl -fsS --unix-socket "$work/native.sock" "$api" | jq -e --arg addr "$addr" --arg want "$want" '.NetworkSettings.Networks["rt-review"] | .IPAMConfig==null and ((.IPAddress==$addr)==($want=="static")) and (.Aliases|index("review-api")!=null)' >/dev/null
+        "${p[@]}" generate spec -c "$c" | jq -e --arg addr "$addr" --arg want "$want" '(.Networks["rt-review"].static_ips // []) == (if $want=="static" then [$addr] else [] end)' >/dev/null
+        (cd backend-go && RT_PROOF_CONTAINER="$c" go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanAmbiguousNetwork$' -count=1 -v)
+        [[ $(curl -fsS --unix-socket "$work/native.sock" "$api" | jq -cer '[.Id,.State.StartedAt,.State.Running]') == "$before" ]]
+    done
+    exit 0
+fi
 source_state() { "${p[@]}" inspect retained | jq -ce '.[0] | [.Id,.Image,.Config,.HostConfig,.State.StartedAt,.State.Running]'; }
 source_before=$(source_state)
 check_forwarding() {
