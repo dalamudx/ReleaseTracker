@@ -46,12 +46,12 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			snap, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, preview.ID)
 			if e == nil {
 				ref, parseErr := materialJSON(rawRef)
-				compose := runtime == "docker" && ref["mode"] == "docker_compose"
+				compose := ref["mode"] == "docker_compose"
 				if parseErr != nil || !compose && ref["mode"] != "container" {
 					return errSnapshotUnsupported
 				}
 				if compose {
-					message = recovery.ValidateDockerCompose(ref, snap)
+					message = recovery.ValidateEngineCompose(runtime, ref, snap)
 				} else if include && read != nil {
 					message, e = recovery.EngineReviewMetadata(runtime, ref, snap)
 				} else {
@@ -60,6 +60,12 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 				if runtime == "podman" && e == nil && message == "" {
 					message, e = podmanSnapshotLineage(ctx, tx, executor, snap)
 				}
+			}
+			if runtime == "podman" && snap["mode"] == "docker_compose" && e == nil && message == "" && include {
+				preview.Integrity = "verified"
+				why := "Current recovery configuration could not be compared. Refresh and retry."
+				preview.Validation = &why
+				return nil
 			}
 		} else {
 			before, e = q.loadRecoveryInputs(ctx, tx, executor, preview.ID)

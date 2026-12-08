@@ -106,6 +106,11 @@ mode=${RT_PODMAN_CUTOVER_CASE:-success}
 if [[ ${RT_PODMAN_QUEUE_CUTOVER:-0} == 1 ]]; then
     (cd backend-go && RT_PODMAN_COMPOSE_QUEUE=$mode go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanComposeQueue$' -count=1 -v)
     owner=$(<"$work/group-owner")
+    if [[ $mode == success && ${RT_PODMAN_SNAPSHOT_ORACLE:-0} == 1 ]]; then
+        image=$(jq -er .image backend-go/compat/baseline/release.json)
+        oracle=(podman --root "$work/oracle-graph" --runroot "$work/oracle-run" --tmpdir "$work/oracle-tmp" --events-backend none)
+        "${oracle[@]}" run --rm --network=none --no-healthcheck --cap-drop=ALL --security-opt=no-new-privileges -v "$work/group-snapshot.json:/snapshot.json:ro,Z" -v "$PWD/backend-go/compat/runtime/podman_group_readback.py:/readback.py:ro" "$image" python /readback.py
+    fi
 else
     (cd backend-go && RT_PARENT_POD=$pod RT_PODMAN_GROUP_REPLACE=$mode go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanComposeSelectedMembers$' -count=1 -v)
     owner=group-update

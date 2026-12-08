@@ -26,7 +26,7 @@ func TestReleasedPodmanSnapshotLineage(t *testing.T) {
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.UseNumber()
-	if d.Decode(&cases) != nil || len(cases) != 16 {
+	if d.Decode(&cases) != nil || len(cases) != 23 {
 		t.Fatal("incomplete lineage oracle")
 	}
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db"), RawQuery: "mode=ro"}).String())

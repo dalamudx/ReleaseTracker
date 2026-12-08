@@ -4,15 +4,15 @@ import "strings"
 
 // EngineSnapshotValidation checks single-container metadata. A changed ID needs a live name check.
 func EngineSnapshotValidation(runtime string, ref, snapshot Object) (string, error) {
-	return validateEngineMetadata(runtime, ref, snapshot, false)
+	return validateEngineMetadata(runtime, ref, snapshot, false, false)
 }
 
 // EngineReviewMetadata defers a changed container ID to a fresh inspect; never authorize a write with metadata alone.
 func EngineReviewMetadata(runtime string, ref, snapshot Object) (string, error) {
-	return validateEngineMetadata(runtime, ref, snapshot, true)
+	return validateEngineMetadata(runtime, ref, snapshot, true, false)
 }
 
-func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect bool) (string, error) {
+func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect, grouped bool) (string, error) {
 	text := func(v any) string { s, _ := v.(string); return strings.TrimSpace(s) }
 	name := func(v any) string { return strings.TrimLeft(text(v), "/") }
 	if ref["mode"] != "container" || name(ref["container_name"]) == "" && text(ref["container_id"]) == "" {
@@ -50,7 +50,7 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect bo
 	if config["image"] != snapshot["image"] {
 		return "snapshot.create_config.image must match snapshot.image", nil
 	}
-	if pod, ok := snapshot["pod_id"].(string); runtime == "podman" && ok && strings.TrimSpace(pod) != "" {
+	if pod, ok := snapshot["pod_id"].(string); !grouped && runtime == "podman" && ok && strings.TrimSpace(pod) != "" {
 		return "Podman container '" + text(snapshot["container_id"]) + "' is a member of pod '" + pod + "' and cannot be recreated independently", nil
 	}
 	return "", nil

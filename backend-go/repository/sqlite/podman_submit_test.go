@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -270,6 +271,22 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	snap, e := reader.readRecoverySnapshot(ctx, 1, sid)
 	if e != nil || len(snap["snapshots"].([]any)) != 3 || len(snap["podman_target_lineage"].(fields)["members"].([]any)) != 3 {
 		t.Fatal("missing group lineage", e)
+	}
+	if mode == "success" && os.Getenv("RT_PODMAN_SNAPSHOT_ORACLE") == "1" {
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(filepath.Join(dir, "group-snapshot.json"), raw, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	local, err := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, false, nil)
+	if err != nil || !local.Valid || local.Integrity != "verified" || local.Diff != nil {
+		t.Fatal("local Podman Compose preview", local.Validation, err)
+	}
+	if preview, err := reader.PreviewKubeSnapshot(ctx, token, 1, &sid, true, nil); err != nil || preview.Valid || preview.Diff != nil || preview.Validation == nil {
+		t.Fatal("local metadata authorized recovery", err)
 	}
 	want := "2:3"
 	if fail {

@@ -53,6 +53,22 @@ async def main():
         await check('missing markers', dict(latest, members=[dict(old, markers={})]))
         await check('invalid marker state', dict(latest, members=[dict(old, marker_state='other')]))
         await check('no stable id', dict(latest, members=[dict(old, container_id='short')]))
+        group_ref = {'mode': 'docker_compose', 'project': 'review'}
+        group_old = [dict(old, name=f'api-{i}', container_id=c*64, project='review', service='api', replica=str(i)) for i, c in enumerate('cd', 1)]
+        group = await store.podman_lineage.establish(executor_id=6, target_id='executor:6', mode='docker_compose', target_fingerprint=target_fingerprint('docker_compose', group_ref), members=group_old)
+        changed = [dict(group_old[0], container_id='e'*64), group_old[1]]
+        updated = await store.podman_lineage.transition(executor_id=6, expected_generation=1, expected_members=group_old, new_members=changed, executor_run_id=2)
+        binding = snapshot_binding(group)
+        await check('group historical', binding, True, 6)
+        await check('group current', snapshot_binding(updated), True, 6)
+        await check('group reversed', dict(binding, members=group_old[::-1]), True, 6)
+        await check('group missing replica', dict(binding, members=group_old[:1]), executor=6)
+        await check('group duplicate ID', dict(binding, members=[*group_old, group_old[0]]), executor=6)
+        await check('group duplicate slot', dict(binding, members=[*group_old, changed[0]]), executor=6)
+        await check('group current ID on old generation', dict(binding, members=changed), executor=6)
+        for case in rows:
+            if case['executor'] == 6:
+                case['snapshot']['mode'] = 'docker_compose'
         (db_path.parent / 'lineage.json').write_text(json.dumps(rows))
         print(f'{len(rows)} released Podman lineage checks; no container access')
     finally:
