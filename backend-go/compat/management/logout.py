@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI
 from releasetracker.models import Credential, LoginRequest
 from releasetracker.paths import database_path, system_secrets_path
-from releasetracker.routers import auth
+from releasetracker.routers import auth, browser_auth
 from releasetracker.services.auth import AuthService, pwd_context
 from releasetracker.services.browser_sessions import _csrf
 from releasetracker.services.system_keys import SystemKeyManager
@@ -46,6 +46,73 @@ async def check_rotated():
         assert (await svc.get_current_user(fresh.access_token)).username == "admin"
     finally:
         await store.close()
+
+
+async def browser_cases(app, token, root):
+    from http.cookies import SimpleCookie
+
+    cases = []
+    current = previous = {}
+    for action, origin, mode in [
+        ("migrate", "", "no-header"),
+        ("migrate", "https://foreign.invalid", ""),
+        ("migrate", "https://fixture", ""),
+        ("refresh", "", "no-csrf"),
+        ("refresh", "", ""),
+        ("refresh", "", "stale"),
+        ("logout", "https://foreign.invalid", ""),
+        ("logout", "", ""),
+        ("refresh", "", "stale"),
+    ]:
+        jar = previous if mode == "stale" else current
+        headers = {} if mode == "no-header" else {"X-ReleaseTracker-Browser": "1"}
+        if origin:
+            headers["Origin"] = origin
+        if jar:
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+            if mode != "no-csrf":
+                headers["X-CSRF-Token"] = jar["__Host-releasetracker-csrf"]
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://fixture"
+        ) as client:
+            res = await client.post(
+                "/api/auth/browser/" + action,
+                headers=headers,
+                json={"refresh_token": token} if action == "migrate" else None,
+            )
+        cookies, fresh = [], {}
+        for line in res.headers.get_list("set-cookie"):
+            parsed = SimpleCookie()
+            parsed.load(line)
+            for k, m in parsed.items():
+                age = int(m["max-age"])
+                cookies.append(
+                    [
+                        k,
+                        age,
+                        bool(m["secure"]),
+                        bool(m["httponly"]),
+                        m["samesite"].lower(),
+                        m["path"],
+                        m["domain"],
+                    ]
+                )
+                if age > 0:
+                    fresh[k] = m.value
+        if res.status_code == 200:
+            previous, current = current, fresh
+        cases.append(
+            dict(
+                action=action,
+                origin=origin,
+                mode=mode,
+                code=res.status_code,
+                body=res.json(),
+                cache=res.headers.get("cache-control", ""),
+                cookies=cookies,
+            )
+        )
+    (root / "browser.json").write_text(json.dumps(cases))
 
 
 async def main():
@@ -83,6 +150,10 @@ async def main():
             await db.backup(target)
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         (root / "issued.json").write_text(a.model_dump_json())
+        if sys.argv[1:] == ["browser-session"]:
+            app.include_router(browser_auth.router)
+            await browser_cases(app, a.refresh_token, root)
+            return
         csrf = _csrf(b.refresh_token, "fixture")
         cookie = f"releasetracker-access={b.access_token}; releasetracker-refresh={b.refresh_token}; releasetracker-csrf={csrf}"
         cases = []

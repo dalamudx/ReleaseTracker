@@ -24,7 +24,10 @@ func validCSRF(r *http.Request) bool {
 	if !ok || refresh == "" || len(nonce) == 0 || len(nonce) > 128 || len(sig) != 64 || strings.IndexFunc(v, func(r rune) bool { return r > 127 }) >= 0 || !hmac.Equal([]byte(header), []byte(v)) {
 		return false
 	}
+	return hmac.Equal([]byte(sig), []byte(csrfSignature(refresh, nonce)))
+}
+func csrfSignature(refresh, nonce string) string {
 	mac := hmac.New(sha256.New, []byte(refresh))
 	mac.Write([]byte(nonce))
-	return hmac.Equal([]byte(sig), []byte(hex.EncodeToString(mac.Sum(nil))))
+	return hex.EncodeToString(mac.Sum(nil))
 }
