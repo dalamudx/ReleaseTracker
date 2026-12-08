@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Exercise a native rootless service. No daemon socket, subordinate ID range or registry is required.
+set -euo pipefail
+[[ ${RT_RUN_ROOTLESS_PODMAN_TESTS:-} == 1 && $(id -u) == 0 ]] || { echo 'requires opt-in and a disposable host with runuser' >&2; exit 2; }
+cd "$(git rev-parse --show-toplevel)"
+work=$(mktemp -d /data/temp/pi-task.XXXXXX)
+export TMPDIR=$work/build TMP=$work/build TEMP=$work/build GOTMPDIR=$work/build
+u=$work/user
+svc=''
+p=(runuser -u nobody -- env -i PATH=/usr/bin:/bin HOME="$u/home" TMPDIR="$u/tmp" TMP="$u/tmp" TEMP="$u/tmp" XDG_RUNTIME_DIR="$u/runtime" podman --cgroup-manager=cgroupfs --storage-driver=vfs --root "$u/graph" --runroot "$u/run" --tmpdir "$u/libpod" --events-backend none)
+cleanup() {
+    if [[ -n $svc ]]; then kill "$svc" 2>/dev/null || :; wait "$svc" 2>/dev/null || :; fi
+    if [[ -d $u/graph ]]; then
+        "${p[@]}" pod rm --ignore -f -t 1 review >/dev/null && "${p[@]}" rm -f --ignore -t 1 approval worker >/dev/null && "${p[@]}" system migrate >/dev/null || return 1
+    fi
+    if findmnt -rn -o TARGET | grep -F "$work/" >/dev/null; then echo "Mounted: $work" >&2; return 1; fi
+    rm -rf -- "$work" && test ! -e "$work"
+}
+trap 'rc=$?; cleanup || { echo "Cleanup failed: $work" >&2; exit 1; }; exit "$rc"' EXIT
+trap 'exit 130' INT TERM
+chmod 711 "$work"
+mkdir -m 700 "$work/build"
+install -d -m 700 -o nobody -g "$(id -gn nobody)" "$u" "$u/home" "$u/runtime" "$u/tmp"
+# catatonit is the static pause binary shipped with Podman on the acceptance host.
+tar -C /usr/bin --owner=0 --group=0 -cf - catatonit | "${p[@]}" import - localhost/rt-rootless:1 >/dev/null
+id=$("${p[@]}" run -d --name approval --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only localhost/rt-rootless:1 /catatonit -P)
+ln -s "$u/native.sock" "$work/native.sock"
+"${p[@]}" system service -t 0 "unix://$u/native.sock" >"$work/service.log" 2>&1 & svc=$!
+curl -fsS --unix-socket "$u/native.sock" --retry 10 --retry-all-errors --retry-delay 1 http://localhost/v4.0.0/libpod/info | jq -e --arg root "$u/graph" '.host.security.rootless==true and .store.graphRoot==$root' >/dev/null
+before=$("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]')
+jq -e --arg id "$id" '.[0]==$id and .[4]==true' <<<"$before" >/dev/null
+export RT_ENGINE_KIND=podman RT_ENGINE_TARGET_DIR=$work RT_ENGINE_CONTAINER=$id
+RT_ARTIFACT_IMAGE_ID=$(jq -er '.[1]' <<<"$before"); export RT_ARTIFACT_IMAGE_ID
+RT_ENGINE_IMAGE=$(jq -er '.[2]' <<<"$before"); export RT_ENGINE_IMAGE
+(cd backend-go && go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestDedicatedPodmanMTLSInspect$' -count=1 -v && go test -mod=readonly ./repository/sqlite -run '^TestDedicatedPodmanTaskApproval$' -count=1 -v)
+[[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]
+pod=$("${p[@]}" pod create --name review --share-parent=false --network=none --infra-image localhost/rt-rootless:1 --infra-command '/catatonit -P')
+[[ $pod =~ ^[a-f0-9]{64}$ ]]
+for name in api-1 api-2 worker; do
+    args=(--network=none)
+    if [[ $name == api-* ]]; then args=(--pod "$pod" --label "com.docker.compose.container-number=${name#api-}" --label com.docker.compose.depends_on=worker); fi
+    "${p[@]}" run -d --name "$name" --cgroups=disabled --pull=never --cap-drop=ALL --label io.podman.compose.project=review --label "com.docker.compose.service=${name%-*}" "${args[@]}" localhost/rt-rootless:1 /catatonit -P >/dev/null
+done
+inventory() { "${p[@]}" inspect api-1 api-2 worker | jq -ce 'map([.Id,.Image,.State.StartedAt,.State.Running,.Pod])'; }
+saved=$(inventory)
+jq -e --arg pod "$pod" 'all(.[]; .[3]) and .[0][4]==$pod and .[1][4]==$pod and .[2][4]==""' <<<"$saved" >/dev/null
+(cd backend-go && RT_COMPOSE_REVIEW_SOCKET="unix://$work/native.sock" go test -mod=readonly ./repository/sqlite -run '^TestDedicatedComposeTaskApproval$' -count=1 -v)
+[[ $(inventory) == "$saved" ]]
