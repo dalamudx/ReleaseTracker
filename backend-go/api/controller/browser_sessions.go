@@ -57,10 +57,7 @@ func browserRequest(c *gin.Context, store browserStore) (bool, bool) {
 		c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
 		return false, false
 	}
-	scheme := "http"
-	if c.Request.TLS != nil {
-		scheme = "https"
-	}
+	scheme := effectiveScheme(c)
 	public := ""
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" && u.User == nil {

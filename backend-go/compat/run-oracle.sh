@@ -16,6 +16,7 @@ case ${1:-} in
     executor-history) entry=backend-go/compat/management/executor_history.py ;;
     logout|session-refresh|browser-session|local-auth|oidc) entry=backend-go/compat/management/logout.py ;;
     credentials-keys) entry=backend-go/compat/management/security_keys.py ;;
+    settings-policy) entry=backend-go/compat/management/settings_policy.py ;;
     snapshot-locks) entry=backend-go/compat/management/snapshot_locks.py ;;
     docker-live-review|docker-live-update) entry=backend-go/compat/management/snapshot_locks.py ;;
     task-commands) entry=backend-go/compat/management/task_commands.py ;;
@@ -300,7 +301,7 @@ elif [[ $1 == approval-windows ]]; then
 elif [[ $1 == deploy-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == browser-session || $1 == local-auth || $1 == oidc || $1 == credentials-keys || $1 == session-refresh || $1 == logout || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == browser-session || $1 == local-auth || $1 == oidc || $1 == credentials-keys || $1 == settings-policy || $1 == session-refresh || $1 == logout || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
     mkdir "$work/data" "$work/replay"
     oracle_args=()
     if [[ $1 == browser-session || $1 == local-auth || $1 == oidc ]]; then oracle_args+=("$1"); fi
@@ -326,6 +327,8 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
     elif [[ $1 == credentials-keys ]]; then
         (cd backend-go && TZ=UTC RT_CRED_KEYS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedCredentialsAndKeys$' -count=1 -v)
         "${run[@]}" --rm -v "$work/replay:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py readback
+    elif [[ $1 == settings-policy ]]; then
+        (cd backend-go && TZ=UTC RT_SETTINGS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSettingsAndInboundPolicy$' -count=1 -v)
     elif [[ $1 == browser-session ]]; then
         (cd backend-go && TZ=UTC RT_BROWSER_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedBrowserSession$' -count=1 -v)
     elif [[ $1 == session-refresh ]]; then

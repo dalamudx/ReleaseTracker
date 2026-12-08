@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
@@ -27,8 +26,8 @@ func requestLoginAudit(c *gin.Context) (*string, *string) {
 		a := c.Request.UserAgent()
 		agent = &a
 	}
-	if host, _, err := net.SplitHostPort(c.Request.RemoteAddr); err == nil {
-		peer = &host
+	if p := effectivePeer(c); p != "" && p != "unknown" {
+		peer = &p
 	}
 	return agent, peer
 }
