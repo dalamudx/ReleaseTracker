@@ -1,0 +1,87 @@
+"""Replay released logout against a private pair of sessions; never start workers."""
+
+import asyncio
+import json
+from pathlib import Path
+import secrets
+import shutil
+import sqlite3
+import subprocess
+
+import httpx
+from fastapi import FastAPI
+from releasetracker.models import Credential, LoginRequest
+from releasetracker.paths import database_path, system_secrets_path
+from releasetracker.routers import auth
+from releasetracker.services.auth import AuthService, pwd_context
+from releasetracker.services.browser_sessions import _csrf
+from releasetracker.services.system_keys import SystemKeyManager
+from releasetracker.storage.sqlite import SQLiteStorage
+
+
+async def main():
+    root = Path("/replay")
+    assert not database_path().exists()
+    subprocess.run(
+        ["/app/backend/scripts/docker-entrypoint.sh", "migrate"],
+        capture_output=True,
+        check=True,
+    )
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        await store.create_credential(
+            Credential(
+                name="fixture-proof", type="github", token=secrets.token_urlsafe(32)
+            )
+        )
+        svc = AuthService(store, keys)
+        await svc.ensure_admin_user()
+        user = await store.get_user_by_username("admin")
+        secret = secrets.token_urlsafe(32)
+        await store.update_user_password(user.id, pwd_context.hash(secret))
+        login = LoginRequest(username="admin", password=secret)
+        _, a = await svc.login(login)
+        _, b = await svc.login(login)
+        assert a.access_token != b.access_token
+        app = FastAPI()
+        app.include_router(auth.router)
+        app.state.storage, app.state.system_key_manager = store, keys
+        db = await store._get_connection()
+        with sqlite3.connect(root / "releases.db") as target:
+            await db.backup(target)
+        shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
+        csrf = _csrf(b.refresh_token, "fixture")
+        cookie = f"releasetracker-access={b.access_token}; releasetracker-refresh={b.refresh_token}; releasetracker-csrf={csrf}"
+        cases = []
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+        ) as client:
+            for headers in [
+                {},
+                {"Cookie": cookie},
+                {"Cookie": cookie, "Authorization": "Bearer unknown"},
+                {"Cookie": cookie, "Authorization": "Bearer " + a.access_token},
+                {"Authorization": "Bearer " + a.access_token},
+                {"Cookie": cookie, "X-CSRF-Token": csrf},
+            ]:
+                res = await client.post("/api/auth/logout", headers=headers)
+                rows = await db.execute_fetchall(
+                    "SELECT token_hash,refresh_token_hash FROM sessions ORDER BY token_hash"
+                )
+                cases.append(
+                    dict(
+                        headers=headers,
+                        code=res.status_code,
+                        body=res.json(),
+                        pairs=[list(row) for row in rows],
+                    )
+                )
+        (root / "logout.json").write_text(json.dumps(cases))
+    finally:
+        await store.close()
+
+
+asyncio.run(main())

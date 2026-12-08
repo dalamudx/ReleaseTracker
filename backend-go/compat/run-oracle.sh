@@ -14,6 +14,7 @@ case ${1:-} in
     registry-window) entry=backend-go/compat/registry/window.py ;;
     tracker-management) entry=backend-go/compat/management/oracle.py ;;
     executor-history) entry=backend-go/compat/management/executor_history.py ;;
+    logout) entry=backend-go/compat/management/logout.py ;;
     snapshot-locks) entry=backend-go/compat/management/snapshot_locks.py ;;
     docker-live-review|docker-live-update) entry=backend-go/compat/management/snapshot_locks.py ;;
     task-commands) entry=backend-go/compat/management/task_commands.py ;;
@@ -298,7 +299,7 @@ elif [[ $1 == approval-windows ]]; then
 elif [[ $1 == deploy-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == logout || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
     mkdir "$work/data" "$work/replay"
     "${run[@]}" --rm -v "$work/data:/app/backend/data:Z" -v "$work/replay:/replay:Z" "$image" python /oracle.py
     if [[ $1 == task-commands ]]; then
@@ -313,6 +314,8 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
             (cd backend-go && TZ=UTC RT_SNAPSHOT_UI_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestSnapshotManagementSPA$' -count=1 -v)
         fi
         (cd backend-go && TZ=UTC RT_SNAPSHOT_LOCK_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedSnapshotLocks$' -count=1 -v)
+    elif [[ $1 == logout ]]; then
+        (cd backend-go && TZ=UTC RT_LOGOUT_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedLogout$' -count=1 -v)
     elif [[ $1 == executor-history ]]; then
         (cd backend-go && TZ=UTC RT_EXECUTOR_HISTORY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedExecutorHistory' -count=1 -v)
         if [[ ${RT_EXECUTOR_UI:-0} == 1 ]]; then
