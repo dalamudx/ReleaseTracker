@@ -93,6 +93,11 @@ const { chromium } = require(require.resolve('playwright', { paths: [path.resolv
           assert.deepEqual(ips.map(l => [l.operation, l.value]), [['-', '"192.0.2.11"'], ['+', '"192.0.2.10"']]);
           for (const line of ips) Object.assign(line, {redacted: true, value: '***REDACTED***'});
         }
+        if (podman) {
+          const limits = expected.diff.lines.filter(l => l.path === '/create_config/mem_limit');
+          assert.deepEqual(limits.map(l => [l.operation, l.value]), [['-', '100663296'], ['+', '83886080']]);
+          for (const line of limits) Object.assign(line, {redacted: true, value: '***REDACTED***'});
+        }
         assert.deepEqual(preview.configuration_diff, expected.diff);
         const dialog = page.getByRole('alertdialog');
         await dialog.getByTestId('recovery-configuration-diff').waitFor();

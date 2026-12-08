@@ -14,6 +14,7 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 	}
 	body := map[string]any{"image": id}
 	resources := map[string]any{}
+	memory := map[string]any{}
 	for k, v := range cfg {
 		switch k {
 		case "image":
@@ -102,10 +103,27 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			body["log_configuration"] = map[string]any{"driver": log["Type"]}
 		case "pids_limit":
 			resources["pids"] = map[string]any{"limit": v}
+		case "mem_limit", "mem_reservation", "memswap_limit":
+			n, ok := v.(json.Number)
+			size, err := n.Int64()
+			if !ok || err != nil || size <= 0 && !(k == "memswap_limit" && size == -1) {
+				return nil, ErrResponse
+			}
+			field := map[string]string{"mem_limit": "limit", "mem_reservation": "reservation", "memswap_limit": "swap"}[k]
+			memory[field] = n
 		case "mem_swappiness":
+			// Native inspect reports -1 when a memory limit has no swappiness override.
+			if v == json.Number("-1") {
+				continue
+			}
 			switch cgroup {
 			case "v1":
-				resources["memory"] = map[string]any{"swappiness": v}
+				n, ok := v.(json.Number)
+				swappiness, err := n.Int64()
+				if !ok || err != nil || swappiness < 0 || swappiness > 100 {
+					return nil, ErrResponse
+				}
+				memory["swappiness"] = n
 			case "v2":
 				if v != json.Number("0") {
 					return nil, ErrResponse
@@ -130,6 +148,9 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 		default:
 			return nil, ErrResponse
 		}
+	}
+	if len(memory) != 0 {
+		resources["memory"] = memory
 	}
 	if len(resources) > 0 {
 		body["resource_limits"] = resources
