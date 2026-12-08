@@ -53,23 +53,7 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	if err != nil {
 		return nil, nil, err
 	}
-	var info struct {
-		Host struct{ CgroupVersion string }
-	}
-	if err = o.e.getJSON(ctx, strings.TrimSuffix(o.e.target, "/version")+"/info", &info); err != nil {
-		return nil, nil, err
-	}
-	projected, err := recovery.ProjectEngineContainer(o.snap)
-	if err != nil {
-		return nil, nil, err
-	}
-	network := obj(projected["networks"])
-	endpoints := obj(network["endpoints"])
-	mode := text(network["network_mode"])
-	if obj(o.snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(o.snap["create_config"])["network_mode"]) || len(endpoints) > 0 && (len(endpoints) != 1 || (mode != "none" && mode != "host" && mode != "bridge") || !reflect.DeepEqual(endpoints[mode], map[string]any{})) {
-		return nil, nil, ErrResponse
-	}
-	body, err := podmanRecoveryBody(o.snap, id, info.Host.CgroupVersion)
+	body, err := o.e.podmanReplacementBody(ctx, o.snap, id)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -88,6 +72,25 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	return base, body, nil
 }
 
+func (e *Engine) podmanReplacementBody(ctx context.Context, snap map[string]any, id string) (map[string]any, error) {
+	var info struct {
+		Host struct{ CgroupVersion string }
+	}
+	if err := e.getJSON(ctx, strings.TrimSuffix(e.target, "/version")+"/info", &info); err != nil {
+		return nil, err
+	}
+	projected, err := recovery.ProjectEngineContainer(snap)
+	if err != nil {
+		return nil, err
+	}
+	network := obj(projected["networks"])
+	endpoints := obj(network["endpoints"])
+	mode := text(network["network_mode"])
+	if obj(snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(snap["create_config"])["network_mode"]) || len(endpoints) > 0 && (len(endpoints) != 1 || (mode != "none" && mode != "host" && mode != "bridge") || !reflect.DeepEqual(endpoints[mode], map[string]any{})) {
+		return nil, ErrResponse
+	}
+	return podmanRecoveryBody(snap, id, info.Host.CgroupVersion)
+}
 func (o *podmanRecovery) Submit(ctx context.Context, permit func(context.Context) error) error {
 	if o.attempted || permit == nil {
 		return ErrSubmissionUnknown

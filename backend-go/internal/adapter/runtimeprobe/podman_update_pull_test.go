@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -132,5 +133,62 @@ func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
 	want := "sha256:" + strings.TrimPrefix(os.Getenv("RT_APPROVED_PODMAN_ID"), "sha256:")
 	if err != nil || id != want {
 		t.Fatalf("native pull: got %q, want %q: %v", id, want, err)
+	}
+	ref := map[string]any{"mode": "container", "container_id": os.Getenv("RT_ENGINE_CONTAINER")}
+	live, err := e.inspectContainer(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := engineReviewSnapshot("podman", live, os.Getenv("RT_ENGINE_IMAGE"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := e.podmanUpdateCreate(t.Context(), snap, pin, id); err == nil || b != nil {
+		t.Fatal("accepted a new image environment variable")
+	}
+	// The same image is eligible if the reviewed spec already supplies that key.
+	ref["container_id"] = os.Getenv("RT_RETAINED_CONTAINER")
+	live, err = e.inspectContainer(t.Context(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err = engineReviewSnapshot("podman", live, os.Getenv("RT_ENGINE_IMAGE"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := e.podmanUpdateCreate(t.Context(), snap, pin, id)
+	if err != nil || b["image"] != id || obj(b["env"])["FIXTURE"] != "retained" {
+		t.Fatal("approved configuration did not preserve environment", err)
+	}
+	// Inspect the actual stopped candidate; the running source is never renamed or stopped here.
+	b["name"] = "preflight-candidate"
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := e.recoveryWrite(t.Context(), permit, "POST", "/containers/create", raw, 201)
+	if err != nil {
+		t.Fatal("native candidate create", err)
+	}
+	var result struct{ ID string }
+	if json.Unmarshal(reply, &result) != nil || !nativeContainerID.MatchString(result.ID) {
+		t.Fatal("bad create receipt")
+	}
+	staged, err := e.inspectContainer(t.Context(), map[string]any{"mode": "container", "container_id": result.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	vars, _ := obj(staged["Config"])["Env"].([]any)
+	for _, v := range vars {
+		if v == "FIXTURE=approved" {
+			t.Fatal("image default overrode reviewed value")
+		}
+		if v == "FIXTURE=retained" {
+			seen = true
+		}
+	}
+	if !seen || obj(staged["State"])["Running"] != false || strings.TrimPrefix(text(staged["Image"]), "sha256:") != strings.TrimPrefix(id, "sha256:") || !reflect.DeepEqual(obj(staged["Config"])["Entrypoint"], obj(live["Config"])["Entrypoint"]) {
+		t.Fatal("candidate image, state or entrypoint differs")
 	}
 }

@@ -66,6 +66,13 @@ func TestPodmanRecoveryMemory(t *testing.T) {
 		}
 	}
 }
+func TestPodmanNoEntrypoint(t *testing.T) {
+	body, err := podmanRecoveryBody(map[string]any{"create_config": map[string]any{"name": "fixture", "entrypoint": ""}}, "sha256:"+strings.Repeat("a", 64), "v2")
+	argv, ok := body["entrypoint"].([]any)
+	if err != nil || !ok || argv == nil || len(argv) != 0 {
+		t.Fatal("empty entrypoint is not an empty argv", err)
+	}
+}
 func TestPodmanRecoveryBodyRejectsLossyCreate(t *testing.T) {
 	id := "sha256:" + strings.Repeat("a", 64)
 	for _, c := range []struct {

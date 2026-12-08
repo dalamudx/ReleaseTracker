@@ -36,7 +36,11 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			switch a := v.(type) {
 			case string:
 				// A legacy scalar does not preserve argv boundaries. Never guess by splitting it.
-				if a == "" || strings.ContainsAny(a, " \t\r\n") {
+				if a == "" {
+					body[k] = []any{}
+					continue
+				}
+				if strings.ContainsAny(a, " \t\r\n") {
 					return nil, ErrResponse
 				}
 				body[k] = []any{a}
