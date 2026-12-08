@@ -6,6 +6,29 @@ import (
 	"testing"
 )
 
+func TestStoppedSlirpEndpoint(t *testing.T) {
+	ep := map[string]any{"NetworkID": "slirp4netns", "EndpointID": "", "Gateway": "", "GlobalIPv6Address": "", "GlobalIPv6PrefixLen": json.Number("0"), "IPAMConfig": nil, "IPAddress": "", "IPPrefixLen": json.Number("0"), "IPv6Gateway": "", "Links": nil, "MacAddress": "", "DriverOpts": nil}
+	nets := map[string]any{"slirp4netns": ep}
+	if !stoppedSlirpEndpoint(nets) {
+		t.Fatal("stopped endpoint not recognized")
+	}
+	for key, value := range map[string]any{"Aliases": []any{"web"}, "IPAMConfig": map[string]any{"IPv4Address": "10.0.2.20"}, "NetworkID": "other", "IPAddress": "10.0.2.15"} {
+		old, ok := ep[key]
+		ep[key] = value
+		if stoppedSlirpEndpoint(nets) {
+			t.Fatalf("accepted changed %s", key)
+		}
+		if ok {
+			ep[key] = old
+		} else {
+			delete(ep, key)
+		}
+	}
+	nets["other"] = map[string]any{}
+	if stoppedSlirpEndpoint(nets) {
+		t.Fatal("accepted additional network")
+	}
+}
 func TestPodmanPublishedPorts(t *testing.T) {
 	pair := func(ip string, p string) []any { return []any{ip, json.Number(p)} }
 	m, e := podmanPublishedPorts(map[string]any{"80/tcp": []any{pair("127.0.0.1", "33001"), pair("::1", "33002")}, "53/udp": pair("", "5353")})

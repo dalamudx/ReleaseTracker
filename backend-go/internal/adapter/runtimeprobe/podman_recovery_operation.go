@@ -73,6 +73,10 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	if err != nil {
 		return nil, nil, err
 	}
+	// A changed published port might be in use by another container after the snapshot.
+	if body["portmappings"] != nil && !reflect.DeepEqual(obj(o.snap["create_config"])["ports"], obj(base["create_config"])["ports"]) {
+		return nil, nil, recovery.ErrReview
+	}
 	if body["name"] != o.member["name"] {
 		return nil, nil, ErrResponse
 	}

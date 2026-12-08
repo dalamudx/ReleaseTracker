@@ -72,11 +72,24 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			mode := text(v)
 			switch mode {
 			case "none", "private", "shareable", "bridge", "host":
+			case "slirp4netns":
+				if k != "network_mode" {
+					return nil, ErrResponse
+				}
 			default:
 				return nil, ErrResponse
 			}
 			dst := map[string]string{"network_mode": "netns", "pid_mode": "pidns", "ipc_mode": "ipcns", "uts_mode": "utsns"}[k]
 			body[dst] = map[string]any{"nsmode": mode}
+		case "ports":
+			if snap["pod_id"] != nil || cfg["network_mode"] != "slirp4netns" {
+				return nil, ErrResponse
+			}
+			mappings, err := podmanPublishedPorts(v)
+			if err != nil {
+				return nil, err
+			}
+			body["portmappings"] = mappings
 		case "_releasetracker_exposed_ports":
 			a, ok := v.([]any)
 			if !ok {

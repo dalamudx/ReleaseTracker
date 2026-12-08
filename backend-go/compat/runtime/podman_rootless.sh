@@ -38,9 +38,19 @@ tar -C /usr/bin --owner=0 --group=0 -cf - catatonit | "${p[@]}" import --change 
 RT_APPROVED_PODMAN_ID=$("${p[@]}" image inspect --format '{{.Id}}' localhost/rt-rootless:2); export RT_APPROVED_PODMAN_ID
 "${p[@]}" save -q --format oci-dir -o "$u/image" localhost/rt-rootless:2
 "${p[@]}" rmi localhost/rt-rootless:2 >/dev/null
-RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P); export RT_RETAINED_CONTAINER
+retained_net=(--network=none)
+if [[ ${RT_ROOTLESS_PUBLISHED_PORT:-0} == 1 ]]; then
+    [[ $(readlink /proc/self/ns/net) != "$(readlink /proc/1/ns/net)" ]] || { echo 'requires isolated network namespace' >&2; exit 2; }
+    retained_net=(--network=slirp4netns -p 127.0.0.1::8080)
+fi
+RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained "${retained_net[@]}" --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P); export RT_RETAINED_CONTAINER
 source_state() { "${p[@]}" inspect retained | jq -ce '.[0] | [.Id,.Image,.Config,.HostConfig,.State.StartedAt,.State.Running]'; }
 source_before=$(source_state)
+check_forwarding() {
+    if [[ ${RT_ROOTLESS_PUBLISHED_PORT:-0} == 1 ]]; then
+        "${p[@]}" inspect retained | jq -e --argjson before "$source_before" '.[0] as $c | ($before[3].PortBindings["8080/tcp"]) as $p | ($p|length)==1 and $p[0].HostIp=="127.0.0.1" and ($p[0].HostPort|tonumber)>0 and $c.NetworkSettings.Ports["8080/tcp"]==$p' >/dev/null
+    fi
+}
 for drop in 1 0; do
     (cd backend-go && RT_DROP_PODMAN_RECEIPT=$drop go test -mod=readonly ./internal/adapter/runtimeprobe -run '^TestRootlessPodmanPullApprovedManifest$' -count=1 -v)
     candidate=rt-candidate-$RT_RETAINED_CONTAINER
@@ -55,7 +65,7 @@ for drop in 1 0; do
 done
 # Repeat through an approved SQLite task; compare the stored receipt with the CLI, not with an API acknowledgement.
 "${p[@]}" rm -f -t 1 retained >/dev/null
-RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained --network=none --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P)
+RT_RETAINED_CONTAINER=$("${p[@]}" run -d --name retained "${retained_net[@]}" --cgroups=disabled --pull=never --cap-drop=ALL --read-only -e FIXTURE=retained localhost/rt-rootless:1 /catatonit -P)
 source_before=$(source_state)
 for drop in 1 0; do
     (cd backend-go && RT_DROP_PODMAN_RECEIPT=$drop go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanQueueUpdate$' -count=1 -v)
@@ -66,8 +76,10 @@ for drop in 1 0; do
         "${p[@]}" rm "$candidate" >/dev/null
     else
         "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/podman-receipt")" --arg iid "${RT_APPROVED_PODMAN_ID#sha256:}" '.[0] | .Id==$cid and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null)' >/dev/null
+        check_forwarding
         (cd backend-go && go test -mod=readonly ./repository/sqlite -run '^TestRootlessPodmanQueueRestore$' -count=1 -v)
         "${p[@]}" inspect retained | jq -e --arg cid "$(<"$work/restored-id")" --arg prev "$(<"$work/podman-receipt")" --arg iid "${RT_ARTIFACT_IMAGE_ID#sha256:}" '.[0] | .Id==$cid and .Id!=$prev and (.Image|ltrimstr("sha256:"))==$iid and .State.Running and (.Config.Env|index("FIXTURE=retained")!=null) and .Config.Labels["releasetracker.io/managed-by"]==null' >/dev/null
+        check_forwarding
     fi
 done
 [[ $("${p[@]}" inspect approval | jq -cer '.[0] | [.Id,.Image,.Config.Image,.State.StartedAt,.State.Running]') == "$before" ]]

@@ -122,6 +122,10 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 				delete(env, "HOSTNAME")
 			}
 		}
+		// Before start, libpod reports an empty slirp endpoint that disappears at start.
+		if !running && obj(body["netns"])["nsmode"] == "slirp4netns" && snap["pod_id"] == nil && len(obj(obj(want["networks"])["endpoints"])) == 0 && stoppedSlirpEndpoint(obj(inspect["NetworkSettings"])["Networks"]) {
+			obj(obj(want["networks"])["endpoints"])["slirp4netns"] = map[string]any{}
+		}
 		if !reflect.DeepEqual(got, want) {
 			return replicaConfigDifference("native create", cfg, obj(got["create_config"]))
 		}
@@ -190,6 +194,14 @@ func checkPodmanUpdateMember(inspect, member, snap map[string]any) error {
 	return checkPodmanMarkers(inspect, member)
 }
 
+func stoppedSlirpEndpoint(raw any) bool {
+	ep := map[string]any{
+		"NetworkID": "slirp4netns", "EndpointID": "", "IPAMConfig": nil, "DriverOpts": nil, "Links": nil,
+		"IPAddress": "", "Gateway": "", "IPPrefixLen": json.Number("0"), "MacAddress": "",
+		"GlobalIPv6Address": "", "IPv6Gateway": "", "GlobalIPv6PrefixLen": json.Number("0"),
+	}
+	return reflect.DeepEqual(raw, map[string]any{"slirp4netns": ep})
+}
 func (e *Engine) podmanReplacementReview(ctx context.Context, inspect map[string]any, image string, snap map[string]any) (map[string]any, error) {
 	if text(snap["pod_id"]) == "" {
 		return engineReviewSnapshot("podman", inspect, image, nil)
