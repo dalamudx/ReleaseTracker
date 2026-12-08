@@ -198,6 +198,7 @@ func OpenQueueWithRecovery(ctx context.Context, dir string) (*Queue, bool, error
 	q := &Queue{
 		db:          db,
 		now:         time.Now,
+		dbPath:      dbPath,
 		secretsPath: secretsPath,
 		key:         mat.encryptionKey,
 		encKeyStr:   mat.encryptionKeyStr,

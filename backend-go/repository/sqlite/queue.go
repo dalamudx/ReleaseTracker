@@ -21,6 +21,7 @@ import (
 type Queue struct {
 	db           *sql.DB
 	now          func() time.Time
+	dbPath       string
 	secretsPath  string
 	keyMu        sync.RWMutex
 	rotMu        sync.Mutex
@@ -49,13 +50,13 @@ func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
 		return nil, e
 	}
 	if e = checkBaseline(ctx, db); e == nil {
-		e = checkPair(ctx, db, key)
+		e = checkPairMode(ctx, db, key, false)
 	}
 	if e != nil {
 		db.Close()
 		return nil, e
 	}
-	return &Queue{db: db, now: time.Now, secretsPath: secretsPath, key: key, encKeyStr: encStr, jwtSecret: jwt}, nil
+	return &Queue{db: db, now: time.Now, dbPath: path, secretsPath: secretsPath, key: key, encKeyStr: encStr, jwtSecret: jwt}, nil
 }
 func (q *Queue) Close() error { return q.db.Close() }
 func (q *Queue) transaction(ctx context.Context, do func(*sql.Tx) error) error {

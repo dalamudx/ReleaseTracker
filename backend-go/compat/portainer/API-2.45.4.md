@@ -122,3 +122,13 @@
 两版服务端的 `stack_update.go` 都将 `RepullImageAndRedeploy || PullImage` 用作拉取并重部署的开关。Go 的整栈 PUT 发送当前字段 `repullImageAndRedeploy`，并为旧客户端对接的服务端保留同值 `pullImage`。更新为 `true`，恢复为 `false`；不增加请求或版本探测。HTTP 测试分别断言两个动作的实际载荷。旧服务端兼容字段保留，不代表已在更早版本验收。
 
 设置 `RT_RUN_REAL_PORTAINER_TESTS=1` 运行 `backend/.venv/bin/python backend-go/compat/portainer/isolated.py`：默认使用 2.45.1，另加 `RT_STACK_FULL_CE_2454=1` 使用 2.45.4。两次均经过队列审批、整栈更新、就绪观察、指定快照恢复和原生镜像 ID 核对；只选 `api` 时整栈写入在记录修改前被拒。这不是部分绑定换标签的替代路径。
+
+### BE 2.45.1（Podman 5.4.2 / cgroup v2 edge 节点）：容器 Webhook、recreate 与 Go 全流程实测
+
+在专属隔离的 Portainer BE 2.45.1（`ServerEdition=EE`）`edge` 节点（底层 Podman Engine 5.4.2 / Linux 6.12 / cgroup v2 `crun`）上，使用 `reg.aoodc.com/library/alpine:3.20` 与 `3.21` 实测：
+
+1. **BE 容器 Webhook（`POST /api/webhooks` `WebhookType=2` + `POST /api/webhooks/{token}?tag=3.21`）**：创建 webhook 返回 `200`，但触发在 Podman 5.4.2 + cgroup v2 上返回 `500`（`Start container error: Error response from daemon: crun: cannot set memory swappiness with cgroupv2: OCI runtime error`），原因是 Portainer 服务端内部将 Podman inspect 返回的 `HostConfig.MemorySwappiness: 0` 回填到新建容器请求中。直接调用 BE `POST /api/docker/{ep}/containers/{id}/recreate` 报相同 `500` 错误。同时核实 Stack 原文未变化、未绑定 `worker` 未被触碰，再次证实 BE 容器 webhook 不会持久修改 Stack Compose 声明，不可作为部分绑定换标签的 Stack 更新入口开放。
+2. **Go 队列全流程实时验收（`TestLivePortainerBEEdgeStackLifecycle`，`RT_RUN_PORTAINER_BE_LIVE=1 go test -race -count=1`，88.97s 全绿）**：
+   - `StackEngineIdentity` 两次读取一致（`podman-compat-v1:...`），稳定抵抗 Podman `/docker/info` 随机 ID 漂移；
+   - 部分绑定改标签（仅绑定 `api` 升级 `3.21`）在写检查点前严格 fail-closed 拒绝（`ErrUnselectedStackPull`）；
+   - 全绑定端到端经队列审查、审批、提交、就绪收敛至固定 digest（`reg.aoodc.com/library/alpine@sha256:bc2148...`，原生双容器切换为新 `ImageID`），再经错指纹 `409`、解绑 `worker` 拦截 `409` 与合法 `rollback` `202` 恢复双容器回原 `3.20` `ImageID`；测试结束自动删除隔离 Stack，节点零残留。

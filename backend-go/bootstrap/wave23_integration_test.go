@@ -1,0 +1,293 @@
+package bootstrap_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"testing"
+	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/bootstrap"
+	"github.com/dalamudx/ReleaseTracker/backend-go/repository/sqlite"
+	"github.com/gin-gonic/gin"
+)
+
+func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	dir := t.TempDir()
+	initFreshMigratedDB(t, dir)
+	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed an admin user with known credentials for authenticated HTTP checks
+	qSeed, err := sqlite.OpenQueue(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootPw, err := qSeed.EnsureAdminUser(t.Context())
+	if err != nil || bootPw == "" {
+		t.Fatalf("seed admin: %v", err)
+	}
+	_ = qSeed.Close()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "http://" + ln.Addr().String()
+	srvCtx, srvCancel := context.WithCancel(t.Context())
+	srvDone := make(chan error, 1)
+	go func() {
+		srvDone <- bootstrap.ServeFull(srvCtx, ln, bootstrap.FullServerOptions{DataDir: dir})
+	}()
+	defer func() {
+		srvCancel()
+		select {
+		case err := <-srvDone:
+			if err != nil {
+				t.Errorf("ServeFull graceful shutdown error: %v", err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Errorf("ServeFull did not drain workers and stop in time")
+		}
+	}()
+
+	// Wait for /api/health/ready
+	ready := false
+	for i := 0; i < 60; i++ {
+		resp, err := http.Get(base + "/api/health/ready")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == 200 {
+				ready = true
+				break
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !ready {
+		t.Fatal("server never became ready")
+	}
+
+	// Login as admin via /api/auth/login
+	jar, _ := cookiejar.New(nil)
+	client := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	loginBody, _ := json.Marshal(map[string]string{"username": "admin", "password": bootPw})
+	lResp, err := client.Post(base+"/api/auth/login", "application/json", bytes.NewReader(loginBody))
+	if err != nil || lResp.StatusCode != 200 {
+		t.Fatalf("login failed: %v %v", err, lResp)
+	}
+	var loginOut map[string]any
+	_ = json.NewDecoder(lResp.Body).Decode(&loginOut)
+	lResp.Body.Close()
+	tokObj, _ := loginOut["token"].(map[string]any)
+	token, _ := tokObj["access_token"].(string)
+	if token == "" {
+		t.Fatalf("missing access_token: %v", loginOut)
+	}
+
+	doJSON := func(method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		var rdr io.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			rdr = bytes.NewReader(b)
+		}
+		req, err := http.NewRequest(method, base+path, rdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		out := map[string]any{}
+		_ = json.Unmarshal(raw, &out)
+		return resp.StatusCode, out
+	}
+
+	// 1. Runtime Connection CRUD
+	code, rc := doJSON("POST", "/api/runtime-connections", map[string]any{
+		"name":    "local-docker-w2",
+		"type":    "docker",
+		"enabled": true,
+		"config":  map[string]any{"socket": "/var/run/docker.sock"},
+	})
+	if code != 200 {
+		t.Fatalf("create runtime connection: %d %v", code, rc)
+	}
+	rcID := int64(rc["id"].(float64))
+
+	code, gotRC := doJSON("GET", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	if code != 200 || gotRC["name"] != "local-docker-w2" {
+		t.Fatalf("get runtime connection: %d %v", code, gotRC)
+	}
+	code, _ = doJSON("PUT", fmt.Sprintf("/api/runtime-connections/%d", rcID), map[string]any{"name": "local-docker-w2-upd"})
+	if code != 200 {
+		t.Fatalf("update runtime connection: %d", code)
+	}
+
+	// 2. Create tracker with one container source and one github source
+	code, trkCreate := doJSON("POST", "/api/trackers", map[string]any{
+		"name":                         "w2-app",
+		"enabled":                      true,
+		"primary_changelog_source_key": "gh",
+		"channels":                     []map[string]any{{"name": "stable", "type": "release"}},
+		"sources": []map[string]any{
+			{
+				"source_key":       "img",
+				"source_type":      "container",
+				"enabled":          true,
+				"source_config":    map[string]any{"registry": "docker.io", "image": "library/nginx"},
+				"release_channels": []map[string]any{{"release_channel_key": "stable", "name": "stable", "type": "release"}},
+			},
+			{
+				"source_key":       "gh",
+				"source_type":      "github",
+				"enabled":          true,
+				"source_config":    map[string]any{"repo": "org/repo"},
+				"release_channels": []map[string]any{{"release_channel_key": "stable", "name": "stable", "type": "release"}},
+			},
+		},
+	})
+	if code != 200 && code != 201 {
+		t.Fatalf("create tracker failed: %d %v", code, trkCreate)
+	}
+	code, trk := doJSON("GET", "/api/trackers/w2-app/config", nil)
+	if code != 200 {
+		t.Fatalf("get tracker config: %d %v", code, trk)
+	}
+	sources := trk["sources"].([]any)
+	var containerSrcID, githubSrcID int64
+	for _, s := range sources {
+		m := s.(map[string]any)
+		switch m["source_key"] {
+		case "img":
+			containerSrcID = int64(m["id"].(float64))
+		case "gh":
+			githubSrcID = int64(m["id"].(float64))
+		}
+	}
+	if containerSrcID == 0 || githubSrcID == 0 {
+		t.Fatalf("missing source IDs: %d / %d", containerSrcID, githubSrcID)
+	}
+
+	// 3. Repository Webhook CRUD & deliveries
+	code, hook := doJSON("POST", "/api/webhooks/repositories", map[string]any{
+		"tracker_source_id": containerSrcID,
+		"provider":          "dockerhub",
+		"enabled":           true,
+		"auth_mode":         "hmac_sha256",
+		"secret":            "super-secret-w2",
+	})
+	if code != 201 {
+		t.Fatalf("create webhook: %d %v", code, hook)
+	}
+	hookID := hook["id"].(string)
+	code, _ = doJSON("PUT", "/api/webhooks/repositories/"+hookID, map[string]any{
+		"tracker_source_id": containerSrcID,
+		"provider":          "dockerhub",
+		"enabled":           false,
+		"auth_mode":         "hmac_sha256",
+	})
+	if code != 200 {
+		t.Fatalf("update webhook: %d", code)
+	}
+	reqDel, _ := http.NewRequest("GET", base+"/api/webhooks/repositories/"+hookID+"/deliveries", nil)
+	reqDel.Header.Set("Authorization", "Bearer "+token)
+	respDel, err := client.Do(reqDel)
+	if err != nil || respDel.StatusCode != 200 {
+		t.Fatalf("list webhook deliveries: %v %v", err, respDel)
+	}
+	respDel.Body.Close()
+	code, _ = doJSON("DELETE", "/api/webhooks/repositories/"+hookID, nil)
+	if code != 204 {
+		t.Fatalf("delete webhook: %d", code)
+	}
+
+	// 4. Executor CRUD + #1271 GitHub source rejection + preview + referenced RC 409
+	code, badExec := doJSON("POST", "/api/executors", map[string]any{
+		"name":                  "bad-git-exec",
+		"runtime_type":          "docker",
+		"runtime_connection_id": rcID,
+		"tracker_source_id":     githubSrcID,
+		"channel_name":          "stable",
+		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+	})
+	if code != 400 {
+		t.Fatalf("expected 400 when binding github source (#1271), got %d %v", code, badExec)
+	}
+	code, prev := doJSON("POST", "/api/executors/configuration-preview", map[string]any{
+		"configuration": map[string]any{
+			"name":                  "good-docker-exec",
+			"runtime_type":          "docker",
+			"runtime_connection_id": rcID,
+			"tracker_source_id":     containerSrcID,
+			"channel_name":          "stable",
+			"target_ref":            map[string]any{"mode": "container", "container": "web"},
+		},
+	})
+	if code != 200 || prev["valid"] != true {
+		t.Fatalf("configuration preview: %d %v", code, prev)
+	}
+	code, ex := doJSON("POST", "/api/executors", map[string]any{
+		"name":                  "good-docker-exec",
+		"runtime_type":          "docker",
+		"runtime_connection_id": rcID,
+		"tracker_source_id":     containerSrcID,
+		"channel_name":          "stable",
+		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+	})
+	if code != 200 {
+		t.Fatalf("create executor: %d %v", code, ex)
+	}
+	exID := int64(ex["id"].(float64))
+	code, _ = doJSON("DELETE", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	if code != 409 {
+		t.Fatalf("expected 409 deleting referenced runtime connection, got %d", code)
+	}
+	code, _ = doJSON("PUT", fmt.Sprintf("/api/executors/%d", exID), map[string]any{
+		"name":                  "good-docker-exec-v2",
+		"runtime_type":          "docker",
+		"runtime_connection_id": rcID,
+		"tracker_source_id":     containerSrcID,
+		"channel_name":          "stable",
+		"auto_update_policy":    "minor",
+		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+	})
+	if code != 200 {
+		t.Fatalf("update executor: %d", code)
+	}
+	code, _ = doJSON("DELETE", fmt.Sprintf("/api/executors/%d", exID), nil)
+	if code != 200 {
+		t.Fatalf("delete executor: %d", code)
+	}
+	code, _ = doJSON("DELETE", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	if code != 200 {
+		t.Fatalf("delete runtime connection: %d", code)
+	}
+
+	// 5. Task resolve validation
+	code, _ = doJSON("POST", "/api/tasks/999999/resolve", map[string]any{"remote_stopped": true, "state_verified": false})
+	if code != 422 {
+		t.Fatalf("expected 422 when state_verified=false, got %d", code)
+	}
+	code, _ = doJSON("POST", "/api/tasks/999999/resolve", map[string]any{"remote_stopped": true, "state_verified": true})
+	if code != 409 {
+		t.Fatalf("expected 409 resolving non-interrupted task, got %d", code)
+	}
+}
+
+

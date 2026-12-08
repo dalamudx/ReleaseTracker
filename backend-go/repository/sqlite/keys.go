@@ -57,6 +57,10 @@ func decryptFernet(token string, key *fernet.Key) ([]byte, error) {
 	return plain, nil
 }
 func checkPair(ctx context.Context, db *sql.DB, key *fernet.Key) error {
+	return checkPairMode(ctx, db, key, true)
+}
+
+func checkPairMode(ctx context.Context, db *sql.DB, key *fernet.Key, requireSample bool) error {
 	rows, err := db.QueryContext(ctx, keyInventory)
 	if err != nil {
 		return errSchema
@@ -115,7 +119,7 @@ func checkPair(ctx context.Context, db *sql.DB, key *fernet.Key) error {
 		}
 		verified = true
 	}
-	if rows.Err() != nil || !verified {
+	if rows.Err() != nil || (requireSample && !verified) {
 		return errPair
 	}
 	return nil

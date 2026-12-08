@@ -19,6 +19,9 @@ case ${1:-} in
     settings-policy) entry=backend-go/compat/management/settings_policy.py ;;
     notification-templates) entry=backend-go/compat/management/notification_templates.py ;;
     notifiers-outbox) entry=backend-go/compat/management/notifiers_outbox.py ;;
+    observability) entry=backend-go/compat/management/observability.py ;;
+    backup-restore) entry=backend-go/compat/management/backup_restore.py ;;
+    cli-commands) entry=backend-go/compat/management/cli_commands.py ;;
     snapshot-locks) entry=backend-go/compat/management/snapshot_locks.py ;;
     docker-live-review|docker-live-update) entry=backend-go/compat/management/snapshot_locks.py ;;
     task-commands) entry=backend-go/compat/management/task_commands.py ;;
@@ -303,7 +306,7 @@ elif [[ $1 == approval-windows ]]; then
 elif [[ $1 == deploy-plan ]]; then
     "${run[@]}" --rm "$image" python /oracle.py > "$work/plan.json"
     (cd backend-go && RT_DEPLOY_PLAN="$work/plan.json" go test -mod=readonly ./domain/deployplan -run ^TestReleasedReview$ -count=1)
-elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == browser-session || $1 == local-auth || $1 == oidc || $1 == credentials-keys || $1 == settings-policy || $1 == notification-templates || $1 == notifiers-outbox || $1 == session-refresh || $1 == logout || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
+elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || $1 == tracker-management || $1 == browser-session || $1 == local-auth || $1 == oidc || $1 == credentials-keys || $1 == settings-policy || $1 == notification-templates || $1 == notifiers-outbox || $1 == observability || $1 == backup-restore || $1 == cli-commands || $1 == session-refresh || $1 == logout || $1 == executor-history || $1 == snapshot-locks || $1 == task-commands || $1 == source-removal || $1 == runtime-material || $1 == runtime-portainer || $1 == runtime-kube || $1 == deploy-approval || $1 == deploy-stage || $1 == deploy-plan-http ]]; then
     mkdir "$work/data" "$work/replay"
     oracle_args=()
     if [[ $1 == browser-session || $1 == local-auth || $1 == oidc ]]; then oracle_args+=("$1"); fi
@@ -335,6 +338,14 @@ elif [[ $1 == source-history || $1 == tracker-history || $1 == fetch-ingress || 
         (cd backend-go && TZ=UTC RT_TEMPLATES_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedNotificationTemplatesOracle$' -count=1 -v)
     elif [[ $1 == notifiers-outbox ]]; then
         (cd backend-go && TZ=UTC RT_NOTIFIERS_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedNotifiersAndChannelPayloadsOracle$' -count=1 -v)
+    elif [[ $1 == observability ]]; then
+        (cd backend-go && TZ=UTC RT_OBSERVABILITY_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedObservabilityOracle$' -count=1 -v)
+    elif [[ $1 == backup-restore ]]; then
+        (cd backend-go && TZ=UTC RT_BACKUP_RESTORE_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedBackupAndRestoreOracle$' -count=1 -v)
+        "${run[@]}" --rm -v "$work/replay:/replay:ro" "$image" python /oracle.py --verify-go-zip
+    elif [[ $1 == cli-commands ]]; then
+        (cd backend-go && TZ=UTC RT_CLI_ORACLE_DB="$work/replay" go test -mod=readonly ./internal/cli -run '^TestReleasedCLICommandsOracle$' -count=1 -v)
+        "${run[@]}" --rm -v "$work/replay:/replay:ro" "$image" python /oracle.py --verify-go-reset
     elif [[ $1 == browser-session ]]; then
         (cd backend-go && TZ=UTC RT_BROWSER_DB="$work/replay" go test -mod=readonly ./repository/sqlite -run '^TestReleasedBrowserSession$' -count=1 -v)
     elif [[ $1 == session-refresh ]]; then

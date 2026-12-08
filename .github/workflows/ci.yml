@@ -17,8 +17,8 @@ permissions:
   contents: read
 
 jobs:
-  go-backend:
-    name: Go rewrite checks
+  go-unit:
+    name: Go unit, domain boundary, and race checks
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -28,19 +28,51 @@ jobs:
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.10'
-          cache-dependency-path: |
-            backend-go/go.sum
-            backend-go/compat/templates/go.sum
+          cache-dependency-path: backend-go/go.sum
       - name: Check domain dependency boundary
         run: |
           go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./domain/... > "$RUNNER_TEMP/domain-packages"
           if grep -Ev '^$|^github\.com/dalamudx/ReleaseTracker/backend-go/domain/' "$RUNNER_TEMP/domain-packages"; then exit 1; fi
           go list -deps ./domain/... > "$RUNNER_TEMP/domain-imports"
           if grep -Eq '^database/sql($|/)' "$RUNNER_TEMP/domain-imports"; then exit 1; fi
-      - run: CGO_ENABLED=0 go test -mod=readonly ./... && go vet -mod=readonly ./...
-      - run: go test -mod=readonly -race ./bootstrap ./repository/sqlite
-      - run: cd compat/templates && go test -mod=readonly ./... && go vet -mod=readonly ./...
-      - run: cd compat/differential && python3 -B -m unittest -v test_compare.py
+      - name: Vet and static unit tests
+        run: |
+          go vet -mod=readonly ./...
+          CGO_ENABLED=0 go test -mod=readonly ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
+      - name: Race unit tests
+        run: go test -mod=readonly -race -count=1 ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
+
+  go-differential:
+    name: Go template and differential contract checks
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-go
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.10'
+          cache-dependency-path: backend-go/compat/templates/go.sum
+      - name: Template compatibility and resource isolation tests
+        run: cd compat/templates && go test -mod=readonly -count=1 ./... && go vet -mod=readonly ./...
+      - name: Differential comparator unit tests
+        run: cd compat/differential && python3 -B -m unittest -v test_compare.py
+
+  go-integration:
+    name: Go persistence, CLI, and runtime adapter integration (race)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-go
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.26.10'
+          cache-dependency-path: backend-go/go.sum
+      - name: Integration and race suite
+        run: go test -mod=readonly -race -count=1 ./bootstrap/... ./internal/cli/... ./internal/adapter/... ./repository/sqlite/...
   backend:
     name: Backend quality and tests
     runs-on: ubuntu-latest

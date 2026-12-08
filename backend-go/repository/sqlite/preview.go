@@ -29,6 +29,7 @@ var (
 
 // Pinned to the released dbmate ledger, not to the latest checkout.
 const baselineVersions = "20000101000001 20260508152003 20260508153215 20260513000001 20260517000001 20260808000001 20260809000001 20260906000001 20260916000001 20260916000002 20260918000001 20260919000001 20260919000002 20260920000001 20260920000002 20260920000003 20260920000004 20260921000001 20260922000001 20260922000002 20260922000003 20261001000001 20261002000001 20261002000002 20261012000001 20261012000002"
+const currentVersions = baselineVersions + " 20261020000001"
 
 //go:embed baseline_layout.sql
 var layoutSQL string
@@ -112,7 +113,7 @@ func (p *Preview) Ready(ctx context.Context) error {
 
 func checkBaseline(ctx context.Context, db *sql.DB) error {
 	var versions, integrity string
-	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || versions != baselineVersions {
+	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || (versions != baselineVersions && versions != currentVersions) {
 		return errSchema
 	}
 	if !supportedLayout(ctx, db) {
