@@ -11,7 +11,7 @@ import subprocess
 
 import httpx
 from fastapi import FastAPI
-from releasetracker.models import Credential, LoginRequest
+from releasetracker.models import Credential, LoginRequest, User
 from releasetracker.paths import database_path, system_secrets_path
 from releasetracker.routers import auth, browser_auth
 from releasetracker.services.auth import AuthService, pwd_context
@@ -150,6 +150,10 @@ async def main():
             await db.backup(target)
         shutil.copyfile(system_secrets_path(), root / "system-secrets.json")
         (root / "issued.json").write_text(a.model_dump_json())
+        if sys.argv[1:] == ["local-auth"]:
+            app.include_router(browser_auth.router)
+            await local_auth_cases(app, store, user, secret, root)
+            return
         if sys.argv[1:] == ["browser-session"]:
             app.include_router(browser_auth.router)
             await browser_cases(app, a.refresh_token, root)
@@ -185,4 +189,201 @@ async def main():
         await store.close()
 
 
-asyncio.run(check_rotated() if sys.argv[1:] == ["readback"] else main())
+async def local_auth_cases(app, store, admin, secret, root):
+    from http.cookies import SimpleCookie
+
+    paused_secret = secrets.token_urlsafe(24)
+    viewer_secret = secrets.token_urlsafe(24)
+    new_secret = secrets.token_urlsafe(24)
+    await store.create_user(
+        User(
+            username="paused",
+            email="paused@example.test",
+            password_hash=pwd_context.hash(paused_secret),
+            status="inactive",
+        )
+    )
+    await store.create_user(
+        User(
+            username="viewer",
+            email="viewer@example.test",
+            password_hash=pwd_context.hash(viewer_secret),
+            status="active",
+        )
+    )
+    db = await store._get_connection()
+    with sqlite3.connect(root / "releases.db") as target:
+        await db.backup(target)
+    (root / "local_creds.json").write_text(
+        json.dumps(
+            dict(
+                admin_secret=secret,
+                paused_secret=paused_secret,
+                viewer_secret=viewer_secret,
+                new_secret=new_secret,
+            )
+        )
+    )
+
+    cases = []
+    admin_access = viewer_access = ""
+    jar = {}
+    steps = [
+        ("login", "wrong", dict(username="admin", password="wrong")),
+        ("login", "missing", dict(username="ghost", password=secret)),
+        ("login", "inactive", dict(username="paused", password=paused_secret)),
+        ("login", "viewer", dict(username="viewer", password=viewer_secret)),
+        ("login", "admin", dict(username="admin", password=secret)),
+        ("token", "wrong", dict(username="admin", password="wrong")),
+        ("token", "admin", dict(username="admin", password=secret)),
+        ("browser-login", "no-header", dict(username="admin", password=secret)),
+        ("browser-login", "bad-origin", dict(username="admin", password=secret)),
+        ("browser-login", "ok", dict(username="admin", password=secret)),
+        ("register", "anon", dict(username="u", email="u@example.test", password="p")),
+        (
+            "register",
+            "viewer",
+            dict(username="u", email="u@example.test", password="p"),
+        ),
+        ("register", "admin", dict(username="u", email="u@example.test", password="p")),
+        ("change-password", "anon", dict(old_password=secret, new_password=new_secret)),
+        (
+            "change-password",
+            "no-csrf",
+            dict(old_password=secret, new_password=new_secret),
+        ),
+        (
+            "change-password",
+            "bad-bearer",
+            dict(old_password=secret, new_password=new_secret),
+        ),
+        (
+            "change-password",
+            "bad-old",
+            dict(old_password="wrong", new_password=new_secret),
+        ),
+        ("change-password", "ok", dict(old_password=secret, new_password=new_secret)),
+        ("login", "old-after-change", dict(username="admin", password=secret)),
+        ("login", "new-after-change", dict(username="admin", password=new_secret)),
+    ]
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="https://fixture"
+    ) as client:
+        for action, mode, payload in steps:
+            client.cookies.clear()
+            headers = {}
+            path = "/api/auth/" + (
+                "browser/login" if action == "browser-login" else action
+            )
+            if action == "browser-login":
+                if mode != "no-header":
+                    headers["X-ReleaseTracker-Browser"] = "1"
+                if mode == "bad-origin":
+                    headers["Origin"] = "https://foreign.invalid"
+                elif mode == "ok":
+                    headers["Origin"] = "https://fixture"
+            elif action == "register":
+                if mode == "viewer":
+                    headers["Authorization"] = "Bearer " + viewer_access
+                elif mode == "admin":
+                    headers["Authorization"] = "Bearer " + admin_access
+            elif action == "change-password":
+                if mode == "no-csrf":
+                    headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+                elif mode == "bad-bearer":
+                    headers["Authorization"] = "Bearer unknown"
+                elif mode in ("bad-old", "ok"):
+                    headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in jar.items())
+                    headers["X-CSRF-Token"] = jar["__Host-releasetracker-csrf"]
+            if action == "token":
+                res = await client.post(path, headers=headers, data=payload)
+            else:
+                res = await client.post(path, headers=headers, json=payload)
+            raw_body = res.json()
+            norm = raw_body
+            if res.status_code == 200 and action == "login":
+                if mode == "admin":
+                    admin_access = raw_body["token"]["access_token"]
+                elif mode == "viewer":
+                    viewer_access = raw_body["token"]["access_token"]
+                norm = dict(
+                    user=raw_body["user"],
+                    token_type=raw_body["token"]["token_type"],
+                    expires_in=raw_body["token"]["expires_in"],
+                )
+            elif res.status_code == 200 and action == "token":
+                norm = dict(
+                    token_type=raw_body["token_type"],
+                    expires_in=raw_body["expires_in"],
+                )
+            cookies, fresh = [], {}
+            for line in res.headers.get_list("set-cookie"):
+                parsed = SimpleCookie()
+                parsed.load(line)
+                for k, m in parsed.items():
+                    age = int(m["max-age"])
+                    cookies.append(
+                        [
+                            k,
+                            age,
+                            bool(m["secure"]),
+                            bool(m["httponly"]),
+                            m["samesite"].lower(),
+                            m["path"],
+                            m["domain"],
+                        ]
+                    )
+                    if age > 0:
+                        fresh[k] = m.value
+            if action == "browser-login" and res.status_code == 200:
+                jar = fresh
+            cases.append(
+                dict(
+                    action=action,
+                    mode=mode,
+                    code=res.status_code,
+                    body=norm,
+                    www_auth=res.headers.get("www-authenticate", ""),
+                    cache=res.headers.get("cache-control", ""),
+                    cookies=cookies,
+                )
+            )
+    (root / "local_auth.json").write_text(json.dumps(cases))
+
+
+async def check_local_auth_readback():
+    root = Path("/replay")
+    creds = json.loads((root / "local_creds.json").read_text())
+    out = json.loads((root / "local_out.json").read_text())
+    keys = SystemKeyManager(system_secrets_path())
+    await keys.initialize()
+    store = SQLiteStorage(str(database_path()), keys)
+    try:
+        await store.initialize()
+        svc = AuthService(store, keys)
+        assert (await svc.get_current_user(out["access_token"])).username == "admin"
+        rotated = await svc.refresh_token(out["refresh_token"])
+        assert (await svc.get_current_user(rotated.access_token)).username == "admin"
+        try:
+            await svc.login(
+                LoginRequest(username="admin", password=creds["admin_secret"])
+            )
+        except ValueError as exc:
+            assert str(exc) == "Invalid credentials"
+        else:
+            raise AssertionError("old password still accepted after Go change-password")
+        user, pair = await svc.login(
+            LoginRequest(username="admin", password=creds["new_secret"])
+        )
+        assert user.username == "admin"
+        assert (await svc.get_current_user(pair.access_token)).username == "admin"
+    finally:
+        await store.close()
+
+
+if sys.argv[1:] == ["readback"]:
+    asyncio.run(check_rotated())
+elif sys.argv[1:] == ["local-auth-readback"]:
+    asyncio.run(check_local_auth_readback())
+else:
+    asyncio.run(main())

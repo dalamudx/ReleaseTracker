@@ -15,6 +15,7 @@ import (
 )
 
 type browserStore interface {
+	loginStore
 	refreshStore
 	Logout(context.Context, string) error
 	BrowserSettings(context.Context) (baseURL, corsOrigins string, err error)
@@ -90,7 +91,26 @@ func clearBrowserCookies(c *gin.Context) {
 }
 
 // Only mount on a writable instance. Browser endpoints do not accept bearer fallback.
+func writeBrowserSession(c *gin.Context, result identity.LoginResult, secure bool) {
+	var buf [32]byte
+	rand.Read(buf[:])
+	nonce := base64.RawURLEncoding.EncodeToString(buf[:])
+	clearBrowserCookies(c)
+	browserCookie(c, "access", result.Token.Access, secure, 7*86400)
+	browserCookie(c, "refresh", result.Token.Refresh, secure, 7*86400)
+	browserCookie(c, "csrf", nonce+"."+csrfSignature(result.Token.Refresh, nonce), secure, 7*86400)
+	c.JSON(200, gin.H{"user": result.User})
+}
 func RegisterBrowserSessions(r gin.IRoutes, store browserStore, access identity.Access) {
+	r.POST("/api/auth/browser/login", func(c *gin.Context) {
+		secure, ok := browserRequest(c, store)
+		if !ok {
+			return
+		}
+		if result, ok := localLogin(c, store); ok {
+			writeBrowserSession(c, result, secure)
+		}
+	})
 	for _, action := range []string{"migrate", "refresh", "logout"} {
 		r.POST("/api/auth/browser/"+action, func(c *gin.Context) {
 			secure, ok := browserRequest(c, store)
@@ -130,14 +150,7 @@ func RegisterBrowserSessions(r gin.IRoutes, store browserStore, access identity.
 				c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
 				return
 			}
-			var buf [32]byte
-			rand.Read(buf[:])
-			nonce := base64.RawURLEncoding.EncodeToString(buf[:])
-			clearBrowserCookies(c)
-			browserCookie(c, "access", pair.Access, secure, 7*86400)
-			browserCookie(c, "refresh", pair.Refresh, secure, 7*86400)
-			browserCookie(c, "csrf", nonce+"."+csrfSignature(pair.Refresh, nonce), secure, 7*86400)
-			c.JSON(200, gin.H{"user": u})
+			writeBrowserSession(c, identity.LoginResult{User: *u, Token: pair}, secure)
 		})
 	}
 }
