@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/helmrelease"
 	rt "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
@@ -136,6 +137,9 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 			if err != nil {
 				return nil, err
 			}
+			if mode == "helm_release" {
+				return helmrelease.DeploymentReadiness(ctx, mat, executor, verification)
+			}
 			kube, err := rt.NewKubernetes(mat)
 			if err != nil {
 				return nil, err
@@ -148,12 +152,39 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 	}
 }
 
-// FailClaimedTask marks a claimed task failed when an unrecoverable dispatch error occurs.
 // MutationStarted reports whether a durable mutation checkpoint was recorded before an error occurred.
 func (w DeploymentWrite) MutationStarted() bool { return w.task > 0 }
 
 // FailClaimedTask marks a claimed task failed when an unrecoverable dispatch error occurs.
 func (q *Queue) FailClaimedTask(ctx context.Context, c Claim, code string) error {
 	_, err := q.Finish(ctx, c, Completion{State: "failed", Code: &code})
+	return err
+}
+
+// FinishDeploymentRun settles a claimed deployment task and closes its prepared executor_run_history row.
+func (q *Queue) FinishDeploymentRun(ctx context.Context, c Claim, runID int64, state, code, msg string) error {
+	comp := Completion{State: state}
+	if code != "" {
+		comp.Code = &code
+	}
+	if msg != "" {
+		comp.Message = &msg
+	}
+	ok, err := q.Finish(ctx, c, comp)
+	if err != nil {
+		return err
+	}
+	if !ok || runID <= 0 {
+		return nil
+	}
+	runStatus := "failed"
+	switch state {
+	case "succeeded":
+		runStatus = "success"
+	case "no_change", "skipped":
+		runStatus = "skipped"
+	}
+	finished := q.now().Local().Format("2006-01-02T15:04:05.999999")
+	_, err = q.db.ExecContext(ctx, `UPDATE executor_run_history SET status=?, finished_at=?, message=COALESCE(NULLIF(?, ''), message) WHERE id=? AND status IN ('queued','running') AND finished_at IS NULL`, runStatus, finished, msg, runID)
 	return err
 }

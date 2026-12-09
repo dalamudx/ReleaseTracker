@@ -1,6 +1,12 @@
 package source
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -72,4 +78,77 @@ func chartReleases(raw []byte, repo, chart string, limit int, include func(disco
 		}
 	})
 	return rows[:min(limit, len(rows))], nil
+}
+
+// DownloadHelmChart resolves the target chart version from index.yaml, downloads the .tgz archive,
+// and verifies its SHA-256 digest before returning the bytes.
+func DownloadHelmChart(ctx context.Context, s discovery.Source, chartVersion, expectedDigest string, wire http.RoundTripper) ([]byte, error) {
+	if s.Kind != "helm" || strings.TrimSpace(s.Repo) == "" || strings.TrimSpace(s.Chart) == "" || strings.TrimSpace(chartVersion) == "" {
+		return nil, errors.New("invalid_helm_source")
+	}
+	base := strings.TrimRight(strings.TrimSpace(s.Repo), "/")
+	timeout := s.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	get, err := providerReader(ctx, s, base, "", timeout, wire)
+	if err != nil {
+		return nil, err
+	}
+	rawIndex, err := get(base + "/index.yaml")
+	if err != nil {
+		return nil, err
+	}
+	var index struct{ Entries map[string]yaml.Node }
+	if yaml.Unmarshal(rawIndex, &index) != nil {
+		return nil, errProviderPayload
+	}
+	node, ok := index.Entries[s.Chart]
+	if !ok {
+		return nil, errors.New("helm_chart_not_found")
+	}
+	var list []struct {
+		Version string   `yaml:"version"`
+		Digest  string   `yaml:"digest"`
+		URLs    []string `yaml:"urls"`
+	}
+	if node.Decode(&list) != nil {
+		return nil, errProviderPayload
+	}
+	baseURL, err := url.Parse(base + "/")
+	if err != nil {
+		return nil, errProviderURL
+	}
+	wantDigest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(expectedDigest)), "sha256:")
+	for _, item := range list {
+		if strings.TrimSpace(item.Version) != strings.TrimSpace(chartVersion) {
+			continue
+		}
+		idxDigest := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(item.Digest)), "sha256:")
+		if wantDigest != "" && idxDigest != "" && idxDigest != wantDigest {
+			return nil, errors.New("helm_chart_digest_mismatch")
+		}
+		if len(item.URLs) == 0 {
+			return nil, errors.New("helm_chart_url_missing")
+		}
+		rel, err := url.Parse(strings.TrimSpace(item.URLs[0]))
+		if err != nil {
+			return nil, errProviderURL
+		}
+		resolved := baseURL.ResolveReference(rel)
+		data, err := get(resolved.String())
+		if err != nil {
+			return nil, err
+		}
+		sum := sha256.Sum256(data)
+		actual := hex.EncodeToString(sum[:])
+		if wantDigest != "" && actual != wantDigest {
+			return nil, errors.New("helm_chart_archive_digest_mismatch")
+		}
+		if idxDigest != "" && actual != idxDigest {
+			return nil, errors.New("helm_chart_index_digest_mismatch")
+		}
+		return data, nil
+	}
+	return nil, errors.New("helm_chart_version_not_found")
 }

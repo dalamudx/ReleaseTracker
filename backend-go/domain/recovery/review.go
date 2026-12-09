@@ -33,6 +33,21 @@ func NewComparison(uid string, current, desired Object) Comparison {
 	identity := LiveIdentity(Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes"}, uid)
 	return Comparison{identity, current, desired}
 }
+
+// NewHelmComparison binds a reviewed Helm release revision rollback to its live release record UID.
+func NewHelmComparison(ref Object, revisionUID string, current, desired Object) Comparison {
+	if revisionUID == "" || ref == nil {
+		return Comparison{}
+	}
+	identity := LiveIdentity(Object{
+		"mode":         "helm_release",
+		"runtime_type": "kubernetes",
+		"namespace":    ref["namespace"],
+		"release_name": ref["release_name"],
+		"chart_name":   ref["chart_name"],
+	}, revisionUID)
+	return Comparison{identity, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
+}
 func (Comparison) String() string     { return "private recovery comparison" }
 func (c Comparison) GoString() string { return c.String() }
 
@@ -246,6 +261,8 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 			return Diff{}, ErrReview
 		}
 		d.Scope = "stack_configuration"
+	} else if c.identity["mode"] == "helm_release" {
+		d.Scope = "helm_configuration"
 	}
 	if d.Truncated {
 		return d, nil

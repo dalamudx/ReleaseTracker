@@ -46,14 +46,26 @@ type BackupProvider func() BackupService
 // RestoreMaintenanceMiddleware blocks all traffic except GET /api/backups/restore-status/* during restore maintenance.
 func RestoreMaintenanceMiddleware(restore OnlineRestoreService, basePath string) gin.HandlerFunc {
 	root := strings.TrimRight(basePath, "/")
+	return RestoreMaintenanceMiddlewareDynamic(restore, func(context.Context) string { return root })
+}
+
+// RestoreMaintenanceMiddlewareDynamic resolves the configured base path per request so sub-path deployments
+// continue serving GET /api/backups/restore-status/* during maintenance without restarting.
+func RestoreMaintenanceMiddlewareDynamic(restore OnlineRestoreService, basePathFn func(context.Context) string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if restore == nil {
 			c.Next()
 			return
 		}
 		p := c.Request.URL.Path
-		if root != "" && strings.HasPrefix(p, root+"/") {
-			p = p[len(root):]
+		if basePathFn != nil {
+			root := strings.TrimRight(strings.TrimSpace(basePathFn(c.Request.Context())), "/")
+			if root != "" && !strings.HasPrefix(root, "/") {
+				root = "/" + root
+			}
+			if root != "" && strings.HasPrefix(p, root+"/") {
+				p = p[len(root):]
+			}
 		}
 		if c.Request.Method == http.MethodGet && strings.HasPrefix(p, "/api/backups/restore-status/") {
 			c.Next()

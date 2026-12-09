@@ -2,14 +2,15 @@ package bootstrap
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
@@ -33,10 +34,11 @@ type workerHost struct {
 	paused   atomic.Bool
 	inFlight atomic.Int64
 
-	mu      sync.Mutex
-	cancel  context.CancelFunc
-	wg      sync.WaitGroup
-	started bool
+	mu         sync.Mutex
+	cancel     context.CancelFunc
+	taskCancel context.CancelFunc
+	wg         sync.WaitGroup
+	started    bool
 }
 
 func newWorkerHost(q *sqlite.Queue, bk *sqlite.InstanceBackup, rc *runtimeClients, del notifications.Deliverer, logger *slog.Logger, nowFn func() time.Time) *workerHost {
@@ -234,11 +236,25 @@ func (h *workerHost) runTaskQueueLoop(ctx context.Context) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(250 * time.Millisecond):
+			case <-time.After(100 * time.Millisecond):
 				continue
 			}
 		}
-		if err := worker.Run(ctx, h.queue, handlers); err != nil && !errors.Is(err, context.Canceled) {
+		runCtx, runCancel := context.WithCancel(ctx)
+		h.mu.Lock()
+		if h.paused.Load() {
+			h.mu.Unlock()
+			runCancel()
+			continue
+		}
+		h.taskCancel = runCancel
+		h.mu.Unlock()
+		err := worker.Run(runCtx, h.queue, handlers)
+		h.mu.Lock()
+		h.taskCancel = nil
+		h.mu.Unlock()
+		runCancel()
+		if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
 			h.logger.Warn("worker.task_queue.restarting", "error", err)
 			select {
 			case <-ctx.Done():
@@ -269,13 +285,29 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 	}
 	plan, err := h.queue.StageDeployment(ctx, c, ev)
 	if err != nil || plan == nil {
-		return err
-	}
-	runID, err := h.queue.VerifyDeploymentApproval(ctx, c, ev)
-	if err != nil || runID <= 0 {
+		if err != nil {
+			return h.queue.FailClaimedTask(ctx, c, "stage_failed")
+		}
 		return nil
 	}
+	// Approval-gated or blocked plans are parked by StageDeployment; do not start an attempt.
+	if plan.State != "approved" {
+		return nil
+	}
+	if _, err := h.queue.VerifyDeploymentApproval(ctx, c, ev); err != nil {
+		h.logger.Warn("worker.deploy.approval_verify_failed", "task_id", c.ID, "error", err)
+		return h.queue.FailClaimedTask(ctx, c, "approval_verification_failed")
+	}
+	if n, err := h.queue.StartAttempt(ctx, c); err != nil || n <= 0 {
+		return err
+	}
+	runID, err := h.queue.PrepareDeploymentRun(ctx, c, ev)
+	if err != nil || runID <= 0 {
+		return h.queue.FailClaimedTask(ctx, c, "run_prepare_failed")
+	}
 	var w sqlite.DeploymentWrite
+	var sub sqlite.Submission
+	var sshRes deployplan.SSHDeploymentResult
 	switch rtType {
 	case "portainer":
 		if ev.Configuration != nil && ev.Configuration["replica_intent"] != nil {
@@ -296,28 +328,78 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 			w, err = h.queue.SubmitPodmanContainer(ctx, c, runID, runtimeprobe.SubmitPodmanContainer)
 		}
 	case "ssh":
-		w, _, err = h.queue.SubmitSSHDeployment(ctx, c, runID, sshruntime.ApplyOwnedDeployment)
+		w, sshRes, err = h.queue.SubmitSSHDeployment(ctx, c, runID, sshruntime.ApplyOwnedDeployment)
 	case "kubernetes":
-		// Record deployment write checkpoint before handing off to readiness observation.
-		w, err = h.queue.CheckpointDeploymentWrite(ctx, c, runID, ev, json.RawMessage(`{}`))
+		if mode == "helm_release" {
+			w, sub, err = h.queue.SubmitHelmDeployment(ctx, c, runID, nil)
+		} else {
+			w, sub, err = h.queue.SubmitKubeDeployment(ctx, c, runID, source.ManifestMembership(h.queue.DiscoverySource, nil))
+		}
 	default:
-		return h.queue.FailClaimedTask(ctx, c, "unsupported_runtime")
+		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "unsupported_runtime", "Unsupported runtime type")
 	}
 	if err != nil {
 		if w.MutationStarted() {
-			_, _ = h.queue.Finish(ctx, c, sqlite.Completion{State: "needs_attention"})
+			_ = h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Deployment mutation started before error; verification required")
 			return nil
 		}
-		return h.queue.FailClaimedTask(ctx, c, "deploy_failed")
+		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "deploy_failed", "")
 	}
-	if err := h.queue.HandoffReadiness(ctx, w, sqlite.Submission{}); err != nil {
-		_, _ = h.queue.Finish(ctx, c, sqlite.Completion{State: "needs_attention"})
+	if rtType == "ssh" {
+		if sshRes.Skipped {
+			return h.queue.FinishDeploymentRun(ctx, c, runID, "no_change", "", "SSH compose target already matches desired image")
+		}
+		sub = sshSubmissionFromResult(sshRes)
+	}
+	if err := h.queue.HandoffReadiness(ctx, w, sub); err != nil {
+		_ = h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Readiness handoff failed after submission")
 	}
 	return nil
 }
 
+func sshSubmissionFromResult(res deployplan.SSHDeploymentResult) sqlite.Submission {
+	diagServices := []any{}
+	var firstFrom, firstTo string
+	if rawServices, ok := res.Plan["services"].([]any); ok {
+		for _, item := range rawServices {
+			row, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			svc, _ := row["service"].(string)
+			cur, _ := row["current_image"].(string)
+			tgt, _ := row["target_image"].(string)
+			diagServices = append(diagServices, map[string]any{
+				"service":      svc,
+				"status":       "updated",
+				"from_version": cur,
+				"to_version":   tgt,
+			})
+			if firstFrom == "" && cur != "" {
+				firstFrom = cur
+			}
+			if firstTo == "" && tgt != "" {
+				firstTo = tgt
+			}
+		}
+	}
+	sub := sqlite.Submission{
+		Diagnostics: map[string]any{
+			"services":          diagServices,
+			"readiness_context": res.ReadinessContext,
+		},
+	}
+	if firstFrom != "" {
+		sub.FromVersion = &firstFrom
+	}
+	if firstTo != "" {
+		sub.ToVersion = &firstTo
+	}
+	return sub
+}
+
 func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error {
-	_, rtType, _, action, err := h.queue.TaskExecutorInfo(ctx, c.ID)
+	_, rtType, mode, action, err := h.queue.TaskExecutorInfo(ctx, c.ID)
 	if err != nil {
 		return h.queue.FailClaimedTask(ctx, c, "recover_target_missing")
 	}
@@ -326,6 +408,9 @@ func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error 
 	}
 	switch rtType {
 	case "kubernetes":
+		if mode == "helm_release" {
+			return h.queue.ExecuteClaimedKubeRecovery(ctx, c, helmrelease.PrepareRecovery)
+		}
 		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareKubeRecovery(source.ManifestMembership(h.queue.DiscoverySource, nil)))
 	case "docker":
 		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareDockerRecovery)
@@ -340,8 +425,21 @@ func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error 
 	}
 }
 
-func (h *workerHost) Pause()  { h.paused.Store(true) }
+func (h *workerHost) Pause() {
+	h.paused.Store(true)
+	h.mu.Lock()
+	tc := h.taskCancel
+	h.mu.Unlock()
+	if tc != nil {
+		tc()
+	}
+}
 func (h *workerHost) Resume() { h.paused.Store(false) }
+func (h *workerHost) IsStarted() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.started
+}
 
 func (h *workerHost) HasActiveWork(ctx context.Context, allowFetch bool) bool {
 	if h.inFlight.Load() > 0 {

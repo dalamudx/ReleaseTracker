@@ -7,6 +7,8 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/recovery"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/runtimeprobe"
@@ -73,6 +75,16 @@ func planEvidenceReader(q *sqlite.Queue, rc *runtimeClients) taskmgmt.PlanEviden
 	}
 }
 
+func multiRuntimeRecoveryRead(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
+	if m.Kind == "kubernetes" && ref["mode"] == "helm_release" {
+		return helmrelease.ReadRecovery(ctx, m, ref, snap)
+	}
+	if m.Kind == "ssh" {
+		return recovery.Comparison{}, recovery.ErrReview
+	}
+	return runtimeprobe.ReadKubeRecovery(ctx, m, ref, snap)
+}
+
 // registerRuntimeAndApprovalRoutes mounts all live runtime discovery, target inspection,
 // executor configuration, deployment plan/approval, Helm takeover, rollback, and inbound webhook routes.
 func registerRuntimeAndApprovalRoutes(r gin.IRoutes, q *sqlite.Queue, rc *runtimeClients, access identity.Access) {
@@ -82,7 +94,7 @@ func registerRuntimeAndApprovalRoutes(r gin.IRoutes, q *sqlite.Queue, rc *runtim
 	controller.RegisterRuntimeTargets(r, q, adapter.DiscoverTargets)
 	controller.RegisterExecutorConfiguration(r, q, runtimeprobe.ConfigurationImages)
 	controller.RegisterHelmTakeover(r, q, helmrelease.ReadTakeover)
-	controller.RegisterKubeRollback(r, q, runtimeprobe.ReadKubeRecovery)
+	controller.RegisterKubeRollback(r, q, multiRuntimeRecoveryRead)
 	controller.RegisterSSHDiscovery(r, q, sshruntime.DiscoverProjects)
 	controller.RegisterDeploymentPlans(r, q, planRead)
 	controller.RegisterDeploymentApproval(r, q, planRead)

@@ -186,6 +186,7 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 				if v != json.Number("0") {
 					return nil, ErrResponse
 				}
+				// cgroup v2 reports this unset override as 0; passing it to crun fails.
 			default:
 				return nil, ErrResponse
 			}

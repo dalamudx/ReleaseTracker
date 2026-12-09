@@ -20,17 +20,26 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     go build -trimpath -ldflags="-s -w" -mod=readonly -o /out/releasetracker ./cmd/releasetracker
 
 FROM alpine:3.21 AS tools
+ARG TARGETARCH=amd64
 ARG DBMATE_VERSION=2.32.0
-ARG DBMATE_SHA256=3b92413ef9b7d9b86981a39f8d0dbbaf03e0a07fc8db256480db6ab55915a787
+ARG DBMATE_SHA256_AMD64=3b92413ef9b7d9b86981a39f8d0dbbaf03e0a07fc8db256480db6ab55915a787
+ARG DBMATE_SHA256_ARM64=ca1a30f52835600b27e43dfb9b3610e7d84ef8802c53821756f3c2de1fc667a0
 ARG HELM_VERSION=3.17.3
-ARG HELM_SHA256=ee88b3c851ae6466a3de507f7be73fe94d54cbf2987cbaa3d1a3832ea331f2cd
-RUN apk add --no-cache curl tar && \
-    curl -fsSL -o /usr/local/bin/dbmate "https://github.com/amacneil/dbmate/releases/download/v${DBMATE_VERSION}/dbmate-linux-amd64" && \
+ARG HELM_SHA256_AMD64=ee88b3c851ae6466a3de507f7be73fe94d54cbf2987cbaa3d1a3832ea331f2cd
+ARG HELM_SHA256_ARM64=7944e3defd386c76fd92d9e6fec5c2d65a323f6fadc19bfb5e704e3eee10348e
+RUN set -e; \
+    case "${TARGETARCH}" in \
+      amd64) DBMATE_SHA256="${DBMATE_SHA256_AMD64}"; HELM_SHA256="${HELM_SHA256_AMD64}" ;; \
+      arm64) DBMATE_SHA256="${DBMATE_SHA256_ARM64}"; HELM_SHA256="${HELM_SHA256_ARM64}" ;; \
+      *) echo "Unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
+    esac; \
+    apk add --no-cache curl tar && \
+    curl -fsSL -o /usr/local/bin/dbmate "https://github.com/amacneil/dbmate/releases/download/v${DBMATE_VERSION}/dbmate-linux-${TARGETARCH}" && \
     echo "${DBMATE_SHA256}  /usr/local/bin/dbmate" | sha256sum -c - && \
-    curl -fsSL -o /tmp/helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz" && \
+    curl -fsSL -o /tmp/helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${TARGETARCH}.tar.gz" && \
     echo "${HELM_SHA256}  /tmp/helm.tar.gz" | sha256sum -c - && \
     tar -xz -C /tmp -f /tmp/helm.tar.gz && \
-    mv /tmp/linux-amd64/helm /usr/local/bin/helm && \
+    mv "/tmp/linux-${TARGETARCH}/helm" /usr/local/bin/helm && \
     chmod 0755 /usr/local/bin/dbmate /usr/local/bin/helm
 
 FROM alpine:3.21

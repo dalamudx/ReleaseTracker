@@ -101,3 +101,16 @@ func TestPodmanRecoveryBodyRejectsLossyCreate(t *testing.T) {
 		})
 	}
 }
+
+func TestPodmanUpdatePreflightCgroupV2AllowsUnconfiguredMemorySwappiness(t *testing.T) {
+	body, err := podmanRecoveryBody(map[string]any{
+		"create_config": map[string]any{"name": "fixture", "mem_limit": json.Number("83886080"), "mem_swappiness": json.Number("0")},
+	}, "sha256:"+strings.Repeat("a", 64), "v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory := obj(obj(body["resource_limits"])["memory"])
+	if len(memory) != 1 || memory["limit"] != json.Number("83886080") || memory["swappiness"] != nil {
+		t.Fatalf("unexpected cgroup-v2 memory config: %#v", memory)
+	}
+}

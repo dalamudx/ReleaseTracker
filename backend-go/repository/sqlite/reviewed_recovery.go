@@ -98,7 +98,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	mode := objMode(v.executor.Executor["target_ref"])
-	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" || kind == "portainer" && (mode != "portainer_stack" || v.executor.Connection["enabled"] != true) {
+	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" && mode != "helm_release" || kind == "portainer" && (mode != "portainer_stack" || v.executor.Connection["enabled"] != true) {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)

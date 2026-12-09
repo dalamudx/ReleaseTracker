@@ -6,21 +6,24 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
-	domainid "github.com/dalamudx/ReleaseTracker/backend-go/domain/identity"
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/middleware"
+	domainid "github.com/dalamudx/ReleaseTracker/backend-go/domain/identity"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/outboundhttp"
 	rtpl "github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/templates"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/diagnostic"
 	"github.com/dalamudx/ReleaseTracker/backend-go/repository/sqlite"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/notifications"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/observability"
 	trackermgmtuc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/trackermgmt"
 	"github.com/gin-gonic/gin"
 )
@@ -44,6 +47,9 @@ type liveRuntimeHarness struct {
 	logger         *slog.Logger
 	now            func() time.Time
 	disableWorkers bool
+	backupCounters observability.BackupCounters
+	buildRouter    func(*sqlite.Queue, *runtimeClients) http.Handler
+	activeRouter   atomic.Pointer[http.Handler]
 }
 
 func (h *liveRuntimeHarness) current() (*sqlite.Queue, *sqlite.InstanceBackup) {
@@ -73,19 +79,26 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	bk := sqlite.NewInstanceBackup(q, sqlite.InstanceBackupOptions{Now: h.now})
+	bk := sqlite.NewInstanceBackup(q, sqlite.InstanceBackupOptions{Now: h.now, Counters: &h.backupCounters})
 	rc := newRuntimeClients(q)
 	deliverer := notifications.Deliverer{
 		Sender:   outboundhttp.Client{Setting: q.SettingValue},
 		Renderer: h.tplRenderer,
 	}
 	wh := newWorkerHost(q, bk, rc, deliverer, h.logger, h.now)
+	var built http.Handler
+	if h.buildRouter != nil {
+		built = h.buildRouter(q, rc)
+	}
 	h.mu.Lock()
 	h.queue = q
 	h.backup = bk
 	h.clients = rc
 	h.workers = wh
 	h.mu.Unlock()
+	if built != nil {
+		h.activeRouter.Store(&built)
+	}
 	if !h.disableWorkers {
 		wh.Start(context.Background())
 	}
@@ -131,9 +144,13 @@ func (h *liveRuntimeHarness) PauseScheduler() {
 func (h *liveRuntimeHarness) ResumeScheduler() {
 	h.mu.RLock()
 	wh := h.workers
+	disabled := h.disableWorkers
 	h.mu.RUnlock()
 	if wh != nil {
 		wh.Resume()
+		if !disabled && !wh.IsStarted() {
+			wh.Start(context.Background())
+		}
 	}
 }
 
@@ -157,6 +174,17 @@ func (h *liveRuntimeHarness) HasActiveWork(allowFetch bool) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	return wh.HasActiveWork(ctx, allowFetch)
+}
+
+func extractBasePath(rawURL string) string {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	if u, err := url.Parse(rawURL); err == nil && u.Path != "" {
+		return strings.TrimRight(u.Path, "/")
+	}
+	return ""
 }
 
 type liveSessionReader struct{ h *liveRuntimeHarness }
@@ -200,6 +228,113 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 	}
 	harness := &liveRuntimeHarness{dir: opts.DataDir, now: nowFn, logger: logger, tplRenderer: tplRenderer, disableWorkers: opts.DisableWorkers}
 	restore := sqlite.NewOnlineRestore(filepath.Join(opts.DataDir, "releases.db"), harness, nowFn)
+	limiter := controller.NewLoginRateLimiter(20, 100, time.Minute, nowFn)
+
+	access := identity.Access{
+		Reader: liveSessionReader{h: harness},
+		KeyFunc: func() []byte {
+			if cur, _ := harness.current(); cur != nil {
+				return cur.JWTKey()
+			}
+			return nil
+		},
+	}
+
+	health := controller.Health{Check: func(cctx context.Context) error {
+		if restore.IsMaintenanceOrClosing() {
+			return errors.New("online restore in progress")
+		}
+		cur, _ := harness.current()
+		if cur == nil {
+			return errors.New("storage unavailable")
+		}
+		return cur.Ping(cctx)
+	}}
+
+	baseURLFn := func(cctx context.Context) string {
+		cur, _ := harness.current()
+		if cur == nil {
+			return ""
+		}
+		v, _ := cur.SystemBaseURL(cctx)
+		return strings.TrimSpace(v)
+	}
+
+	// Build the inner router against the active *sqlite.Queue and *runtimeClients so
+	// every OnlineRestore swap atomically rebinds all ~134 routes without stale DB handles.
+	harness.buildRouter = func(q *sqlite.Queue, rc *runtimeClients) http.Handler {
+		r := gin.New()
+		controller.ConfigureHTTPSecurity(r, q, limiter)
+		preview := q.PreviewReader()
+
+		// Core read & probe routes
+		r.GET("/api/health/live", health.Live)
+		r.GET("/api/health/ready", health.Ready)
+		r.GET("/api/auth/me", controller.ReadAccess(access, false), controller.Me)
+		admin := controller.ReadAccess(access, true)
+		r.GET("/api/tasks", admin, controller.TaskList(preview))
+		r.GET("/api/tasks/:id", admin, controller.TaskDetail(preview))
+		r.GET("/api/executors", admin, controller.ExecutorList(preview))
+		r.GET("/api/executors/:executor_id", admin, controller.ExecutorDetail(preview))
+		r.GET("/api/executors/:executor_id/history", admin, controller.ExecutorHistory(preview))
+		r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
+		manage := controller.TrackerManagement(preview)
+		r.GET("/api/trackers", admin, manage)
+		r.GET("/api/trackers/:tracker_name", admin, manage)
+		r.GET("/api/trackers/:tracker_name/config", admin, manage)
+		r.GET("/api/trackers/:tracker_name/releases/history", admin, controller.TrackerHistory(preview))
+		r.GET("/api/trackers/:tracker_name/selection-diagnostics", admin, controller.TrackerDiagnostics(preview))
+		r.GET("/api/trackers/:tracker_name/current", admin, controller.CurrentView(preview))
+		r.GET("/api/releases/latest", admin, controller.LatestCurrent(preview))
+
+		// Auth, sessions, OIDC
+		controller.RegisterLogin(r, q, access)
+		controller.RegisterLogout(r, q)
+		controller.RegisterRefresh(r, q)
+		controller.RegisterBrowserSessions(r, q, access)
+		controller.RegisterOIDC(r, q, access, &identity.OIDCClient{})
+
+		// Settings, credentials, keys, observability, backups
+		controller.RegisterSettings(r, q, access)
+		controller.RegisterCredentials(r, q, access)
+		controller.RegisterSecurityKeys(r, q, access)
+		controller.RegisterObservability(r, q, access, controller.ObservabilityOptions{
+			Now:           nowFn,
+			ScrapeTimeout: 5 * time.Second,
+			Backup:        &harness.backupCounters,
+		})
+		controller.RegisterTaskClear(r, q, access)
+		controller.RegisterBackups(r, func() controller.BackupService {
+			_, b := harness.current()
+			if b == nil {
+				return nil
+			}
+			return b
+		}, restore, access)
+
+		// Notifications & templates (subprocess renderer uses this Go binary)
+		deliverer := notifications.Deliverer{
+			Sender:   outboundhttp.Client{Setting: q.SettingValue},
+			Renderer: tplRenderer,
+		}
+		controller.RegisterNotifiers(r, q, access, deliverer)
+		controller.RegisterNotificationTemplates(r, q, access, tplRenderer)
+
+		// Trackers, executors, snapshots, tasks, deployment plans
+		controller.RegisterTrackerWrites(r, trackermgmtuc.Admin{Store: q})
+		controller.RegisterExecutorHistoryWrites(r, q)
+		controller.RegisterExecutorRuns(r, q)
+		controller.RegisterSnapshotReads(r, q)
+		controller.RegisterSnapshotLocks(r, q)
+		controller.RegisterTaskCommands(r, q)
+		controller.RegisterSPAListReads(r, q, access)
+		registerRuntimeAndApprovalRoutes(r, q, rc, access)
+
+		// Production static frontend & dynamic <base href> / CSP nonce
+		controller.RegisterStaticFrontend(r, opts.StaticDir, baseURLFn)
+		return r
+	}
+
 	if err := restore.Open(ctx); err != nil {
 		logger.Error("server.startup_failed", "component", "sqlite", "error", err)
 		return err
@@ -222,105 +357,22 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		logger.Info("Bootstrap admin user created; one-time bootstrap admin password: " + bootPw)
 	}
 
-	access := identity.Access{
-		Reader: liveSessionReader{h: harness},
-		KeyFunc: func() []byte {
-			if cur, _ := harness.current(); cur != nil {
-				return cur.JWTKey()
-			}
-			return nil
-		},
-	}
-
-	preview := q.PreviewReader()
-	health := controller.Health{Check: func(cctx context.Context) error {
-		if restore.IsMaintenanceOrClosing() {
-			return errors.New("online restore in progress")
+	// Outer engine keeps request logging & maintenance gate across live router swaps.
+	outer := gin.New()
+	outer.Use(middleware.Requests(logger))
+	outer.Use(controller.RestoreMaintenanceMiddlewareDynamic(restore, func(cctx context.Context) string {
+		return extractBasePath(baseURLFn(cctx))
+	}))
+	outer.NoRoute(func(c *gin.Context) {
+		ptr := harness.activeRouter.Load()
+		if ptr == nil || *ptr == nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"detail": "Service unavailable"})
+			return
 		}
-		cur, _ := harness.current()
-		if cur == nil {
-			return errors.New("storage unavailable")
-		}
-		return cur.Ping(cctx)
-	}}
-
-	r := gin.New()
-	r.Use(middleware.Requests(logger))
-	r.Use(controller.RestoreMaintenanceMiddleware(restore, ""))
-	limiter := controller.NewLoginRateLimiter(20, 100, time.Minute, nowFn)
-	controller.ConfigureHTTPSecurity(r, q, limiter)
-
-	// Core read & probe routes
-	r.GET("/api/health/live", health.Live)
-	r.GET("/api/health/ready", health.Ready)
-	r.GET("/api/auth/me", controller.ReadAccess(access, false), controller.Me)
-	admin := controller.ReadAccess(access, true)
-	r.GET("/api/tasks", admin, controller.TaskList(preview))
-	r.GET("/api/tasks/:id", admin, controller.TaskDetail(preview))
-	r.GET("/api/executors", admin, controller.ExecutorList(preview))
-	r.GET("/api/executors/:executor_id", admin, controller.ExecutorDetail(preview))
-	r.GET("/api/executors/:executor_id/history", admin, controller.ExecutorHistory(preview))
-	r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
-	manage := controller.TrackerManagement(preview)
-	r.GET("/api/trackers", admin, manage)
-	r.GET("/api/trackers/:tracker_name", admin, manage)
-	r.GET("/api/trackers/:tracker_name/config", admin, manage)
-	r.GET("/api/trackers/:tracker_name/releases/history", admin, controller.TrackerHistory(preview))
-	r.GET("/api/trackers/:tracker_name/selection-diagnostics", admin, controller.TrackerDiagnostics(preview))
-	r.GET("/api/trackers/:tracker_name/current", admin, controller.CurrentView(preview))
-	r.GET("/api/releases/latest", admin, controller.LatestCurrent(preview))
-
-	// Auth, sessions, OIDC
-	controller.RegisterLogin(r, q, access)
-	controller.RegisterLogout(r, q)
-	controller.RegisterRefresh(r, q)
-	controller.RegisterBrowserSessions(r, q, access)
-	controller.RegisterOIDC(r, q, access, &identity.OIDCClient{})
-
-	// Settings, credentials, keys, observability, backups
-	controller.RegisterSettings(r, q, access)
-	controller.RegisterCredentials(r, q, access)
-	controller.RegisterSecurityKeys(r, q, access)
-	controller.RegisterObservability(r, q, access, controller.ObservabilityOptions{Now: nowFn, ScrapeTimeout: 5 * time.Second})
-	controller.RegisterTaskClear(r, q, access)
-	controller.RegisterBackups(r, func() controller.BackupService {
-		_, b := harness.current()
-		if b == nil {
-			return nil
-		}
-		return b
-	}, restore, access)
-
-	// Notifications & templates (subprocess renderer uses this Go binary)
-	// Reuse subprocess template renderer initialized with harness
-	deliverer := notifications.Deliverer{
-		Sender:   outboundhttp.Client{Setting: q.SettingValue},
-		Renderer: tplRenderer,
-	}
-	controller.RegisterNotifiers(r, q, access, deliverer)
-	controller.RegisterNotificationTemplates(r, q, access, tplRenderer)
-
-	// Trackers, executors, snapshots, tasks, deployment plans
-	controller.RegisterTrackerWrites(r, trackermgmtuc.Admin{Store: q})
-	controller.RegisterExecutorHistoryWrites(r, q)
-	controller.RegisterExecutorRuns(r, q)
-	controller.RegisterSnapshotReads(r, q)
-	controller.RegisterSnapshotLocks(r, q)
-	controller.RegisterTaskCommands(r, q)
-	controller.RegisterSPAListReads(r, q, access)
-	registerRuntimeAndApprovalRoutes(r, q, harness.CurrentClients(), access)
-
-	// Production static frontend & dynamic <base href> / CSP nonce
-	controller.RegisterStaticFrontend(r, opts.StaticDir, func(cctx context.Context) string {
-		cur, _ := harness.current()
-		if cur == nil {
-			return ""
-		}
-		v, _ := cur.SystemBaseURL(cctx)
-		return strings.TrimSpace(v)
+		(*ptr).ServeHTTP(c.Writer, c.Request)
 	})
 
-	s := &http.Server{Handler: r, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
+	s := &http.Server{Handler: outer, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(listener) }()
 	select {
