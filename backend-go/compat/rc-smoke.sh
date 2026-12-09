@@ -23,8 +23,8 @@ cleanup() {
 trap 'rc=$?; cleanup || exit 1; exit "$rc"' EXIT
 trap 'exit 130' INT TERM
 
-echo "==> [1/6] Building linux/amd64 Go release-candidate image from Dockerfile.go..."
-"${p[@]}" build --retry=5 --retry-delay=3s --format docker --platform linux/amd64 -f Dockerfile.go -t "$rc_image" .
+echo "==> [1/6] Building linux/amd64 Go release-candidate image from Dockerfile..."
+"${p[@]}" build --retry=5 --retry-delay=3s --format docker --platform linux/amd64 -f Dockerfile -t "$rc_image" .
 
 echo "==> [2/6] Auditing image metadata, zero Python dependencies, CA/tzdata/dbmate/helm/static..."
 arch=$("${p[@]}" image inspect --format '{{.Os}}/{{.Architecture}}' "$rc_image")

@@ -62,6 +62,14 @@ func DefaultConfig() Config {
 }
 
 func (c Config) normalized() Config {
+	if c.LookupEnv == nil {
+		c.LookupEnv = os.LookupEnv
+	}
+	if c.DataDir == "" || c.DataDir == DefaultDataDir {
+		if envDir := strings.TrimSpace(c.envString("RELEASETRACKER_DATA_DIR")); envDir != "" {
+			c.DataDir = envDir
+		}
+	}
 	if c.DataDir == "" {
 		c.DataDir = DefaultDataDir
 	}
@@ -83,9 +91,6 @@ func (c Config) normalized() Config {
 	if c.Stderr == nil {
 		c.Stderr = os.Stderr
 	}
-	if c.LookupEnv == nil {
-		c.LookupEnv = os.LookupEnv
-	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
@@ -94,7 +99,7 @@ func (c Config) normalized() Config {
 	}
 	if c.RunDBMate == nil {
 		c.RunDBMate = func(ctx context.Context, dbURL, migrationsDir string) error {
-			cmd := exec.CommandContext(ctx, c.DBMateBin, "--url", dbURL, "--migrations-dir", migrationsDir, "migrate")
+			cmd := exec.CommandContext(ctx, c.DBMateBin, "--url", dbURL, "--migrations-dir", migrationsDir, "--no-dump-schema", "migrate")
 			cmd.Stdout = c.Stdout
 			cmd.Stderr = c.Stderr
 			return cmd.Run()
@@ -269,6 +274,9 @@ func (c Config) runMigrate(ctx context.Context) error {
 		return err
 	}
 	if err := c.runPreMigrationBackup(ctx); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(c.DataDir, 0o700); err != nil {
 		return err
 	}
 	dbPath := filepath.Join(c.DataDir, "releases.db")

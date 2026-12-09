@@ -26,7 +26,7 @@ echo "==> [1/4] Building static Go benchmark probe..."
 (cd backend-go && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -o "$work/go_bench" ./compat/benchmark/cmd/go_bench)
 
 echo "==> [2/4] Building pure Go RC image (linux/amd64)..."
-for attempt in 1 2 3 4 5; do "${p[@]}" build --retry=5 --retry-delay=3s --format docker --platform linux/amd64 -f Dockerfile.go -t "$rc_image" . >/dev/null && break; echo "build attempt $attempt failed, retrying in 5s..." >&2; sleep 5; done
+for attempt in 1 2 3 4 5; do "${p[@]}" build --retry=5 --retry-delay=3s --format docker --platform linux/amd64 -f Dockerfile -t "$rc_image" . >/dev/null && break; echo "build attempt $attempt failed, retrying in 5s..." >&2; sleep 5; done
 img_size=$("${p[@]}" image inspect --format '{{.Size}}' "$rc_image")
 
 echo "==> [3/4] Measuring empty (migrate-and-serve) and existing (serve) readiness + idle RSS at 1 CPU / 512 MiB..."

@@ -7,8 +7,8 @@ on:
     paths:
       - VERSION
       - Dockerfile
-      - backend/pyproject.toml
-      - backend/uv.lock
+      - backend-go/go.mod
+      - backend-go/go.sum
       - frontend/.npmrc
       - frontend/package.json
       - frontend/package-lock.json
@@ -59,28 +59,25 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
-      - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+      - name: Set up Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
-          python-version: '3.12'
+          go-version: '1.26.10'
+          cache-dependency-path: backend-go/go.sum
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-
-      - name: Generate backend locked requirements
+      - name: Verify and export Go backend modules
+        working-directory: backend-go
         run: |
           mkdir -p "$GITHUB_WORKSPACE/artifacts"
-          uv --directory backend export --locked --extra dev --no-emit-project --format requirements.txt --output-file "$GITHUB_WORKSPACE/artifacts/backend-requirements.txt" > /dev/null
-          test -s "$GITHUB_WORKSPACE/artifacts/backend-requirements.txt"
+          go mod verify
+          go list -mod=readonly -m -json all > "$GITHUB_WORKSPACE/artifacts/backend-go-modules.json"
+          test -s "$GITHUB_WORKSPACE/artifacts/backend-go-modules.json"
 
-      - name: Upload backend locked requirements
+      - name: Upload Go backend module manifest
         uses: actions/upload-artifact@v4
         with:
-          name: backend-locked-requirements
-          path: ${{ github.workspace }}/artifacts/backend-requirements.txt
-
-      - name: Audit backend dependencies
-        run: uvx pip-audit -r "$GITHUB_WORKSPACE/artifacts/backend-requirements.txt"
+          name: backend-go-modules
+          path: ${{ github.workspace }}/artifacts/backend-go-modules.json
 
       - name: Set up Node.js
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e

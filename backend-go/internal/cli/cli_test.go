@@ -639,3 +639,64 @@ func TestReleasedCLICommandsOracle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCLIDataDirOverrideAndFreshMigrateDir(t *testing.T) {
+	ctx := t.Context()
+	migDir := filepath.Join("..", "..", "..", "backend", "dbmate", "migrations")
+
+	// RELEASETRACKER_DATA_DIR overrides DefaultDataDir and creates the directory before dbmate runs.
+	freshDir := filepath.Join(t.TempDir(), "nested", "data")
+	var gotDBURL, gotMigDir, gotServeDir string
+	cfg := DefaultConfig()
+	cfg.LookupEnv = envMap(map[string]string{
+		"RELEASETRACKER_DATA_DIR": freshDir,
+		"DBMATE_MIGRATIONS_DIR":   migDir,
+	})
+	cfg.RunDBMate = func(_ context.Context, dbURL, mDir string) error {
+		gotDBURL, gotMigDir = dbURL, mDir
+		st, err := os.Stat(freshDir)
+		if err != nil || !st.IsDir() {
+			t.Fatalf("expected fresh data dir to exist before dbmate: err=%v", err)
+		}
+		return nil
+	}
+	cfg.ServeFunc = func(_ context.Context, _, dataDir string) error {
+		gotServeDir = dataDir
+		return nil
+	}
+	if code, _, stderr := runCLI(ctx, []string{"migrate-and-serve"}, cfg); code != 0 {
+		t.Fatalf("migrate-and-serve with RELEASETRACKER_DATA_DIR failed: code=%d stderr=%s", code, stderr)
+	}
+	if want := "sqlite://" + filepath.Join(freshDir, "releases.db"); gotDBURL != want {
+		t.Fatalf("unexpected dbmate URL: got %q want %q", gotDBURL, want)
+	}
+	if gotMigDir != migDir || gotServeDir != freshDir {
+		t.Fatalf("unexpected dirs: mig=%q serve=%q", gotMigDir, gotServeDir)
+	}
+
+	// Explicit Config.DataDir takes precedence over RELEASETRACKER_DATA_DIR.
+	explicitDir := t.TempDir()
+	var explicitServeDir string
+	explicitCfg := Config{
+		DataDir:   explicitDir,
+		LookupEnv: envMap(map[string]string{"RELEASETRACKER_DATA_DIR": freshDir}),
+		ServeFunc: func(_ context.Context, _, dataDir string) error {
+			explicitServeDir = dataDir
+			return nil
+		},
+	}
+	if code, _, stderr := runCLI(ctx, []string{"serve"}, explicitCfg); code != 0 || explicitServeDir != explicitDir {
+		t.Fatalf("explicit DataDir was overridden: code=%d dir=%q stderr=%s", code, explicitServeDir, stderr)
+	}
+
+	// Retired RELEASETRACKER_DB_PATH is still rejected against the overridden data dir.
+	rejectCfg := DefaultConfig()
+	rejectCfg.LookupEnv = envMap(map[string]string{
+		"RELEASETRACKER_DATA_DIR": freshDir,
+		sqlite.LegacyDBPathEnv:    filepath.Join(t.TempDir(), "other.db"),
+	})
+	rejectCfg.RunDBMate = func(context.Context, string, string) error { t.Fatal("dbmate must not run"); return nil }
+	if code, _, stderr := runCLI(ctx, []string{"migrate"}, rejectCfg); code != 1 || !strings.Contains(stderr, "RELEASETRACKER_DB_PATH is retired") {
+		t.Fatalf("expected retired RELEASETRACKER_DB_PATH rejection, got code=%d stderr=%s", code, stderr)
+	}
+}
