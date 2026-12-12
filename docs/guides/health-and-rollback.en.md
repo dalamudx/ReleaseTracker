@@ -88,4 +88,4 @@ For `POST /api/executors/{id}/rollback`, submit the explicit `snapshot_id` and t
 
 Portainer replica snapshots restore only the bound service. Whole-stack recovery requires both the live and saved service sets to match the bindings. Kubernetes workload snapshots may restore the full `spec`. Verify the workload UID is unchanged and image digests can be confirmed. If no usable snapshot exists, check the cluster's revision history. For Helm releases, check the revision with `helm history` before running `helm rollback`.
 
-SSH Compose targets use the project recovery flow, see [SSH Compose targets](executors.md#ssh-compose). Restoring the instance database is different from executor rollback; see [Backup recovery](../operations/backup-and-upgrade.md#restore).
+Remote Compose targets managed over SSH use the project recovery flow; see [Remote Compose targets (via SSH)](executors.md#ssh-compose). Restoring the instance database is different from executor rollback; see [Backup recovery](../operations/backup-and-upgrade.md#restore).

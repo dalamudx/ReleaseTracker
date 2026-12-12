@@ -25,14 +25,14 @@ title: 支持范围
 | Portainer standalone Stack | 通过 Portainer API 更新绑定服务 | 副本或整栈配置 | 支持 | 按快照和绑定范围恢复 |
 | Kubernetes 工作负载 | 修改容器镜像，必要时更新拉取策略 | 不自动生成 | 支持，Deployment 有拉取宽限 | 使用已有的有效快照或集群修订历史 |
 | Helm Release | `helm upgrade --reuse-values` | 依赖 Helm 修订历史 | Helm 状态 | 用 `helm rollback` 恢复指定修订 |
-| SSH Compose 项目 | 改写 Compose / 环境 / 覆盖文件后执行 Compose | 项目文件 | 支持 | 恢复配置文件，不回滚容器 |
+| 远程 Compose（SSH） | 通过 SSH 改写 Compose / 环境 / 覆盖文件后执行 Compose | 项目文件 | 支持 | 恢复配置文件，不回滚容器 |
 
 附加限制：
 
 - Portainer 不支持 Swarm、Kubernetes 或 Git 管理的 Stack。写入整栈配置须覆盖全部服务，单服务替换的条件见[创建与绑定](../guides/executors.md#bindings)。
 - Kubernetes 仅支持 Deployment、StatefulSet 和 DaemonSet，不含 Job / CronJob。`Never` 拉取策略的例外按[工作负载执行器](../guides/executors.md#images)设置。
 - Helm 3 通过工作负载上的 Helm 标记发现已有 Release，校验修订需要 Secret 存储驱动。通用快照预检不支持 Helm Release。
-- SSH Compose 要求远程主机有 Docker 或 Podman 的 Compose 工具，镜像表达式复杂或变量共享时拒绝更新。
+- 通过 SSH 更新远程 Compose 要求远程主机有 Docker 或 Podman 的 Compose 工具，镜像表达式复杂或变量共享时拒绝更新。
 - 所有目标均不会因更新或健康检查失败自动回滚；恢复不等于还原持久卷或应用数据。
 
 操作要求见[健康检查与回滚](../guides/health-and-rollback.md)。

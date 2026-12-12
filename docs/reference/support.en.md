@@ -25,14 +25,14 @@ For configuration, see [Executors and update policies](../guides/executors.md).
 | Portainer standalone stack | Update bound services through the Portainer API | Replicas or entire stack | Yes | Restore within the snapshot and binding scope |
 | Kubernetes workload | Update container images and pull policies as needed | No automatic snapshot | Yes, with pull grace for Deployments | Use an existing valid snapshot or cluster revision history |
 | Helm release | `helm upgrade --reuse-values` | Relies on Helm revision history | Helm status | Restore a specific revision with `helm rollback` |
-| SSH Compose project | Rewrite Compose / env / override file, then run Compose | Project files | Yes | Restore configuration files; containers are not rolled back |
+| Remote Compose (via SSH) | Rewrite Compose / env / override file and run Compose over SSH | Project files | Yes | Restore configuration files; containers are not rolled back |
 
 Additional limits:
 
 - Portainer excludes Swarm, Kubernetes and Git-backed stacks. Stack file writes require all services. See [Create and bind](../guides/executors.md#bindings) for single-service replacement limits.
 - Kubernetes supports Deployments, StatefulSets and DaemonSets only. Jobs and CronJobs are excluded. Configure the `Never` pull policy override [per workload executor](../guides/executors.md#images).
 - Helm 3 discovers existing releases through Helm markers on workloads. Revision checks require the Secrets storage driver. The standard snapshot preview does not support Helm releases.
-- SSH Compose needs a Docker or Podman Compose tool on the remote host and refuses complex image expressions or shared variables.
+- Remote Compose over SSH needs a Docker or Podman Compose tool on the remote host and refuses complex image expressions or shared variables.
 - No target rolls back automatically after a failed update or health check; recovery does not restore persistent volumes or application data.
 
 See [Health checks and rollback](../guides/health-and-rollback.md) for operating requirements.

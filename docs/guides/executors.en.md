@@ -18,7 +18,7 @@ Check each service binding in a group. Services with valid targets can update in
 
 **Portainer** updates standalone stacks through its API. Editing the stack file requires all services. Updating one service in a multi-service Docker stack requires Tag mode, an unchanged image reference and a verifiable digest. Only that service's replicas are replaced by digest. The stack file and other services stay untouched. Failed checks stop the update without redeploying the stack.
 
-## SSH Compose targets {#ssh-compose}
+## Remote Compose targets (via SSH) {#ssh-compose}
 
 After selecting an [SSH host connection](runtime-connections.md#ssh), Compose projects on the remote host can be discovered automatically. If discovery is unreliable, enter the working directory, Compose files (in load order), environment files and profiles manually. **Analyze** parses the project read-only so you can confirm the Compose tool, services and where each version comes from.
 

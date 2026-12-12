@@ -88,4 +88,4 @@ curl --fail-with-body -X POST \
 
 Portainer 副本快照只恢复绑定服务，整栈快照要求当前和快照中的服务均与绑定一致。Kubernetes 工作负载快照可能恢复完整 `spec`，需确认目标 UID 未变、镜像摘要可核验。没有可用快照时，检查集群保留的修订历史。Helm Release 使用 `helm history` 核对修订，再用 `helm rollback` 恢复。
 
-SSH Compose 目标使用项目恢复流程，见[SSH Compose 目标](executors.md#ssh-compose)。实例数据库恢复与执行器回滚不同，见[备份恢复](../operations/backup-and-upgrade.md#restore)。
+通过 SSH 管理的远程 Compose 目标使用项目恢复流程，见[远程 Compose 目标（SSH）](executors.md#ssh-compose)。实例数据库恢复与执行器回滚不同，见[备份恢复](../operations/backup-and-upgrade.md#restore)。

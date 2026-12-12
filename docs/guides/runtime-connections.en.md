@@ -57,7 +57,7 @@ Use SSH to update Compose-managed projects on a remote host without exposing the
 2. Click **Fetch host key**, compare it with the host's real fingerprint, **Confirm fingerprint**, then **Test connection**. A later key change is rejected.
 3. If the host is not directly reachable, choose another SSH connection with **Allow as proxy** enabled as a jump host (single hop).
 
-The remote host needs `docker compose`, `docker-compose`, `podman compose` or `podman-compose`, and the SSH user must be able to read and write project files and run Compose. See [SSH Compose targets](executors.md#ssh-compose) for project discovery and write strategies.
+The remote host needs `docker compose`, `docker-compose`, `podman compose` or `podman-compose`, and the SSH user must be able to read and write project files and run Compose. See [Remote Compose targets (via SSH)](executors.md#ssh-compose) for project discovery and write strategies.
 
 ## Verify the connection {#verify}
 

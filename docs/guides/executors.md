@@ -18,7 +18,7 @@ title: 执行器与更新策略
 
 **Portainer** 通过 API 更新 standalone Stack。改写 Stack 文件须覆盖全部服务。多服务 Docker Stack 仅更新一个服务时，要求 Tag 引用不变、摘要可验证。系统按摘要替换该服务的副本，保留 Stack 文件和未选服务。副本或配置无法核实时停止，不会改为整栈重部署。
 
-## SSH Compose 目标 {#ssh-compose}
+## 远程 Compose 目标（SSH） {#ssh-compose}
 
 选择 [SSH 主机连接](runtime-connections.md#ssh)后，可自动发现远程主机上的 Compose 项目；无法可靠发现时手动填写工作目录、Compose 文件（按加载顺序）、环境文件和 Profiles。点击 **分析** 后只读解析项目，确认 Compose 工具、服务及其版本来源。
 

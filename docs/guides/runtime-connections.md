@@ -57,7 +57,7 @@ Portainer 后接 Podman 时，部署与恢复按端点路由、主机、存储�
 2. 点击 **获取主机公钥**，与主机上的实际指纹核对后 **确认指纹**，再 **测试连接**。之后公钥变化会拒绝连接。
 3. 无法直连时，可选择另一个启用了 **允许作为代理** 的 SSH 连接作为跳板（仅一跳）。
 
-远程主机需要可用的 `docker compose`、`docker-compose`、`podman compose` 或 `podman-compose`，并且 SSH 用户能读写项目文件、执行 Compose。项目发现和版本写入方式见[SSH Compose 目标](executors.md#ssh-compose)。
+远程主机需要可用的 `docker compose`、`docker-compose`、`podman compose` 或 `podman-compose`，并且 SSH 用户能读写项目文件、执行 Compose。项目发现和版本写入方式见[远程 Compose 目标（SSH）](executors.md#ssh-compose)。
 
 ## 验证连接 {#verify}
 
