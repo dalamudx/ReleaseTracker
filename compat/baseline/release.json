@@ -96,7 +96,7 @@
     "20261012000002_channel_selection_state.sql"
   ],
   "version": "1.1.19",
-  "source": "82663477d113d09bbd1cba72a97372d28a1f375e",
+  "source": "54cfa889b39df37f710630618f6f5ef505065155",
   "index": "reg.aoodc.com/dalamudx/releasetracker@sha256:d66137451da7190570f68009acfbd358af648bf52e811ffe12d59e52583c803f",
   "image": "reg.aoodc.com/dalamudx/releasetracker@sha256:b834576a9c161312cc0d145013e1f1eaf2aa2f94178097583f2225c054dbbe87",
   "entrypoint": "/app/backend/scripts/docker-entrypoint.sh",

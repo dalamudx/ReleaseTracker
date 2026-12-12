@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const {execFileSync} = require('node:child_process');
 const ts = require(require.resolve('typescript', {paths: [process.cwd()+'/frontend']}));
 const inventory = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
-const source = '82663477d113d09bbd1cba72a97372d28a1f375e';
+const source = '54cfa889b39df37f710630618f6f5ef505065155';
 const git = (...args) => execFileSync('git', args, {encoding:'utf8'});
 const files = git('ls-tree','-r','--name-only',source,'frontend/src/api').trim().split('\n');
 const rows=[];

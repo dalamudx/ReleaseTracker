@@ -2,7 +2,7 @@
 # Compare the immutable Python release, never the current Python working tree.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-base=82663477d113d09bbd1cba72a97372d28a1f375e
+base=54cfa889b39df37f710630618f6f5ef505065155
 repo=reg.aoodc.com/dalamudx/releasetracker
 index=sha256:d66137451da7190570f68009acfbd358af648bf52e811ffe12d59e52583c803f
 manifest=sha256:b834576a9c161312cc0d145013e1f1eaf2aa2f94178097583f2225c054dbbe87
