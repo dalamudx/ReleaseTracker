@@ -10,21 +10,13 @@ ReleaseTracker 使用一个稳定的管理员身份，不提供注册、多租�
 
 ## 本地密码恢复 {#password-recovery}
 
-忘记密码或升级后旧默认密码被禁用时，在有权访问数据目录的宿主机执行：
+忘记密码或旧默认密码被禁用时，在宿主机上执行：
 
-=== "Docker Compose"
+```bash
+docker exec -it releasetracker releasetracker reset-admin-password
+```
 
-    ```bash
-    docker compose exec releasetracker python -m releasetracker.cli reset-admin-password
-    ```
-
-=== "Docker run"
-
-    ```bash
-    docker exec -it releasetracker python -m releasetracker.cli reset-admin-password
-    ```
-
-命令交互式读取新密码，直接使用挂载的数据目录，并撤销现有会话。不通过 HTTP API，也不要把密码放进命令行参数。该命令重置现有管理员密码，不重建已删除的管理员；管理员记录丢失时从可信备份恢复。
+第一个 `releasetracker` 是容器名，第二个是镜像内的命令。按提示输入两次新密码，不要把密码写进命令行。重置后所有会话失效。若管理员记录丢失，请从可信备份恢复。
 
 ## 绑定 OIDC {#oidc}
 
@@ -54,6 +46,6 @@ ReleaseTracker 使用一个稳定的管理员身份，不提供注册、多租�
 | 发起绑定 | `POST /api/oidc-providers/{provider_id}/admin-binding/authorize` |
 | 解除绑定 | `POST /api/oidc-providers/admin-binding/unbind` |
 
-请求需要 ReleaseTracker 管理员 JWT；发起绑定和解绑还需当前本地密码。API 不直接接受 IdP 令牌。参数结构可在实例 `/docs` 中查看；不要在公开示例中粘贴 JWT、Client Secret 或授权回调 URL。
+API 使用 ReleaseTracker 管理员令牌，不接受 IdP 令牌。绑定和解绑还需提交当前本地密码 `current_password`。不要公开令牌、客户端密钥或授权回调 URL。
 
 登录失败先检查[OIDC 排障](../reference/troubleshooting.md#oidc)，不要通过关闭签名验证或放宽身份绑定绕过错误。

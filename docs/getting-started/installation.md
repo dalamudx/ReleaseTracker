@@ -4,7 +4,7 @@ title: 安装与首次运行
 
 # 安装与首次运行 {#_1}
 
-目标：启动实例、登录并查到第一个项目的版本。生产部署使用 Docker 或 Docker Compose；本地开发见 [README](https://github.com/dalamudx/ReleaseTracker#开发命令)。
+首次部署请使用下方的 Docker Compose 或 Docker 命令。已有数据？先看[升级步骤](../operations/backup-and-upgrade.md#upgrade)。
 
 ## 部署要求 {#1}
 
@@ -55,7 +55,28 @@ title: 安装与首次运行
       ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
     ```
 
-`migrate-and-serve` 先执行数据库迁移再启动；其他[入口命令](../operations/backup-and-upgrade.md#entry-commands){#_2}用于维护。生产环境建议将 `latest` 换成已验证的版本标签。
+新装或升级时保留 `migrate-and-serve`。镜像默认[入口命令](../operations/backup-and-upgrade.md#entry-commands){#_2}是 `serve`，不会执行迁移。生产环境请将 `latest` 替换为已验证的版本。
+
+## 首次登录 {#3}
+
+1. 访问 <http://localhost:8000>。
+2. 从首次启动日志读取 `admin` 的一次性密码：
+
+    ```bash
+    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+    ```
+
+3. 登录后打开 **用户设置 → 安全设置**，立即更新密码。
+
+引导密码仅在首次初始化时记录，请限制日志访问。忘记密码时使用[本地恢复命令](../operations/accounts-and-oidc.md#password-recovery)。
+
+## 第一次版本检查 {#4}
+
+1. 在 **追踪器** 中新建项目，添加一个 GitHub 来源，例如 `cli/cli`。
+2. 启用 `stable` 发布渠道，选择 Release，先保留默认抓取设置。
+3. 保存并手动检查，确认能看到版本、来源和发布说明。
+
+公开来源可先匿名访问，遇到限流再添加凭证。完整筛选规则见[追踪器与版本规则](../guides/trackers.md)。
 
 ## Kubernetes 探针与资源 {#kubernetes-probes}
 
@@ -91,36 +112,13 @@ livenessProbe:
 
 ## 全局配置 {#environment}
 
-在**全局配置**中设置公开基础 URL（含部署子路径）、后台轮询间隔、部署与恢复并发、镜像拉取宽限、运行态巡检、备份策略、可信代理、CORS 来源和监控令牌。新实例使用表单中的默认值。调高并发前先备份实例并检查资源占用。
-
-升级已有实例时，先停止旧服务，验证数据库和系统密钥的备份。将原数据挂载到 `/app/backend/data`，数据库文件名为 `releases.db`。确认数据就位后移除 `RELEASETRACKER_DB_PATH`。在对外提供服务前，使用新版本并保留原策略环境变量运行 `python -m releasetracker.cli import-legacy-settings`。命令仅导入一次，并保留已保存的配置。验证后可移除旧变量。使用公开链接或 OIDC 时请填写公开基础 URL。详见[备份与升级](../operations/backup-and-upgrade.md)。
+首次运行可使用默认值。对外提供服务或使用 OIDC 时，在 **系统设置 → 基础运行环境** 填写公开基础 URL（含子路径），并按需配置[可信反向代理](../operations/reverse-proxy.md)。
 
 ## 登录与会话安全 {#security}
 
-- 登录接口按客户端地址限制为每分钟 10 次失败请求（全局每分钟 100 次），返回 `429` 时按 `Retry-After` 重试。经代理部署时，在全局配置中填写可信代理地址，以便识别客户端。
-- 浏览器会话使用 HttpOnly Cookie 和 CSRF 校验；HTTPS 下启用 `Secure` 与 `__Host-` 前缀，因此生产环境需要正确的 BASE URL 和可信代理配置。
-- CLI/API 继续使用 `/api/auth/token` 与 Bearer 令牌，不依赖 Cookie。
-
-## 首次登录 {#3}
-
-1. 访问 <http://localhost:8000>。
-2. 从首次启动日志读取 `admin` 的一次性密码：
-
-    ```bash
-    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
-    ```
-
-3. 登录后立即打开 **用户菜单 → 用户设置 → 修改密码**。
-
-引导密码仅在首次初始化时记录，请限制日志访问。忘记密码时使用[本地恢复命令](../operations/accounts-and-oidc.md#password-recovery)。
-
-## 第一次版本检查 {#4}
-
-1. 在 **追踪器** 中新建项目，添加一个 GitHub 来源，例如 `cli/cli`。
-2. 启用 `stable` 发布渠道，选择 Release，先保留默认抓取设置。
-3. 保存并手动检查，确认能看到版本、来源和发布说明。
-
-公开来源可先匿名访问，遇到限流再添加凭证。完整筛选规则见[追踪器与版本规则](../guides/trackers.md)。
+- 每分钟最多允许每个客户端地址登录失败 10 次，全局 100 次。收到 `429` 后按 `Retry-After` 指定的秒数等待。
+- 浏览器使用 HttpOnly Cookie 和 CSRF 校验；HTTPS 下启用 `Secure` 与 `__Host-` 前缀。
+- API 客户端可向 `POST /api/auth/token` 提交 `username` 和 `password` 表单，使用返回的 Bearer 令牌。
 
 ## 下一步 {#10}
 

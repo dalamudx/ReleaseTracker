@@ -16,7 +16,7 @@ title: 凭证与运行时连接
 | Helm Chart 仓库 | Basic Auth 用户名与密码 |
 | 私有 OCI Registry | 用户名和密码 / PAT |
 | Docker / Podman | 按需提供 TLS 的 CA、客户端证书与私钥 |
-| Kubernetes | kubeconfig 或界面支持的 Token / 证书配置 |
+| Kubernetes | 集群外使用 kubeconfig，集群内可用 ServiceAccount |
 | Portainer | API 密钥 |
 | 主机 SSH | 私钥（可带口令）或密码 |
 
@@ -28,21 +28,24 @@ title: 凭证与运行时连接
 - ReleaseTracker 在容器内运行时，需把 Socket 挂载进容器，例如在 Compose 的 `volumes` 中追加 `- /var/run/docker.sock:/var/run/docker.sock`。
 - 远程连接使用 `tcp://host:2376` 并启用 TLS 验证；API 版本一般留空。
 - **Podman 模式需要原生 `/libpod/` API**。只提供 Docker 兼容接口的 Socket Proxy 请选择 **Docker** 类型；需要 Pod 和原生 Podman 更新、恢复能力时改用原生 Podman service/socket。
-- TLS 的 CA、客户端证书和私钥填入凭证的 PEM 字段，而不是容器外的文件路径。Python 1.1.19 用 IP 连接时允许证书不含 IP SAN，但仍验证 CA 链；用域名连接时校验主机名。
-- **升级到 Go 后端**：Docker/Podman 的 TCP IP 直连必须启用 TLS，且服务端证书的 IP SAN 必须包含连接地址；不沿用 1.1.19 的 IP 例外。只有域名证书时，请改用证书匹配的域名，或补签含该 IP 的证书。
+- IP 直连必须启用 TLS。服务端证书须由受信任的 CA 签发，且 IP SAN 包含连接 IP。只有域名证书时，改用匹配的域名或补签含该 IP 的证书。
+- CA、客户端证书和私钥填写 PEM 内容。双向 TLS 需同时提供客户端证书和私钥。
 
 !!! warning "运行时连接具有高权限"
     Docker Socket 通常等价于宿主机管理权限，只读挂载也不能让 Docker API 变成只读。不要开放未认证的明文 Docker TCP 端口。
 
 ## Kubernetes / Helm {#kubernetes}
 
-集群外选择 Kubernetes 凭证；集群内可启用 **In-Cluster**，使用 Pod 的 ServiceAccount。按需限定命名空间，只授予目标发现和更新所需的最小权限。Helm Release 使用 Kubernetes 连接，不是单独的连接类型。
+工作负载和 Helm Release 共用 Kubernetes 连接。限制可访问的命名空间，只授予发现和更新所需的权限。
 
-在 Kubernetes **工作负载执行器 → 绑定** 中可开启「允许将镜像拉取策略从 Never 改为 Always」。新建和已有绑定默认关闭。同一标签发布新摘要且容器显式配置 `Never` 时，关闭会阻止这次更新；开启则允许正常审批流程在更新时修改 Pod 模板。关闭开关不会把此前改为 `Always` 的模板恢复成 `Never`。
+- 集群内启用 **In-Cluster**，使用 Pod 的 ServiceAccount 和挂载的 CA。
+- 集群外选择含 kubeconfig 的凭证，确认上下文。令牌或客户端证书和私钥须内嵌。不能使用外部认证插件、令牌文件、客户端证书路径或跳过 TLS 验证。
+
+同标签换摘要时，工作负载的拉取策略见[镜像选择](executors.md#images)。
 
 ## Portainer {#portainer}
 
-填写实例地址（优先 HTTPS），选择 Portainer 凭证，并通过 Endpoint 发现选择目标环境。目标是 standalone Stack，不是 Portainer 下的任意容器。
+填写实例地址（建议 HTTPS），选择 Portainer 凭证，再发现 Endpoint 和 standalone Stack。逐项核对[服务绑定范围](executors.md#bindings)，不能直接选择任意容器。
 
 Portainer 后接 Podman 时，部署与恢复按端点路由、主机、存储目录及 rootless 状态校验兼容端点身份，不使用每次请求都会变化的 Docker 兼容 ID。需允许读取 Endpoint、`/docker/info` 和 `/docker/version`；身份字段缺失或变化仍会阻断。此身份不代表守护进程代次，容器归属、副本和不可变镜像证据仍需完整；仅含旧随机 ID 的 Podman 快照不会自动转换信任，需重新捕获。
 
@@ -66,7 +69,7 @@ Portainer 后接 Podman 时，部署与恢复按端点路由、主机、存储�
 
 ```bash
 .venv/bin/python scripts/probe_registry_manifest.py \
-  --registry registry.example.com --image team/app --mode auto
+  --registry registry.example.com --image team/app
 ```
 
-脚本只读取可匿名访问的仓库，不读取数据库或存储的凭证，也不部署。输出 JSON 记录各阶段请求数量与耗时（默认 10 个版本、单请求 10 秒、总预算 240 秒）；`--mode first_observed` 可对照跳过 Blob 的路径。Tag 列表超时说明尚未进入 Manifest 阶段，不能作为 Manifest 性能依据。
+探针仅匿名读取公开仓库，不请求 Config Blob、不读取数据库或凭证，也不执行部署。JSON 输出按阶段列出请求次数和耗时。默认检查 10 个版本，单次超时 10 秒，总限时 240 秒。若标签列表超时，尚未进入 Manifest 阶段。

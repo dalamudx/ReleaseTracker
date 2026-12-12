@@ -4,7 +4,7 @@ title: Installation and first run
 
 # Installation and first run {#installation}
 
-Goal: start an instance, sign in, and see versions for a first project. Use Docker or Docker Compose in production; for local development see the [README](https://github.com/dalamudx/ReleaseTracker/blob/main/README.en.md#development-commands).
+For a new instance, use Docker Compose or Docker below. Already have data? Follow the [upgrade steps](../operations/backup-and-upgrade.md#upgrade) first.
 
 ## Requirements {#1-prerequisites}
 
@@ -55,7 +55,28 @@ These examples listen on the host loopback address only, for local access or a r
       ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
     ```
 
-`migrate-and-serve` migrates the database before starting. Other [entry commands](../operations/backup-and-upgrade.md#entry-commands){#entry-commands} are for maintenance. Pin a tested release tag instead of `latest` in production.
+Keep `migrate-and-serve` for installs and upgrades. The default [entry command](../operations/backup-and-upgrade.md#entry-commands){#entry-commands}, `serve`, skips migrations. Replace `latest` with a tested release in production.
+
+## First login {#3-first-login}
+
+1. Open <http://localhost:8000>.
+2. Read the one-time `admin` password from the first startup log:
+
+    ```bash
+    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+    ```
+
+3. Open **User Settings → Security** and update the password immediately.
+
+The bootstrap password is logged only on first initialization; restrict log access. If you forget the password, use the [local recovery command](../operations/accounts-and-oidc.md#password-recovery).
+
+## First version check {#4-quick-start}
+
+1. Create a **Tracker** with a GitHub source, for example `cli/cli`.
+2. Enable the `stable` release channel, select Release, and keep the default fetch settings.
+3. Save and run a manual check; confirm that versions, sources and release notes appear.
+
+Public sources work anonymously; add credentials if rate-limited. See [Trackers and version rules](../guides/trackers.md) for filtering.
 
 ## Kubernetes probes and resources {#kubernetes-probes}
 
@@ -91,36 +112,13 @@ livenessProbe:
 
 ## Global settings {#environment}
 
-In **Settings**, configure the public base URL (including any deployment subpath), worker polling, deployment and recovery concurrency, image pull grace, runtime inspections, backups, trusted proxies, CORS origins and the metrics token. New instances use the defaults shown in the form. Before increasing concurrency, back up the instance and check resource usage.
-
-For an existing installation, stop the old service and verify a backup of its database and system secrets. Mount the original data at `/app/backend/data` with the database named `releases.db`, then remove `RELEASETRACKER_DB_PATH`. Run `python -m releasetracker.cli import-legacy-settings` with the old policy environment and the new release before serving traffic. This imports settings once, preserves saved values, and lets you remove the old declarations after validation. Set the public base URL explicitly if required for public links or OIDC. See [Backup and upgrade](../operations/backup-and-upgrade.md).
+Start with the defaults. For public access or OIDC, set the public base URL (including any subpath) under **System Settings → Basic Environment**. Configure [trusted reverse proxies](../operations/reverse-proxy.md) as needed.
 
 ## Sign-in and session security {#security}
 
-- Sign-in is limited to 10 failed requests per minute per client address (100 per minute globally). On `429`, retry after `Retry-After`. Behind a proxy, enter its address in the global trusted proxies setting to identify individual clients.
-- Browser sessions use HttpOnly cookies with CSRF protection; under HTTPS they use `Secure` and the `__Host-` prefix, so production needs a correct BASE URL and trusted proxy configuration.
-- CLI/API clients keep using `/api/auth/token` and Bearer tokens without cookies.
-
-## First login {#3-first-login}
-
-1. Open <http://localhost:8000>.
-2. Read the one-time `admin` password from the first startup log:
-
-    ```bash
-    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
-    ```
-
-3. Immediately open **User menu → User settings → Change password**.
-
-The bootstrap password is logged only on first initialization; restrict log access. If you forget the password, use the [local recovery command](../operations/accounts-and-oidc.md#password-recovery).
-
-## First version check {#4-quick-start}
-
-1. Create a **Tracker** with a GitHub source, for example `cli/cli`.
-2. Enable the `stable` release channel, select Release, and keep the default fetch settings.
-3. Save and run a manual check; confirm that versions, sources and release notes appear.
-
-Public sources work anonymously; add credentials if rate-limited. See [Trackers and version rules](../guides/trackers.md) for filtering.
+- Failed sign-ins are limited to 10 per client address and 100 globally per minute. On `429`, wait the number of seconds in `Retry-After`.
+- Browser sessions use HttpOnly cookies and CSRF protection. HTTPS enables `Secure` and the `__Host-` prefix.
+- API clients can submit `username` and `password` as form fields to `POST /api/auth/token` and use the returned Bearer token.
 
 ## Next steps {#10-next-steps}
 

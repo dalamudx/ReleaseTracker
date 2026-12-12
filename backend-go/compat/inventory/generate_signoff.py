@@ -8,7 +8,7 @@ from collections import Counter
 REPO = pathlib.Path(__file__).resolve().parents[3]
 INV_PATH = REPO / "backend-go/compat/inventory/release.json"
 JSON_OUT = REPO / "backend-go/compat/inventory/signoff-report.json"
-MD_OUT = REPO / "docs/operations/go-compatibility-signoff.md"
+MD_OUT = JSON_OUT.with_suffix(".md")
 
 def norm(p: str) -> str:
     p = re.sub(r"\{[^}]+\}", ":param", p)

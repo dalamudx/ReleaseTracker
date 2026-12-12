@@ -4,11 +4,12 @@ title: ReleaseTracker Wiki
 
 # ReleaseTracker
 
-Track upstream versions and apply selected versions to runtime targets according to policy. This Wiki is for administrators of self-hosted instances. Tracking versions alone does not require an executor.
+ReleaseTracker tracks Git releases, container images and Helm charts. For release alerts alone, set up a tracker and a notifier. No executor is required.
 
 ## Get started {#next-steps}
 
-Follow [Installation and first run](getting-started/installation.md) to deploy, sign in, and complete your first version check.
+- **New instance:** [Install, sign in and check your first project](getting-started/installation.md).
+- **Existing instance:** [Back up and upgrade](operations/backup-and-upgrade.md#upgrade) · [Switch from 1.1.19 to Go](operations/go-cutover-and-rollback.md).
 
 ## Concepts {#what-it-is}
 
@@ -18,12 +19,10 @@ Follow [Installation and first run](getting-started/installation.md) to deploy, 
 | Version source | A Git repository, Helm chart, or OCI registry providing versions |
 | Release channel | Filters source versions by release status and version rules |
 | Runtime connection | Access to Docker, Podman, Portainer, Kubernetes or an SSH host |
-| Executor | Binds a source's release channel to a runtime target and runs updates |
+| Executor | Binds a container image or Helm chart channel to a target and applies updates according to policy |
 | Notifier | Sends release and execution events to Webhook, WeCom, Feishu, Telegram and other channels |
 
-Version source → release channel → selected version → executor → runtime target.
-
-Do not confuse three kinds of history: **version history** records upstream releases; **executor snapshots** store target configuration before an update for rollback; **instance backups** archive ReleaseTracker's own database and keys for disaster recovery. None of them contains application data.
+**Version history** records upstream releases. **Executor snapshots** restore target configuration. **Instance backups** restore ReleaseTracker’s database and keys. Back up application data separately.
 
 ## Find a task {#who-it-is-for}
 
@@ -40,4 +39,4 @@ Do not confuse three kinds of history: **version history** records upstream rele
 
 ## Before running updates {#core-capabilities}
 
-Deploy a single instance. Verify the selected version and bindings manually before enabling automatic updates; failed updates are never rolled back automatically. See [Support scope](reference/support.md) for update, health-check and recovery coverage. Source code and development entry points are in the [GitHub repository](https://github.com/dalamudx/ReleaseTracker).
+Run one instance. Check the selected version and bindings manually before enabling automatic updates. Failed updates do not roll back automatically. See the [support matrix](reference/support.md).

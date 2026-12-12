@@ -71,6 +71,7 @@ plugins:
             反向代理与子路径: Reverse proxy and sub-paths
             管理员与 OIDC: Administrator and OIDC
             备份、升级与密钥: Backups, upgrades, and keys
+            从 1.1.19 升级到 Go: Upgrade from 1.1.19 to Go
             参考: Reference
             系统设置: System settings
             支持范围: Support matrix
@@ -125,6 +126,7 @@ nav:
       - 反向代理与子路径: operations/reverse-proxy.md
       - 管理员与 OIDC: operations/accounts-and-oidc.md
       - 备份、升级与密钥: operations/backup-and-upgrade.md
+      - 从 1.1.19 升级到 Go: operations/go-cutover-and-rollback.md
   - 参考:
       - 系统设置: reference/settings.md
       - 支持范围: reference/support.md

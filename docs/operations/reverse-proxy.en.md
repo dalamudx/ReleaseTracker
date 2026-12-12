@@ -6,7 +6,7 @@ title: Reverse proxy and sub-paths
 
 These Nginx examples assume the proxy shares the application's host, the application listens on `127.0.0.1:8000`, and the certificate files already exist. A containerized proxy must use the application service name on a shared network, not the proxy container's own loopback address.
 
-In global settings, enter the IP address or subnet of the proxy that connects to the application. This lets sign-in rate limiting identify the client and HTTPS sessions set secure cookies. Include `--no-proxy-headers` in custom Uvicorn commands so the application handles forwarded headers using the saved proxy list.
+Under **System Settings → Network Configuration → Trusted reverse proxies**, enter the proxy IP or CIDR seen by the application. Only trusted proxies can forward the client address and protocol for login throttling and secure cookies. The application reads the address chain from right to left, skipping trusted proxies.
 
 ## Root deployment {#root}
 
@@ -28,7 +28,7 @@ server {
 }
 ```
 
-Save `https://releases.example.com` under **System Settings → BASE URL**.
+Set **System Settings → Basic Environment → Public Base URL** to `https://releases.example.com`.
 
 ## Sub-path deployment {#subpath}
 
@@ -53,7 +53,7 @@ server {
 }
 ```
 
-The trailing `/` on `proxy_pass` replaces the location prefix. Complete initial login through the local address, set BASE URL to `https://example.com/releasetracker`, then reopen the site at its external URL.
+Keep the trailing `/` on `proxy_pass` so Nginx replaces the matched prefix with `/`. Sign in locally first, set **Public Base URL** to `https://example.com/releasetracker`, then reopen the site at its external URL.
 
 | Browser request | Request forwarded to the backend |
 | --- | --- |
@@ -62,15 +62,15 @@ The trailing `/` on `proxy_pass` replaces the location prefix. Complete initial 
 | `/releasetracker/api/...` | `/api/...` |
 | `/releasetracker/auth/oidc/provider/callback` | `/auth/oidc/provider/callback` |
 
-BASE URL generates the frontend base path and OIDC URLs. It does not prefix every backend route or replace proxy configuration.
+The public base URL sets the frontend base path and OIDC callback URL. Backend routes stay unchanged, so the proxy must strip the prefix.
 
 ## Verify {#verify}
 
-Run `nginx -t` before reloading the proxy, then check:
+Run `nginx -t`. If it passes, reload the proxy and verify the following.
 
 1. Both the homepage and direct navigation to `/trackers` work, including the prefix for sub-path deployments.
-2. API requests return the expected JSON, not frontend HTML, and assets have no 404 errors.
+2. Open `/api/health/ready` at the external address (`/releasetracker/api/health/ready` in the sub-path example). Confirm it returns JSON and check the browser network panel for asset 404s.
 3. Notification links use the external address. With OIDC, the registered callback exactly matches [OIDC configuration](accounts-and-oidc.md#oidc).
-4. With [repository webhooks](../guides/trackers.md#repository-webhooks), the Git platform can reach `/api/webhooks/repository/...` through the proxy.
+4. For [repository webhooks](../guides/trackers.md#repository-webhooks), verify the Git platform can reach the full receiver URL, including any subpath.
 
-An empty BASE URL supports local access; a non-empty value must be a canonical absolute HTTPS URL. Changing proxy headers alone cannot fix an incorrect BASE URL. See [Proxy troubleshooting](../reference/troubleshooting.md#proxy).
+Leave the public base URL blank for local access. For external access, enter the full HTTPS URL including any sub-path. Forwarded headers cannot correct a wrong URL. See [Proxy troubleshooting](../reference/troubleshooting.md#proxy).

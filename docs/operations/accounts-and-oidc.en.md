@@ -10,21 +10,13 @@ For first login, see [Installation and first run](../getting-started/installatio
 
 ## Local password recovery {#password-recovery}
 
-For a forgotten password or a legacy default password blocked after upgrading, run on a host authorized to access the data directory:
+If you forgot the password or the old default is disabled, run this on the host:
 
-=== "Docker Compose"
+```bash
+docker exec -it releasetracker releasetracker reset-admin-password
+```
 
-    ```bash
-    docker compose exec releasetracker python -m releasetracker.cli reset-admin-password
-    ```
-
-=== "Docker run"
-
-    ```bash
-    docker exec -it releasetracker python -m releasetracker.cli reset-admin-password
-    ```
-
-The command reads a new password interactively, uses the mounted data directory directly, and revokes existing sessions. It does not use the HTTP API. Do not put passwords in command-line arguments. It resets the existing administrator, not a deleted account; restore a missing administrator record from a trusted backup.
+The first `releasetracker` is the container name, the second is the executable. Enter the new password twice at the prompts, not on the command line. Resetting it revokes all sessions. If the administrator record is missing, restore a trusted backup.
 
 ## Bind OIDC {#oidc}
 
@@ -54,6 +46,6 @@ Use the UI for routine operations. Administrator APIs for integrations include:
 | Start binding | `POST /api/oidc-providers/{provider_id}/admin-binding/authorize` |
 | Remove binding | `POST /api/oidc-providers/admin-binding/unbind` |
 
-Requests require a ReleaseTracker administrator JWT; binding and unbinding also require the current local password. The API does not accept IdP tokens directly. See the instance's `/docs` for request schemas. Never paste JWTs, Client Secrets, or authorization callback URLs into public examples.
+Use a ReleaseTracker administrator token, not an IdP token. Binding and unbinding also require the current local password in `current_password`. Never share tokens, client secrets or authorization callback URLs.
 
 For login failures, follow [OIDC troubleshooting](../reference/troubleshooting.md#oidc), rather than disabling signature validation or weakening identity binding.

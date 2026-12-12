@@ -4,99 +4,70 @@ title: Backup, upgrade, and keys
 
 # Backup, upgrade, and keys
 
-Commands run in the deployment directory and assume data is mounted at `./data`. Before upgrading, also record the current image tag (or digest) and deployment configuration; together with the data backup they form the recovery point.
+Examples use the `releasetracker` service and `./data` mount from the [installation guide](../getting-started/installation.md). Record the image digest and deployment configuration before upgrading.
 
 ## Online backup {#online-backup}
 
-Under **System Settings → Backups**, acknowledge the sensitive-data notice, then create and download a ZIP. Backups use SQLite online snapshots, contain `releases.db`, `system-secrets.json` and a checksum manifest, and are mutually exclusive with key rotation. Use an [offline backup](#backup) for databases over 2 GiB or snapshots taking longer than 120 seconds.
+Under **System Settings → Instance backups**, create and download a ZIP. It contains `releases.db`, `system-secrets.json` and a checksum manifest. Backups cannot run during key rotation. Use an [offline backup](#backup) if the database exceeds 2 GiB or the snapshot takes over 120 seconds.
 
-!!! warning "Backups contain sensitive data"
-    The ZIP is **not encrypted** and contains credentials, session state and encryption keys. Download only over HTTPS and keep an encrypted off-host copy. Backups exclude environment variables, Kubernetes Secrets, externally mounted kubeconfig/SSH files and images.
+!!! warning "Backups are not encrypted"
+    The ZIP contains credentials, sessions and keys. Download over HTTPS and keep an encrypted off-host copy. Back up environment variables, external mounts, Kubernetes Secrets and application data separately.
 
-Archives are stored automatically in `backups` under the data directory (`/app/backend/data/backups` in the container); the path follows the database location and needs no configuration. Retention and the automatic interval are set under **System Settings → Global** (see [System settings](../reference/settings.md#global)):
+## Retention and cleanup {#backup-lifecycle}
 
-- **Retention** (default 7): shared by manual, automatic and pre-restore safety backups; old archives are pruned only after a new backup passes verification.
-- **Automatic interval** (default 0, off): continues from the latest archive and survives restarts; with no archive or when overdue, a backup runs after about 5 minutes.
+Archives are stored in `backups/` under the data directory. Configure **System Settings → Storage & Retention → Backup policy**:
 
-Environment variables for the backup directory, retention and interval are no longer read; set them again in global configuration after upgrading. These policies are saved settings too:
+- **Retention** (default 7): cleanup runs after a successful backup and skips files in use for downloads or restores. To delete an archive, confirm its name. At least one must remain.
+- **Automatic interval** (default `0`, off): measured from the latest archive. If none exists or a backup is due, the next scheduler check starts one. After two missed intervals, the page shows an overdue warning.
 
-| Setting | Default | Meaning |
-| --- | --- | --- |
-| `system.online_restore` | `true` on POSIX, `false` elsewhere | Enables [in-app online restore](#managed-restore-assessment); a restart applies a change, and non-POSIX platforms cannot enable it |
-| `system.pre_migration_backup` | `true` | Backup before migrations, see [Entry commands](#entry-commands); applies to the next migration command |
+## Online import {#online-import}
 
-During an upgrade, import the former `RELEASETRACKER_ONLINE_RESTORE` and `RELEASETRACKER_PRE_MIGRATION_BACKUP` values once:
+Under **Instance backups**, choose a trusted ZIP and select **Online import**. The server validates the files, database, schema and paired keys, then lists the archive with its original timestamp. **Import does not replace live data.** If upload fails, check the reverse proxy’s request size limit.
 
-```bash
-docker compose run --rm releasetracker import-legacy-settings
-```
+## Online restore {#managed-restore-assessment}
 
-The import is explicit and repeatable: it only adds settings that were never saved, keeps existing values (including an explicit `false` or `0`), and rejects the whole input on an invalid value. Delete the old variables afterwards and restart; only saved settings are read from then on.
+Online restore is enabled by default. Restart after changing `system.online_restore`. Use one instance on a local file system with file locking. The database and keys cannot be symlinks. If the service cannot start, use [offline restore](#restore).
 
-New archives are written to a temporary directory and appear in the list only after checksum, SQLite integrity and credential decryption are re-verified; failures never touch existing archives. The newest archive is re-verified daily. The backup page shows the last success time, consecutive failures and reason, and marks backups as stale after two intervals without success. Scheduled backup failures, corrupted archives, or losing all previously existing archives send a deduplicated alert to notifiers subscribed to "Task processing error".
+1. Under **Instance backups**, choose an archive and select **Restore online**. Check the timestamp, version and fingerprint. Enter the full filename within 10 minutes to confirm.
+2. Resolve active deployments, restores, downloads or tasks requiring attention before retrying. Writes may return `503` during maintenance.
+3. The service waits for active work to finish, saves a safety copy and replaces the database and keys. The separate safety copy lasts until the next restore. Startup handles interrupted restores first, even if online restore is disabled.
+4. Sign in with the account from the backup. Check remote versions, executor settings and pending targets, then select **Review restored state**. Scheduling and notifications remain paused until then. Old sessions, pending tasks, approvals and queued notifications stay revoked.
 
-## Backup lifecycle {#backup-lifecycle}
-
-The backup page shows archive count, total size and the current retention policy. Automatic pruning runs only after a successful new backup; old backups are never deleted first to free space.
-
-Administrators can delete a specific archive (confirmed by typing its name, irreversible), but at least one archive must remain. An archive being downloaded cannot be deleted and is skipped by pruning. This coordination works within a single application instance only; do not delete files manually behind the page's back.
-
-## In-app online import {#online-import}
-
-Under **Settings → Instance backups**, select a trusted ReleaseTracker ZIP file and choose **Online import**. Archive members, sizes, checksums, database integrity, schema compatibility and decryption with the paired keys are checked before it appears in the list. Import does not replace the current database or keys and does not start a restore. To apply the backup, use **Online restore** on its list entry.
-
-Imported archives keep their original backup time, receive a new server filename without replacing existing archives, and follow the normal retention policy. The database size limit is 2 GiB; any reverse proxy must also permit the corresponding ZIP request size. Failed uploads or validation remove the staging files.
-
-## In-app online restore {#managed-restore-assessment}
-
-Run it from **Backups → selected archive → Online restore** without stopping the instance manually. The application briefly enters maintenance; deployed workloads are neither stopped nor rolled back.
-
-1. **Preflight**: the archive is strictly verified (size, SHA256, SQLite and relational consistency, schema version, key decryption) and its time, application version and fingerprint are shown. The plan is valid for 10 minutes and locks the archive.
-2. **Confirm**: type the full file name and acknowledge that data will be replaced. Restore is refused while deployments/restores, downloads or tasks needing attention are active.
-3. **Drain**: new writes return 503 while in-flight requests and background work finish; on timeout the switch is abandoned and data stays unchanged.
-4. **Switch**: a "pre-restore safety copy" of the current data is saved first, then database and keys are replaced and services rebuilt. Failures revert to the original data; if the process exits midway, the next start restores it automatically, whether or not online restore is currently enabled.
-5. **Sign in again and review**: use the account from the backup. Old sessions, pending tasks, approvals and queued notifications are revoked, and scheduling and notifications stay paused; after checking the environment click **Review restore state** to resume new operations. Old operations are never replayed.
-
-Under **Restore from an uploaded backup** below the backup list, select a ZIP file and choose **Online import**. Once validated, select **Restore online** on its list entry and confirm. The automatic pre-restore safety copy is kept outside normal retention until the next restore replaces it.
-
-Limits: Linux/POSIX file systems only; one application process per data directory (enforced by a file lock), so turn off **Online restore** in global configuration and restart if you need multiple workers (always off on non-POSIX platforms); database and keys must not be symlinks. Startup recovers an interrupted restore even while the feature is off. Only trusted archives of the matching version can be restored, and uploaded archives must first pass import validation. Use [command-line restore](#restore) when the app cannot start or across versions.
+Restoring an instance does not roll back applications. See [Health checks and rollback](../guides/health-and-rollback.md) to undo a deployment.
 
 ## Migrating from a custom data path {#custom-path}
 
-Older releases used `RELEASETRACKER_DB_PATH` to choose the database file. That variable is removed: the service, CLI, backups and dbmate all use `backend/data` (`/app/backend/data` in the container), with the key file and `backups` beside the database.
+`RELEASETRACKER_DB_PATH` is retired. The container defaults to `/app/backend/data`. If you set `RELEASETRACKER_DATA_DIR`, use the same directory for the service and maintenance commands.
 
-1. Stop the old service, verify a usable backup of the database and `system-secrets.json`, and note the original data mount.
-2. Close all database connections and leave any `-wal` file beside the original database. Substitute its actual path in `sqlite3 'file:/path/to/original.db?mode=rw' 'PRAGMA wal_checkpoint(TRUNCATE);'`. Continue only if the command succeeds and the first result column is `0`. Copy the checkpointed database into an empty fixed data directory as `releases.db`. Copy the matching `system-secrets.json` and `backups` directory alongside it and keep the originals for rollback.
-3. Verify that the database and keys in the fixed directory belong to the original instance, then unset `RELEASETRACKER_DB_PATH`. The service and migration commands reject a variable that points elsewhere.
-4. Start the new release and verify sign-in, trackers and the backup list.
-
-Rollback: stop the service and restore the previous image and mount; the new fixed directory is left untouched.
+1. Stop the old instance and back up its directory. Keep any `-wal` file next to the original database. Close all database connections.
+2. Substitute the original database path in `sqlite3 'file:/path/to/original.db?mode=rw' 'PRAGMA wal_checkpoint(TRUNCATE);'`. Continue only if it succeeds and the first result column is `0`.
+3. Copy the database to an empty data directory as `releases.db`, along with its matching `system-secrets.json` and `backups/`. Check the mount, remove `RELEASETRACKER_DB_PATH` and keep the original directory for rollback.
 
 ## Offline directory backup {#backup}
 
-1. Stop the instance: `docker compose stop` or `docker stop releasetracker`.
-2. Archive the whole data directory:
+Stop the instance before archiving the entire directory. Never copy a live database and WAL separately.
 
-    ```bash
-    mkdir -p ./backups
-    tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
-    ```
+```bash
+docker compose stop releasetracker
+umask 077
+mkdir -p ./backups
+tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
+```
 
-3. Check the archive contains at least `data/releases.db` and `data/system-secrets.json`, store it securely, then `docker compose start` or `docker start releasetracker`.
-
-Never copy `.db`, `.db-wal` and `.db-shm` individually while running; keys and database must come from the same recovery point.
+Verify the archive contains `data/releases.db` and `data/system-secrets.json`. Run `docker compose start releasetracker` unless you are upgrading. Without Compose, use `docker stop` and `docker start`.
 
 ## Upgrade {#upgrade}
 
-Back up first. In production replace `latest` with a verified version tag and record the previous version.
+For Python 1.1.19, follow the [Go upgrade guide](go-cutover-and-rollback.md). For routine upgrades, back up first and wait for deployments and restores to finish. Replace `latest` with a tested release. Keep `migrate-and-serve` and the original data mount.
 
 === "Docker Compose"
 
     After changing the image version in `compose.yml`, run:
 
     ```bash
-    docker compose pull
-    docker compose up -d
+    docker compose pull releasetracker
+    docker compose stop releasetracker
+    docker compose up -d releasetracker
     docker compose logs --tail=100 releasetracker
     ```
 
@@ -120,31 +91,27 @@ After startup, sign in and check configuration, a manual version check and run h
 
 ## Restore an instance {#restore}
 
-Older versions are not guaranteed to read a migrated schema: downgrade by restoring old data with the matching image, not by changing the tag only. Restoring the instance does not undo updates already applied to external workloads; see [Health checks and rollback](../guides/health-and-rollback.md).
+Stop all instances and keep the current data directory. To downgrade, use the pre-upgrade backup and matching image. Changing only the image tag is not enough.
 
-**From an offline backup**: stop the current instance and keep its data directory for investigation; extract the backup into an empty directory and start the matching image version with it mounted at `/app/backend/data`, ensuring no other instance uses it.
+**Directory backup:** extract into an empty directory. Check accounts, tasks and remote state before mounting the restored `data/` with the matching image. A directory restore does not automatically revoke old tasks.
 
-**From an online backup ZIP (command line)**: for an app that cannot start, cross-version or offline disaster recovery. Run inside an image matching the backup version (containers can use `--entrypoint python`) and restore into a directory that **does not exist yet**:
+**ZIP backup:** use a compatible Go image. Place the trusted archive at `./backups/BACKUP.zip`. Create only the parent `./restore`; the destination `new-data` must not exist. The `--confirm-stopped` flag does not stop the service for you.
 
 ```bash
-python -m releasetracker.cli inspect-backup /backups/BACKUP.zip
-# Make sure all instances are stopped; --confirm-stopped is only a confirmation
-python -m releasetracker.cli restore-backup /backups/BACKUP.zip \
+mkdir -p ./restore
+docker compose run --rm -v "$PWD/backups:/backups:ro" releasetracker \
+  inspect-backup /backups/BACKUP.zip
+```
+
+After validation succeeds, run:
+
+```bash
+docker compose run --rm -v "$PWD/backups:/backups:ro" -v "$PWD/restore:/restore" \
+  releasetracker restore-backup /backups/BACKUP.zip \
   --destination /restore/new-data --confirm-stopped
 ```
 
-Verification covers ZIP size, SHA256, SQLite and relational integrity, migration version and key decryption. SHA256 detects corruption but does not prove origin; never restore untrusted ZIPs. Mount the new directory at the fixed data path (`/app/backend/data` in the container) and keep the old volume.
-
-After restoring you must sign in again; old pending tasks, approvals and queued notifications are revoked and scheduling and notifications are paused. After checking remote versions and executor configuration, click **Review restore state** on the backup page, or mount the new data at the fixed data path and run (the CLI targets the same database as the service):
-
-```bash
-# Read-only check; reports relational problems without fixing them
-python -m releasetracker.cli audit-database
-# Lift the gate for new operations, then restart the service
-python -m releasetracker.cli acknowledge-restore --confirm-reviewed
-```
-
-Re-trigger any old targets that still need work; old tasks are never replayed.
+Mount `./restore/new-data` at `/app/backend/data`, start the service and complete the last step of [online restore](#managed-restore-assessment). Alternatively, with the service stopped and the new directory mounted, run `docker compose run --rm releasetracker acknowledge-restore --confirm-reviewed`. Resume only after checking remote state.
 
 ## Rotate keys {#keys}
 
@@ -157,32 +124,38 @@ Use **System Settings → Security Keys** and take a backup before and after. If
 
 ## Image entry commands {#entry-commands}
 
-| Command | Behavior |
+| Command | Purpose |
 | --- | --- |
-| `migrate-and-serve` | Migrate, then start; recommended for install and upgrade |
-| `migrate` | Migrate only; stop other instances first |
-| `serve` | Start only; requires an up-to-date schema |
-| `import-legacy-settings` | One-time import of retired policy variables; refuses to run when the database or keys are missing |
+| `migrate-and-serve` | Install or upgrade: migrate, then start |
+| `serve` | Image default: start without migrating |
+| `migrate` | Migrate only. Stop other instances first |
+| `healthcheck` | Check whether the running service is ready |
+| `import-legacy-settings` | Import unset policies from legacy environment variables once |
 
-When migrations are pending, `migrate` / `migrate-and-serve` first write a `reason: pre_migration` archive to the backup directory and abort if that fails. The archive can only be restored with the pre-upgrade image and counts toward retention, so download it if you need it long term; turn off **Pre-migration backup** in global configuration (`system.pre_migration_backup=false`) if another backup mechanism is in place; the next migration command applies it. The schema is managed by dbmate; never edit tables manually. See [Startup and migration troubleshooting](../reference/troubleshooting.md#startup).
+By default, pending migrations on an existing database first back up the database and keys. A backup failure stops migration. `make dbmate-migrate` uses the same check. Disable `system.pre_migration_backup` only if you have another verified backup. The change applies to the next migration. Do not edit tables manually. See [Startup troubleshooting](../reference/troubleshooting.md#startup).
 
-`make dbmate-migrate` uses the same entrypoint to back up the database and keys first. Time-semantics migration `20261012000001` automatically repairs known missing-parent `CASCADE` / `SET NULL` relations using the existing allowlist **in the same transaction** as the table rebuild; a separate `prune-orphans` command is not required. Its safety archive retains the **original, unpruned rows**. Counts are recorded in `internal.release_time_pruned_orphans`; the task queue is unchanged. Unknown foreign-key corruption or inconsistent deployment observations roll back the entire migration, including cleanup. Stop other database writers first. Direct dbmate callers must back up the database and keys themselves; an unmodified safety archive containing orphans requires offline repair before it can pass normal restore validation.
+**Import legacy settings:** stop the old instance. Give the new image access to the existing database, keys and all legacy policy variables, then run `docker compose run --rm releasetracker import-legacy-settings`. Saved values win. After a successful import, rerunning the command will not pick up missed variables. Verify settings before removing the old variables.
 
 ## Prune historical orphans {#prune-orphans}
 
-When a backup is created, orphan rows left by deleted trackers/executors are pruned only in the **archive copy** (counted in the manifest's `pruned_orphans`); the live database is unchanged. To repair the live database, preview first, then stop all instances and run:
+Regular backups prune known orphan rows only in the archive copy. See `pruned_orphans` in the manifest for counts. Preview repairs before changing the live database:
 
 ```bash
-python -m releasetracker.cli prune-orphans --dry-run
-python -m releasetracker.cli prune-orphans --confirm-stopped
-python -m releasetracker.cli audit-database
+docker compose run --rm releasetracker prune-orphans --dry-run
 ```
 
-A copy of the unmodified database and keys (`reason: pre_orphan_cleanup`) is saved first. Only known historical relations are handled; unknown damage rolls the cleanup back. Never run it while the application is running or keys are rotating.
+Check the result, stop all instances and make sure no keys are rotating. Then run:
+
+```bash
+docker compose run --rm releasetracker prune-orphans --confirm-stopped
+docker compose run --rm releasetracker audit-database
+```
+
+Cleanup first saves the original database and keys. Unknown corruption triggers a rollback. Migration `20261012000001` handles known orphans automatically. Its pre-migration backup retains the original rows and may need offline repair before restore.
 
 ## Metrics {#metrics}
 
-Under **Global Settings → Network Configuration**, generate a 16-character token and select **Save** to enable `GET /metrics`. Administrators can return to this page to copy the token. Send `Authorization: Bearer <token>` with each request. Revoking the token and saving makes the endpoint return 404. Scrape every 60 seconds over an internal address.
+Generate and save a metrics scrape token under **System Settings → Network Configuration**. Send `Authorization: Bearer <token>` with `GET /metrics`. After you revoke the token and save, the endpoint returns `404`. Scrape every 60 seconds over an internal network.
 
 ```yaml
 scrape_configs:

@@ -4,7 +4,7 @@ title: 支持范围
 
 # 支持范围
 
-本页说明普通执行流程下已对用户开放的能力。配置方式见[使用指南](../guides/executors.md)。
+配置步骤见[执行器与更新策略](../guides/executors.md)。
 
 ## 部署与账号 {#deployment}
 
@@ -21,17 +21,17 @@ title: 支持范围
 | 目标 | 更新方式 | 更新前快照 | 就绪观察 | 恢复方式 |
 | --- | --- | --- | --- | --- |
 | Docker / Podman 单容器 | 按检查到的配置重建 | 支持 | 支持 | 快照手动回滚 |
-| Docker / Podman Compose 分组 | 分组重建 | 支持 | 支持 | 快照手动回滚 |
-| Portainer standalone Stack | Stack-file API 更新 | 支持 | 支持 | 快照手动回滚 |
-| Kubernetes 工作负载 | 修改镜像配置 | 支持 | 支持（Deployment 含拉取宽限） | 快照手动回滚或 Kubernetes 原生历史 |
-| Helm Release | Helm upgrade | 支持 | Helm 状态 | 快照手动回滚或 `helm rollback` |
+| Docker / Podman Compose 分组 | 重建选定的服务 | 分组配置 | 支持 | 核对项目及成员身份后手动恢复 |
+| Portainer standalone Stack | 通过 Portainer API 更新绑定服务 | 副本或整栈配置 | 支持 | 按快照和绑定范围恢复 |
+| Kubernetes 工作负载 | 修改容器镜像，必要时更新拉取策略 | 不自动生成 | 支持，Deployment 有拉取宽限 | 使用已有的有效快照或集群修订历史 |
+| Helm Release | `helm upgrade --reuse-values` | 依赖 Helm 修订历史 | Helm 状态 | 用 `helm rollback` 恢复指定修订 |
 | SSH Compose 项目 | 改写 Compose / 环境 / 覆盖文件后执行 Compose | 项目文件 | 支持 | 恢复配置文件，不回滚容器 |
 
 附加限制：
 
-- Portainer 不支持 Swarm、Kubernetes 类型或 Git-backed Stack。
-- Kubernetes 工作负载限于 Deployment、StatefulSet、DaemonSet，不含 Job / CronJob。
-- Helm 使用 Helm 3，发现依赖 Secret 存储驱动。
+- Portainer 不支持 Swarm、Kubernetes 或 Git 管理的 Stack。写入整栈配置须覆盖全部服务，单服务替换的条件见[创建与绑定](../guides/executors.md#bindings)。
+- Kubernetes 仅支持 Deployment、StatefulSet 和 DaemonSet，不含 Job / CronJob。`Never` 拉取策略的例外按[工作负载执行器](../guides/executors.md#images)设置。
+- Helm 3 通过工作负载上的 Helm 标记发现已有 Release，校验修订需要 Secret 存储驱动。通用快照预检不支持 Helm Release。
 - SSH Compose 要求远程主机有 Docker 或 Podman 的 Compose 工具，镜像表达式复杂或变量共享时拒绝更新。
 - 所有目标均不会因更新或健康检查失败自动回滚；恢复不等于还原持久卷或应用数据。
 
@@ -41,7 +41,7 @@ title: 支持范围
 
 | 项目 | 支持 / 限制 |
 | --- | --- |
-| 版本来源 | GitHub、GitLab、Gitea、Helm Chart、OCI Registry |
+| 版本来源 | GitHub、GitLab、Gitea、Helm Chart、OCI Registry。仅 Helm Chart 和 OCI 镜像来源可绑定执行器 |
 | 仓库 Webhook | GitHub、GitLab、Gitea、Forgejo 的版本发布与 Actions 成功事件，只触发拉取 |
 | 发布渠道 | `stable`、`prerelease`、`beta`、`canary` |
 | 版本筛选 | 包含 / 排除正则匹配标签，不匹配发布正文或作者 |
@@ -52,4 +52,4 @@ title: 支持范围
 
 ## 数据与接口 {#data}
 
-数据库迁移后不保证旧应用版本兼容新 schema，降级按[备份恢复流程](../operations/backup-and-upgrade.md#restore)。执行历史用于运行诊断，不是完整的审计日志。API 尚无稳定的版本化承诺，接入前查看实例 `/docs`。
+数据库迁移后不保证旧应用版本兼容新 schema，降级按[备份恢复流程](../operations/backup-and-upgrade.md#restore)。执行历史用于运行诊断，不是完整的审计日志。API 不保证跨版本兼容。实例 `/docs` 不提供交互式 API 文档。

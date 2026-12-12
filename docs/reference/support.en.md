@@ -4,7 +4,7 @@ title: Support scope
 
 # Support scope
 
-This page lists what the regular execution flow offers to users. For configuration see the [user guides](../guides/executors.md).
+For configuration, see [Executors and update policies](../guides/executors.md).
 
 ## Deployment and accounts {#deployment}
 
@@ -21,17 +21,17 @@ This page lists what the regular execution flow offers to users. For configurati
 | Target | Update method | Pre-update snapshot | Readiness observation | Recovery |
 | --- | --- | --- | --- | --- |
 | Docker / Podman container | Recreate from inspected configuration | Yes | Yes | Manual snapshot rollback |
-| Docker / Podman Compose group | Group recreate | Yes | Yes | Manual snapshot rollback |
-| Portainer standalone stack | Stack-file API update | Yes | Yes | Manual snapshot rollback |
-| Kubernetes workload | Change image configuration | Yes | Yes (Deployments include pull grace) | Manual snapshot rollback or native Kubernetes history |
-| Helm release | Helm upgrade | Yes | Helm status | Manual snapshot rollback or `helm rollback` |
+| Docker / Podman Compose group | Recreate selected services | Group configuration | Yes | Manual restore after project and member identity checks |
+| Portainer standalone stack | Update bound services through the Portainer API | Replicas or entire stack | Yes | Restore within the snapshot and binding scope |
+| Kubernetes workload | Update container images and pull policies as needed | No automatic snapshot | Yes, with pull grace for Deployments | Use an existing valid snapshot or cluster revision history |
+| Helm release | `helm upgrade --reuse-values` | Relies on Helm revision history | Helm status | Restore a specific revision with `helm rollback` |
 | SSH Compose project | Rewrite Compose / env / override file, then run Compose | Project files | Yes | Restore configuration files; containers are not rolled back |
 
 Additional limits:
 
-- Portainer does not support Swarm, Kubernetes-type or Git-backed stacks.
-- Kubernetes workloads are limited to Deployments, StatefulSets and DaemonSets; no Jobs / CronJobs.
-- Helm uses Helm 3; discovery relies on the Secret storage driver.
+- Portainer excludes Swarm, Kubernetes and Git-backed stacks. Stack file writes require all services. See [Create and bind](../guides/executors.md#bindings) for single-service replacement limits.
+- Kubernetes supports Deployments, StatefulSets and DaemonSets only. Jobs and CronJobs are excluded. Configure the `Never` pull policy override [per workload executor](../guides/executors.md#images).
+- Helm 3 discovers existing releases through Helm markers on workloads. Revision checks require the Secrets storage driver. The standard snapshot preview does not support Helm releases.
 - SSH Compose needs a Docker or Podman Compose tool on the remote host and refuses complex image expressions or shared variables.
 - No target rolls back automatically after a failed update or health check; recovery does not restore persistent volumes or application data.
 
@@ -41,7 +41,7 @@ See [Health checks and rollback](../guides/health-and-rollback.md) for operating
 
 | Area | Support / limits |
 | --- | --- |
-| Version sources | GitHub, GitLab, Gitea, Helm charts, OCI registries |
+| Version sources | GitHub, GitLab, Gitea, Helm charts and OCI registries. Only chart and container image sources can be bound to executors |
 | Repository webhooks | Release and successful Actions events from GitHub, GitLab, Gitea and Forgejo; they only trigger refreshes |
 | Release channels | `stable`, `prerelease`, `beta`, `canary` |
 | Version filters | Include / exclude regexes match tags, not release bodies or authors |
@@ -52,4 +52,4 @@ Public-address limits for notifications and HTTP probes are described in [Notifi
 
 ## Data and API {#data}
 
-After a migration, older application versions are not guaranteed to read the new schema; downgrade using the [backup recovery process](../operations/backup-and-upgrade.md#restore). Execution history is for diagnostics, not a complete audit log. The API has no stable versioning commitment yet; check the instance's `/docs` before integrating.
+After a migration, older application versions are not guaranteed to read the new schema; downgrade using the [backup recovery process](../operations/backup-and-upgrade.md#restore). Execution history is for diagnostics, not a complete audit log. API compatibility across versions is not guaranteed. The instance does not serve interactive API documentation at `/docs`.
