@@ -29,19 +29,16 @@ export function ThemeCustomizer() {
             name: t('theme.mode.light'),
             value: "light" as Theme,
             icon: Sun,
-            description: t('theme.mode.lightDesc')
         },
         {
             name: t('theme.mode.dark'),
             value: "dark" as Theme,
             icon: Moon,
-            description: t('theme.mode.darkDesc')
         },
         {
             name: t('theme.mode.system'),
             value: "system" as Theme,
             icon: Laptop,
-            description: t('theme.mode.systemDesc')
         }
     ]
 
@@ -107,7 +104,6 @@ export function ThemeCustomizer() {
                 {/* Theme mode */}
                 <div className="px-2 py-1.5">
                     <div className="text-sm font-medium">{t('theme.mode.title')}</div>
-                    <div className="text-xs text-muted-foreground">{t('theme.mode.description')}</div>
                 </div>
                 <div className="px-2 py-2">
                     <ToggleGroup
@@ -123,7 +119,6 @@ export function ThemeCustomizer() {
                                     key={mode.value}
                                     value={mode.value}
                                     className="flex flex-col items-center gap-1 p-2 h-auto rounded-none first:rounded-l-md last:rounded-r-md data-[state=on]:bg-accent data-[state=on]:text-accent-foreground border-r border-border last:border-r-0"
-                                    title={`${mode.name} - ${mode.description}`}
                                 >
                                     <Icon className="h-4 w-4" />
                                     <div className="text-xs text-center">{mode.name}</div>
@@ -138,7 +133,6 @@ export function ThemeCustomizer() {
                 {/* Color theme */}
                 <div className="px-2 py-1.5">
                     <div className="text-sm font-medium">{t('theme.color.title')}</div>
-                    <div className="text-xs text-muted-foreground">{t('theme.color.description')}</div>
                 </div>
                 <div className="px-2 py-2">
                     <div className="grid grid-cols-3 gap-2">
@@ -168,7 +162,6 @@ export function ThemeCustomizer() {
                 {/* Scale mode */}
                 <div className="px-2 py-1.5">
                     <div className="text-sm font-medium">{t('theme.scale.title')}</div>
-                    <div className="text-xs text-muted-foreground">{t('theme.scale.description')}</div>
                 </div>
                 <div className="px-2 py-2">
                     <ToggleGroup
@@ -195,7 +188,6 @@ export function ThemeCustomizer() {
                 {/* Border radius */}
                 <div className="px-2 py-1.5">
                     <div className="text-sm font-medium">{t('theme.radius.title')}</div>
-                    <div className="text-xs text-muted-foreground">{t('theme.radius.description')}</div>
                 </div>
                 <div className="px-2 py-2">
                     <div className="flex items-center gap-3">

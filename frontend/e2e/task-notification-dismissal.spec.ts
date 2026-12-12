@@ -38,7 +38,7 @@ for (const [language, width] of [["zh", 390], ["en", 1280]] as const) {
         await expect(popup.getByText("recent-result-7", { exact: true })).toBeVisible()
         await expect(popup.getByText("hidden-fetch", { exact: true })).toHaveCount(0)
         await expect(popup.getByText("older-unseen-2", { exact: true })).toBeVisible()
-        const clear = popup.getByRole("button", { name: language === "zh" ? "清理最近任务" : "Clear recent tasks", exact: true })
+        const clear = popup.getByRole("button", { name: language === "zh" ? "隐藏已结束动态" : "Hide finished", exact: true })
         await expect(clear).toBeEnabled()
         await clear.click()
         for (const label of ["recent-result-7", "recent-result-6", "recent-result-5", "older-unseen-2", "older-unseen-1"]) await expect(popup.getByText(label, { exact: true })).toHaveCount(0)

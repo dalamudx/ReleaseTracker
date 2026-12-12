@@ -8,7 +8,6 @@ import { Link } from "react-router"
 import {
     Card,
     CardContent,
-    CardDescription,
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
@@ -64,14 +63,7 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
         <>
             <Card className="glass-card @container/recent flex min-w-0 flex-col shadow-sm xl:h-full xl:min-h-0">
                 <CardHeader className="flex-none p-4 pb-2.5">
-                    <div className="flex items-center justify-between">
-                        <div>
-                            <CardTitle className="text-sm font-semibold">{t("dashboard.recentReleases.title")}</CardTitle>
-                            <CardDescription className="text-xs">
-                                {t("dashboard.recentReleases.description")}
-                            </CardDescription>
-                        </div>
-                    </div>
+                    <CardTitle className="text-sm font-semibold">{t("dashboard.recentReleases.title")}</CardTitle>
                 </CardHeader>
                 <CardContent className="flex min-w-0 flex-col p-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
                     {loading ? (

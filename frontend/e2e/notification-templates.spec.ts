@@ -25,6 +25,7 @@ for (const [width, mode, language] of [[1280, 'light', 'en'], [390, 'dark', 'zh'
         await page.goto('/webhooks')
         await page.getByRole('tab', { name: language === 'zh' ? '通知模板' : 'Notification templates' }).click()
         await expect(page.locator('#template-body')).toBeVisible()
+        await expect(page.getByRole('button', { name: '{{ subject.name }}' })).toHaveAttribute('title', language === 'zh' ? '追踪器或执行器名称' : 'Tracker or executor name')
         await page.getByRole('button', { name: language === 'zh' ? '生成预览' : 'Render preview' }).click()
         await expect(page.getByText('service-a: 1.2.0 → 1.3.0', { exact: false })).toBeVisible()
         expect(previews).toBe(1)

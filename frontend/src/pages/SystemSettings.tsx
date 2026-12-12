@@ -1712,11 +1712,8 @@ export function SystemSettingsPage() {
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
                                 <Link2 className="h-4 w-4 text-primary" />
-                                {t("systemSettings.tabs.oidc")}
+                                {t("systemSettings.oidc.title")}
                             </CardTitle>
-                            <CardDescription className="text-xs">
-                                {t("systemSettings.tabs.oidcDescription", { defaultValue: "管理第三方单点登录 (OIDC) 提供商及权限映射。" })}
-                            </CardDescription>
                         </CardHeader>
                         <CardContent className="p-6">
                             <MemoOIDCProvidersManagement />

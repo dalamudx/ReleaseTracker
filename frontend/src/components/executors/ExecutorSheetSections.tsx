@@ -794,25 +794,9 @@ export function ExecutorSheetTargetSection({
                     ) : null}
                 </div>
 
-                <div className="grid gap-3 lg:grid-cols-2">
-                    {(runtimeType === "docker" || runtimeType === "podman") && selectedTargetDisplay.kind === "container" ? (
-                        <div className="rounded-lg border border-border/60 bg-background px-3 py-2 text-xs text-muted-foreground">
-                            {t("executors.discovery.containerFixedHint")}
-                        </div>
-                    ) : null}
-                    {runtimeType === "portainer" && selectedTargetDisplay.kind === "portainer_stack" ? (
-                        <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
-                            <Layers3 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                            <span>{t("executors.discovery.portainerStackHint")}</span>
-                        </div>
-                    ) : null}
-                    {selectedTargetDisplay.kind === "docker_compose" ? (
-                        <div className="flex items-start gap-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-muted-foreground">
-                            <Layers3 className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                            <span>{t("executors.discovery.dockerComposeHint")}</span>
-                        </div>
-                    ) : null}
-                </div>
+                {(runtimeType === "docker" || runtimeType === "podman") && selectedTargetDisplay.kind === "container" && (
+                    <p className="text-xs text-muted-foreground">{t("executors.discovery.containerFixedHint")}</p>
+                )}
 
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div className="text-sm font-medium text-foreground">{t("executors.sections.discovery")}</div>

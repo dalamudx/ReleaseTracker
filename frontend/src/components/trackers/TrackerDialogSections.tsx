@@ -289,10 +289,7 @@ export function TrackerDialogTrackerChannelsSection({
 
                             <div className="mx-4 mb-4 space-y-3 border-t border-border/50 pt-4">
                                 <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
-                                    <div className="max-w-2xl space-y-1">
-                                        <div className="text-sm font-semibold text-foreground/90">{t("trackers.aggregate.releaseChannels.title")}</div>
-                                        <p className="text-sm text-muted-foreground">{t("trackers.aggregate.releaseChannels.description")}</p>
-                                    </div>
+                                    <div className="text-sm font-semibold text-foreground/90">{t("trackers.aggregate.releaseChannels.title")}</div>
                                     <Button
                                         type="button"
                                         variant="outline"

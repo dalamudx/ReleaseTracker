@@ -374,7 +374,11 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                         <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
                                         <div className="min-w-0 space-y-1">
                                             <p className="text-sm font-semibold text-foreground">{t(planBlocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}</p>
-                                            <p className="text-xs leading-relaxed text-muted-foreground">{t(planBlocked ? "tasks.planBlockedHelp" : "tasks.planReviewRequired")}</p>
+                                            {planBlocked ? (
+                                                <p role="alert" className="text-xs text-destructive">{t("tasks.planBlockedHelp")}</p>
+                                            ) : (
+                                                <p className="text-xs text-muted-foreground">{t("tasks.planReviewRequired")}</p>
+                                            )}
                                         </div>
                                     </div>
                                     {plan.isLoading && <p className="text-xs text-muted-foreground">{t("common.loading", { defaultValue: "Loading..." })}</p>}
@@ -410,13 +414,14 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                                 <p className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.data.expires_at) })}</p>
                                             )}
                                             <p className="text-muted-foreground">{t("tasks.planNoData")}</p>
-                                            {plan.data.state === "blocked" && <p role="alert" className="font-medium text-destructive">{t("tasks.planBlocked")}</p>}
                                         </div>
                                     )}
                                     {plan.data?.summary.configuration_diff && (
                                         <section aria-label={t("tasks.diffTitle")} className="flex min-w-0 flex-col gap-2">
                                             <h3 className="text-sm font-medium">{t("tasks.diffTitle")}</h3>
-                                            <p className="text-xs text-muted-foreground">{t("tasks.diffLegend")}</p>
+                                            {plan.data.summary.configuration_diff.lines.length > 0 && (
+                                                <p className="text-xs text-muted-foreground">{t("tasks.diffLegend")}</p>
+                                            )}
                                             <p className="text-xs">{t(`executors.rollback.dialog.scopes.${plan.data.summary.configuration_diff.scope}`, { defaultValue: t("tasks.diffScopeLimited") })}</p>
                                             {plan.data.summary.configuration_diff.lines.length ? (
                                                 <ol className="max-h-80 overflow-y-auto rounded-md border border-border text-xs font-mono" data-testid="deployment-configuration-diff">
@@ -447,8 +452,8 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                                     setApprovalError(null)
                                                     toast.info(t("tasks.planRefreshed"))
                                                 } catch {
-                                                    setApprovalError("tasks.approvalFailed")
-                                                    toast.error(t("tasks.approvalFailed"))
+                                                    setApprovalError("tasks.planRefreshFailed")
+                                                    toast.error(t("tasks.planRefreshFailed"))
                                                 } finally {
                                                     setRefreshingPlan(false)
                                                 }

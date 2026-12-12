@@ -440,9 +440,6 @@ export function TrackerDetail({
             <Card className="glass-card gap-0 py-0 shadow-xs">
                 <CardHeader className="p-3.5 pb-2">
                     <CardTitle className="text-sm font-semibold">{t("trackers.aggregate.detail.releaseViewsTitle")}</CardTitle>
-                    <CardDescription className="text-xs">
-                        {t("trackers.aggregate.detail.canonicalDiagramDescription")}
-                    </CardDescription>
                 </CardHeader>
                 <CardContent className="p-3.5 pt-0">
                     {trackerCurrentView?.channel_selections?.map(selection => {

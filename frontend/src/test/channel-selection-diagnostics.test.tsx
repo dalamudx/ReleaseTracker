@@ -61,7 +61,7 @@ describe("channel selection diagnostics", () => {
         vi.mocked(api.getSelectionDiagnostics).mockResolvedValue({ ...result, total: 0, affected_count: 0, items: [] })
         mount()
         fireEvent.click(screen.getByRole("button", { name: "查看问题标签" }))
-        expect(await screen.findByText(/当前没有阻碍排序的标签/)).toBeVisible()
+        expect(await screen.findByText(/暂无排序问题/)).toBeVisible()
     })
     it("summarizes ambiguous families without offering a reference selector or listing unrelated tags", async () => {
         vi.mocked(api.getSelectionDiagnostics).mockResolvedValue({ ...result, ordering_basis: null, reason: "incomparable_versions", total: 0, affected_count: 0, items: [], conflicting_families: [{ family: "natural:build-#", count: 50, examples: ["build-1", "build-2"] }, { family: "natural:snapshot-#", count: 10, examples: ["snapshot-1"] }] })

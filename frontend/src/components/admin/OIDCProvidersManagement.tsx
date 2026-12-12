@@ -201,17 +201,10 @@ export function OIDCProvidersManagement() {
 
     return (
         <div className="space-y-4">
-            {/* Header */}
-            <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                    <Shield className="h-5 w-5 text-primary" />
-                    <div>
-                        <h3 className="font-semibold">{t('systemSettings.oidc.title')}</h3>
-                        <p className="text-sm text-muted-foreground">{t('systemSettings.oidc.description')}</p>
-                    </div>
-                </div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm text-muted-foreground">{t('systemSettings.oidc.description')}</p>
                 <div className="flex gap-2">
-                    <Button variant="outline" size="sm" onClick={loadProviders} disabled={isLoading}>
+                    <Button variant="outline" size="sm" aria-label={t('common.refresh')} onClick={loadProviders} disabled={isLoading}>
                         <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} />
                     </Button>
                     {canCreateProvider && (
@@ -347,7 +340,6 @@ export function OIDCProvidersManagement() {
                                 type="password"
                                 value={form.client_secret}
                                 onChange={e => setField('client_secret', e.target.value)}
-                                placeholder={editingProvider ? t('systemSettings.oidc.secretPlaceholder') : ''}
                             />
                         </div>
 

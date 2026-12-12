@@ -454,7 +454,7 @@ function NotifierDialog({ open, onOpenChange, notifier }: NotifierDialogProps) {
                             ? t("settings.notifications.dialog.editTitle")
                             : t("settings.notifications.dialog.addTitle")}
                     </DialogTitle>
-                    <DialogDescription>
+                    <DialogDescription className="sr-only">
                         {t("settings.notifications.dialog.description")}
                     </DialogDescription>
                 </DialogHeader>
@@ -608,9 +608,6 @@ function NotifierDialog({ open, onOpenChange, notifier }: NotifierDialogProps) {
                                         <FormLabel className="text-base">
                                             {t("settings.notifications.dialog.events")}
                                         </FormLabel>
-                                        <FormDescription>
-                                            {t("settings.notifications.dialog.eventsDesc")}
-                                        </FormDescription>
                                     </div>
                                     <div className="flex flex-row flex-wrap gap-4">
                                         {availableEvents.map((item) => (

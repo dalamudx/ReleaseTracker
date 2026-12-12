@@ -16,12 +16,12 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { QueryErrorState } from '@/components/common/QueryErrorState'
 
 const QUICK_VARIABLES = [
-    { label: '{{ subject.name }}', desc: '对象名称 (Tracker/Executor)' },
-    { label: '{{ release.version }}', desc: '新发布版本号' },
-    { label: '{{ release.channel }}', desc: '发布渠道 (如 stable/canary)' },
-    { label: '{{ result.status }}', desc: '执行终态编码' },
-    { label: '{{ links.detail }}', desc: '详情跳转 URL' },
-    { label: '{{ labels.events[event] }}', desc: '本地化事件标题' },
+    { label: '{{ subject.name }}', desc: 'notificationTemplates.variablesHelp.subject' },
+    { label: '{{ release.version }}', desc: 'notificationTemplates.variablesHelp.version' },
+    { label: '{{ release.channel }}', desc: 'notificationTemplates.variablesHelp.channel' },
+    { label: '{{ result.status }}', desc: 'notificationTemplates.variablesHelp.status' },
+    { label: '{{ links.detail }}', desc: 'notificationTemplates.variablesHelp.detail' },
+    { label: '{{ labels.events[event] }}', desc: 'notificationTemplates.variablesHelp.event' },
 ]
 
 export function NotificationTemplates() {
@@ -285,7 +285,6 @@ export function NotificationTemplates() {
                                         />
                                     </div>
                                 </div>
-                                <CardDescription className="text-xs">{t('notificationTemplates.editorCardDescription')}</CardDescription>
                             </CardHeader>
 
                             <CardContent className="space-y-4 px-5 pt-4 pb-5">
@@ -309,12 +308,9 @@ export function NotificationTemplates() {
                                     {/* Sub-tab 1: Code Editor */}
                                     <TabsContent value="editor" className="mt-4 space-y-4">
                                         <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <Label htmlFor="template-title" className="text-xs font-semibold">
-                                                    {t('notificationTemplates.titleTemplate')}
-                                                </Label>
-                                                <span className="text-[10px] text-muted-foreground">Jinja Expression</span>
-                                            </div>
+                                            <Label htmlFor="template-title" className="text-xs font-semibold">
+                                                {t('notificationTemplates.titleTemplate')}
+                                            </Label>
                                             <Textarea
                                                 id="template-title"
                                                 value={current.title}
@@ -326,12 +322,9 @@ export function NotificationTemplates() {
                                         </div>
 
                                         <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <Label htmlFor="template-body" className="text-xs font-semibold">
-                                                    {t('notificationTemplates.bodyTemplate')}
-                                                </Label>
-                                                <span className="text-[10px] text-muted-foreground">Jinja Template · UTF-8</span>
-                                            </div>
+                                            <Label htmlFor="template-body" className="text-xs font-semibold">
+                                                {t('notificationTemplates.bodyTemplate')}
+                                            </Label>
                                             <Textarea
                                                 id="template-body"
                                                 value={current.body}
@@ -342,7 +335,6 @@ export function NotificationTemplates() {
                                             />
                                         </div>
 
-                                        {/* Quick Insert Variables Toolbar */}
                                         <div className="rounded-md border bg-muted/20 p-2.5">
                                             <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
                                                 <Info className="size-3.5 text-primary" />
@@ -355,7 +347,7 @@ export function NotificationTemplates() {
                                                         type="button"
                                                         onClick={() => handleCopyVariable(v.label)}
                                                         className="group inline-flex items-center gap-1 rounded bg-background px-2 py-1 font-mono text-[11px] text-foreground border shadow-2xs hover:border-primary/50 hover:bg-accent transition-colors"
-                                                        title={v.desc}
+                                                        title={t(v.desc)}
                                                     >
                                                         <span>{v.label}</span>
                                                         <Copy className="size-2.5 opacity-40 group-hover:opacity-100" />
@@ -368,12 +360,9 @@ export function NotificationTemplates() {
                                     {/* Sub-tab 2: Translations Dictionary */}
                                     <TabsContent value="translations" className="mt-4 space-y-3">
                                         <div className="space-y-1.5">
-                                            <div className="flex items-center justify-between">
-                                                <Label htmlFor="template-translations" className="text-xs font-semibold">
-                                                    {t('notificationTemplates.translations')}
-                                                </Label>
-                                                <Badge variant="outline" className="text-[10px]">JSON</Badge>
-                                            </div>
+                                            <Label htmlFor="template-translations" className="text-xs font-semibold">
+                                                {t('notificationTemplates.translations')}
+                                            </Label>
                                             <Textarea
                                                 id="template-translations"
                                                 value={translations}
@@ -417,7 +406,7 @@ export function NotificationTemplates() {
                                 <div className="flex items-center justify-between">
                                     <div className="flex items-center gap-2">
                                         <Eye className="size-4 text-primary" />
-                                        <CardTitle className="text-sm font-semibold">{t('notificationTemplates.previewCardTitle')}</CardTitle>
+                                        <CardTitle className="text-sm font-semibold">{t('notificationTemplates.preview')}</CardTitle>
                                     </div>
                                     <Button
                                         variant="outline"

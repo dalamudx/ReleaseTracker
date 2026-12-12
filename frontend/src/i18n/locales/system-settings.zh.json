@@ -19,13 +19,13 @@
     "backupInterval": {
       "title": "系统自动备份周期",
       "label": "自动备份周期（小时）",
-      "description": "24 小时为每天，168 小时为每周，最长 8760 小时。设为 0 时仅手动备份。",
+      "description": "0 表示仅手动备份，24 为每天，168 为每周。上限 8760 小时。",
       "invalid": "请输入 0 到 8760 之间的整数（0 为关闭）。"
     },
     "onlineRestore": {
       "title": "在线恢复",
       "label": "允许原地恢复",
-      "description": "仅限管理员在 POSIX 平台使用。更改此设置后需重启服务。"
+      "description": "仅管理员可在 POSIX 系统上使用。修改后需重启服务。"
     },
     "preMigrationBackup": {
       "title": "迁移前备份",
@@ -38,7 +38,7 @@
     },
     "backup": {
       "title": "实例备份策略",
-      "description": "配置全量备份的版本淘汰及定时自动备份周期（备份默认保存于数据目录下的 backups）。",
+      "description": "备份默认保存在数据目录下的 backups 文件夹。",
       "retention": "保留最近备份数量",
       "interval": "自动备份周期（小时）",
       "invalid": "请检查备份配置：保留数 1–100，间隔 0–8760。"
@@ -47,7 +47,7 @@
     "baseUrl": {
       "title": "公开基础 URL",
       "label": "公开基础 URL",
-      "description": "请使用 HTTPS 并包含完整部署路径。留空可清除公开基础 URL。",
+      "description": "使用含完整部署路径的 HTTPS 地址，留空可清除。",
       "placeholder": "https://example.com/releasetracker",
       "invalid": "请输入完整的 HTTPS 地址，不能包含凭据、查询参数或片段。路径中不能有连续斜杠、单独的 . 或 .. 段，也不能包含编码后的点或斜杠。"
     },
@@ -67,7 +67,7 @@
       "workerPollSeconds": {
         "title": "工作进程轮询周期",
         "label": "轮询间隔（秒）",
-        "description": "队列任务重新检查空闲名额、重试和定时运行的频率。"
+        "description": "定期检查空闲名额、重试和定时任务。"
       }
     },
     "inbound": {
@@ -76,21 +76,21 @@
       "forwardedAllowIps": {
         "title": "可信反向代理",
         "label": "代理地址",
-        "description": "这些对端转发的协议与客户端地址会被信任，用于登录限流与安全会话判定。仅当所有对端都是代理时才设为 *。",
+        "description": "登录限流和会话安全判断会信任这些代理转发的协议和客户端 IP。仅当所有连接都来自代理时才填 *。",
         "placeholder": "例如 10.0.0.0/8",
         "invalid": "请输入 IP 地址、CIDR 网段，或单独使用 *。"
       },
       "corsOrigins": {
         "title": "允许的 CORS 来源",
         "label": "来源地址",
-        "description": "允许浏览器跨域调用 API 的明确 http(s) 来源。留空表示拒绝所有跨域请求。",
+        "description": "允许跨域访问 API 的 HTTP(S) 来源。留空拒绝所有跨域请求。",
         "placeholder": "https://app.example.com",
         "invalid": "请输入有效的 HTTP 或 HTTPS 来源地址。"
       },
       "metricsToken": {
         "title": "指标抓取令牌",
         "label": "令牌",
-        "description": "Prometheus 类抓取程序访问指标端点时发送的 Bearer 令牌。",
+        "description": "抓取指标时使用的 Bearer 令牌。",
         "generate": "生成令牌",
         "undoRevoke": "取消撤销",
         "configured": "已配置",
@@ -107,25 +107,25 @@
     "pullGrace": {
       "title": "镜像拉取宽限期",
       "label": "宽限期（秒）",
-      "description": "新的部署观察在开始检查就绪前等待镜像拉取的最长时间。已开始的观察记录保留原截止时间。"
+      "description": "就绪检查前等待镜像拉取的最长时间。不影响已开始的检查。"
     },
     "runtimeHealth": {
       "title": "部署后就绪巡检",
       "label": "巡检间隔（秒）",
-      "description": "部署后按此间隔检查就绪状态。设为 0 可关闭持续巡检。",
+      "description": "部署后的就绪检查间隔。设为 0 关闭持续巡检。",
       "invalid": "请输入 0（关闭）或 300 到 86400 秒之间的间隔。"
     },
     "releaseHistoryCount": {
       "title": "发布渠道版本历史",
       "label": "每个发布渠道保留版本数",
-      "description": "每个渠道保留最近的版本。旧记录在每天 02:00 或维护窗口结束后清理。",
+      "description": "各渠道分别保留最新版本，每天 02:00 或维护窗口结束后清理旧记录。",
       "invalid": "请输入 1 到 1000 之间的整数。",
       "cleanupSuccess": "版本历史清理完成，已删除 {{count}} 条记录。"
     },
     "snapshotHistoryCount": {
       "title": "执行器运行态快照",
       "label": "每个执行器保留快照数",
-      "description": "快照记录部署前后的运行配置和镜像标签。保存新快照时清理旧快照。",
+      "description": "保存部署前后的运行配置和镜像标签，新增快照时清理旧快照。",
       "invalid": "请输入 1 到 1000 之间的整数。",
       "cleanupSuccess": "快照历史清理完成，已删除 {{count}} 个快照。"
     },
@@ -136,7 +136,7 @@
     "fakeIp": {
       "title": "受信任的 IP 网段",
       "label": "IP 网段",
-      "description": "用于校验目标 IP 的出站 HTTPS 请求（通知和健康检查）。填写代理的 IPv4 或 IPv6 fake-IP 网段，留空使用默认规则。",
+      "description": "通知和健康检查通过 HTTPS 访问时信任的代理 fake-IP 网段（IPv4/IPv6 CIDR）。留空使用默认规则。",
       "placeholder": "例如 198.18.0.0/15",
       "invalid": "网段格式有误，或包含受保护地址。"
     },
@@ -178,17 +178,16 @@
   },
   "oidc": {
     "title": "OIDC 登录提供商",
-    "description": "配置第三方登录提供商（OpenID Connect）",
+    "description": "每个实例只能配置一个提供商。",
     "add": "添加提供商",
     "addTitle": "添加 OIDC 提供商",
     "editTitle": "编辑 OIDC 提供商",
-    "dialogDesc": "配置 OpenID Connect 提供商，用户可通过该提供商登录",
+    "dialogDesc": "配置后需绑定管理员身份才能使用 OIDC 登录。",
     "empty": "暂无配置 OIDC 提供商",
     "manualEndpoints": "[手动配置端点]",
     "requiredFields": "请填写必填字段",
     "secretRequired": "创建时必须提供客户端密钥",
     "secretHint": "不修改则留空",
-    "secretPlaceholder": "不修改则留空",
     "created": "OIDC 提供商已创建",
     "updated": "OIDC 提供商已更新",
     "deleted": "OIDC 提供商已删除",
@@ -196,7 +195,7 @@
     "saveFailed": "保存失败",
     "deleteFailed": "删除失败",
     "deleteTitle": "确认删除",
-    "deleteDesc": "确定要删除提供商\"{{name}}\"？警告：已有用户将无法通过该提供商登录。",
+    "deleteDesc": "删除后将无法通过「{{name}}」登录。",
     "fields": {
       "name": "显示名称",
       "slug": "Slug（URL 标识符）",
