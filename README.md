@@ -191,20 +191,20 @@ make dbmate-migrate
 </details>
 
 <details>
-<summary>文档维护与发布检查</summary>
+<summary>Wiki 维护与发布</summary>
 
-### 文档维护
+在 `docs/` 下同步维护中文 `页面名.md` 和英文 `页面名.en.md`，保留已有锚点。新增页面时，在 [导航配置](.github/docs/navigation.ts) 中添加页面路径和中英文标题。
 
-同步维护中文 `.md` 和英文 `.en.md`，新增页面同步加入 `mkdocs.yml`。每项事实以一处为准，保留旧页锚点。操作指南只在文字难以说明时配图。
+在仓库根目录使用 Node.js 24 构建并校验 Wiki：
 
 ```bash
-python -m pip install -r .github/docs/requirements.txt
-node --test .github/scripts/check-docs.test.ts
-mkdocs build --strict --site-dir site
-node .github/scripts/check-docs.ts --site-dir site
+npm ci --prefix .github/docs --ignore-scripts
+npm run build --prefix .github/docs
 ```
 
-检查覆盖双语配对、导航、内部链接、图片和旧锚点。产品行为变化时还需核对支持矩阵和操作示例。依赖审计、SBOM 与发布流程见 [CI](.github/workflows/ci.yml) 和 [发布工作流](.github/workflows/release.yml)。
+[Docs 工作流](.github/workflows/docs.yml) 在文档 PR 中运行校验器测试、构建 VitePress 站点，并检查双语配对、导航、站内链接、图片和历史锚点。合入 `main` 后自动发布到 GitHub Pages。
+
+修改校验器后，运行 `npm test --prefix .github/docs`。应用的构建与发布见 [CI](.github/workflows/ci.yml) 和 [发布工作流](.github/workflows/release.yml)。
 
 </details>
 

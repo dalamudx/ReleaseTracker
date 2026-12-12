@@ -14,46 +14,47 @@ For a new instance, use Docker Compose or Docker below. Already have data? Follo
 - Allow outbound access to the upstream services you track.
 - The image runs as root and existing volumes may be root-owned; back up and migrate volume permissions before switching to non-root.
 
-!!! warning "Keep the database and keys"
-    Reuse the data directory when recreating containers. Losing `system-secrets.json` makes encrypted credentials unreadable.
+::: warning Keep the database and keys
+Reuse the data directory when recreating containers. Losing `system-secrets.json` makes encrypted credentials unreadable.
+:::
 
 ## Start the container {#2-docker}
 
 These examples listen on the host loopback address only, for local access or a reverse proxy on the same host. For remote access configure an [HTTPS proxy](../operations/reverse-proxy.md) first; do not expose the management port directly.
 
-=== "Docker Compose"
+For Docker Compose, save the following as `compose.yml`. Skip this step if you use `docker run`.
 
-    Save as `compose.yml`:
+```yaml
+services:
+  releasetracker:
+    image: ghcr.io/dalamudx/releasetracker:latest
+    container_name: releasetracker
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/backend/data
+    restart: unless-stopped
+    command: migrate-and-serve
+```
 
-    ```yaml
-    services:
-      releasetracker:
-        image: ghcr.io/dalamudx/releasetracker:latest
-        container_name: releasetracker
-        ports:
-          - "127.0.0.1:8000:8000"
-        volumes:
-          - ./data:/app/backend/data
-        restart: unless-stopped
-        command: migrate-and-serve
-    ```
+::: code-group
 
-    ```bash
-    mkdir -p ./data
-    docker compose up -d
-    ```
+```bash [Docker Compose]
+mkdir -p ./data
+docker compose up -d
+```
 
-=== "Docker run"
+```bash [Docker run]
+mkdir -p ./data
+docker run -d \
+  --name releasetracker \
+  -p 127.0.0.1:8000:8000 \
+  -v "$(pwd)/data:/app/backend/data" \
+  --restart unless-stopped \
+  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+```
 
-    ```bash
-    mkdir -p ./data
-    docker run -d \
-      --name releasetracker \
-      -p 127.0.0.1:8000:8000 \
-      -v "$(pwd)/data:/app/backend/data" \
-      --restart unless-stopped \
-      ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
-    ```
+:::
 
 Keep `migrate-and-serve` for installs and upgrades. The default [entry command](../operations/backup-and-upgrade.md#entry-commands){#entry-commands}, `serve`, skips migrations. Replace `latest` with a tested release in production.
 

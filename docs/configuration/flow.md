@@ -1,7 +1,6 @@
 ---
 title: 配置指南：旧链接索引
-search:
-  exclude: true
+search: false
 ---
 
 # 配置指南：旧链接索引 {#_1}

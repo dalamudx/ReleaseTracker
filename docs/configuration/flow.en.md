@@ -1,7 +1,6 @@
 ---
 title: "Configuration guide: legacy links"
-search:
-  exclude: true
+search: false
 ---
 
 # Configuration guide: legacy links {#configuration-guide}

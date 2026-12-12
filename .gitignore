@@ -13,6 +13,8 @@ __pycache__/
 dist/
 build/
 site/
+.github/docs/.vitepress/cache/
+.github/docs/.vitepress/.temp/
 data/
 *.db
 *.db-journal

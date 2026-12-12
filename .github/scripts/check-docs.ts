@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { siteUrl, sources } from "../docs/navigation.ts";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(SCRIPT_DIR, "..", "..");
@@ -12,12 +13,6 @@ interface ParsedPage {
   ids: Set<string>;
   links: Array<{ href: string; inArticle: boolean }>;
   missingAlt: number;
-}
-
-export interface MkdocsConfig {
-  siteUrl: string;
-  docsDir: string;
-  nav: string[];
 }
 
 function decodeHtmlEntities(input: string): string {
@@ -104,7 +99,7 @@ export function parsePage(html: string): ParsedPage {
     if (!rawTag) continue;
     if (rawTag.startsWith("/")) {
       const closeName = rawTag.slice(1).trim().toLowerCase();
-      if (closeName === "article" && articleDepth > 0) {
+      if ((closeName === "article" || closeName === "main") && articleDepth > 0) {
         articleDepth--;
       }
       continue;
@@ -122,7 +117,7 @@ export function parsePage(html: string): ParsedPage {
     if (attrs.id) {
       ids.add(attrs.id);
     }
-    if (tag === "article") {
+    if (tag === "article" || tag === "main") {
       articleDepth++;
     }
     if ((tag === "a" || tag === "link") && attrs.href) {
@@ -144,75 +139,6 @@ export function parsePage(html: string): ParsedPage {
   }
 
   return { ids, links, missingAlt };
-}
-
-export function navPaths(nav: unknown): string[] {
-  if (typeof nav === "string") {
-    return nav.endsWith(".md") ? [nav] : [];
-  }
-  if (Array.isArray(nav)) {
-    return nav.flatMap((item) => navPaths(item));
-  }
-  if (nav && typeof nav === "object") {
-    return Object.values(nav as Record<string, unknown>).flatMap((value) => navPaths(value));
-  }
-  return [];
-}
-
-function unquoteYamlScalar(raw: string): string {
-  const trimmed = raw.trim();
-  if (
-    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
-  ) {
-    return trimmed.slice(1, -1);
-  }
-  return trimmed;
-}
-
-export function parseMkdocsConfig(configPath: string): MkdocsConfig {
-  const text = fs.readFileSync(configPath, "utf8");
-  const lines = text.split(/\r?\n/);
-  let siteUrl = "";
-  let docsDir = "docs";
-  const nav: string[] = [];
-  let inNav = false;
-
-  for (const line of lines) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-
-    const isTopLevel = !/^\s/.test(line);
-    if (isTopLevel) {
-      inNav = false;
-      const topMatch = /^([A-Za-z0-9_]+):\s*(.*)$/.exec(line);
-      if (!topMatch) continue;
-      const [, key, rawValue] = topMatch;
-      if (key === "site_url") {
-        siteUrl = unquoteYamlScalar(rawValue);
-      } else if (key === "docs_dir") {
-        docsDir = unquoteYamlScalar(rawValue);
-      } else if (key === "nav") {
-        inNav = true;
-      }
-      continue;
-    }
-
-    if (inNav) {
-      const itemMatch = /^\s*-\s+(?:[^:]+:\s*)?(.+)$/.exec(line);
-      if (!itemMatch) continue;
-      const candidate = unquoteYamlScalar(itemMatch[1].replace(/\s+#.*$/, ""));
-      if (candidate.endsWith(".md")) {
-        nav.push(candidate);
-      }
-    }
-  }
-
-  return {
-    siteUrl,
-    docsDir: path.resolve(path.dirname(configPath), docsDir),
-    nav,
-  };
 }
 
 function walkFiles(dir: string, ext: string): string[] {
@@ -429,14 +355,13 @@ function main(argv: string[]): number {
     }
   }
 
-  const config = parseMkdocsConfig(path.join(ROOT, "mkdocs.yml"));
   const legacy = JSON.parse(
     fs.readFileSync(path.join(SCRIPT_DIR, "docs-legacy-anchors.json"), "utf8"),
   ) as Record<string, string[]>;
 
   const errors = [
-    ...checkSources(config.docsDir, config.nav),
-    ...checkSite(siteDir, config.siteUrl, legacy),
+    ...checkSources(path.join(ROOT, "docs"), sources),
+    ...checkSite(siteDir, siteUrl, legacy),
   ];
 
   if (errors.length > 0) {
@@ -450,7 +375,7 @@ function main(argv: string[]): number {
   const anchorCount = Object.values(legacy).reduce((sum, list) => sum + list.length, 0);
   console.log(
     "Wiki checks passed: " +
-      config.nav.length +
+      sources.length +
       " bilingual topics; local links, images, languages, and " +
       anchorCount +
       " legacy anchors verified.",

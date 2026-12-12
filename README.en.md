@@ -191,20 +191,20 @@ Run `make version VERSION=x.y.z` to synchronize version metadata or `make help` 
 </details>
 
 <details>
-<summary>Documentation and release checks</summary>
+<summary>Maintaining and publishing the Wiki</summary>
 
-### Documentation maintenance
+Keep Chinese `page.md` and English `page.en.md` files in `docs/` in sync and preserve existing anchors. For new pages, add the page path and both titles to the [navigation configuration](.github/docs/navigation.ts).
 
-Maintain Chinese `.md` and English `.en.md` pages together. Register new pages in `mkdocs.yml`, give each fact one primary home and preserve legacy anchors. Use screenshots in guides only when text alone is unclear.
+Build and check the Wiki from the repository root with Node.js 24:
 
 ```bash
-python -m pip install -r .github/docs/requirements.txt
-node --test .github/scripts/check-docs.test.ts
-mkdocs build --strict --site-dir site
-node .github/scripts/check-docs.ts --site-dir site
+npm ci --prefix .github/docs --ignore-scripts
+npm run build --prefix .github/docs
 ```
 
-Checks cover translation pairs, navigation, internal links, images and legacy anchors. Review the support matrix and examples when behavior changes. See [CI](.github/workflows/ci.yml) and the [release workflow](.github/workflows/release.yml) for dependency audits, SBOMs and publishing.
+The [Docs workflow](.github/workflows/docs.yml) tests the checker, builds the VitePress site and checks translation pairs, navigation, internal links, images and legacy anchors on documentation PRs. Changes merged into `main` publish automatically to GitHub Pages.
+
+If you change the checker, run `npm test --prefix .github/docs`. For application builds and releases, see [CI](.github/workflows/ci.yml) and the [release workflow](.github/workflows/release.yml).
 
 </details>
 

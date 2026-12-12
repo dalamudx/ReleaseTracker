@@ -43,7 +43,7 @@ Channels default to the **Built-in template**. Create a template or save a copy 
 
 - Check `{% if release %}` before reading `version`, `source`, `channel`, `digest`, `notes` or `published_at` from `release`. Image notifications leave `release.published_at` empty.
 - Use `{% for service in services %}` to access each service's `name`, `from_display`, `to_display` and `check_label`. When verification data is available, use `health.outcome_label`.
-- Under **Translations**, add or override labels with JSON such as `{"zh":{"custom":"提示"},"en":{"custom":"Note"}}`. Reference the label as `{{ labels.custom }}`.
+- Under **Translations**, add or override labels with JSON such as `{"zh":{"custom":"提示"},"en":{"custom":"Note"}}`. Reference the label as <code v-pre>{{ labels.custom }}</code>.
 - Choose an event, language, channel format and scenario in **Live Render Preview**. It uses redacted samples without sending a message.
 
 Saving validates every event in both languages. The system adds applicable verification notes and detail links. Unbind all channels before deleting a template.

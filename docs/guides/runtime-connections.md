@@ -31,8 +31,9 @@ title: 凭证与运行时连接
 - IP 直连必须启用 TLS。服务端证书须由受信任的 CA 签发，且 IP SAN 包含连接 IP。只有域名证书时，改用匹配的域名或补签含该 IP 的证书。
 - CA、客户端证书和私钥填写 PEM 内容。双向 TLS 需同时提供客户端证书和私钥。
 
-!!! warning "运行时连接具有高权限"
-    Docker Socket 通常等价于宿主机管理权限，只读挂载也不能让 Docker API 变成只读。不要开放未认证的明文 Docker TCP 端口。
+::: warning 运行时连接具有高权限
+Docker Socket 通常等价于宿主机管理权限，只读挂载也不能让 Docker API 变成只读。不要开放未认证的明文 Docker TCP 端口。
+:::
 
 ## Kubernetes / Helm {#kubernetes}
 

@@ -1,0 +1,12 @@
+{
+  "name": "releasetracker-docs",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vitepress build && node ../scripts/check-docs.ts",
+    "test": "node --test ../scripts/check-docs.test.ts"
+  },
+  "devDependencies": {
+    "vitepress": "2.0.0-alpha.21"
+  }
+}

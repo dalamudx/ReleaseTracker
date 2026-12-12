@@ -1,7 +1,6 @@
 ---
 title: "Known limitations: legacy links"
-search:
-  exclude: true
+search: false
 ---
 
 # Known limitations: legacy links {#known-limitations}

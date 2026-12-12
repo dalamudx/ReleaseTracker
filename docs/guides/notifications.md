@@ -43,7 +43,7 @@ title: 消息通知
 
 - 用 `{% if release %}` 判断是否有版本信息。`release` 提供 `version`、`source`、`channel`、`digest`、`notes`、`published_at`。镜像通知的 `release.published_at` 为空。
 - 用 `{% for service in services %}` 遍历服务，读取 `name`、`from_display`、`to_display`、`check_label`。有核验结果时可用 `health.outcome_label`。
-- 在 **文案字典** 中用 JSON 补充或覆盖词条，例如 `{"zh":{"custom":"提示"},"en":{"custom":"Note"}}`，用 `{{ labels.custom }}` 引用。
+- 在 **文案字典** 中用 JSON 补充或覆盖词条，例如 `{"zh":{"custom":"提示"},"en":{"custom":"Note"}}`，用 <code v-pre>{{ labels.custom }}</code> 引用。
 - 在 **实时渲染预览** 中选择事件、语言、渠道格式和示例场景。预览使用脱敏样例，不发送消息。
 
 保存时校验全部事件的中英文渲染。系统会补充适用的核验说明和详情链接。删除模板前须先解除所有渠道引用。

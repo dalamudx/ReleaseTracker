@@ -6,8 +6,9 @@ title: Upgrade from 1.1.19 to Go
 
 Use this procedure only when moving from 1.1.19 to the Go image. For a new instance, see [Installation](../getting-started/installation.md). For later releases, see [Routine upgrades](backup-and-upgrade.md#upgrade).
 
-!!! warning "Run only one instance at a time"
-    Stop the old instance before starting the new one. Blocking inbound traffic does not stop background jobs. Never let both versions consume the same queue.
+::: warning Run only one instance at a time
+Stop the old instance before starting the new one. Blocking inbound traffic does not stop background jobs. Never let both versions consume the same queue.
+:::
 
 ## Before the switch {#prepare}
 

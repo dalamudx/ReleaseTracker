@@ -69,7 +69,7 @@ web
 
 - 完整的全栈代码库（Go 后端与 React 19 / Vite 前端）。
 - Go 单元与集成测试、前端单元测试及 Playwright 端到端测试。
-- 详尽的文档矩阵（README、FEATURES.md、mkdocs 用户文档及完整的 i18n 双语字典）。
+- 详尽的文档矩阵（README、FEATURES.md、VitePress 用户文档及完整的 i18n 双语字典）。
 
 ## Product Principles
 

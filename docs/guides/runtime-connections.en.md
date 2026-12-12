@@ -31,8 +31,9 @@ Credentialed GitLab, Gitea, Helm and custom changelog requests require HTTPS and
 - Direct IP connections require TLS. The server certificate must chain to a trusted CA and list the address in an IP SAN. For a DNS-only certificate, use the matching hostname or reissue the certificate with the IP SAN.
 - Paste PEM contents into the credential fields. Mutual TLS requires both the client certificate and its private key.
 
-!!! warning "Runtime access is privileged"
-    Docker Socket access is usually equivalent to host administration, and a read-only bind mount does not make the API read-only. Never expose an unauthenticated plaintext Docker TCP endpoint.
+::: warning Runtime access is privileged
+Docker Socket access is usually equivalent to host administration, and a read-only bind mount does not make the API read-only. Never expose an unauthenticated plaintext Docker TCP endpoint.
+:::
 
 ## Kubernetes / Helm {#kubernetes}
 

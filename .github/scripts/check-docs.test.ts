@@ -6,7 +6,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { checkSite, checkSources, navPaths, parseMkdocsConfig } from "./check-docs.ts";
+import { checkSite, checkSources } from "./check-docs.ts";
+import { route, sources } from "../docs/navigation.ts";
 
 function makeTempSite(t: test.TestContext): {
   root: string;
@@ -105,30 +106,20 @@ test("empty site and missing legacy page fail", (t) => {
   assert.ok(errors.some((e) => e.includes("legacy page missing")));
 });
 
-test("nested navigation, duplicates, and mkdocs.yml parsing", (t) => {
+test("navigation is unique and preserves the bilingual directory URLs", (t) => {
   const { root } = makeTempSite(t);
-  const nav = navPaths([{ Home: "index.md" }, { Guides: [{ One: "guide.md" }] }]);
-  assert.deepEqual(nav, ["index.md", "guide.md"]);
-  assert.ok(
-    checkSources(root, ["index.md", "index.md"]).some((e) => e.includes("duplicate")),
-  );
+  assert.ok(checkSources(root, ["index.md", "index.md"]).some((e) => e.includes("duplicate")));
+  assert.equal(new Set(sources).size, sources.length);
+  assert.equal(route("index.md"), "index.md");
+  assert.equal(route("index.en.md"), "en/index.md");
+  assert.equal(route("guides/trackers.md"), "guides/trackers/index.md");
+  assert.equal(route("guides/trackers.en.md"), "en/guides/trackers/index.md");
+});
 
-  const cfgPath = path.join(root, "mkdocs.yml");
-  fs.writeFileSync(
-    cfgPath,
-    [
-      "site_url: https://example.com/wiki/",
-      "docs_dir: docs",
-      "nav:",
-      "  - 首页: index.md",
-      "  - Guides:",
-      "      - One: guides/one.md",
-      "      - 'Two': 'guides/two.md'",
-    ].join("\n"),
-    "utf8",
-  );
-  const cfg = parseMkdocsConfig(cfgPath);
-  assert.equal(cfg.siteUrl, "https://example.com/wiki/");
-  assert.equal(cfg.docsDir, path.join(root, "docs"));
-  assert.deepEqual(cfg.nav, ["index.md", "guides/one.md", "guides/two.md"]);
+test("VitePress main content enforces language and alt text", (t) => {
+  const { site, write } = makeTempSite(t);
+  write("en/index.html", '<main><a href="../">Wrong language</a><img src="pic.svg"></main>');
+  const errors = checkSite(site, "https://example.com/wiki/", {});
+  assert.ok(errors.some((e) => e.includes("changes language")));
+  assert.ok(errors.some((e) => e.includes("lack alt")));
 });

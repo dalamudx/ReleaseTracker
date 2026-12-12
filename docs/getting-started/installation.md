@@ -14,46 +14,47 @@ title: 安装与首次运行
 - 允许实例访问需要追踪的上游服务。
 - 镜像以 root 运行，已有数据卷可能属于 root；改为非 root 运行前先备份并迁移卷权限。
 
-!!! warning "保留数据和密钥"
-    重建容器时必须复用数据目录。丢失 `system-secrets.json` 会导致已加密的凭证无法解密。
+::: warning 保留数据和密钥
+重建容器时必须复用数据目录。丢失 `system-secrets.json` 会导致已加密的凭证无法解密。
+:::
 
 ## 启动容器 {#2-docker}
 
 以下示例只监听宿主机回环地址，适合本机访问或同机反向代理。远程访问请先配置 [HTTPS 代理](../operations/reverse-proxy.md)，不要直接开放管理端口。
 
-=== "Docker Compose"
+使用 Docker Compose 时，先将以下配置保存为 `compose.yml`。使用 `docker run` 可跳过此步。
 
-    保存为 `compose.yml`：
+```yaml
+services:
+  releasetracker:
+    image: ghcr.io/dalamudx/releasetracker:latest
+    container_name: releasetracker
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/backend/data
+    restart: unless-stopped
+    command: migrate-and-serve
+```
 
-    ```yaml
-    services:
-      releasetracker:
-        image: ghcr.io/dalamudx/releasetracker:latest
-        container_name: releasetracker
-        ports:
-          - "127.0.0.1:8000:8000"
-        volumes:
-          - ./data:/app/backend/data
-        restart: unless-stopped
-        command: migrate-and-serve
-    ```
+::: code-group
 
-    ```bash
-    mkdir -p ./data
-    docker compose up -d
-    ```
+```bash [Docker Compose]
+mkdir -p ./data
+docker compose up -d
+```
 
-=== "Docker run"
+```bash [Docker run]
+mkdir -p ./data
+docker run -d \
+  --name releasetracker \
+  -p 127.0.0.1:8000:8000 \
+  -v "$(pwd)/data:/app/backend/data" \
+  --restart unless-stopped \
+  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+```
 
-    ```bash
-    mkdir -p ./data
-    docker run -d \
-      --name releasetracker \
-      -p 127.0.0.1:8000:8000 \
-      -v "$(pwd)/data:/app/backend/data" \
-      --restart unless-stopped \
-      ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
-    ```
+:::
 
 新装或升级时保留 `migrate-and-serve`。镜像默认[入口命令](../operations/backup-and-upgrade.md#entry-commands){#_2}是 `serve`，不会执行迁移。生产环境请将 `latest` 替换为已验证的版本。
 

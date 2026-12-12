@@ -10,8 +10,9 @@ Examples use the `releasetracker` service and `./data` mount from the [installat
 
 Under **System Settings → Instance backups**, create and download a ZIP. It contains `releases.db`, `system-secrets.json` and a checksum manifest. Backups cannot run during key rotation. Use an [offline backup](#backup) if the database exceeds 2 GiB or the snapshot takes over 120 seconds.
 
-!!! warning "Backups are not encrypted"
-    The ZIP contains credentials, sessions and keys. Download over HTTPS and keep an encrypted off-host copy. Back up environment variables, external mounts, Kubernetes Secrets and application data separately.
+::: warning Backups are not encrypted
+The ZIP contains credentials, sessions and keys. Download over HTTPS and keep an encrypted off-host copy. Back up environment variables, external mounts, Kubernetes Secrets and application data separately.
+:::
 
 ## Retention and cleanup {#backup-lifecycle}
 
@@ -59,32 +60,30 @@ Verify the archive contains `data/releases.db` and `data/system-secrets.json`. R
 
 For 1.1.19, follow the [Go upgrade guide](go-cutover-and-rollback.md). For routine upgrades, back up first and wait for deployments and restores to finish. Replace `latest` with a tested release. Keep `migrate-and-serve` and the original data mount.
 
-=== "Docker Compose"
+For Docker Compose, update the image version in `compose.yml` first. With `docker run`, keep the original socket mounts, network and security options when recreating the container.
 
-    After changing the image version in `compose.yml`, run:
+::: code-group
 
-    ```bash
-    docker compose pull releasetracker
-    docker compose stop releasetracker
-    docker compose up -d releasetracker
-    docker compose logs --tail=100 releasetracker
-    ```
+```bash [Docker Compose]
+docker compose pull releasetracker
+docker compose stop releasetracker
+docker compose up -d releasetracker
+docker compose logs --tail=100 releasetracker
+```
 
-=== "Docker run"
+```bash [Docker run]
+docker pull ghcr.io/dalamudx/releasetracker:latest
+docker stop releasetracker && docker rm releasetracker
+docker run -d \
+  --name releasetracker \
+  -p 127.0.0.1:8000:8000 \
+  -v "$(pwd)/data:/app/backend/data" \
+  --restart unless-stopped \
+  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+docker logs --tail=100 releasetracker
+```
 
-    Pull the new image and recreate the container, keeping any Socket mounts, network and security options:
-
-    ```bash
-    docker pull ghcr.io/dalamudx/releasetracker:latest
-    docker stop releasetracker && docker rm releasetracker
-    docker run -d \
-      --name releasetracker \
-      -p 127.0.0.1:8000:8000 \
-      -v "$(pwd)/data:/app/backend/data" \
-      --restart unless-stopped \
-      ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
-    docker logs --tail=100 releasetracker
-    ```
+:::
 
 After startup, sign in and check configuration, a manual version check and run history. `docker pull` alone does not switch an existing container to the new image.
 

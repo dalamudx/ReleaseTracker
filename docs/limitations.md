@@ -1,7 +1,6 @@
 ---
 title: 已知限制：旧链接索引
-search:
-  exclude: true
+search: false
 ---
 
 # 已知限制：旧链接索引 {#_1}

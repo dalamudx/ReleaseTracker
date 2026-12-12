@@ -10,8 +10,9 @@ title: 备份、升级与密钥
 
 在 **系统设置 → 实例备份** 创建并下载 ZIP。归档包含 `releases.db`、`system-secrets.json` 和校验清单。密钥轮换期间不能备份。数据库超过 2 GiB 或快照超过 120 秒时，改用[停机备份](#backup)。
 
-!!! warning "备份未加密"
-    ZIP 含凭证、会话和密钥。请通过 HTTPS 下载，加密后异机保存。环境变量、外部挂载文件、Kubernetes Secrets 和业务数据需另行备份。
+::: warning 备份未加密
+ZIP 含凭证、会话和密钥。请通过 HTTPS 下载，加密后异机保存。环境变量、外部挂载文件、Kubernetes Secrets 和业务数据需另行备份。
+:::
 
 ## 保留与清理 {#backup-lifecycle}
 
@@ -59,32 +60,30 @@ tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
 
 从 1.1.19 迁移请按[专用升级步骤](go-cutover-and-rollback.md)操作。常规升级前先备份，等待部署和恢复完成。将 `latest` 换成已验证的版本，保留 `migrate-and-serve` 和原数据挂载。
 
-=== "Docker Compose"
+使用 Docker Compose 时，先修改 `compose.yml` 中的镜像版本。使用 `docker run` 时，重建容器需保留原有的 Socket 挂载、网络和安全参数。
 
-    修改 `compose.yml` 中的镜像版本后执行：
+::: code-group
 
-    ```bash
-    docker compose pull releasetracker
-    docker compose stop releasetracker
-    docker compose up -d releasetracker
-    docker compose logs --tail=100 releasetracker
-    ```
+```bash [Docker Compose]
+docker compose pull releasetracker
+docker compose stop releasetracker
+docker compose up -d releasetracker
+docker compose logs --tail=100 releasetracker
+```
 
-=== "Docker run"
+```bash [Docker run]
+docker pull ghcr.io/dalamudx/releasetracker:latest
+docker stop releasetracker && docker rm releasetracker
+docker run -d \
+  --name releasetracker \
+  -p 127.0.0.1:8000:8000 \
+  -v "$(pwd)/data:/app/backend/data" \
+  --restart unless-stopped \
+  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+docker logs --tail=100 releasetracker
+```
 
-    拉取新镜像后重建容器，保留原有的 Socket 挂载、网络和安全参数：
-
-    ```bash
-    docker pull ghcr.io/dalamudx/releasetracker:latest
-    docker stop releasetracker && docker rm releasetracker
-    docker run -d \
-      --name releasetracker \
-      -p 127.0.0.1:8000:8000 \
-      -v "$(pwd)/data:/app/backend/data" \
-      --restart unless-stopped \
-      ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
-    docker logs --tail=100 releasetracker
-    ```
+:::
 
 启动后登录检查配置、手动版本检查和运行历史。仅 `docker pull` 不会让旧容器切换到新镜像。
 
