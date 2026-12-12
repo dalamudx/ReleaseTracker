@@ -15,7 +15,7 @@ func (q *Queue) DiscoverSSHProjects(ctx context.Context, token string, body []by
 	var target runtimeconn.Material
 	var jump *runtimeconn.Material
 	load := func(tx *sql.Tx) (runtimeconn.Material, *runtimeconn.Material, error) {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return runtimeconn.Material{}, nil, e
 		}
 		var v map[string]json.RawMessage

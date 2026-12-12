@@ -43,6 +43,11 @@ AND NOT EXISTS (SELECT 1 FROM tasks active WHERE
     (active.kind IN ('deploy','recover') AND t.kind IN ('deploy','recover') AND (?=1 OR ` + conflict + `)))) OR
   (active.state='needs_attention' AND t.kind='deploy' AND COALESCE(json_extract(active.result,'$.mutation_started'),active.attempts>0)=1
     AND active.kind IN ('deploy','recover') AND ` + conflict + `))
+AND (t.kind='fetch' OR NOT EXISTS (
+  SELECT 1 FROM deployment_observations o JOIN tasks observed ON observed.id=o.task_id
+  WHERE (o.state IN ('waiting','finalizing') OR (o.state='blocked' AND observed.state='needs_attention'
+    AND (t.kind='deploy' OR o.executor_id!=json_extract(t.payload,'$.executor_id'))))
+  AND (o.executor_id=json_extract(t.payload,'$.executor_id') OR ` + mutationScopesConflict("'deployment-mutations:'||o.resource_scope", "t.resource_key") + `)))
 ORDER BY t.due_at,t.id LIMIT 1`
 
 func (q *Queue) Claim(ctx context.Context, kind string, lease time.Duration, mutationCapacity int) (*Claim, error) {
@@ -129,6 +134,10 @@ func (q *Queue) Heartbeat(ctx context.Context, c Claim, lease time.Duration) (bo
 type Completion = task.Completion
 
 func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, error) {
+	return q.finish(ctx, c, end, 0)
+}
+
+func (q *Queue) finish(ctx context.Context, c Claim, end Completion, runID int64) (bool, error) {
 	switch end.State {
 	case "queued", "retry_wait", "succeeded", "no_change", "skipped", "failed", "cancelled", "superseded", "needs_attention":
 	default:
@@ -160,15 +169,58 @@ func (q *Queue) Finish(ctx context.Context, c Claim, end Completion) (bool, erro
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
+		if runID > 0 {
+			status := "failed"
+			switch end.State {
+			case "succeeded":
+				status = "success"
+			case "no_change", "skipped":
+				status = "skipped"
+			}
+			var raw, receipt string
+			var from, to *string
+			run := runSettlement{run: runID, status: status, message: stringValueOrNil(end.Message)}
+			err := tx.QueryRowContext(ctx, `SELECT result,r.executor_id,r.started_at,r.from_version,r.to_version,
+				json_object('name',e.name,'runtime_type',e.runtime_type,'target_ref',json(e.target_ref),'tracker_name',e.tracker_name,'tracker_source_id',e.tracker_source_id)
+				FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') AND r.executor_id=json_extract(t.payload,'$.executor_id')
+				JOIN executors e ON e.id=r.executor_id WHERE t.id=? AND t.owner=? AND t.state='running' AND t.lease_until>? AND t.kind='deploy'
+				AND r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL`, c.ID, c.Owner, now, runID).Scan(&receipt, &run.executor, &run.start, &from, &to, &raw)
+			if errors.Is(err, sql.ErrNoRows) {
+				return errLeaseLost
+			}
+			if err != nil {
+				return err
+			}
+			run.cfg, err = materialJSON(&raw)
+			if err != nil {
+				return err
+			}
+			run.from, run.to = stringValueOrNil(from), stringValueOrNil(to)
+			if status == "failed" && run.message == nil {
+				run.message = stringValueOrNil(end.Code)
+			}
+			if err := run.save(ctx, tx, at); err != nil {
+				return err
+			}
+			result = receipt
+		}
 		r, e := tx.ExecContext(ctx, `UPDATE tasks SET state=?,error_code=?,message=?,result=?,due_at=?,updated_at=?,owner=NULL,lease_until=NULL WHERE `+owned, end.State, end.Code, end.Message, result, due, now, c.ID, c.Owner, now)
 		if e != nil {
 			return e
 		}
 		n, e := r.RowsAffected()
+		if runID > 0 && e == nil && n != 1 {
+			return errLeaseLost
+		}
 		if e != nil || n == 0 {
 			return e
 		}
-		_, e = tx.ExecContext(ctx, `UPDATE task_attempts SET state=?,error_code=?,message=?,result=?,finished_at=? WHERE task_id=? AND owner=? AND finished_at IS NULL`, end.State, end.Code, end.Message, result, now, c.ID, c.Owner)
+		r, e = tx.ExecContext(ctx, `UPDATE task_attempts SET state=?,error_code=?,message=?,result=?,finished_at=? WHERE task_id=? AND owner=? AND finished_at IS NULL`, end.State, end.Code, end.Message, result, now, c.ID, c.Owner)
+		if runID > 0 && e == nil {
+			if n, e = r.RowsAffected(); e == nil && n != 1 {
+				return errLeaseLost
+			}
+		}
 		if e == nil && end.State == "superseded" && end.Code != nil && *end.Code == "configuration_changed" {
 			e = requeueSurvivingReceipts(ctx, tx, c.ID, at)
 		}

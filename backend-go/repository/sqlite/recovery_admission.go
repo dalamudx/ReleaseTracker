@@ -86,7 +86,7 @@ func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read func(contex
 		if !reflect.DeepEqual(before, after) {
 			return recovery.ErrReview
 		}
-		d, e := after.review([]byte(q.jwtSecret), id, comp)
+		d, e := after.review(q.JWTKey(), id, comp)
 
 		if e != nil || d.Fingerprint == nil || !hmac.Equal([]byte(finger), []byte(*d.Fingerprint)) {
 			return recovery.ErrReview

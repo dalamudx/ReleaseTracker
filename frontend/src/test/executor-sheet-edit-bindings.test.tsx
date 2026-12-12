@@ -125,6 +125,17 @@ function createExecutorConfig(overrides: Partial<ExecutorConfig> = {}): Executor
   }
 }
 
+function editProps() {
+  return {
+    open: true,
+    onOpenChange: vi.fn(),
+    runtimeConnections: [createRuntimeConnection()],
+    trackers: [createTracker()],
+    systemTimezone: "UTC",
+    onSuccess: vi.fn(),
+  }
+}
+
 describe("ExecutorSheet edit bindings", () => {
   beforeEach(() => {
     Element.prototype.scrollIntoView = vi.fn()
@@ -133,6 +144,56 @@ describe("ExecutorSheet edit bindings", () => {
     getExecutorConfigMock.mockReset()
     updateExecutorMock.mockReset()
     updateExecutorMock.mockResolvedValue(undefined)
+  })
+
+  it("ignores a late config after switching executors and saves only the current binding", async () => {
+    let resolveFirst!: (config: ExecutorConfig) => void
+    getExecutorConfigMock.mockReturnValueOnce(new Promise<ExecutorConfig>(resolve => { resolveFirst = resolve }))
+      .mockResolvedValueOnce(createExecutorConfig({ id: 6, name: "second" }))
+    const props = editProps()
+    const view = render(<ExecutorSheet {...props} executorId={5} />)
+    view.rerender(<ExecutorSheet {...props} executorId={6} />)
+    await screen.findByDisplayValue("second")
+    await act(async () => resolveFirst(createExecutorConfig()))
+    expect(screen.getByDisplayValue("second")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: /executors.steps.review/ }))
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }))
+    await waitFor(() => expect(updateExecutorMock).toHaveBeenCalledWith(6, expect.objectContaining({ name: "second" })))
+  })
+
+  it("blocks navigation and submission while loading and after an edit fails", async () => {
+    let rejectSecond!: (error: Error) => void
+    getExecutorConfigMock.mockResolvedValueOnce(createExecutorConfig())
+      .mockReturnValueOnce(new Promise((_, reject) => { rejectSecond = reject }))
+    const props = editProps()
+    const view = render(<ExecutorSheet {...props} executorId={5} />)
+    await screen.findByDisplayValue("release-api-executor")
+    view.rerender(<ExecutorSheet {...props} executorId={6} />)
+    expect(screen.queryByDisplayValue("release-api-executor")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "executors.actions.continue" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: /executors.steps.review/ }))
+    expect(screen.queryByRole("button", { name: "common.save" })).not.toBeInTheDocument()
+    vi.mocked(console.error).mockImplementationOnce(() => {})
+    await act(async () => rejectSecond(new Error("unavailable")))
+    expect(screen.getByRole("alert")).toHaveTextContent("executors.toasts.loadConfigFailed")
+    expect(screen.getByRole("button", { name: "executors.actions.continue" })).toBeDisabled()
+    fireEvent.click(screen.getByRole("button", { name: /executors.steps.review/ }))
+    expect(screen.queryByRole("button", { name: "common.save" })).not.toBeInTheDocument()
+    expect(updateExecutorMock).not.toHaveBeenCalled()
+  })
+
+  it("ignores a failed request from an earlier opening of the same executor", async () => {
+    let rejectFirst!: (error: Error) => void
+    getExecutorConfigMock.mockReturnValueOnce(new Promise((_, reject) => { rejectFirst = reject }))
+      .mockResolvedValueOnce(createExecutorConfig())
+    const props = editProps()
+    const view = render(<ExecutorSheet {...props} executorId={5} />)
+    view.rerender(<ExecutorSheet {...props} open={false} executorId={5} />)
+    view.rerender(<ExecutorSheet {...props} executorId={5} />)
+    await screen.findByDisplayValue("release-api-executor")
+    await act(async () => rejectFirst(new Error("stale")))
+    expect(console.error).not.toHaveBeenCalledWith("Failed to load executor config", expect.anything())
+    expect(screen.getByRole("button", { name: "executors.actions.continue" })).toBeEnabled()
   })
 
   it("blocks review navigation while SSH Compose analysis is pending", async () => {

@@ -43,7 +43,7 @@ func ownedOverride(raw string) (map[string]any, error) {
 				}
 				for k := 0; k < len(v.Content); k += 2 {
 					switch v.Content[k].Value {
-					case "releasetracker.io/managed-by", "releasetracker.io/target-id", "releasetracker.io/schema":
+					case "releasetracker.io/managed-by", "releasetracker.io/target-id", "releasetracker.io/schema", "releasetracker.io/deployment-id":
 					default:
 						return nil, errImagePlan
 					}
@@ -95,7 +95,7 @@ func overrideNode(v any) (*yaml.Node, error) {
 	}
 	return n, nil
 }
-func (p ComposeProject) overridePreview(inputs map[string]*string, rendered map[string]any, targets map[string]string) (LiteralImagePlan, map[string]any, error) {
+func (p ComposeProject) overridePreview(inputs map[string]*string, rendered map[string]any, targets, markers map[string]string) (LiteralImagePlan, map[string]any, error) {
 	var bad LiteralImagePlan
 	if _, e := p.ProjectArgs(false); e != nil || len(targets) == 0 || len(targets) > 64 {
 		return bad, nil, errImagePlan
@@ -158,6 +158,18 @@ func (p ComposeProject) overridePreview(inputs map[string]*string, rendered map[
 			owned[name] = v
 		}
 		v["image"] = img
+		if len(markers) > 0 {
+			labels, ok := svc["labels"].(map[string]any)
+			if !ok && svc["labels"] != nil {
+				return bad, nil, errImagePlan
+			}
+			merged, managed := map[string]any{}, map[string]any{}
+			maps.Copy(merged, labels)
+			for k, value := range markers {
+				merged[k], managed[k] = value, value
+			}
+			s["labels"], v["labels"] = merged, managed
+		}
 	}
 	expected := maps.Clone(rendered)
 	expected["services"] = services

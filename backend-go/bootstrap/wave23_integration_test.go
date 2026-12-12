@@ -186,21 +186,28 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 
 	// 3. Repository Webhook CRUD & deliveries
 	code, hook := doJSON("POST", "/api/webhooks/repositories", map[string]any{
-		"tracker_source_id": containerSrcID,
-		"provider":          "dockerhub",
+		"tracker_source_id": githubSrcID,
+		"provider":          "github",
 		"enabled":           true,
-		"auth_mode":         "hmac_sha256",
-		"secret":            "super-secret-w2",
+		"auth_mode":         "hmac",
+		"secret":            "test-webhook-secret-1234",
+		"release_published": false,
+		"workflow_success":  true,
+		"branches":          []string{"main"},
+		"workflows":         []string{"publish"},
+		"linked_source_ids": []int64{containerSrcID},
 	})
-	if code != 201 {
+	if code != 201 || hook["release_published"] != false || hook["workflow_success"] != true || hook["secret_configured"] != true {
 		t.Fatalf("create webhook: %d %v", code, hook)
 	}
 	hookID := hook["id"].(string)
 	code, _ = doJSON("PUT", "/api/webhooks/repositories/"+hookID, map[string]any{
-		"tracker_source_id": containerSrcID,
-		"provider":          "dockerhub",
+		"tracker_source_id": githubSrcID,
+		"provider":          "github",
 		"enabled":           false,
-		"auth_mode":         "hmac_sha256",
+		"auth_mode":         "hmac",
+		"release_published": true,
+		"workflow_success":  false,
 	})
 	if code != 200 {
 		t.Fatalf("update webhook: %d", code)
@@ -239,7 +246,7 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 			"target_ref":            map[string]any{"mode": "container", "container": "web"},
 		},
 	})
-	if code != 200 || prev["valid"] != true {
+	if code != 200 || prev["mutation_performed"] != false || prev["comparison_error"] != "no_deployable_version" || prev["configuration_diff"] != nil || prev["checked_at"] == nil {
 		t.Fatalf("configuration preview: %d %v", code, prev)
 	}
 	code, ex := doJSON("POST", "/api/executors", map[string]any{
@@ -289,5 +296,3 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 		t.Fatalf("expected 409 resolving non-interrupted task, got %d", code)
 	}
 }
-
-

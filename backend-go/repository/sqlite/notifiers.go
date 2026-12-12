@@ -47,7 +47,11 @@ func scanNotifierRow(row interface{ Scan(...any) error }) (notifications.Notifie
 const notifierCols = "id,name,type,url,events,enabled,description,created_at,updated_at,language,template_id"
 
 func (q *Queue) ListNotifiers(ctx context.Context) ([]notifications.Notifier, error) {
-	rows, err := q.db.QueryContext(ctx, "SELECT "+notifierCols+" FROM notifiers ORDER BY created_at DESC")
+	return listNotifiers(ctx, q.db.QueryContext)
+}
+
+func listNotifiers(ctx context.Context, query func(context.Context, string, ...any) (*sql.Rows, error)) ([]notifications.Notifier, error) {
+	rows, err := query(ctx, "SELECT "+notifierCols+" FROM notifiers ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -116,7 +120,6 @@ func (q *Queue) GetNotifier(ctx context.Context, id int64) (*notifications.Notif
 	}
 	return &item, nil
 }
-
 
 func encodeJSONNoEscape(v any) (string, error) {
 	var buf bytes.Buffer
@@ -287,27 +290,34 @@ func (q *Queue) DeleteNotifier(ctx context.Context, id int64) error {
 	})
 }
 
-
 // --- Release Notification Outbox ---
 
 func (q *Queue) EnqueueReleaseOutbox(ctx context.Context, notifierIDs []int64, event, dedupeKey, payload string, now float64) (int, error) {
-	inserted := 0
+	var inserted int
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		for _, nid := range notifierIDs {
-			res, err := tx.ExecContext(ctx,
-				"INSERT OR IGNORE INTO release_notification_outbox (notifier_id,event,dedupe_key,release,available_at,created_at) VALUES (?,?,?,?,?,?)",
-				nid, event, dedupeKey, payload, now, now)
-			if err != nil {
-				return err
-			}
-			n, _ := res.RowsAffected()
-			if n > 0 {
-				inserted += int(n)
-			}
-		}
-		return nil
+		var err error
+		inserted, err = enqueueReleaseTx(ctx, tx, notifierIDs, event, dedupeKey, payload, now)
+		return err
 	})
 	return inserted, err
+}
+
+func enqueueReleaseTx(ctx context.Context, tx *sql.Tx, notifierIDs []int64, event, dedupeKey, payload string, now float64) (int, error) {
+	inserted := 0
+	for _, nid := range notifierIDs {
+		res, err := tx.ExecContext(ctx,
+			"INSERT OR IGNORE INTO release_notification_outbox (notifier_id,event,dedupe_key,release,available_at,created_at) VALUES (?,?,?,?,?,?)",
+			nid, event, dedupeKey, payload, now, now)
+		if err != nil {
+			return 0, err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		inserted += int(n)
+	}
+	return inserted, nil
 }
 
 func (q *Queue) ClaimReleaseOutbox(ctx context.Context, now float64, maxAttempts int, lease float64) (*notifications.ReleaseOutboxRow, error) {

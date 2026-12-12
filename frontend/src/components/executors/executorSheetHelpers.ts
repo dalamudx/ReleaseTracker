@@ -952,6 +952,11 @@ interface BuildExecutorPayloadParams {
     existingHealthCheck?: HealthCheckProfile | null
 }
 
+function readinessInputs(health?: HealthCheckProfile | null) {
+    return Object.fromEntries(READINESS_FIELDS.map(({ key, defaultValue }) => [
+        `health_check_${key}`, String(health?.[key] ?? defaultValue),
+    ]))
+}
 export function createDefaultExecutorValues(defaultRuntimeConnection?: RuntimeConnection): ExecutorFormValues {
     const defaultRuntimeType =
         defaultRuntimeConnection?.type === "docker"
@@ -983,10 +988,7 @@ export function createDefaultExecutorValues(defaultRuntimeConnection?: RuntimeCo
         health_check_notify_result: false,
         health_check_readiness_enabled: true,
         health_check_use_system_readiness_defaults: true,
-        health_check_readiness_timeout_seconds: "600",
-        health_check_readiness_interval_seconds: "5",
-        health_check_readiness_attempt_timeout_seconds: "10",
-        health_check_readiness_stable_seconds: "10",
+        ...readinessInputs(),
         health_check_strategy: "none",
         health_check_failure_policy: "mark_failed",
         health_check_grace_period_seconds: "15",
@@ -1033,10 +1035,7 @@ export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormVal
         health_check_notify_result: health?.notify_result ?? false,
         health_check_readiness_enabled: readinessEnabled,
         health_check_use_system_readiness_defaults: health?.use_system_readiness_defaults ?? true,
-        health_check_readiness_timeout_seconds: String(health?.readiness_timeout_seconds ?? 600),
-        health_check_readiness_interval_seconds: String(health?.readiness_interval_seconds ?? 5),
-        health_check_readiness_attempt_timeout_seconds: String(health?.readiness_attempt_timeout_seconds ?? 10),
-        health_check_readiness_stable_seconds: String(health?.readiness_stable_seconds ?? 10),
+        ...readinessInputs(health),
         health_check_strategy: supplementalStrategy,
         health_check_failure_policy: normalizeHealthCheckFailurePolicy(health?.failure_policy),
         health_check_grace_period_seconds: String(health?.grace_period_seconds ?? 0),
@@ -1481,10 +1480,9 @@ function buildHealthCheckPayload(values: ExecutorFormValues, existingHealthCheck
         notify_result: readinessEnabled && (values.health_check_notify_result ?? false),
         readiness_enabled: readinessEnabled,
         use_system_readiness_defaults: values.health_check_use_system_readiness_defaults ?? true,
-        readiness_timeout_seconds: Number(values.health_check_readiness_timeout_seconds ?? 600),
-        readiness_interval_seconds: Number(values.health_check_readiness_interval_seconds ?? 5),
-        readiness_attempt_timeout_seconds: Number(values.health_check_readiness_attempt_timeout_seconds ?? 10),
-        readiness_stable_seconds: Number(values.health_check_readiness_stable_seconds ?? 10),
+        ...Object.fromEntries(READINESS_FIELDS.map(({ key, defaultValue }) => [
+            key, Number(values[`health_check_${key}`] ?? defaultValue),
+        ])),
         use_default_strategy: false,
         failure_policy: strategy === "none" ? "mark_failed" : normalizeHealthCheckFailurePolicy(values.health_check_failure_policy),
         grace_period_seconds: toNonNegativeInt(values.health_check_grace_period_seconds),

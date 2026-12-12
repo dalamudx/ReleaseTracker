@@ -246,7 +246,10 @@ func TestDeploymentStageLeavesApprovalQueueAfterBaselineRefresh(t *testing.T) {
 	eqQuery(t, q, "1", `SELECT count(*) FROM deployment_plans WHERE state='superseded'`)
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_run_history`)
 	execQueue(t, q, `UPDATE tasks SET state='cancelled',approval_pending=1 WHERE id=100`)
-	e = q.transaction(t.Context(), func(tx *sql.Tx) error { _, err := stageDeployment(t.Context(), tx, c, ev, time.Unix(104, 0), true); return err })
+	e = q.transaction(t.Context(), func(tx *sql.Tx) error {
+		_, err := stageDeployment(t.Context(), tx, c, ev, time.Unix(104, 0), true)
+		return err
+	})
 	if e == nil || e.Error() != "task_lease_lost" {
 		t.Fatal(e)
 	}

@@ -61,6 +61,10 @@ func ReadinessNotice(meta object, services []any, health object) object {
 	} else {
 		out["services"] = rows
 	}
+	if health == nil || health["performed"] == false {
+		out["health_check"] = object{"performed": false, "outcome": "not_performed"}
+		return out
+	}
 	h := object{"performed": true, "scope": "runtime readiness only; business health not verified", "strategy": "runtime_native", "failure_policy": noticeEnum(health["failure_policy"], "mark_failed", "mark_degraded")}
 	outcome := noticeEnum(health["outcome"], "healthy", "unhealthy", "error", "unknown", "timeout", "unsupported", "superseded")
 	detail, _ := health["probe_diagnostics"].(object)

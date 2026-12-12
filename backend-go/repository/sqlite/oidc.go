@@ -452,7 +452,7 @@ func (q *Queue) CompleteOIDCCallback(ctx context.Context, st identity.OAuthState
 			}
 		}
 		now := time.Now()
-		pair, err := identity.NewPair([]byte(q.jwtSecret), strconv.FormatInt(adminID, 10), now)
+		pair, err := identity.NewPair(q.JWTKey(), strconv.FormatInt(adminID, 10), now)
 		if err != nil {
 			return err
 		}

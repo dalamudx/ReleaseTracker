@@ -30,6 +30,8 @@ type StackReview struct {
 	changed           []string
 	selected          int // Each selected service is validated against this Compose document.
 	labels            map[string]any
+
+	projectPath, entryPoint string
 }
 
 func (StackReview) String() string              { return "private Portainer stack review" }
@@ -103,6 +105,8 @@ func (p *Portainer) ReviewStackImages(ctx context.Context, ref StackRef, images 
 	plan.client = p
 	plan.env, _ = before["Env"].([]any)
 	plan.labels = obj(portainerOr(before["Labels"], before["labels"]))
+	plan.projectPath = text(before["ProjectPath"])
+	plan.entryPoint = text(before["EntryPoint"])
 	return plan, nil
 }
 

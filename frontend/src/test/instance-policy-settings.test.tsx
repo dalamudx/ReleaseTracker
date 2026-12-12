@@ -8,7 +8,7 @@ import settingsChinese from "@/i18n/locales/system-settings.zh.json"
 const { metricsTokenState, setMetricsTokenMock, settingsState, updateSettingMock } = vi.hoisted(() => ({
     metricsTokenState: { configured: false, token: "" },
     setMetricsTokenMock: vi.fn(),
-    settingsState: { items: [] as SettingItem[] },
+    settingsState: { items: [] as SettingItem[] | undefined, isError: false, refetch: vi.fn() },
     updateSettingMock: vi.fn(),
 }))
 
@@ -54,7 +54,7 @@ vi.mock("@/hooks/queries", () => ({
         },
     }),
     useSetMetricsToken: () => ({ isPending: false, mutateAsync: setMetricsTokenMock }),
-    useSettings: () => ({ data: settingsState.items }),
+    useSettings: () => ({ data: settingsState.items, isError: settingsState.isError, refetch: settingsState.refetch }),
     useUpdateSetting: () => ({ isPending: false, mutateAsync: updateSettingMock }),
 }))
 
@@ -70,6 +70,8 @@ function renderPage(settings: SettingItem[] = []) {
 
 describe("SystemSettingsPage instance policies", () => {
     beforeEach(() => {
+        settingsState.isError = false
+        settingsState.refetch.mockReset()
         settingsState.items = []
         metricsTokenState.configured = false
         metricsTokenState.token = ""
@@ -79,6 +81,27 @@ describe("SystemSettingsPage instance policies", () => {
         updateSettingMock.mockResolvedValue({})
     })
 
+    it("blocks saves while loading or after a failed refresh, and keeps drafts through retry", async () => {
+        settingsState.items = undefined
+        const page = render(<SystemSettingsPage />)
+        const save = screen.getByRole("button", { name: "common.save" })
+        expect(save).toBeDisabled()
+        settingsState.items = []
+        page.rerender(<SystemSettingsPage />)
+        fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
+        settingsState.isError = true
+        page.rerender(<SystemSettingsPage />)
+        expect(save).toBeDisabled()
+        fireEvent.click(save)
+        expect(updateSettingMock).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole("button", { name: "common.retry" }))
+        expect(settingsState.refetch).toHaveBeenCalledOnce()
+        settingsState.isError = false
+        page.rerender(<SystemSettingsPage />)
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock.mock.calls).toEqual([[{ key: "system.online_restore", value: "false" }]])
+    })
     it("loads persisted policies and falls back to the shared defaults", () => {
         renderPage([
             { key: "system.mutation_concurrency", value: "3" },
@@ -104,8 +127,98 @@ describe("SystemSettingsPage instance policies", () => {
         expect(settingsEnglish.global.baseUrl.title).toBe("Public Base URL")
         expect(settingsChinese.global.baseUrl.title).toBe("公开基础 URL")
         for (const copy of [settingsEnglish.global.baseUrl, settingsChinese.global.baseUrl]) {
-            expect(JSON.stringify(copy)).not.toMatch(/frontend url|应用公开访问地址/i)
+            expect(JSON.stringify(copy)).not.toMatch(/frontend url|应用公开访问地址|http\(s\)/i)
+            expect(copy.description).toContain("HTTPS")
+            expect(copy.invalid).toContain("HTTPS")
         }
+    })
+
+    it("rejects unsafe or noncanonical public URLs before saving any changes", () => {
+        renderPage()
+        const url = screen.getByLabelText(label("baseUrl"))
+        const save = screen.getByRole("button", { name: "common.save" })
+        fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
+        for (const value of [
+            "http://app.example", "https:///app.example", "///", "https://app.example:70000",
+            "https://user@app.example", "https://@app.example", "https://app.example?", "https://app.example#",
+            "https://app.example/a//b", "https://app.example/./b", "https://app.example/a/../b",
+            "https://app.example/%2E", "https://app.example/a%2Fb", "https://app.example/%5c",
+            "https://app.example/a\\b", "https://app.example/%zz",
+        ]) {
+            fireEvent.change(url, { target: { value } })
+            fireEvent.click(save)
+            expect(url, value).toHaveAttribute("aria-invalid", "true")
+            expect(screen.getByRole("alert")).toHaveTextContent("systemSettings.global.baseUrl.invalid")
+            expect(updateSettingMock).not.toHaveBeenCalled()
+        }
+    })
+
+    it("normalizes the public HTTPS URL, skips equivalent changes and allows explicit clearing", async () => {
+        const key = "system.base_url"
+        const page = renderPage([{ key, value: "https://app.example/root" }])
+        const url = screen.getByLabelText(label("baseUrl"))
+        const save = screen.getByRole("button", { name: "common.save" })
+        for (const value of [" HTTPS://APP.example:443/root/ ", "https://app.example:8443/new/", ""]) {
+            fireEvent.change(url, { target: { value } })
+            fireEvent.click(save)
+            await waitFor(() => expect(save).toBeEnabled())
+            settingsState.items = [{ key, value: "https://app.example/root" }]
+            page.rerender(<SystemSettingsPage />)
+            expect(url).toHaveValue("https://app.example/root")
+        }
+        expect(updateSettingMock.mock.calls).toEqual([
+            [{ key, value: "https://app.example:8443/new" }],
+            [{ key, value: "" }],
+        ])
+    })
+
+    it("keeps a rejected public URL editable and clears the field error on correction", async () => {
+        updateSettingMock.mockRejectedValueOnce({ response: { status: 400 } })
+        renderPage()
+        const url = screen.getByLabelText(label("baseUrl"))
+        const save = screen.getByRole("button", { name: "common.save" })
+        fireEvent.change(url, { target: { value: "https://rejected.example" } })
+        fireEvent.click(save)
+        expect(await screen.findByRole("alert")).toHaveTextContent("systemSettings.global.baseUrl.invalid")
+        expect(url).toHaveValue("https://rejected.example")
+        fireEvent.change(url, { target: { value: "https://app.example" } })
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock).toHaveBeenLastCalledWith({ key: "system.base_url", value: "https://app.example" })
+    })
+
+    it("saves only edited fields even when an unrelated stored URL is invalid", async () => {
+        renderPage([{ key: "system.base_url", value: "http://legacy.example" }])
+        fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
+        const save = screen.getByRole("button", { name: "common.save" })
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock.mock.calls).toEqual([[{ key: "system.online_restore", value: "false" }]])
+    })
+
+    it("keeps only the failed and pending edits for retry after a partial save", async () => {
+        updateSettingMock.mockResolvedValueOnce({}).mockRejectedValueOnce({ response: { status: 400 } })
+        const page = renderPage()
+        const save = screen.getByRole("button", { name: "common.save" })
+        for (const [field, value] of [["fakeIp", "198.18.0.0/24"], ["inbound.corsOrigins", "https://app.example"]]) {
+            const input = screen.getByLabelText(label(field))
+            fireEvent.change(input, { target: { value } })
+            fireEvent.keyDown(input, { key: "Enter" })
+        }
+        fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
+        fireEvent.click(save)
+        expect(await screen.findByRole("alert")).toHaveTextContent("systemSettings.global.inbound.corsOrigins.invalid")
+        settingsState.items = [{ key: "system.webhook_fake_ip_cidrs", value: "198.19.0.0/24" }]
+        page.rerender(<SystemSettingsPage />)
+        expect(screen.getByText("198.19.0.0/24")).toBeInTheDocument()
+        expect(screen.getByText("https://app.example")).toBeInTheDocument()
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+        expect(updateSettingMock.mock.calls.map(([item]) => item.key)).toEqual([
+            "system.webhook_fake_ip_cidrs", "system.cors_origins", "system.cors_origins", "system.online_restore",
+        ])
     })
 
     it("saves numbers, switches and newline-delimited lists as canonical strings", async () => {
@@ -229,5 +342,6 @@ describe("SystemSettingsPage instance policies", () => {
         expect(setMetricsTokenMock).toHaveBeenCalledTimes(1)
         fireEvent.click(save())
         await waitFor(() => expect(setMetricsTokenMock).toHaveBeenLastCalledWith(""))
+        expect(updateSettingMock).not.toHaveBeenCalled()
     })
 })

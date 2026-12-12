@@ -43,6 +43,16 @@ export interface ReleaseArtifactRevision {
     source_keys: string[]
 }
 
+export interface ReleaseHistoryParams {
+    tracker?: string
+    skip?: number
+    limit?: number
+    search?: string
+    prerelease?: boolean
+    channel?: string
+    source_type?: TrackerSourceType
+}
+
 export interface ReleaseHistoryItem extends ReleaseNotesSubject {
     tracker_release_history_id: number
     identity_key: string

@@ -19,7 +19,8 @@ func (q *Queue) Refresh(ctx context.Context, token string) (identity.TokenPair, 
 		if reset {
 			return identity.ErrReset
 		}
-		sub, err := identity.RefreshSubject([]byte(q.jwtSecret), token)
+		key := q.JWTKey()
+		sub, err := identity.RefreshSubject(key, token)
 		if err != nil {
 			return err
 		}
@@ -33,7 +34,7 @@ func (q *Queue) Refresh(ctx context.Context, token string) (identity.TokenPair, 
 			return err
 		}
 		now := time.Now()
-		pair, err = identity.NewPair([]byte(q.jwtSecret), sub, now)
+		pair, err = identity.NewPair(key, sub, now)
 		if err != nil {
 			return err
 		}

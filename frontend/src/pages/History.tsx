@@ -72,15 +72,15 @@ export default function HistoryPage() {
     const [search, setSearch] = useState("")
     const [debouncedSearch, setDebouncedSearch] = useState("")
     const [selectedTracker, setSelectedTracker] = useState<string>("all")
-    const [selectedChannelType, setSelectedChannelType] = useState<string>("all")
+    const [selectedChannelType, setSelectedChannelType] = useState<TrackerSourceType | "all">("all")
     const [selectedChannel, setSelectedChannel] = useState<string>("all")
     const [selectedReleaseType, setSelectedReleaseType] = useState<"all" | "stable" | "prerelease">("all")
 
     const [selectedRelease, setSelectedRelease] = useState<ReleaseHistoryItem | null>(null)
     const [modalOpen, setModalOpen] = useState(false)
 
-    // 预拉取追踪器列表供筛选使用
-    const { data: trackersData } = useTrackers({ limit: 100 })
+    // SQLite's unbounded tracker page includes filter options beyond the first 100 trackers.
+    const { data: trackersData } = useTrackers({ limit: -1 })
     const trackers = useMemo(() => trackersData?.items ?? [], [trackersData?.items])
 
     // 选定追踪器后，提取该追踪器配置的所有具体发布渠道
@@ -89,14 +89,17 @@ export default function HistoryPage() {
         const currentTracker = trackers.find((item) => item.name === selectedTracker)
         if (!currentTracker) return []
 
-        const channelNames = new Set<string>()
-        for (const source of currentTracker.sources ?? []) {
-            for (const rc of source.release_channels ?? []) {
-                const name = rc.name || rc.release_channel_key
-                if (name) channelNames.add(name)
-            }
-        }
-        return Array.from(channelNames).sort()
+        const channels = currentTracker.sources.flatMap((source) =>
+            source.enabled === false ? [] : (source.release_channels ?? []).flatMap((channel) => {
+                const key = channel.release_channel_key
+                if (!key || channel.enabled === false) return []
+                return [{ key, name: channel.name || key, source: source.source_key || source.channel_key }]
+            }),
+        )
+        return channels.map(({ key, name, source }) => ({
+            key,
+            label: channels.some((other) => other.name === name && other.key !== key) ? `${name} (${source})` : name,
+        })).sort((a, b) => a.label.localeCompare(b.label))
     }, [selectedTracker, trackers])
 
     // 切换追踪器时重置具体渠道筛选
@@ -107,22 +110,13 @@ export default function HistoryPage() {
     }
 
     useEffect(() => {
-        const timer = setTimeout(() => setDebouncedSearch(search), 300)
+        if (search === debouncedSearch) return
+        const timer = setTimeout(() => {
+            setDebouncedSearch(search)
+            setPage(1)
+        }, 300)
         return () => clearTimeout(timer)
-    }, [search])
-
-    const prereleaseParam = useMemo(() => {
-        if (selectedReleaseType === "stable") return false
-        if (selectedReleaseType === "prerelease") return true
-        return undefined
-    }, [selectedReleaseType])
-
-    const channelParam = useMemo(() => {
-        if (selectedTracker !== "all" && selectedChannel !== "all") {
-            return selectedChannel
-        }
-        return undefined
-    }, [selectedTracker, selectedChannel])
+    }, [search, debouncedSearch])
 
     const skip = (page - 1) * pageSize
     const { data, isLoading, isFetching, isError, refetch } = useReleaseHistory({
@@ -130,21 +124,13 @@ export default function HistoryPage() {
         skip,
         search: debouncedSearch || undefined,
         tracker: selectedTracker !== "all" ? selectedTracker : undefined,
-        prerelease: prereleaseParam,
-        channel: channelParam,
+        prerelease: selectedReleaseType === "all" ? undefined : selectedReleaseType === "prerelease",
+        channel: selectedChannel !== "all" ? selectedChannel : undefined,
+        source_type: selectedChannelType !== "all" ? selectedChannelType : undefined,
     })
 
-    const rawReleases = useMemo(() => data?.items ?? [], [data?.items])
+    const releases = data?.items ?? []
     const total = data?.total ?? 0
-
-    // 前端根据渠道类型（source_type）做二级过滤
-    const releases = useMemo(() => {
-        if (selectedChannelType === "all") return rawReleases
-        return rawReleases.filter((release) => {
-            const st = release.primary_source?.source_type ?? release.tracker_type
-            return st === selectedChannelType
-        })
-    }, [rawReleases, selectedChannelType])
 
     const hasActiveFilters =
         search !== "" ||
@@ -155,6 +141,7 @@ export default function HistoryPage() {
 
     const handleResetFilters = () => {
         setSearch("")
+        setDebouncedSearch("")
         setSelectedTracker("all")
         setSelectedChannelType("all")
         setSelectedChannel("all")
@@ -195,10 +182,7 @@ export default function HistoryPage() {
                             <InputGroupInput
                                 placeholder={t("history.searchPlaceholder")}
                                 value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(event) => setSearch(event.target.value)}
                             />
                             {search ? (
                                 <InputGroupAddon align="inline-end">
@@ -208,6 +192,7 @@ export default function HistoryPage() {
                                         className="h-6 w-6"
                                         onClick={() => {
                                             setSearch("")
+                                            setDebouncedSearch("")
                                             setPage(1)
                                         }}
                                         aria-label={t("common.clear")}
@@ -238,7 +223,7 @@ export default function HistoryPage() {
                     {/* 渠道类型过滤 (GitHub / GitLab / Gitea / Container / Helm) */}
                     <Select
                         value={selectedChannelType}
-                        onValueChange={(val) => {
+                        onValueChange={(val: TrackerSourceType | "all") => {
                             setSelectedChannelType(val)
                             setPage(1)
                         }}
@@ -270,9 +255,9 @@ export default function HistoryPage() {
                             </SelectTrigger>
                             <SelectContent>
                                 <SelectItem value="all">{t("history.filters.allChannels")}</SelectItem>
-                                {availableChannels.map((chan) => (
-                                    <SelectItem key={chan} value={chan}>
-                                        {chan}
+                                {availableChannels.map(({ key, label }) => (
+                                    <SelectItem key={key} value={key}>
+                                        {label}
                                     </SelectItem>
                                 ))}
                             </SelectContent>

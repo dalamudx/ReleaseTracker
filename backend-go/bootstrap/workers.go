@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"sync/atomic"
@@ -20,9 +21,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/notifications"
 )
 
-// workerHost manages the lifecycle of all 9 background daemon loops under scheduler_host control:
-// task_queue, scheduler, executor_scheduler, readiness, runtime_health_watch,
-// repository_webhook_scheduler, notification_outbox, release_notification_outbox, admission_notification_outbox.
+// workerHost owns the background loops drained during shutdown and online restore.
 type workerHost struct {
 	queue     *sqlite.Queue
 	backup    *sqlite.InstanceBackup
@@ -31,6 +30,8 @@ type workerHost struct {
 	logger    *slog.Logger
 	now       func() time.Time
 
+	warnMu   sync.Mutex
+	lastWarn map[string]time.Time
 	paused   atomic.Bool
 	inFlight atomic.Int64
 
@@ -54,11 +55,12 @@ func newWorkerHost(q *sqlite.Queue, bk *sqlite.InstanceBackup, rc *runtimeClient
 		clients:   rc,
 		deliverer: del,
 		logger:    logger,
+		lastWarn:  make(map[string]time.Time),
 		now:       nowFn,
 	}
 }
 
-// Start launches all 9 background daemon loops owned by scheduler_host.
+// Start launches the background loops once.
 func (h *workerHost) Start(parent context.Context) {
 	h.mu.Lock()
 	if h.started {
@@ -82,108 +84,126 @@ func (h *workerHost) Start(parent context.Context) {
 		h.runTaskQueueLoop(c)
 	})
 
-	// 2. scheduler daemon (scheduled tracker checks, periodic backups, retention/history cleanup)
+	// 2. Run global maintenance on the first scheduler tick and hourly thereafter.
 	h.spawn(ctx, "scheduler", func(c context.Context) {
+		var nextCleanup time.Time
 		h.runTickerLoop(c, 30*time.Second, func(tc context.Context) {
 			now := h.now()
-			_, _ = h.queue.EnqueueScheduledTrackers(tc, now)
+			_, err := h.queue.EnqueueScheduledTrackers(tc, now)
+			h.workerError("schedule_trackers", err)
 			h.runScheduledBackupIfDue(tc, now)
-			_, _ = h.queue.CleanupReleaseHistory(tc, nil, false)
-			_, _ = h.queue.CleanupSnapshotHistory(tc)
-			_, _ = h.queue.PruneFetchRuns(tc, 30, 500, now)
-			_, _ = h.queue.PruneOldExecutorRuns(tc, 90, now)
+			if !now.Before(nextCleanup) {
+				h.cleanupHistory(tc)
+				nextCleanup = now.Add(time.Hour)
+			}
 		})
 	})
 
-	// 3. executor_scheduler daemon (auto-update desired state dispatch)
+	// 3. Dispatch automatic deployments.
 	h.spawn(ctx, "executor_scheduler", func(c context.Context) {
 		h.runTickerLoop(c, 5*time.Second, func(tc context.Context) {
-			_, _ = h.queue.DispatchDesired(tc, h.now())
+			_, err := h.queue.DispatchDesired(tc, h.now())
+			h.workerError("dispatch_desired", err)
 		})
 	})
 
 	// 4. readiness daemon (convergence observation and finalization)
 	h.spawn(ctx, "readiness", func(c context.Context) {
 		h.runTickerLoop(c, 2*time.Second, func(tc context.Context) {
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := h.queue.ObserveReadiness(tc, probe)
-				if err != nil || !worked {
-					break
-				}
-			}
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := h.queue.FinalizeReadiness(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
+			h.runBatch(tc, "observe_readiness", func(ctx context.Context) (bool, error) {
+				return h.queue.ObserveReadiness(ctx, probe)
+			})
+			h.runBatch(tc, "finalize_readiness", h.queue.FinalizeReadiness)
 		})
 	})
 
+	// A slow post-deployment read must not delay other readiness observations.
+	h.spawn(ctx, "deployment_baseline", func(c context.Context) {
+		read := planEvidenceReader(h.queue, h.clients)
+		h.runTickerLoop(c, 5*time.Second, func(tc context.Context) {
+			_, err := h.queue.RefreshBaseline(tc, read)
+			h.workerError("refresh_baseline", err)
+		})
+	})
 	// 5. runtime_health_watch daemon (post-deployment runtime health watch)
 	h.spawn(ctx, "runtime_health_watch", func(c context.Context) {
 		h.runTickerLoop(c, 10*time.Second, func(tc context.Context) {
-			_, _ = h.queue.InspectRuntimeHealth(tc, probe)
+			_, err := h.queue.InspectRuntimeHealth(tc, probe)
+			h.workerError("inspect_health", err)
 		})
 	})
 
 	// 6. repository_webhook_scheduler daemon (inbound webhook receipt fetch dispatch)
 	h.spawn(ctx, "repository_webhook_scheduler", func(c context.Context) {
 		h.runTickerLoop(c, 2*time.Second, func(tc context.Context) {
-			_, _ = h.queue.DispatchWebhookFetch(tc, h.now())
+			_, err := h.queue.DispatchWebhookFetch(tc, h.now())
+			h.workerError("dispatch_webhook", err)
 		})
 	})
 
 	// 7. notification_outbox daemon (executor intent expansion + delivery)
 	h.spawn(ctx, "notification_outbox", func(c context.Context) {
-		_ = h.queue.RecoverExecutorSending(c, float64(h.now().UnixNano())/1e9, notifications.MaxAttempts)
+		h.workerError("recover_sending", h.queue.RecoverExecutorSending(c, float64(h.now().UnixNano())/1e9, notifications.MaxAttempts))
 		h.runTickerLoop(c, 2*time.Second, func(tc context.Context) {
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := outbox.ExpandOneExecutorIntent(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := outbox.DeliverOneExecutor(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
+			h.runBatch(tc, "expand_executor", outbox.ExpandOneExecutorIntent)
+			h.runBatch(tc, "deliver_executor", outbox.DeliverOneExecutor)
 		})
 	})
 
 	// 8. release_notification_outbox daemon (release/system alert delivery)
 	h.spawn(ctx, "release_notification_outbox", func(c context.Context) {
 		h.runTickerLoop(c, 2*time.Second, func(tc context.Context) {
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := outbox.DeliverOneRelease(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
+			h.runBatch(tc, "deliver_release", outbox.DeliverOneRelease)
 		})
 	})
 
 	// 9. admission_notification_outbox daemon (approval/admission event expansion + delivery)
 	h.spawn(ctx, "admission_notification_outbox", func(c context.Context) {
 		h.runTickerLoop(c, 2*time.Second, func(tc context.Context) {
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := outbox.ExpandOneAdmissionEvent(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
-			for i := 0; i < 8 && tc.Err() == nil; i++ {
-				worked, err := outbox.DeliverOneAdmission(tc)
-				if err != nil || !worked {
-					break
-				}
-			}
+			h.runBatch(tc, "expand_admission", outbox.ExpandOneAdmissionEvent)
+			h.runBatch(tc, "deliver_admission", outbox.DeliverOneAdmission)
 		})
 	})
 }
 
+func (h *workerHost) cleanupHistory(ctx context.Context) {
+	now := h.now()
+	_, err := h.queue.CleanupReleaseHistory(ctx, nil, false)
+	h.workerError("cleanup_releases", err)
+	_, err = h.queue.CleanupSnapshotHistory(ctx)
+	h.workerError("cleanup_snapshots", err)
+	_, err = h.queue.PruneFetchRuns(ctx, 30, 500, now)
+	h.workerError("prune_fetches", err)
+	_, err = h.queue.PruneOldExecutorRuns(ctx, 90, now)
+	h.workerError("prune_runs", err)
+}
+
+func (h *workerHost) runBatch(ctx context.Context, operation string, next func(context.Context) (bool, error)) {
+	for i := 0; i < 8 && ctx.Err() == nil; i++ {
+		worked, err := next(ctx)
+		if err != nil || !worked {
+			h.workerError(operation, err)
+			return
+		}
+	}
+}
+
+// Remote errors may include credentials or request URLs. Log only the operation and type.
+func (h *workerHost) workerError(operation string, err error) {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return
+	}
+	now := h.now()
+	h.warnMu.Lock()
+	last, ok := h.lastWarn[operation]
+	if ok && now.Sub(last) < time.Minute {
+		h.warnMu.Unlock()
+		return
+	}
+	h.lastWarn[operation] = now
+	h.warnMu.Unlock()
+	h.logger.Warn("worker.failed", "operation", operation, "error_type", fmt.Sprintf("%T", err))
+}
 func (h *workerHost) spawn(ctx context.Context, name string, fn func(context.Context)) {
 	h.wg.Add(1)
 	go func() {
@@ -215,6 +235,7 @@ func (h *workerHost) runScheduledBackupIfDue(ctx context.Context, now time.Time)
 		return
 	}
 	intervalHours, _, err := h.backup.BackupOptions(ctx)
+	h.workerError("backup_options", err)
 	if err != nil || intervalHours <= 0 {
 		return
 	}
@@ -222,7 +243,8 @@ func (h *workerHost) runScheduledBackupIfDue(ctx context.Context, now time.Time)
 	if ok && float64(now.Unix())-latest < float64(intervalHours)*3600 {
 		return
 	}
-	_, _ = h.backup.Create(ctx, nil, true)
+	_, err = h.backup.Create(ctx, nil, true)
+	h.workerError("backup_create", err)
 }
 
 func (h *workerHost) runTaskQueueLoop(ctx context.Context) {
@@ -255,7 +277,7 @@ func (h *workerHost) runTaskQueueLoop(ctx context.Context) {
 		h.mu.Unlock()
 		runCancel()
 		if err != nil && !errors.Is(err, context.Canceled) && ctx.Err() == nil {
-			h.logger.Warn("worker.task_queue.restarting", "error", err)
+			h.workerError("task_queue_restart", err)
 			select {
 			case <-ctx.Done():
 				return
@@ -281,7 +303,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 	planRead := planEvidenceReader(h.queue, h.clients)
 	ev, err := planRead(ctx, execID, c.ID)
 	if err != nil {
-		return h.queue.FailClaimedTask(ctx, c, "admission_failed")
+		return h.queue.AdmissionReadFailed(ctx, c, err)
 	}
 	plan, err := h.queue.StageDeployment(ctx, c, ev)
 	if err != nil || plan == nil {
@@ -295,7 +317,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		return nil
 	}
 	if _, err := h.queue.VerifyDeploymentApproval(ctx, c, ev); err != nil {
-		h.logger.Warn("worker.deploy.approval_verify_failed", "task_id", c.ID, "error", err)
+		h.workerError("verify_approval", err)
 		return h.queue.FailClaimedTask(ctx, c, "approval_verification_failed")
 	}
 	if n, err := h.queue.StartAttempt(ctx, c); err != nil || n <= 0 {
@@ -340,8 +362,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 	}
 	if err != nil {
 		if w.MutationStarted() {
-			_ = h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Deployment mutation started before error; verification required")
-			return nil
+			return h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Deployment mutation started before error; verification required")
 		}
 		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "deploy_failed", "")
 	}
@@ -352,7 +373,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		sub = sshSubmissionFromResult(sshRes)
 	}
 	if err := h.queue.HandoffReadiness(ctx, w, sub); err != nil {
-		_ = h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Readiness handoff failed after submission")
+		return h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Readiness handoff failed after submission")
 	}
 	return nil
 }

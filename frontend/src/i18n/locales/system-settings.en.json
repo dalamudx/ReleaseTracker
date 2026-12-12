@@ -47,9 +47,9 @@
     "baseUrl": {
       "title": "Public Base URL",
       "label": "Public base URL",
-      "description": "Include the full path for subpath deployments.",
+      "description": "Use HTTPS and include the full deployment path. Leave blank to clear the public base URL.",
       "placeholder": "https://example.com/releasetracker",
-      "invalid": "Enter a valid http(s) URL."
+      "invalid": "Enter an absolute HTTPS URL without credentials, a query or a fragment. Remove duplicate slashes, . or .. segments and encoded dots or slashes from the path."
     },
     "timezone": {
       "title": "Global timezone",

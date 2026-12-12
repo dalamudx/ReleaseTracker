@@ -3,7 +3,6 @@ package helmrelease
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -194,20 +193,23 @@ func DeploymentReadiness(ctx context.Context, m runtimeconn.Material, cfg, v rea
 	if err != nil {
 		return readiness.Object{"outcome": "unknown", "message": err.Error(), "services": []any{}}, nil
 	}
-	if live.Facts.Revision > wantRev {
-		return readiness.Object{"outcome": "superseded", "message": "Intervening helm release revision detected", "services": []any{}}, nil
-	}
-	if live.Facts.Revision < wantRev || strings.HasPrefix(live.Facts.Status, "pending") {
-		return readiness.Object{"outcome": "waiting", "message": "Waiting for helm release revision convergence", "services": []any{}}, nil
-	}
-	if live.Facts.Status != "deployed" {
-		return readiness.Object{"outcome": "failed", "message": "Helm release status is " + live.Facts.Status, "services": []any{}}, nil
-	}
-	if live.Facts.Version != wantVer || (wantUID != "" && live.Facts.RecordUID != wantUID) {
-		return readiness.Object{"outcome": "superseded", "message": "Helm release version or UID drifted", "services": []any{}}, nil
-	}
-	if errors.Is(ctx.Err(), context.Canceled) {
+	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	return readiness.Object{"outcome": "succeeded", "message": "Helm release deployed and verified", "services": []any{}}, nil
+	return revisionReadiness(live.Facts, wantRev, wantVer, wantUID), nil
+}
+
+func revisionReadiness(live facts, wantRev int, wantVer, wantUID string) readiness.Object {
+	outcome, message := "healthy", "Helm release deployed and verified"
+	switch {
+	case live.Revision > wantRev:
+		outcome, message = "superseded", "Intervening helm release revision detected"
+	case live.Revision < wantRev || strings.HasPrefix(live.Status, "pending"):
+		outcome, message = "pending", "Waiting for helm release revision convergence"
+	case live.Version != wantVer || (wantUID != "" && live.RecordUID != wantUID):
+		outcome, message = "superseded", "Helm release version or UID drifted"
+	case live.Status != "deployed":
+		outcome, message = "unhealthy", "Helm release status is "+live.Status
+	}
+	return readiness.Object{"outcome": outcome, "message": message, "services": []any{}}
 }

@@ -144,7 +144,7 @@ func Matches(digest, supplied string) bool {
 // --- Prometheus Operational Metrics ---
 
 var (
-	TaskKinds = []string{"fetch", "deploy", "recover"}
+	TaskKinds  = []string{"fetch", "deploy", "recover"}
 	TaskStates = []string{
 		"queued",
 		"running",
@@ -158,7 +158,7 @@ var (
 		"needs_attention",
 	}
 	FetchRunStatuses = []string{"success", "partial", "failed", "interrupted"}
-	ErrorCodes = []string{
+	ErrorCodes       = []string{
 		"security_validation_failed",
 		"upstream_tls_failed",
 		"upstream_timeout",

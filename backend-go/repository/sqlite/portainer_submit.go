@@ -91,9 +91,9 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 	}
 	ref := before.Executor.Executor["target_ref"].(fields)
 	if replica == nil {
-		err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint)
+		err = apply(ctx, before.Material, ref, q.JWTKey(), before.Bindings, owner, checkpoint)
 	} else {
-		err = replica(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, checkpoint, func(ctx context.Context, cid string) error {
+		err = replica(ctx, before.Material, ref, q.JWTKey(), before.Bindings, owner, checkpoint, func(ctx context.Context, cid string) error {
 			if receipt.task == 0 || !configDigest.MatchString(cid) || recorded >= permits || recorded >= expected {
 				return errWriteBlocked
 			}

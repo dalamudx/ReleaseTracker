@@ -14,7 +14,6 @@ type executorCRUDStore interface {
 	CreateExecutor(ctx context.Context, in executormgmt.ExecutorInput) (map[string]any, error)
 	UpdateExecutor(ctx context.Context, id int64, in executormgmt.ExecutorInput) (map[string]any, error)
 	DeleteExecutor(ctx context.Context, id int64) (string, error)
-	PreviewExecutorConfiguration(ctx context.Context, executorID *int64, cfg executormgmt.ExecutorInput, readImages executormgmt.ImageRead) (map[string]any, error)
 	AnalyzeSSHCompose(ctx context.Context, connID int64, target map[string]any, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
 	PreviewSSHExecutor(ctx context.Context, executorID int64, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
 	EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID int64, action string) (map[string]any, error)
@@ -25,7 +24,7 @@ func RegisterExecutorCRUD(
 	r gin.IRoutes,
 	store executorCRUDStore,
 	access identity.Access,
-	readImages executormgmt.ImageRead,
+	preview func(context.Context, *int64, executormgmt.ExecutorInput) (map[string]any, error),
 	sshAnalyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error),
 ) {
 	r.POST("/api/executors", func(c *gin.Context) {
@@ -96,7 +95,7 @@ func RegisterExecutorCRUD(
 			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
 			return
 		}
-		out, err := store.PreviewExecutorConfiguration(c.Request.Context(), body.ExecutorID, body.Configuration, readImages)
+		out, err := preview(c.Request.Context(), body.ExecutorID, body.Configuration)
 		if err != nil {
 			writeCRUDError(c, err)
 			return

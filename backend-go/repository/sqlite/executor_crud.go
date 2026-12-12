@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/executormgmt"
@@ -110,12 +111,13 @@ func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.Executo
 		return out, fmt.Errorf("%w: Runtime connection type mismatch", executormgmt.ErrInvalidInput)
 	}
 	out.RuntimeConnectionID = in.RuntimeConnectionID
-	out.TargetRefMap = in.TargetRef
+	out.TargetRefMap = maps.Clone(in.TargetRef)
 	if out.TargetRefMap == nil {
 		out.TargetRefMap = map[string]any{}
 	}
 	mode, _ := out.TargetRefMap["mode"].(string)
 	mode = strings.ToLower(strings.TrimSpace(mode))
+	stripDiscoveredServices(out.TargetRefMap)
 	expectedSrcType := "container"
 	if out.RuntimeType == "kubernetes" && mode == "helm_release" {
 		expectedSrcType = "helm"
@@ -168,12 +170,12 @@ func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.Executo
 	if out.UpdateMode == "" {
 		out.UpdateMode = "manual"
 	}
-	if out.UpdateMode != "manual" && out.UpdateMode != "auto" {
+	if out.UpdateMode != "manual" && out.UpdateMode != "maintenance_window" && out.UpdateMode != "immediate" {
 		return out, fmt.Errorf("%w: Invalid update_mode", executormgmt.ErrInvalidInput)
 	}
 	out.AutoUpdatePolicy = strings.ToLower(strings.TrimSpace(in.AutoUpdatePolicy))
 	if out.AutoUpdatePolicy == "" {
-		out.AutoUpdatePolicy = "patch"
+		out.AutoUpdatePolicy = "all"
 	}
 	if out.AutoUpdatePolicy != "patch" && out.AutoUpdatePolicy != "minor" && out.AutoUpdatePolicy != "all" {
 		return out, fmt.Errorf("%w: Invalid auto_update_policy", executormgmt.ErrInvalidInput)
@@ -223,7 +225,11 @@ func (q *Queue) CreateExecutor(ctx context.Context, in executormgmt.ExecutorInpu
 	nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 	var id int64
 	var v validatedExecutor
-	err := q.transaction(ctx, func(tx *sql.Tx) error {
+	reservation, err := q.prepareSSHReservation(ctx, 0, in)
+	if err != nil {
+		return nil, err
+	}
+	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
 		v, err = validateExecutorTx(ctx, tx, in, nil)
 		if err != nil {
@@ -248,6 +254,9 @@ func (q *Queue) CreateExecutor(ctx context.Context, in executormgmt.ExecutorInpu
 			return err
 		}
 		id, _ = res.LastInsertId()
+		if err := q.reserveSSHProject(ctx, tx, id, v, reservation); err != nil {
+			return err
+		}
 		for _, b := range v.ServiceBindings {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(?,?,?,?,?,?)`, id, b.Service, b.TrackerSourceID, b.ChannelName, nowISO, nowISO); err != nil {
 				return err
@@ -271,7 +280,11 @@ func (q *Queue) CreateExecutor(ctx context.Context, in executormgmt.ExecutorInpu
 func (q *Queue) UpdateExecutor(ctx context.Context, id int64, in executormgmt.ExecutorInput) (map[string]any, error) {
 	nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 	var v validatedExecutor
-	err := q.transaction(ctx, func(tx *sql.Tx) error {
+	reservation, err := q.prepareSSHReservation(ctx, id, in)
+	if err != nil {
+		return nil, err
+	}
+	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		var exists int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM executors WHERE id=?`, id).Scan(&exists); err != nil {
 			return err
@@ -282,6 +295,9 @@ func (q *Queue) UpdateExecutor(ctx context.Context, id int64, in executormgmt.Ex
 		var err error
 		v, err = validateExecutorTx(ctx, tx, in, &id)
 		if err != nil {
+			return err
+		}
+		if err := q.reserveSSHProject(ctx, tx, id, v, reservation); err != nil {
 			return err
 		}
 		var srcID, chName, mw, desc any
@@ -346,52 +362,6 @@ func (q *Queue) DeleteExecutor(ctx context.Context, id int64) (string, error) {
 		return err
 	})
 	return name, err
-}
-
-// PreviewExecutorConfiguration validates an unsaved executor form and optionally performs read-only runtime inspection.
-func (q *Queue) PreviewExecutorConfiguration(ctx context.Context, executorID *int64, cfg executormgmt.ExecutorInput, readImages executormgmt.ImageRead) (map[string]any, error) {
-	var v validatedExecutor
-	var mat *runtimeconn.Material
-	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		if executorID != nil {
-			var cnt int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM executors WHERE id=?`, *executorID).Scan(&cnt); err != nil || cnt == 0 {
-				return fmt.Errorf("%w: Executor not found", executormgmt.ErrNotFound)
-			}
-		}
-		var err error
-		v, err = validateExecutorTx(ctx, tx, cfg, executorID)
-		if err != nil {
-			return err
-		}
-		m, err := q.runtimeMaterial(ctx, tx.QueryRowContext, v.RuntimeConnectionID)
-		if err == nil {
-			mat = &m
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	result := map[string]any{
-		"valid":              true,
-		"name":               v.Name,
-		"runtime_type":       v.RuntimeType,
-		"tracker_name":       v.TrackerName,
-		"auto_update_policy": v.AutoUpdatePolicy,
-		"health_check":       v.HealthCheckMap,
-		"configuration_diff": nil,
-		"comparison_error":   nil,
-	}
-	if readImages != nil && mat != nil && v.RuntimeType != "ssh" {
-		diff, err := readImages(ctx, *mat, v.TargetRefMap)
-		if err != nil {
-			result["comparison_error"] = "runtime_inspection_failed"
-		} else {
-			result["configuration_diff"] = diff
-		}
-	}
-	return result, nil
 }
 
 // AnalyzeSSHCompose validates an enabled SSH runtime connection and runs read-only compose analysis.

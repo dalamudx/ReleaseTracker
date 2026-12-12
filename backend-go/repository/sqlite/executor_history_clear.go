@@ -10,7 +10,7 @@ import (
 func (q *Queue) ClearExecutorHistory(ctx context.Context, token string, executor int64) (int64, error) {
 	var deleted int64
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var exists bool

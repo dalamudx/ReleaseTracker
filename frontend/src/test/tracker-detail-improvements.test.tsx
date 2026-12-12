@@ -97,6 +97,16 @@ vi.mock("@/hooks/queries", () => ({
 }))
 
 describe("TrackerDetail layout improvements", () => {
+  it("refetches the three detail queries only on explicit refresh", () => {
+    const refetch = queries.tracker.refetch.mockClear()
+    const view = render(<TrackerDetail trackerName="test-tracker" refreshKey={0} />)
+    view.rerender(<TrackerDetail trackerName="other" refreshKey={0} />)
+    expect(refetch).not.toHaveBeenCalled()
+    view.rerender(<TrackerDetail trackerName="other" refreshKey={1} />)
+    expect(refetch).toHaveBeenCalledTimes(3)
+    view.rerender(<TrackerDetail trackerName="test-tracker" refreshKey={1} />)
+    expect(refetch).toHaveBeenCalledTimes(3)
+  })
   it("renders check and edit action buttons in summary card and triggers callbacks", () => {
     const onCheck = vi.fn()
     const onEdit = vi.fn()

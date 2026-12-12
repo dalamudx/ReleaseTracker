@@ -109,17 +109,6 @@ func readKeyFileMaterial(path string) (keyFileMaterial, error) {
 	return mat, nil
 }
 
-func readKeyMaterial(path string) (*fernet.Key, string, string, error) {
-	mat, err := readKeyFileMaterial(path)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if mat.pendingEncryptionKey != nil {
-		return nil, "", "", errKeys
-	}
-	return mat.encryptionKey, mat.encryptionKeyStr, mat.jwtSecret, nil
-}
-
 func keyFingerprint(secret string) string {
 	sum := sha256.Sum256([]byte(secret))
 	return hex.EncodeToString(sum[:])[:12]
@@ -174,6 +163,10 @@ func writeSecretsFileAtomically(path string, payload map[string]any) error {
 // encryption-key rotation recorded in system-secrets.json. It never silently generates
 // replacement keys when system-secrets.json is missing, unreadable, or mismatched.
 func OpenQueueWithRecovery(ctx context.Context, dir string) (*Queue, bool, error) {
+	return openQueue(ctx, dir, true)
+}
+
+func openQueue(ctx context.Context, dir string, recoverRotation bool) (*Queue, bool, error) {
 	dbPath := filepath.Join(dir, "releases.db")
 	secretsPath := filepath.Join(dir, "system-secrets.json")
 	for _, p := range []string{dbPath, secretsPath} {
@@ -186,11 +179,16 @@ func OpenQueueWithRecovery(ctx context.Context, dir string) (*Queue, bool, error
 	if err != nil {
 		return nil, false, err
 	}
-	uri := url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=rw&_txlock=immediate&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"}
+	if mat.pendingEncryptionKey != nil && !recoverRotation {
+		return nil, false, errKeys
+	}
+	uri := url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=rw&_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"}
 	db, err := sql.Open("sqlite", uri.String())
 	if err != nil {
 		return nil, false, err
 	}
+	db.SetMaxOpenConns(4)
+	db.SetMaxIdleConns(4)
 	if err := checkBaseline(ctx, db); err != nil {
 		db.Close()
 		return nil, false, err
@@ -212,7 +210,7 @@ func OpenQueueWithRecovery(ctx context.Context, dir string) (*Queue, bool, error
 		}
 		recovered = true
 	} else {
-		if err := checkPair(ctx, db, mat.encryptionKey); err != nil {
+		if err := checkPairMode(ctx, db, mat.encryptionKey, false); err != nil {
 			db.Close()
 			return nil, false, err
 		}

@@ -2,13 +2,15 @@ package controller
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/executormgmt"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"github.com/gin-gonic/gin"
 )
@@ -87,40 +89,33 @@ func RegisterManagementCRUD(
 	})
 
 	// 2. Repository Webhooks CRUD & deliveries
-	r.POST("/api/webhooks/repositories", func(c *gin.Context) {
+	saveWebhook := func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}
 		var in executormgmt.RepositoryWebhookInput
-		if err := c.ShouldBindJSON(&in); err != nil {
+		in.AuthMode, in.Release, in.Workflow = "hmac", true, true
+		in.Branches, in.Workflows, in.Linked = []string{}, []string{}, []int64{}
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&in); err != nil || decoder.Decode(new(any)) != io.EOF || in.Branches == nil || in.Workflows == nil || in.Linked == nil {
 			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
 			return
 		}
-		out, err := store.SaveRepositoryWebhook(c.Request.Context(), nil, in, webhookBaseEndpoint(c, store))
+		var hookID *string
+		status := 201
+		if id := c.Param("hook_id"); id != "" {
+			hookID, status = &id, 200
+		}
+		out, err := store.SaveRepositoryWebhook(c.Request.Context(), hookID, in, webhookBaseEndpoint(c, store))
 		if err != nil {
 			writeCRUDError(c, err)
 			return
 		}
-		c.JSON(201, out)
-	})
-
-	r.PUT("/api/webhooks/repositories/:hook_id", func(c *gin.Context) {
-		if _, ok := requireAdminForOIDC(c, access, true); !ok {
-			return
-		}
-		var in executormgmt.RepositoryWebhookInput
-		if err := c.ShouldBindJSON(&in); err != nil {
-			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
-			return
-		}
-		hookID := c.Param("hook_id")
-		out, err := store.SaveRepositoryWebhook(c.Request.Context(), &hookID, in, webhookBaseEndpoint(c, store))
-		if err != nil {
-			writeCRUDError(c, err)
-			return
-		}
-		c.JSON(200, out)
-	})
+		c.JSON(status, out)
+	}
+	r.POST("/api/webhooks/repositories", saveWebhook)
+	r.PUT("/api/webhooks/repositories/:hook_id", saveWebhook)
 
 	r.DELETE("/api/webhooks/repositories/:hook_id", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
@@ -250,7 +245,9 @@ func RegisterManagementCRUD(
 			return
 		}
 		var raw map[string]any
-		if err := c.ShouldBindJSON(&raw); err != nil {
+		decoder := json.NewDecoder(c.Request.Body)
+		decoder.UseNumber()
+		if err := decoder.Decode(&raw); err != nil {
 			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
 			return
 		}

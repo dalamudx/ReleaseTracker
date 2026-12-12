@@ -11,6 +11,11 @@ import (
 	"time"
 )
 
+func GitLabSigningKey(secret string) ([]byte, bool) {
+	key, err := base64.StdEncoding.Strict().DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	return key, err == nil && len(key) >= 16 && !strings.ContainsAny(secret, "\r\n")
+}
+
 // Lookup returns a case-insensitive header value. No token fallback for a configured signing mode.
 func Verify(provider, mode string, secret []byte, header func(string) string, body []byte, now time.Time) bool {
 	if len(secret) == 0 {
@@ -28,8 +33,8 @@ func Verify(provider, mode string, secret []byte, header func(string) string, bo
 		if e != nil || id == "" || time.Unix(n, 0).Before(now.Add(-5*time.Minute)) || time.Unix(n, 0).After(now.Add(5*time.Minute)) {
 			return false
 		}
-		key, e := base64.StdEncoding.Strict().DecodeString(strings.TrimPrefix(string(secret), "whsec_"))
-		if e != nil || len(key) < 16 {
+		key, ok := GitLabSigningKey(string(secret))
+		if !ok {
 			return false
 		}
 		mac := hmac.New(sha256.New, key)

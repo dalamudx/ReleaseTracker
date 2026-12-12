@@ -63,7 +63,7 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		}
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 		defer cancel()
-		reason := "probe_passed"
+		var reason string
 		if groupReason != "" {
 			reason = groupReason
 		} else if containerAuto {

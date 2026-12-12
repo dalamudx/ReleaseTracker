@@ -5,9 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/url"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,33 +29,8 @@ type Queue struct {
 }
 
 func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
-	path := filepath.Join(dir, "releases.db")
-	for _, p := range []string{path, filepath.Join(dir, "system-secrets.json")} {
-		st, e := os.Lstat(p)
-		if e != nil || !st.Mode().IsRegular() {
-			return nil, errFiles
-		}
-	}
-	secretsPath := filepath.Join(dir, "system-secrets.json")
-	key, encStr, jwt, err := readKeyMaterial(secretsPath)
-	if err != nil {
-		return nil, err
-	}
-	uri := url.URL{Scheme: "file", Path: path, RawQuery: "mode=rw&_txlock=immediate&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)"}
-	db, e := sql.Open("sqlite", uri.String())
-	if e != nil {
-		return nil, e
-	}
-	db.SetMaxOpenConns(4)
-	db.SetMaxIdleConns(4)
-	if e = checkBaseline(ctx, db); e == nil {
-		e = checkPairMode(ctx, db, key, false)
-	}
-	if e != nil {
-		db.Close()
-		return nil, e
-	}
-	return &Queue{db: db, now: time.Now, dbPath: path, secretsPath: secretsPath, key: key, encKeyStr: encStr, jwtSecret: jwt}, nil
+	q, _, err := openQueue(ctx, dir, false)
+	return q, err
 }
 func (q *Queue) Close() error { return q.db.Close() }
 func (q *Queue) transaction(ctx context.Context, do func(*sql.Tx) error) error {
@@ -143,11 +115,12 @@ func enqueueTx(ctx context.Context, tx *sql.Tx, in EnqueueRequest, now time.Time
 	if in.TriggerKey != nil && *in.TriggerKey != "" {
 		var state string
 		var samePayload bool
-		// A committed write appends a private baseline; it is not part of the automatic request.
+		// Only a committed automatic write may append private runtime receipts to the request.
 		e := tx.QueryRowContext(ctx, `SELECT t.id,t.state, t.payload=? OR (
   ? AND g.trigger_mode='automatic' AND t.kind='deploy'
   AND json_type(t.result,'$.mutation_started') IS 'true' AND json_type(t.payload,'$.readiness_baseline') IS 'object'
-  AND json_remove(t.payload,'$.readiness_baseline')=json(?)
+  AND json_remove(t.payload,'$.readiness_baseline','$.docker_submission','$.podman_submission',
+                  '$.docker_compose_submission','$.podman_compose_submission','$.stack_submission')=json(?)
 ) FROM tasks t JOIN task_triggers g ON g.task_id=t.id WHERE g.trigger_key=?`, payload, automaticDeploy, payload, *in.TriggerKey).Scan(&id, &state, &samePayload)
 		switch {
 		case e == nil && state != "superseded":

@@ -27,6 +27,9 @@ type WorkloadUpdate struct {
 
 func (WorkloadUpdate) String() string     { return "Kubernetes workload image review" }
 func (u WorkloadUpdate) GoString() string { return u.String() }
+func (u WorkloadUpdate) Matches(w Workload) bool {
+	return reflect.DeepEqual(w, u.before)
+}
 func (u WorkloadUpdate) Fingerprint() string {
 	b, _ := json.Marshal([]any{u.before.Ref, u.body})
 	sum := sha256.Sum256(b)
@@ -81,7 +84,7 @@ func (u *WorkloadUpdate) Submit(ctx context.Context, checkpoint func(context.Con
 		return Workload{}, e
 	}
 	w, e := live.project(u.before.Ref)
-	if e != nil || !reflect.DeepEqual(w, u.before) {
+	if e != nil || !u.Matches(w) {
 		return Workload{}, ErrWorkloadChanged
 	}
 	req, e := http.NewRequestWithContext(ctx, http.MethodPatch, k.base+path, strings.NewReader(u.body))

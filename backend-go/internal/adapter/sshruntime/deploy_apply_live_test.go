@@ -89,13 +89,14 @@ func TestIsolatedDeploymentApply(t *testing.T) {
 				}
 				return nil
 			}
-			result, e := ApplyOwnedDeployment(t.Context(), m, nil, ref, owner, []byte("fixture-only-signing-key"), bindings, checkpoint)
+			markers := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/target-id": "target", "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": "42"}
+			result, e := ApplyOwnedDeployment(t.Context(), m, nil, ref, owner, []byte("fixture-only-signing-key"), bindings, markers, checkpoint)
 			success := mode == "source" || mode == "override"
 			if success {
 				if e != nil || result.Skipped || result.ReadinessContext["deferred"] != true {
 					t.Fatal(result.Skipped, e)
 				}
-				result, e = ApplyOwnedDeployment(t.Context(), m, nil, ref, owner, []byte("fixture-only-signing-key"), bindings, checkpoint)
+				result, e = ApplyOwnedDeployment(t.Context(), m, nil, ref, owner, []byte("fixture-only-signing-key"), bindings, markers, checkpoint)
 				if e != nil || !result.Skipped || calls != 2 {
 					t.Fatal("repeat did not skip", calls, e)
 				}

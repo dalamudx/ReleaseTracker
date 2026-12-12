@@ -18,6 +18,7 @@ func (q *Queue) SubmitSSHDeployment(ctx context.Context, c Claim, run int64, app
 	}
 	var before sshTaskInputs
 	var executor int64
+	var markers map[string]string
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		now := epoch(q.now())
 		if e := tx.QueryRowContext(ctx, `SELECT r.executor_id FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') WHERE t.id=? AND t.kind='deploy' AND t.state='running' AND t.owner=? AND t.lease_until>? AND t.approval_pending=0 AND t.attempts=1 AND json_type(t.result,'$.mutation_started')='false' AND r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND EXISTS(SELECT 1 FROM deployment_plans p WHERE p.id=(SELECT max(id) FROM deployment_plans WHERE task_id=t.id) AND p.state='approved' AND p.expires_at>?)`, c.ID, c.Owner, now, run, now).Scan(&executor); e != nil {
@@ -25,13 +26,16 @@ func (q *Queue) SubmitSSHDeployment(ctx context.Context, c Claim, run int64, app
 		}
 		var e error
 		before, e = q.sshTaskInputs(ctx, tx, executor, c.ID)
+		if e == nil {
+			markers, e = stackOwner(ctx, tx, c.ID)
+		}
 		return e
 	})
 	if err != nil {
 		return receipt, zero, err
 	}
 	checked, skipped := false, false
-	result, err := apply(ctx, before.host.target, before.host.jump, before.host.ref, before.host.owner, []byte(q.jwtSecret), before.bindings, func(ctx context.Context, p deployplan.SSHDeploymentPoint) error {
+	result, err := apply(ctx, before.host.target, before.host.jump, before.host.ref, before.host.owner, q.JWTKey(), before.bindings, markers, func(ctx context.Context, p deployplan.SSHDeploymentPoint) error {
 		if checked || p.Owner != before.host.owner {
 			return errWriteBlocked
 		}

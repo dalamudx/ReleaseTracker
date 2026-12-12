@@ -43,6 +43,7 @@ import type {
     RollbackResponse,
     RollbackPreview,
     ReleaseHistoryItem,
+    ReleaseHistoryParams,
     LatestCurrentReleaseSummary,
     TrackerCurrentView,
     TrackerReleaseHistoryResponse,
@@ -274,8 +275,8 @@ export const api = {
             res.data.map(normalizeLatestCurrentReleaseSummary),
         )
     },
-    getReleaseHistory: (params?: { tracker?: string, skip?: number, limit?: number, search?: string, prerelease?: boolean, channel?: string }) =>
-        apiClient.get<{ items: ReleaseHistoryItem[], total: number, skip?: number, limit?: number }>('/api/releases', { params }).then(res => ({
+    getReleaseHistory: (params?: ReleaseHistoryParams) =>
+        apiClient.get<PaginatedResponse<ReleaseHistoryItem>>('/api/releases', { params }).then(res => ({
             ...res.data,
             items: res.data.items.map(normalizeReleaseHistoryItem),
         })),

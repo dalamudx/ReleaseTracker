@@ -44,11 +44,19 @@ func (q *Queue) sshQueueBindings(ctx context.Context, tx *sql.Tx, executor, task
 
 // Resolve only persisted, currently authorized service bindings; a shared image never selects another service.
 func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, task int64, kind string) (deployplan.BoundServices, error) {
-	var raw, scope string
-	if e := tx.QueryRowContext(ctx, `SELECT payload,resource_key FROM tasks WHERE id=? AND kind='deploy' AND json_extract(payload,'$.executor_id')=? AND state IN ('queued','retry_wait','running','awaiting_approval')`, task, executor).Scan(&raw, &scope); e != nil {
+	return q.serviceBindings(ctx, tx, executor, task, kind, false)
+}
+
+func (q *Queue) serviceBindings(ctx context.Context, tx *sql.Tx, executor, task int64, kind string, inspection bool) (deployplan.BoundServices, error) {
+	s, e := readExecutorSnapshot(ctx, tx, executor, true, true)
+	if e != nil {
 		return nil, e
 	}
-	s, e := readExecutorSnapshot(ctx, tx, executor, true, true)
+	return serviceBindingsFromSnapshot(ctx, tx, executor, task, kind, inspection, s)
+}
+
+func serviceBindingsFromSnapshot(ctx context.Context, tx *sql.Tx, executor, task int64, kind string, inspection bool, s deploymentSnapshot) (deployplan.BoundServices, error) {
+	raw, scope, baseline, e := evidenceRequest(ctx, tx, executor, task, inspection)
 	if e != nil {
 		return nil, e
 	}
@@ -59,16 +67,18 @@ func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, 
 	if e != nil {
 		return nil, e
 	}
-	if p["config_identity"] != s.Identity || s.ResourceKey != scope {
+	if p["config_identity"] != s.Identity || !baseline && s.ResourceKey != scope {
 		return nil, errPayloadChanged
 	}
-	if p["manual"] == true {
-		e = verifyLegacyManual(ctx, tx, p, scope)
-	} else {
-		e = verifyAutomaticTargets(ctx, tx, p)
-	}
-	if e != nil {
-		return nil, e
+	if !baseline {
+		if p["manual"] == true {
+			e = verifyLegacyManual(ctx, tx, p, scope)
+		} else {
+			e = verifyAutomaticTargets(ctx, tx, p)
+		}
+		if e != nil {
+			return nil, e
+		}
 	}
 	bindings, e := executorBindings(ctx, tx, executor)
 	if e != nil {
@@ -81,6 +91,18 @@ func (q *Queue) queueServiceBindings(ctx context.Context, tx *sql.Tx, executor, 
 	}
 	out := deployplan.BoundServices{}
 	for _, b := range bindings {
+		if baseline {
+			group := subjects[b.service.String]
+			if len(group) == 0 {
+				continue
+			}
+			selected := group[0].Selected
+			coordinate, _ := selected["target"].([]any)
+			if !b.enabled || len(coordinate) != 2 || !sameBindingJSON(selected["source_id"], b.source) || selected["channel"] != b.channel {
+				return nil, errPayloadChanged
+			}
+			b.target = fields{"deploy_alias": coordinate[0], "digest": coordinate[1]}
+		}
 		if b.target == nil {
 			continue
 		}

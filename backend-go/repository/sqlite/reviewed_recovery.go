@@ -29,7 +29,7 @@ type recoveryInputs struct {
 }
 
 func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, executor, id int64) (v recoveryInputs, actor string, e error) {
-	u, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true)
+	u, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true)
 	if e != nil {
 		return v, "", e
 	}
@@ -182,7 +182,7 @@ func (q *Queue) reviewRecovery(ctx context.Context, token string, executor, id i
 		if !reflect.DeepEqual(before, v) {
 			return recovery.ErrReview
 		}
-		d, e := v.review([]byte(q.jwtSecret), id, comparison)
+		d, e := v.review(q.JWTKey(), id, comparison)
 		if e != nil {
 			return e
 		}

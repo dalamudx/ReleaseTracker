@@ -235,6 +235,24 @@ func TestRecoveryWriteRechecksScope(t *testing.T) {
 		}
 	}
 }
+func TestClaimWaitsForConflictingReadiness(t *testing.T) {
+	q, _ := sshOwnerFixture(t)
+	at := time.Unix(100, 0)
+	q.now = func() time.Time { return at }
+	scope := "engine:" + strings.Repeat("a", 64)
+	observed := seedQueuedDeploy(t, q, "readiness:1", `{"executor_id":20}`, at)
+	execQueue(t, q, `UPDATE tasks SET state='running' WHERE id=?`, observed)
+	execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at) VALUES(100,20,'health_checking','now','now')`)
+	execQueue(t, q, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(?,100,20,?,'{}','{}','{}',100,200,100)`, observed, scope)
+	global := seedQueuedDeploy(t, q, "deployment-mutations", `{"executor_id":21}`, at)
+	other := seedQueuedDeploy(t, q, "deployment-mutations:engine:"+strings.Repeat("b", 64), `{"executor_id":22}`, at)
+	take(t, q, "deploy", 3, other)
+	execQueue(t, q, `UPDATE tasks SET state='succeeded',owner=NULL WHERE id=?`, other)
+	execQueue(t, q, `UPDATE deployment_observations SET state='finalizing' WHERE task_id=?`, observed)
+	take(t, q, "deploy", 1, 0)
+	execQueue(t, q, `UPDATE deployment_observations SET state='completed' WHERE task_id=?`, observed)
+	take(t, q, "deploy", 1, global)
+}
 func TestConcurrentDeployAndRecoverScopes(t *testing.T) {
 	engine := "deployment-mutations:engine:" + strings.Repeat("a", 64)
 	other := "deployment-mutations:engine:" + strings.Repeat("b", 64)

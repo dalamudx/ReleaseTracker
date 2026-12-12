@@ -63,11 +63,11 @@ describe("release query semantics", () => {
             data: { items: [], total: 0, skip: 0, limit: 20 },
         })
 
-        await api.getReleaseHistory({ limit: 20, skip: 0, search: "sample-web" })
+        const params = { limit: 20, skip: 20, tracker: "sample-web", search: "v2", source_type: "github", channel: "repo-stable", prerelease: false } as const
+        await api.getReleaseHistory(params)
 
-        expect(getSpy).toHaveBeenCalledWith("/api/releases", {
-            params: { limit: 20, skip: 0, search: "sample-web" },
-        })
+        expect(getSpy).toHaveBeenCalledWith("/api/releases", { params })
+        expect(queryKeys.releaseHistory(params)).toEqual(["releases", "history", params])
     })
 
     it("returns redesign tracker fields without legacy response alias bridging", async () => {

@@ -17,7 +17,7 @@ type trackerCommands struct {
 // Authorization, scope, enqueue/reuse and the state returned in the receipt share one immediate transaction.
 func (q *Queue) AdminTransaction(ctx context.Context, fn func(identity.Access, uc.Commands) error) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		return fn(identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}, trackerCommands{tx, q.now()})
+		return fn(identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}, trackerCommands{tx, q.now()})
 	})
 }
 func (w trackerCommands) Check(ctx context.Context, name string) (uc.Receipt, error) {

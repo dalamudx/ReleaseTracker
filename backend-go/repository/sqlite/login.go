@@ -58,7 +58,7 @@ func (q *Queue) Login(ctx context.Context, username, password string, agent, pee
 			return identity.ErrInactive
 		}
 		now := time.Now()
-		pair, err := identity.NewPair([]byte(q.jwtSecret), strconv.FormatInt(id, 10), now)
+		pair, err := identity.NewPair(q.JWTKey(), strconv.FormatInt(id, 10), now)
 		if err != nil {
 			return err
 		}
@@ -84,7 +84,7 @@ func (q *Queue) Login(ctx context.Context, username, password string, agent, pee
 }
 
 func (q *Queue) ChangePassword(ctx context.Context, token, oldPassword, newPassword string) error {
-	access := identity.Access{Reader: sessionQueries{q.db}, Key: []byte(q.jwtSecret)}
+	access := identity.Access{Reader: sessionQueries{q.db}, Key: q.JWTKey()}
 	u, err := access.Read(ctx, token, false)
 	if err != nil {
 		return err
@@ -109,7 +109,7 @@ func (q *Queue) ChangePassword(ctx context.Context, token, oldPassword, newPassw
 	}
 	// Do not hold the SQLite writer during bcrypt. Recheck session, reset marker, and old hash before committing.
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		cur, err := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, false)
+		cur, err := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, false)
 		if err != nil {
 			return err
 		}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/executormgmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/webhook"
 )
 
 func boolInt(v bool) int {
@@ -27,44 +28,48 @@ func (q *Queue) ResolveTask(ctx context.Context, taskID int64, actorUsername str
 	nowSec := float64(q.now().UnixMicro()) / 1e6
 	nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		var kind, state, payloadRaw string
+		var kind, state string
+		var executorID int64
 		var resultRaw sql.NullString
-		err := tx.QueryRowContext(ctx, `SELECT kind, state, payload, result FROM tasks WHERE id=?`, taskID).Scan(&kind, &state, &payloadRaw, &resultRaw)
-		if errors.Is(err, sql.ErrNoRows) || (kind != "deploy" && kind != "recover") || state != "needs_attention" {
-			return fmt.Errorf("%w: Only interrupted deployment/recovery tasks can be resolved", executormgmt.ErrConflict)
-		}
-		if err != nil {
+		err := tx.QueryRowContext(ctx, `SELECT kind, state, COALESCE(json_extract(payload,'$.executor_id'),0), result FROM tasks WHERE id=?`, taskID).Scan(&kind, &state, &executorID, &resultRaw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
-		var payload map[string]any
-		_ = json.Unmarshal([]byte(payloadRaw), &payload)
-		var executorID int64
-		if v, ok := payload["executor_id"].(float64); ok {
-			executorID = int64(v)
+		if (kind != "deploy" && kind != "recover") || state != "needs_attention" || executorID <= 0 {
+			return fmt.Errorf("%w: Only interrupted deployment/recovery tasks can be resolved", executormgmt.ErrConflict)
 		}
-		if executorID > 0 {
-			var running int
-			_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE kind IN ('deploy','recover') AND state='running' AND owner IS NOT NULL AND json_extract(payload,'$.executor_id')=?`, executorID).Scan(&running)
-			if running > 0 {
-				return fmt.Errorf("%w: Executor is still running", executormgmt.ErrConflict)
-			}
-			var locked int
-			_ = tx.QueryRowContext(ctx, `
-				SELECT COUNT(*) FROM executor_snapshots s
-				LEFT JOIN executor_run_history r ON r.id = s.executor_run_id
-				LEFT JOIN executors e ON e.id = s.executor_id
-				WHERE s.executor_id = ? AND s.locked = 1
-				  AND (e.runtime_type IS NULL OR e.runtime_type = 'ssh'
-				       OR r.id IS NULL OR r.status IS NULL
-				       OR r.status NOT IN ('success', 'skipped')
-				       OR r.finished_at IS NULL)`, executorID).Scan(&locked)
-			if locked > 0 {
-				return fmt.Errorf("%w: Locked snapshots require verified executor recovery first", executormgmt.ErrConflict)
-			}
+		var running int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE kind IN ('deploy','recover') AND state='running' AND owner IS NOT NULL AND json_extract(payload,'$.executor_id')=?`, executorID).Scan(&running); err != nil {
+			return err
+		}
+		if running > 0 {
+			return fmt.Errorf("%w: Executor is still running", executormgmt.ErrConflict)
+		}
+		var locked int
+		if err := tx.QueryRowContext(ctx, `
+			SELECT COUNT(*) FROM executor_snapshots s
+			LEFT JOIN executor_run_history r ON r.id = s.executor_run_id
+			LEFT JOIN executors e ON e.id = s.executor_id
+			WHERE s.executor_id = ? AND s.locked = 1
+			  AND (e.runtime_type IS NULL OR e.runtime_type = 'ssh'
+			       OR r.id IS NULL OR r.status IS NULL
+			       OR r.status NOT IN ('success', 'skipped')
+			       OR r.finished_at IS NULL)`, executorID).Scan(&locked); err != nil {
+			return err
+		}
+		if locked > 0 {
+			return fmt.Errorf("%w: Locked snapshots require verified executor recovery first", executormgmt.ErrConflict)
 		}
 		resultObj := map[string]any{}
 		if resultRaw.Valid && strings.TrimSpace(resultRaw.String) != "" {
-			_ = json.Unmarshal([]byte(resultRaw.String), &resultObj)
+			decoder := json.NewDecoder(strings.NewReader(resultRaw.String))
+			decoder.UseNumber()
+			if err := decoder.Decode(&resultObj); err != nil {
+				return err
+			}
+			if resultObj == nil {
+				resultObj = map[string]any{}
+			}
 		}
 		resultObj["manual_resolution"] = map[string]any{"actor": actorUsername, "at": nowSec}
 		encoded, err := json.Marshal(resultObj)
@@ -78,18 +83,9 @@ func (q *Queue) ResolveTask(ctx context.Context, taskID int64, actorUsername str
 		if n, _ := res.RowsAffected(); n != 1 {
 			return fmt.Errorf("%w: Task state changed", executormgmt.ErrConflict)
 		}
-		if executorID > 0 {
-			_, err = tx.ExecContext(ctx, `UPDATE executor_run_history SET status='failed', finished_at=?, message='Operator confirmed remote work stopped and state verified' WHERE executor_id=? AND status IN ('queued','running')`, nowISO, executorID)
-			if err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err = tx.ExecContext(ctx, `UPDATE executor_run_history SET status='failed', finished_at=?, message='Operator confirmed remote work stopped and state verified' WHERE executor_id=? AND status IN ('queued','running')`, nowISO, executorID)
+		return err
 	})
-}
-
-var validWebhookProviders = map[string]bool{
-	"github": true, "gitlab": true, "gitea": true, "dockerhub": true, "ghcr": true, "harbor": true, "quay": true, "generic": true,
 }
 
 func randomHexID(nBytes int) string {
@@ -98,97 +94,134 @@ func randomHexID(nBytes int) string {
 	return hex.EncodeToString(b)
 }
 
+const publicWebhookSQL = `SELECT w.id, w.tracker_source_id, a.name, s.source_key, w.provider, w.enabled, w.auth_mode,
+	COALESCE(w.secret,'')!='', w.config, w.created_at, w.updated_at
+	FROM repository_webhooks w
+	LEFT JOIN aggregate_tracker_sources s ON s.id = w.tracker_source_id
+	LEFT JOIN aggregate_trackers a ON a.id = s.aggregate_tracker_id`
+
+func scanPublicWebhook(row interface{ Scan(...any) error }, baseEndpoint string) (map[string]any, error) {
+	var id, provider, mode, raw string
+	var sourceID int64
+	var tracker, key *string
+	var enabled, configured bool
+	var created, updated float64
+	if err := row.Scan(&id, &sourceID, &tracker, &key, &provider, &enabled, &mode, &configured, &raw, &created, &updated); err != nil {
+		return nil, err
+	}
+	var cfg webhook.Config
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"id": id, "tracker_source_id": sourceID, "tracker_name": stringValueOrNil(tracker), "source_key": stringValueOrNil(key),
+		"provider": provider, "enabled": enabled, "auth_mode": mode, "secret_configured": configured,
+		"endpoint_url": strings.TrimRight(baseEndpoint, "/") + "/api/webhooks/repository/" + id,
+		"created_at":   created, "updated_at": updated,
+		"release_published": cfg.Release, "workflow_success": cfg.Workflow,
+		"branches": append([]string{}, cfg.Branches...), "workflows": append([]string{}, cfg.Workflows...),
+		"linked_source_ids": append([]int64{}, cfg.Linked...),
+	}, nil
+}
+
 // SaveRepositoryWebhook creates or updates a repository webhook with encrypted secret storage.
 func (q *Queue) SaveRepositoryWebhook(ctx context.Context, hookID *string, in executormgmt.RepositoryWebhookInput, baseEndpoint string) (map[string]any, error) {
-	provider := strings.ToLower(strings.TrimSpace(in.Provider))
-	if !validWebhookProviders[provider] {
-		return nil, fmt.Errorf("%w: unsupported webhook provider", executormgmt.ErrInvalidInput)
+	if err := in.Validate(); err != nil {
+		return nil, err
 	}
-	authMode := strings.ToLower(strings.TrimSpace(in.AuthMode))
-	if authMode == "" {
-		authMode = "hmac_sha256"
-	}
-	if in.TrackerSourceID <= 0 {
-		return nil, fmt.Errorf("%w: tracker_source_id is required", executormgmt.ErrInvalidInput)
-	}
-	cfgMap := in.Config
-	if cfgMap == nil {
-		cfgMap = map[string]any{}
-	}
-	cfgBytes, err := json.Marshal(cfgMap)
+	cfg, err := json.Marshal(in.Config)
 	if err != nil {
-		return nil, fmt.Errorf("%w: invalid config", executormgmt.ErrInvalidInput)
+		return nil, err
 	}
-	nowSec := float64(q.now().UnixMicro()) / 1e6
-	var savedID string
+	var out map[string]any
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		var srcKey, srcCfg, trackerName string
-		if err := tx.QueryRowContext(ctx, `SELECT s.source_key, s.source_config, a.name FROM aggregate_tracker_sources s JOIN aggregate_trackers a ON a.id = s.aggregate_tracker_id WHERE s.id=?`, in.TrackerSourceID).Scan(&srcKey, &srcCfg, &trackerName); err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return fmt.Errorf("%w: tracker source not found", executormgmt.ErrInvalidInput)
-			}
-			return err
-		}
-		srcIdentity := trackerName + ":" + srcKey
-		if hookID == nil {
-			savedID = randomHexID(16)
-			var encSecret string
-			if in.Secret != nil && *in.Secret != "" {
-				encSecret, err = q.encryptSecret(*in.Secret)
-				if err != nil {
-					return err
-				}
-			}
-			_, err = tx.ExecContext(ctx, `INSERT INTO repository_webhooks(id,tracker_source_id,provider,enabled,auth_mode,secret,config,source_identity,generation,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,1,?,?)`,
-				savedID, in.TrackerSourceID, provider, boolInt(in.Enabled), authMode, encSecret, string(cfgBytes), srcIdentity, nowSec, nowSec)
-			if err != nil {
-				if strings.Contains(strings.ToLower(err.Error()), "unique") {
-					return fmt.Errorf("%w: webhook already exists for tracker source", executormgmt.ErrInvalidInput)
-				}
-				return err
-			}
-			return nil
-		}
-		savedID = strings.TrimSpace(*hookID)
-		var existingSecret string
-		if err := tx.QueryRowContext(ctx, `SELECT secret FROM repository_webhooks WHERE id=?`, savedID).Scan(&existingSecret); err != nil {
+		var id, secret string
+		if hookID != nil {
+			id = strings.TrimSpace(*hookID)
+			var sourceID int64
+			var provider, mode string
+			err := tx.QueryRowContext(ctx, `SELECT tracker_source_id,provider,auth_mode,secret FROM repository_webhooks WHERE id=?`, id).Scan(&sourceID, &provider, &mode, &secret)
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: Webhook not found", executormgmt.ErrNotFound)
 			}
+			if err != nil {
+				return err
+			}
+			if sourceID != in.TrackerSourceID {
+				return fmt.Errorf("%w: A webhook cannot be moved to another source", executormgmt.ErrInvalidInput)
+			}
+			if in.Secret == nil && (provider != in.Provider || mode != in.AuthMode) {
+				return fmt.Errorf("%w: Provide a new secret when changing authentication", executormgmt.ErrInvalidInput)
+			}
+		}
+		if in.Secret == nil && secret == "" {
+			return fmt.Errorf("%w: Secret is required", executormgmt.ErrInvalidInput)
+		}
+		var parent, rank int64
+		var key, kind, raw string
+		var cred *string
+		err := tx.QueryRowContext(ctx, `SELECT aggregate_tracker_id,source_rank,source_key,source_type,credential_name,source_config FROM aggregate_tracker_sources WHERE id=?`, in.TrackerSourceID).Scan(&parent, &rank, &key, &kind, &cred, &raw)
+		if errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("%w: Tracker source not found", executormgmt.ErrInvalidInput)
+		}
+		if err != nil {
 			return err
 		}
-		encSecret := existingSecret
-		if in.Secret != nil && *in.Secret != "" {
-			encSecret, err = q.encryptSecret(*in.Secret)
+		expected := in.Provider
+		if expected == "forgejo" {
+			expected = "gitea"
+		}
+		if kind != expected {
+			return fmt.Errorf("%w: Provider does not match the Git source", executormgmt.ErrInvalidInput)
+		}
+		for _, linked := range in.Linked {
+			var valid bool
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM aggregate_tracker_sources WHERE id=? AND aggregate_tracker_id=? AND enabled=1 AND source_type IN ('container','helm'))`, linked, parent).Scan(&valid); err != nil {
+				return err
+			}
+			if !valid {
+				return fmt.Errorf("%w: Linked sources must be enabled container or Helm sources of this tracker", executormgmt.ErrInvalidInput)
+			}
+		}
+		identity, err := webhookSourceIdentity(in.TrackerSourceID, parent, rank, key, kind, cred, raw)
+		if err != nil {
+			return err
+		}
+		if in.Secret != nil {
+			secret, err = q.encryptSecret(*in.Secret)
 			if err != nil {
 				return err
 			}
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE repository_webhooks SET tracker_source_id=?,provider=?,enabled=?,auth_mode=?,secret=?,config=?,source_identity=?,generation=generation+1,updated_at=? WHERE id=?`,
-			in.TrackerSourceID, provider, boolInt(in.Enabled), authMode, encSecret, string(cfgBytes), srcIdentity, nowSec, savedID)
+		now := epoch(q.now())
+		if hookID == nil {
+			id = randomHexID(16)
+			_, err = tx.ExecContext(ctx, `INSERT INTO repository_webhooks(id,tracker_source_id,provider,enabled,auth_mode,secret,config,source_identity,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+				id, in.TrackerSourceID, in.Provider, in.Enabled, in.AuthMode, secret, string(cfg), identity, now, now)
+			if err != nil && strings.Contains(strings.ToLower(err.Error()), "unique") {
+				return fmt.Errorf("%w: Webhook already exists for tracker source", executormgmt.ErrInvalidInput)
+			}
+		} else {
+			_, err = tx.ExecContext(ctx, `UPDATE repository_webhooks SET provider=?,enabled=?,auth_mode=?,secret=?,config=?,source_identity=?,generation=generation+1,updated_at=? WHERE id=?`,
+				in.Provider, in.Enabled, in.AuthMode, secret, string(cfg), identity, now, id)
+			if err == nil {
+				_, err = tx.ExecContext(ctx, `UPDATE source_refresh_requests SET state='ignored',reason='configuration_changed'
+					WHERE delivery_id IN (SELECT id FROM webhook_deliveries WHERE webhook_id=?) AND state IN ('pending','deferred')`, id)
+			}
+			if err == nil && !in.Enabled {
+				_, err = tx.ExecContext(ctx, cancelWebhookFetchSQL, now, id)
+			}
+		}
 		if err != nil {
 			return err
 		}
-		// Void not-yet-started webhook tasks when disabled so stale receipts cannot authorize new fetches.
-		if !in.Enabled {
-			_, _ = tx.ExecContext(ctx, `UPDATE tasks SET state='cancelled', updated_at=? WHERE kind='fetch' AND state IN ('queued','retry_wait') AND json_extract(payload,'$.webhook_id')=?`, nowSec, savedID)
-		}
-		return nil
+		out, err = scanPublicWebhook(tx.QueryRowContext(ctx, publicWebhookSQL+` WHERE w.id=?`, id), baseEndpoint)
+		return err
 	})
-	if err != nil {
-		return nil, err
-	}
-	list, err := q.ListRepositoryWebhooksPublic(ctx, baseEndpoint)
-	if err != nil {
-		return nil, err
-	}
-	for _, item := range list {
-		if item["id"] == savedID {
-			return item, nil
-		}
-	}
-	return nil, fmt.Errorf("%w: Webhook not found", executormgmt.ErrNotFound)
+	return out, err
 }
+
+const cancelWebhookFetchSQL = `UPDATE tasks SET state='cancelled', updated_at=? WHERE kind='fetch' AND state IN ('queued','retry_wait') AND json_extract(payload,'$.webhook_id')=?`
 
 // DeleteRepositoryWebhook deletes a repository webhook and voids unstarted queued webhook tasks.
 func (q *Queue) DeleteRepositoryWebhook(ctx context.Context, hookID string) error {
@@ -201,8 +234,8 @@ func (q *Queue) DeleteRepositoryWebhook(ctx context.Context, hookID string) erro
 		if n, _ := res.RowsAffected(); n == 0 {
 			return fmt.Errorf("%w: Webhook not found", executormgmt.ErrNotFound)
 		}
-		_, _ = tx.ExecContext(ctx, `UPDATE tasks SET state='cancelled', updated_at=? WHERE kind='fetch' AND state IN ('queued','retry_wait') AND json_extract(payload,'$.webhook_id')=?`, nowSec, strings.TrimSpace(hookID))
-		return nil
+		_, err = tx.ExecContext(ctx, cancelWebhookFetchSQL, nowSec, strings.TrimSpace(hookID))
+		return err
 	})
 }
 
@@ -215,7 +248,12 @@ func (q *Queue) ListRepositoryWebhookDeliveries(ctx context.Context, hookID stri
 	if exists == 0 {
 		return nil, fmt.Errorf("%w: Webhook not found", executormgmt.ErrNotFound)
 	}
-	rows, err := q.db.QueryContext(ctx, `SELECT id,webhook_id,delivery_key,payload_hash,summary,state,reason,duplicates,received_at FROM webhook_deliveries WHERE webhook_id=? ORDER BY received_at DESC, id DESC LIMIT 100`, strings.TrimSpace(hookID))
+	rows, err := q.db.QueryContext(ctx, `SELECT d.id,d.summary,d.state,d.reason,d.duplicates,d.received_at,
+		(SELECT json_group_array(json_object('tracker_source_id',r.tracker_source_id,'source_key',s.source_key,
+			'state',r.state,'reason',r.reason,'due_at',r.due_at,'attempts',r.attempts,'source_fetch_run_id',r.source_fetch_run_id)
+			ORDER BY r.tracker_source_id)
+		 FROM source_refresh_requests r JOIN aggregate_tracker_sources s ON s.id=r.tracker_source_id WHERE r.delivery_id=d.id)
+		FROM webhook_deliveries d WHERE d.webhook_id=? ORDER BY d.id DESC LIMIT 30`, strings.TrimSpace(hookID))
 	if err != nil {
 		return nil, err
 	}
@@ -223,24 +261,38 @@ func (q *Queue) ListRepositoryWebhookDeliveries(ctx context.Context, hookID stri
 	out := []map[string]any{}
 	for rows.Next() {
 		var id int64
-		var wid, dkey, phash, summary, state, reason string
-		var dups int
-		var recAt float64
-		if err := rows.Scan(&id, &wid, &dkey, &phash, &summary, &state, &reason, &dups, &recAt); err != nil {
+		var summary, state, reason, raw string
+		var duplicates int
+		var received float64
+		if err := rows.Scan(&id, &summary, &state, &reason, &duplicates, &received, &raw); err != nil {
 			return nil, err
 		}
-		sumObj := map[string]any{}
-		_ = json.Unmarshal([]byte(summary), &sumObj)
+		var event map[string]string
+		if err := json.Unmarshal([]byte(summary), &event); err != nil {
+			return nil, err
+		}
+		var requests []map[string]any
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.UseNumber()
+		if err := decoder.Decode(&requests); err != nil {
+			return nil, err
+		}
+		if len(requests) > 0 {
+			states := map[any]bool{}
+			for _, request := range requests {
+				states[request["state"]] = true
+			}
+			state = "completed"
+			for _, candidate := range []string{"running", "deferred", "pending", "failed", "completed", "no_change", "ignored"} {
+				if states[candidate] {
+					state = candidate
+					break
+				}
+			}
+		}
 		out = append(out, map[string]any{
-			"id":           id,
-			"webhook_id":   wid,
-			"delivery_key": dkey,
-			"payload_hash": phash,
-			"summary":      sumObj,
-			"state":        state,
-			"reason":       reason,
-			"duplicates":   dups,
-			"received_at":  recAt,
+			"id": id, "summary": event, "state": state, "reason": reason,
+			"duplicates": duplicates, "received_at": received, "requests": requests,
 		})
 	}
 	return out, rows.Err()
@@ -437,7 +489,9 @@ func (q *Queue) DeleteRuntimeConnection(ctx context.Context, id int64) (string, 
 			return fmt.Errorf("%w: Runtime connection is referenced by %d executor(s)", executormgmt.ErrConflict, execRefs)
 		}
 		var proxyRefs int
-		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_connections WHERE type='ssh' AND id!=? AND json_extract(config,'$.proxy_connection_id')=?`, id, id).Scan(&proxyRefs)
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_connections WHERE type='ssh' AND id!=? AND json_extract(config,'$.proxy_connection_id')=?`, id, id).Scan(&proxyRefs); err != nil {
+			return err
+		}
 		if proxyRefs > 0 {
 			return fmt.Errorf("%w: Runtime connection is referenced as an SSH proxy", executormgmt.ErrConflict)
 		}
@@ -449,14 +503,23 @@ func (q *Queue) DeleteRuntimeConnection(ctx context.Context, id int64) (string, 
 
 // MaterializeSSHProbe builds runtimeconn.Material for an inline or saved SSH test request.
 func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (runtimeconn.Material, *runtimeconn.Material, error) {
-	var connID int64 = 1
-	if v, ok := raw["id"].(float64); ok && v > 0 {
-		connID = int64(v)
+	connID := int64(1)
+	if raw["id"] != nil {
+		n, _ := raw["id"].(json.Number)
+		id, err := n.Int64()
+		if err != nil || id <= 0 {
+			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+		}
+		connID = id
 	}
 	var credID *int64
-	if v, ok := raw["credential_id"].(float64); ok && v > 0 {
-		c := int64(v)
-		credID = &c
+	if raw["credential_id"] != nil {
+		n, _ := raw["credential_id"].(json.Number)
+		id, err := n.Int64()
+		if err != nil || id <= 0 {
+			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+		}
+		credID = &id
 	}
 	cfg, _ := raw["config"].(map[string]any)
 	if cfg == nil {
@@ -465,7 +528,7 @@ func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (ru
 	secrets := map[string]any{}
 	if credID != nil {
 		cred, err := q.GetCredential(ctx, *credID)
-		if err != nil || cred == nil {
+		if err != nil || cred == nil || cred.Type != "ssh" {
 			return runtimeconn.Material{}, nil, fmt.Errorf("%w: Referenced credential not found", executormgmt.ErrInvalidInput)
 		}
 		for k, v := range cred.Secrets {
@@ -480,11 +543,16 @@ func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (ru
 		Secrets:      secrets,
 	}
 	var proxy *runtimeconn.Material
-	if pv, ok := cfg["proxy_connection_id"].(float64); ok && pv > 0 {
+	if cfg["proxy_connection_id"] != nil {
+		n, _ := cfg["proxy_connection_id"].(json.Number)
+		pv, err := n.Int64()
+		if err != nil || pv <= 0 {
+			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+		}
 		var pm runtimeconn.Material
-		err := q.transaction(ctx, func(tx *sql.Tx) error {
+		err = q.transaction(ctx, func(tx *sql.Tx) error {
 			var e error
-			pm, _, e = q.sshMaterial(ctx, tx, int64(pv))
+			pm, _, e = q.sshMaterial(ctx, tx, pv)
 			return e
 		})
 		if err != nil {

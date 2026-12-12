@@ -2,6 +2,7 @@ import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, ty
 import { READINESS_FIELDS } from "@/lib/readiness"
 import { Activity, AlertTriangle, Archive, Clock3, Database, Globe, KeyRound, Layers, Link2, Network, RotateCcw, RotateCw, Save, Settings2, Tag, X, Zap } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
+import type { SettingItem } from "@/api/types"
 import { useTranslation } from "react-i18next"
 import { appPath } from "@/lib/base-path"
 import { toast } from "sonner"
@@ -11,6 +12,7 @@ import settingsEnglish from "@/i18n/locales/system-settings.en.json"
 import settingsChinese from "@/i18n/locales/system-settings.zh.json"
 import securityEnglish from "@/i18n/locales/security-keys.en.json"
 import securityChinese from "@/i18n/locales/security-keys.zh.json"
+import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { BackupSettings } from "@/components/settings/BackupSettings"
 
 // Neither section takes props, so memo keeps them out of the form's per-keystroke re-renders.
@@ -82,7 +84,6 @@ const DEFAULT_BACKUP_RETENTION = "7"
 const DEFAULT_BACKUP_INTERVAL_HOURS = "0"
 const MIN_BACKUP_RETENTION = 1
 const MAX_BACKUP_RETENTION = 100
-// Mirrors the backend's printable-ASCII length contract for the scrape credential.
 const MIN_BACKUP_INTERVAL_HOURS = 0
 const MAX_BACKUP_INTERVAL_HOURS = 8760
 
@@ -94,6 +95,59 @@ const MAX_RELEASE_HISTORY_COUNT = 1000
 const DEFAULT_EXECUTOR_SNAPSHOT_HISTORY_COUNT = 10
 const MIN_EXECUTOR_SNAPSHOT_HISTORY_COUNT = 1
 const MAX_EXECUTOR_SNAPSHOT_HISTORY_COUNT = 1000
+
+const RETRY_COUNT_SETTING = "system.fetch_retry_count"
+const LIST_SETTINGS = [FAKE_IP_SETTING, INSTANCE_POLICY_SETTING_KEYS.corsOrigins, INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps]
+
+function validInteger(value: string, min: number, max: number) {
+    return /^(0|[1-9]\d*)$/.test(value) && Number(value) >= min && Number(value) <= max
+}
+
+function savedSettings(settings: SettingItem[]): Record<string, string> {
+    const values = Object.fromEntries(settings.map(({ key, value }) => [key, String(value ?? "").trim()]))
+    const logLevel = values[SYSTEM_LOG_LEVEL_SETTING_KEY]?.toUpperCase()
+    for (const [key, min, max, fallback] of [
+        [SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY, MIN_RELEASE_HISTORY_COUNT, MAX_RELEASE_HISTORY_COUNT, DEFAULT_RELEASE_HISTORY_COUNT],
+        [SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY, MIN_EXECUTOR_SNAPSHOT_HISTORY_COUNT, MAX_EXECUTOR_SNAPSHOT_HISTORY_COUNT, DEFAULT_EXECUTOR_SNAPSHOT_HISTORY_COUNT],
+        [SYSTEM_BACKUP_RETENTION_SETTING_KEY, MIN_BACKUP_RETENTION, MAX_BACKUP_RETENTION, DEFAULT_BACKUP_RETENTION],
+        [SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY, MIN_BACKUP_INTERVAL_HOURS, MAX_BACKUP_INTERVAL_HOURS, DEFAULT_BACKUP_INTERVAL_HOURS],
+    ] as const) {
+        if (!validInteger(values[key], min, max)) values[key] = String(fallback)
+    }
+    return {
+        ...INSTANCE_POLICY_DEFAULTS,
+        ...Object.fromEntries(READINESS_FIELDS.map(field => [`system.${field.key}`, String(field.defaultValue)])),
+        [RETRY_COUNT_SETTING]: "3",
+        [FAKE_IP_SETTING]: "",
+        [SYSTEM_BASE_URL_SETTING_KEY]: "",
+        [SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY]: "false",
+        ...values,
+        [SYSTEM_TIMEZONE_SETTING_KEY]: values[SYSTEM_TIMEZONE_SETTING_KEY] || getBrowserTimezone(),
+        [SYSTEM_LOG_LEVEL_SETTING_KEY]: LOG_LEVEL_OPTIONS.includes(logLevel) ? logLevel : DEFAULT_LOG_LEVEL,
+    }
+}
+
+function normalizeBaseUrl(value: string): string | null {
+    const raw = value.trim()
+    if (!raw) return ""
+    // Check the original path before URL removes dot segments or converts backslashes.
+    const match = /^https:\/\/([^/@?#\\\s]+)(\/[^?#\\\s]*)?$/i.exec(raw)
+    if (!match || match[1].includes("%") || /\p{Cc}/u.test(raw)) return null
+    const path = (match[2] ?? "").replace(/\/+$/, "")
+    if (path.includes("//") || /\/\.{1,2}(?:\/|$)/.test(path)) return null
+    if (/%(?:2e|2f|5c)|%(?![\da-f]{2})/i.test(path)) return null
+    try {
+        return new URL(raw).origin + path
+    } catch {
+        return null
+    }
+}
+
+function normalizeSetting(key: string, value: string) {
+    if (LIST_SETTINGS.includes(key)) return formatPolicyList(value)
+    if (key === SYSTEM_BASE_URL_SETTING_KEY) return normalizeBaseUrl(value)
+    return value.trim()
+}
 
 const FALLBACK_TIMEZONES = [
     "UTC",
@@ -128,9 +182,11 @@ function getSupportedTimezones() {
 
 function BaseUrlSettingItem({
     baseUrl,
+    invalid,
     onBaseUrlChange,
 }: {
     baseUrl: string
+    invalid: boolean
     onBaseUrlChange: (value: string) => void
 }) {
     const { t } = useTranslation()
@@ -156,11 +212,18 @@ function BaseUrlSettingItem({
                 </Label>
                 <Input
                     id="system-base-url"
+                    aria-invalid={invalid}
+                    aria-describedby={invalid ? "system-base-url-error" : undefined}
                     value={baseUrl}
                     onChange={(event) => onBaseUrlChange(event.target.value)}
                     placeholder={t("systemSettings.global.baseUrl.placeholder")}
                     className="min-w-0"
                 />
+                {invalid && (
+                    <p id="system-base-url-error" role="alert" className="text-xs text-destructive">
+                        {t("systemSettings.global.baseUrl.invalid")}
+                    </p>
+                )}
             </div>
         </div>
     )
@@ -1092,7 +1155,7 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
 })
 export function SystemSettingsPage() {
     const { t } = useTranslation()
-    const { data: settings = [] } = useSettings()
+    const { data: settings, isError, refetch } = useSettings()
     const { data: securityKeys } = useSecurityKeys()
     const updateSetting = useUpdateSetting()
     const cleanupReleaseHistory = useCleanupReleaseHistory()
@@ -1101,262 +1164,96 @@ export function SystemSettingsPage() {
     const rotateEncryptionKey = useRotateEncryptionKey()
     const [jwtDialogOpen, setJwtDialogOpen] = useState(false)
     const [encryptionDialogOpen, setEncryptionDialogOpen] = useState(false)
-    const currentTimezone = useMemo(() => {
-        const value = settings.find((item) => item.key === SYSTEM_TIMEZONE_SETTING_KEY)?.value
-        return typeof value === "string" && value.trim() ? value.trim() : getBrowserTimezone()
-    }, [settings])
-    const currentLogLevel = useMemo(() => {
-        const value = settings.find((item) => item.key === SYSTEM_LOG_LEVEL_SETTING_KEY)?.value
-        const normalizedValue = String(value ?? DEFAULT_LOG_LEVEL).trim().toUpperCase()
-        return LOG_LEVEL_OPTIONS.includes(normalizedValue) ? normalizedValue : DEFAULT_LOG_LEVEL
-    }, [settings])
-    const currentBaseUrl = useMemo(() => {
-        const value = settings.find((item) => item.key === SYSTEM_BASE_URL_SETTING_KEY)?.value
-        return typeof value === "string" ? value.trim() : ""
-    }, [settings])
-    const [fakeIpDraft, setFakeIpDraft] = useState<string | null>(null)
-    const [fakeIpError, setFakeIpError] = useState(false)
-    const savedCidrs = settings.find((item) => item.key === FAKE_IP_SETTING)?.value ?? ""
-    const fakeIpCidrs = fakeIpDraft ?? (typeof savedCidrs === "string" ? savedCidrs : "")
-    const editCidrs = (values: string) => {
-        setFakeIpError(false)
-        setFakeIpDraft(values)
+    const saved = useMemo(() => savedSettings(settings ?? []), [settings])
+    const [drafts, setDrafts] = useState<Record<string, string>>({})
+    const [invalidField, setInvalidField] = useState<string | null>(null)
+    const settingValue = (key: string) => drafts[key] ?? saved[key]
+    const editSetting = (key: string, value: string) => {
+        if (invalidField === key) setInvalidField(null)
+        setDrafts(current => {
+            const next = { ...current }
+            if (value === saved[key]) delete next[key]
+            else next[key] = value
+            return next
+        })
     }
-    const currentOciRegistryRedirectsEnabled = useMemo(() => {
-        const value = settings.find(
-            (item) => item.key === SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY,
-        )?.value
-        return value === "true"
-    }, [settings])
-    const currentReleaseHistoryCount = useMemo(() => {
-        const value = settings.find(
-            (item) => item.key === SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY,
-        )?.value
-        const parsed = Number.parseInt(String(value ?? ""), 10)
-        return Number.isInteger(parsed) &&
-            parsed >= MIN_RELEASE_HISTORY_COUNT &&
-            parsed <= MAX_RELEASE_HISTORY_COUNT
-            ? parsed
-            : DEFAULT_RELEASE_HISTORY_COUNT
-    }, [settings])
-    const currentSnapshotHistoryCount = useMemo(() => {
-        const value = settings.find(
-            (item) => item.key === SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY,
-        )?.value
-        const parsed = Number.parseInt(String(value ?? ""), 10)
-        return Number.isInteger(parsed) &&
-            parsed >= MIN_EXECUTOR_SNAPSHOT_HISTORY_COUNT &&
-            parsed <= MAX_EXECUTOR_SNAPSHOT_HISTORY_COUNT
-            ? parsed
-            : DEFAULT_EXECUTOR_SNAPSHOT_HISTORY_COUNT
-    }, [settings])
-    const currentBackupRetention = useMemo(() => {
-        const value = settings.find((item) => item.key === SYSTEM_BACKUP_RETENTION_SETTING_KEY)?.value
-        const parsed = Number.parseInt(String(value ?? ""), 10)
-        return Number.isInteger(parsed) && parsed >= MIN_BACKUP_RETENTION && parsed <= MAX_BACKUP_RETENTION
-            ? String(parsed)
-            : DEFAULT_BACKUP_RETENTION
-    }, [settings])
-    const currentBackupIntervalHours = useMemo(() => {
-        const value = settings.find((item) => item.key === SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY)?.value
-        const parsed = Number.parseInt(String(value ?? ""), 10)
-        return Number.isInteger(parsed) && parsed >= MIN_BACKUP_INTERVAL_HOURS && parsed <= MAX_BACKUP_INTERVAL_HOURS
-            ? String(parsed)
-            : DEFAULT_BACKUP_INTERVAL_HOURS
-    }, [settings])
-
-    const [backupRetentionDraft, setBackupRetentionDraft] = useState<string | null>(null)
-    const [backupIntervalHoursDraft, setBackupIntervalHoursDraft] = useState<string | null>(null)
-
-    const [policyDrafts, setPolicyDrafts] = useState<Record<string, string>>({})
-    const [policyListErrors, setPolicyListErrors] = useState<Record<string, boolean>>({})
-    const savedPolicyValue = (key: string) => {
-        const value = settings.find((item) => item.key === key)?.value
-        return value === undefined || value === null ? INSTANCE_POLICY_DEFAULTS[key] ?? "" : String(value)
-    }
-    const policyValue = (key: string) => policyDrafts[key] ?? savedPolicyValue(key)
-    const editPolicy = (key: string, value: string) => {
-        setPolicyListErrors((current) => ({ ...current, [key]: false }))
-        setPolicyDrafts((current) => ({ ...current, [key]: value }))
-    }
-
     const { data: metricsTokenStatus } = useMetricsTokenStatus()
     const setMetricsToken = useSetMetricsToken()
     const [metricsTokenDraft, setMetricsTokenDraft] = useState("")
     const [revokeMetricsToken, setRevokeMetricsToken] = useState(false)
     const [savingGlobal, setSavingGlobal] = useState(false)
+    const formDisabled = !settings || isError || savingGlobal
     const [metricsTokenError, setMetricsTokenError] = useState<string | null>(null)
 
-    const backupRetention = backupRetentionDraft ?? currentBackupRetention
-    const backupIntervalHours = backupIntervalHoursDraft ?? currentBackupIntervalHours
-
-    const parsedBackupRetention = Number.parseInt(backupRetention.trim(), 10)
-    const isValidBackupRetention =
-        Number.isInteger(parsedBackupRetention) &&
-        parsedBackupRetention >= MIN_BACKUP_RETENTION &&
-        parsedBackupRetention <= MAX_BACKUP_RETENTION &&
-        String(parsedBackupRetention) === backupRetention.trim()
-
-    const parsedBackupIntervalHours = Number.parseInt(backupIntervalHours.trim(), 10)
-    const isValidBackupIntervalHours =
-        Number.isInteger(parsedBackupIntervalHours) &&
-        parsedBackupIntervalHours >= MIN_BACKUP_INTERVAL_HOURS &&
-        parsedBackupIntervalHours <= MAX_BACKUP_INTERVAL_HOURS &&
-        String(parsedBackupIntervalHours) === backupIntervalHours.trim()
-    const [readinessDraft, setReadinessDraft] = useState<Record<string, string>>({})
-    const readinessValue = (field: typeof READINESS_FIELDS[number]) => readinessDraft[field.key] ?? settings.find((item) => item.key === `system.${field.key}`)?.value ?? String(field.defaultValue)
-    const validReadiness = READINESS_FIELDS.every((field) => /^\d+$/.test(readinessValue(field)) && Number(readinessValue(field)) >= field.min && Number(readinessValue(field)) <= field.max)
-    const [retryCountDraft, setRetryCountDraft] = useState<string | null>(null)
-    const retryCount = retryCountDraft ?? String(settings.find((item) => item.key === "system.fetch_retry_count")?.value ?? "3")
-    const validRetryCount = /^(?:[0-9]|10)$/.test(retryCount)
-    const [timezoneDraft, setTimezoneDraft] = useState<string | null>(null)
-    const [logLevelDraft, setLogLevelDraft] = useState<string | null>(null)
-    const [baseUrlDraft, setBaseUrlDraft] = useState<string | null>(null)
-    const [ociRegistryRedirectsEnabledDraft, setOciRegistryRedirectsEnabledDraft] = useState<boolean | null>(null)
-    const [releaseHistoryCountDraft, setReleaseHistoryCountDraft] = useState<string | null>(null)
-    const [snapshotHistoryCountDraft, setSnapshotHistoryCountDraft] = useState<string | null>(null)
-    const timezone = timezoneDraft ?? currentTimezone
-    const logLevel = logLevelDraft ?? currentLogLevel
-    const baseUrl = baseUrlDraft ?? currentBaseUrl
-    const ociRegistryRedirectsEnabled = ociRegistryRedirectsEnabledDraft ?? currentOciRegistryRedirectsEnabled
-    const releaseHistoryCountValue = releaseHistoryCountDraft ?? String(currentReleaseHistoryCount)
-    const snapshotHistoryCountValue = snapshotHistoryCountDraft ?? String(currentSnapshotHistoryCount)
+    const backupRetention = settingValue(SYSTEM_BACKUP_RETENTION_SETTING_KEY)
+    const backupIntervalHours = settingValue(SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY)
+    const isValidBackupRetention = validInteger(backupRetention, MIN_BACKUP_RETENTION, MAX_BACKUP_RETENTION)
+    const isValidBackupIntervalHours = validInteger(backupIntervalHours, MIN_BACKUP_INTERVAL_HOURS, MAX_BACKUP_INTERVAL_HOURS)
+    const readinessValue = (field: typeof READINESS_FIELDS[number]) => settingValue(`system.${field.key}`)
+    const validReadiness = READINESS_FIELDS.every(field =>
+        !(`system.${field.key}` in drafts) || validInteger(readinessValue(field), field.min, field.max),
+    )
+    const retryCount = settingValue(RETRY_COUNT_SETTING)
+    const validRetryCount = !(RETRY_COUNT_SETTING in drafts) || validInteger(retryCount, 0, 10)
+    const currentTimezone = saved[SYSTEM_TIMEZONE_SETTING_KEY]
+    const timezone = settingValue(SYSTEM_TIMEZONE_SETTING_KEY)
+    const logLevel = settingValue(SYSTEM_LOG_LEVEL_SETTING_KEY)
+    const baseUrl = settingValue(SYSTEM_BASE_URL_SETTING_KEY)
+    const invalidBaseUrl = SYSTEM_BASE_URL_SETTING_KEY in drafts && normalizeBaseUrl(baseUrl) === null
+    const ociRegistryRedirectsEnabled = settingValue(SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY) === "true"
+    const releaseHistoryCountValue = settingValue(SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY)
+    const snapshotHistoryCountValue = settingValue(SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY)
     const timezoneOptions = useMemo(() => {
         const options = new Set(getSupportedTimezones())
         options.add(currentTimezone)
         options.add("UTC")
         return [...options].sort((left, right) => left.localeCompare(right))
     }, [currentTimezone])
-    const normalizedReleaseHistoryCount = Number.parseInt(releaseHistoryCountValue, 10)
-    const isValidReleaseHistoryCount =
-        Number.isInteger(normalizedReleaseHistoryCount) &&
-        normalizedReleaseHistoryCount >= MIN_RELEASE_HISTORY_COUNT &&
-        normalizedReleaseHistoryCount <= MAX_RELEASE_HISTORY_COUNT &&
-        String(normalizedReleaseHistoryCount) === releaseHistoryCountValue.trim()
-    const normalizedSnapshotHistoryCount = Number.parseInt(snapshotHistoryCountValue, 10)
-    const isValidSnapshotHistoryCount =
-        Number.isInteger(normalizedSnapshotHistoryCount) &&
-        normalizedSnapshotHistoryCount >= MIN_EXECUTOR_SNAPSHOT_HISTORY_COUNT &&
-        normalizedSnapshotHistoryCount <= MAX_EXECUTOR_SNAPSHOT_HISTORY_COUNT &&
-        String(normalizedSnapshotHistoryCount) === snapshotHistoryCountValue.trim()
-    const normalizedBaseUrl = baseUrl.trim().replace(/\/+$/, "")
-    const isValidBaseUrl = !normalizedBaseUrl || /^https?:\/\/[^\s/?#]+[^\s?#]*$/i.test(normalizedBaseUrl)
 
     const handleSaveGlobalSettings = async () => {
-        if (!isValidBackupRetention) {
-            toast.error(t("systemSettings.global.backupRetention.invalid"))
-            return
+        if (formDisabled) return
+        if (!isValidBackupRetention) return void toast.error(t("systemSettings.global.backupRetention.invalid"))
+        if (!isValidBackupIntervalHours) return void toast.error(t("systemSettings.global.backupInterval.invalid"))
+        if (!validReadiness) return void toast.error(t("readiness.invalid"))
+        if (!validRetryCount) return void toast.error(t("tasks.retryInvalid"))
+        if (!validInteger(releaseHistoryCountValue, MIN_RELEASE_HISTORY_COUNT, MAX_RELEASE_HISTORY_COUNT)) {
+            return void toast.error(t("systemSettings.global.releaseHistoryCount.invalid"))
         }
-        if (!isValidBackupIntervalHours) {
-            toast.error(t("systemSettings.global.backupInterval.invalid"))
-            return
+        if (!validInteger(snapshotHistoryCountValue, MIN_EXECUTOR_SNAPSHOT_HISTORY_COUNT, MAX_EXECUTOR_SNAPSHOT_HISTORY_COUNT)) {
+            return void toast.error(t("systemSettings.global.snapshotHistoryCount.invalid"))
         }
-        if (!validReadiness) { toast.error(t("readiness.invalid")); return }
-        if (!validRetryCount) {
-            toast.error(t("tasks.retryInvalid"))
-            return
+        if (invalidBaseUrl) {
+            return void toast.error(t("systemSettings.global.baseUrl.invalid"))
         }
-        if (!isValidReleaseHistoryCount) {
-            toast.error(t("systemSettings.global.releaseHistoryCount.invalid"))
-            return
-        }
-        if (!isValidSnapshotHistoryCount) {
-            toast.error(t("systemSettings.global.snapshotHistoryCount.invalid"))
-            return
-        }
-        if (!isValidBaseUrl) {
-            toast.error(t("systemSettings.global.baseUrl.invalid"))
-            return
-        }
-        if (Object.keys(INSTANCE_POLICY_INTEGER_BOUNDS).some((key) => !isValidPolicyInteger(key, policyValue(key)))) {
-            toast.error(t("systemSettings.global.policies.invalid"))
-            return
+        if (Object.keys(drafts).some(key => key in INSTANCE_POLICY_INTEGER_BOUNDS && !isValidPolicyInteger(key, drafts[key]))) {
+            return void toast.error(t("systemSettings.global.policies.invalid"))
         }
 
-        if (savingGlobal) return
         const token = revokeMetricsToken ? "" : metricsTokenDraft
+        const remaining = { ...drafts }
         setSavingGlobal(true)
         try {
-            if (fakeIpDraft !== null) {
-                try {
-                    await updateSetting.mutateAsync({ key: FAKE_IP_SETTING, value: fakeIpDraft })
-                } catch (error) {
-                    if ((error as { response?: { status?: number } })?.response?.status !== 400) throw error
-                    setFakeIpError(true)
-                    return
-                }
-            }
-            // Backup changes share an operation lock: save sequentially, and only
-            // dirty keys. Unrelated global options keep their existing batching.
-            if (backupRetentionDraft !== null && String(parsedBackupRetention) !== currentBackupRetention) {
-                await updateSetting.mutateAsync({
-                    key: SYSTEM_BACKUP_RETENTION_SETTING_KEY,
-                    value: String(parsedBackupRetention),
-                })
-            }
-            if (backupIntervalHoursDraft !== null && String(parsedBackupIntervalHours) !== currentBackupIntervalHours) {
-                await updateSetting.mutateAsync({
-                    key: SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY,
-                    value: String(parsedBackupIntervalHours),
-                })
-            }
-            // Policy lists reject whole entries; surface the field instead of a generic error.
-            for (const key of [INSTANCE_POLICY_SETTING_KEYS.corsOrigins, INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps]) {
-                const formatted = formatPolicyList(policyValue(key))
-                if (formatted === formatPolicyList(savedPolicyValue(key))) continue
-                try {
-                    await updateSetting.mutateAsync({ key, value: formatted })
-                } catch (error) {
-                    if ((error as { response?: { status?: number } })?.response?.status !== 400) throw error
-                    setPolicyListErrors((current) => ({ ...current, [key]: true }))
-                    return
-                }
-            }
-            for (const [key, draft] of Object.entries(policyDrafts)) {
-                if (key === INSTANCE_POLICY_SETTING_KEYS.corsOrigins || key === INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps) continue
-                const value = draft.trim()
-                if (value !== savedPolicyValue(key)) await updateSetting.mutateAsync({ key, value })
-            }
-            await Promise.all([
-                ...READINESS_FIELDS.map((field) => updateSetting.mutateAsync({ key: `system.${field.key}`, value: readinessValue(field) })),
-                updateSetting.mutateAsync({ key: "system.fetch_retry_count", value: retryCount }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_TIMEZONE_SETTING_KEY,
-                    value: timezone.trim() || "UTC",
-                }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_LOG_LEVEL_SETTING_KEY,
-                    value: logLevel,
-                }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_BASE_URL_SETTING_KEY,
-                    value: normalizedBaseUrl,
-                }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY,
-                    value: ociRegistryRedirectsEnabled ? "true" : "false",
-                }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY,
-                    value: String(normalizedReleaseHistoryCount),
-                }),
-                updateSetting.mutateAsync({
-                    key: SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY,
-                    value: String(normalizedSnapshotHistoryCount),
-                }),
+            // Check lists first and serialize backup changes under their shared operation lock.
+            const keys = new Set([
+                ...LIST_SETTINGS, SYSTEM_BACKUP_RETENTION_SETTING_KEY, SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY,
+                ...Object.keys(drafts),
             ])
-            setRetryCountDraft(null)
-            setTimezoneDraft(null)
-            setLogLevelDraft(null)
-            setBaseUrlDraft(null)
-            setOciRegistryRedirectsEnabledDraft(null)
-            setFakeIpDraft(null)
-            setReleaseHistoryCountDraft(null)
-            setSnapshotHistoryCountDraft(null)
-            setBackupRetentionDraft(null)
-            setBackupIntervalHoursDraft(null)
-            setPolicyDrafts({})
-            setPolicyListErrors({})
+            for (const key of keys) {
+                if (!(key in drafts)) continue
+                const value = normalizeSetting(key, drafts[key])
+                if (value !== normalizeSetting(key, saved[key])) {
+                    try {
+                        await updateSetting.mutateAsync({ key, value })
+                    } catch (error) {
+                        const status = (error as { response?: { status?: number } })?.response?.status
+                        if (status !== 400 || (!LIST_SETTINGS.includes(key) && key !== SYSTEM_BASE_URL_SETTING_KEY)) throw error
+                        setInvalidField(key)
+                        return
+                    }
+                }
+                delete remaining[key]
+            }
+            setInvalidField(null)
             if (token || revokeMetricsToken) {
                 try {
                     await setMetricsToken.mutateAsync(token)
@@ -1375,6 +1272,7 @@ export function SystemSettingsPage() {
             console.error("Failed to save global settings", error)
             toast.error(t("common.unexpectedError"))
         } finally {
+            setDrafts(remaining)
             setSavingGlobal(false)
         }
     }
@@ -1513,8 +1411,9 @@ export function SystemSettingsPage() {
                 ref={scrollContainerRef}
                 className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 pb-10"
             >
+                {isError && <QueryErrorState compact onRetry={() => void refetch()} />}
                 {/* Section 1: 基础运行环境 */}
-                <fieldset disabled={savingGlobal} id="section-basic" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-basic" className="scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1526,16 +1425,17 @@ export function SystemSettingsPage() {
                             <div className="divide-y divide-border/60">
                                 <BaseUrlSettingItem
                                     baseUrl={baseUrl}
-                                    onBaseUrlChange={setBaseUrlDraft}
+                                    invalid={invalidBaseUrl || invalidField === SYSTEM_BASE_URL_SETTING_KEY}
+                                    onBaseUrlChange={value => editSetting(SYSTEM_BASE_URL_SETTING_KEY, value)}
                                 />
                                 <TimezoneSettingItem
                                     timezone={timezone}
                                     timezoneOptions={timezoneOptions}
-                                    onTimezoneChange={setTimezoneDraft}
+                                    onTimezoneChange={value => editSetting(SYSTEM_TIMEZONE_SETTING_KEY, value)}
                                 />
                                 <LogLevelSettingItem
                                     logLevel={logLevel}
-                                    onLogLevelChange={setLogLevelDraft}
+                                    onLogLevelChange={value => editSetting(SYSTEM_LOG_LEVEL_SETTING_KEY, value)}
                                 />
                             </div>
                         </CardContent>
@@ -1543,7 +1443,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 2: 并发与调度 */}
-                <fieldset disabled={savingGlobal} id="section-queue" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-queue" className="scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1558,16 +1458,16 @@ export function SystemSettingsPage() {
                                     copyPath="queue.mutationConcurrency"
                                     id="system-mutation-concurrency"
                                     icon={Layers}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.mutationConcurrency)}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.mutationConcurrency, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.mutationConcurrency)}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.mutationConcurrency, value)}
                                 />
                                 <PolicyIntegerSettingItem
                                     settingKey={INSTANCE_POLICY_SETTING_KEYS.workerPollSeconds}
                                     copyPath="queue.workerPollSeconds"
                                     id="system-worker-poll-seconds"
                                     icon={Clock3}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.workerPollSeconds)}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.workerPollSeconds, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.workerPollSeconds)}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.workerPollSeconds, value)}
                                 />
                             </div>
                         </CardContent>
@@ -1575,7 +1475,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 3: 版本抓取与就绪策略 */}
-                <fieldset disabled={savingGlobal} id="section-fetch-readiness" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-fetch-readiness" className="scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1590,36 +1490,34 @@ export function SystemSettingsPage() {
                                     id="oci-registry-redirects-enabled"
                                     icon={Zap}
                                     checked={ociRegistryRedirectsEnabled}
-                                    onChange={setOciRegistryRedirectsEnabledDraft}
+                                    onChange={checked => editSetting(SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY, String(checked))}
                                     hint={ociRegistryRedirectsEnabled ? undefined : t("systemSettings.global.ociRegistryRedirects.disabledHint")}
                                 />
                                 <FetchRetryCountSettingItem
                                     retryCount={retryCount}
                                     validRetryCount={validRetryCount}
-                                    onRetryCountChange={setRetryCountDraft}
+                                    onRetryCountChange={value => editSetting(RETRY_COUNT_SETTING, value)}
                                 />
                                 <ReadinessDefaultsSettingItem
                                     readinessValue={readinessValue}
                                     validReadiness={validReadiness}
-                                    onReadinessChange={(key, value) =>
-                                        setReadinessDraft((current) => ({ ...current, [key]: value }))
-                                    }
+                                    onReadinessChange={(key, value) => editSetting(`system.${key}`, value)}
                                 />
                                 <PolicyIntegerSettingItem
                                     settingKey={INSTANCE_POLICY_SETTING_KEYS.readinessPullGraceSeconds}
                                     copyPath="pullGrace"
                                     id="system-readiness-pull-grace"
                                     icon={Clock3}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.readinessPullGraceSeconds)}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.readinessPullGraceSeconds, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.readinessPullGraceSeconds)}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.readinessPullGraceSeconds, value)}
                                 />
                                 <PolicyIntegerSettingItem
                                     settingKey={INSTANCE_POLICY_SETTING_KEYS.runtimeHealthIntervalSeconds}
                                     copyPath="runtimeHealth"
                                     id="system-runtime-health-interval"
                                     icon={Activity}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.runtimeHealthIntervalSeconds)}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.runtimeHealthIntervalSeconds, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.runtimeHealthIntervalSeconds)}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.runtimeHealthIntervalSeconds, value)}
                                 />
                             </div>
                         </CardContent>
@@ -1627,7 +1525,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 4: 网络配置 */}
-                <fieldset disabled={savingGlobal} id="section-inbound" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-inbound" className="scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1641,25 +1539,25 @@ export function SystemSettingsPage() {
                                     copyPath="inbound.forwardedAllowIps"
                                     id="system-forwarded-allow-ips"
                                     icon={Network}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps)}
-                                    invalid={policyListErrors[INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps] === true}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps)}
+                                    invalid={invalidField === INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.forwardedAllowIps, value)}
                                 />
                                 <PolicyListSettingItem
                                     copyPath="inbound.corsOrigins"
                                     id="system-cors-origins"
                                     icon={Globe}
-                                    value={policyValue(INSTANCE_POLICY_SETTING_KEYS.corsOrigins)}
-                                    invalid={policyListErrors[INSTANCE_POLICY_SETTING_KEYS.corsOrigins] === true}
-                                    onChange={(value) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.corsOrigins, value)}
+                                    value={settingValue(INSTANCE_POLICY_SETTING_KEYS.corsOrigins)}
+                                    invalid={invalidField === INSTANCE_POLICY_SETTING_KEYS.corsOrigins}
+                                    onChange={(value) => editSetting(INSTANCE_POLICY_SETTING_KEYS.corsOrigins, value)}
                                 />
                                 <PolicyListSettingItem
                                     copyPath="fakeIp"
                                     id="system-fake-ip-cidrs"
                                     icon={Network}
-                                    value={fakeIpCidrs}
-                                    invalid={fakeIpError}
-                                    onChange={editCidrs}
+                                    value={settingValue(FAKE_IP_SETTING)}
+                                    invalid={invalidField === FAKE_IP_SETTING}
+                                    onChange={value => editSetting(FAKE_IP_SETTING, value)}
                                 />
                                 <MetricsTokenSettingItem
                                     configured={metricsTokenStatus?.configured}
@@ -1676,7 +1574,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 5: 存储与历史保留 */}
-                <fieldset disabled={savingGlobal} id="section-storage-retention" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-storage-retention" className="scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1697,13 +1595,13 @@ export function SystemSettingsPage() {
                                         <ReleaseHistoryCountSettingItem
                                             countDraft={releaseHistoryCountValue}
                                             cleanupPending={cleanupReleaseHistory.isPending}
-                                            onCountDraftChange={setReleaseHistoryCountDraft}
+                                            onCountDraftChange={value => editSetting(SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY, value)}
                                             onCleanup={handleCleanupReleaseHistory}
                                         />
                                         <SnapshotHistoryCountSettingItem
                                             countDraft={snapshotHistoryCountValue}
                                             cleanupPending={cleanupSnapshotHistory.isPending}
-                                            onCountDraftChange={setSnapshotHistoryCountDraft}
+                                            onCountDraftChange={value => editSetting(SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY, value)}
                                             onCleanup={handleCleanupSnapshotHistory}
                                         />
                                     </div>
@@ -1719,27 +1617,27 @@ export function SystemSettingsPage() {
                                     <div className="divide-y divide-border/60">
                                         <BackupRetentionSettingItem
                                             retentionDraft={backupRetention}
-                                            onRetentionDraftChange={setBackupRetentionDraft}
+                                            onRetentionDraftChange={value => editSetting(SYSTEM_BACKUP_RETENTION_SETTING_KEY, value)}
                                             isValid={isValidBackupRetention}
                                         />
                                         <BackupIntervalSettingItem
                                             intervalDraft={backupIntervalHours}
-                                            onIntervalDraftChange={setBackupIntervalHoursDraft}
+                                            onIntervalDraftChange={value => editSetting(SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY, value)}
                                             isValid={isValidBackupIntervalHours}
                                         />
                                         <PolicySwitchSettingItem
                                             copyPath="onlineRestore"
                                             id="system-online-restore"
                                             icon={RotateCcw}
-                                            checked={policyValue(INSTANCE_POLICY_SETTING_KEYS.onlineRestore) === "true"}
-                                            onChange={(checked) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.onlineRestore, checked ? "true" : "false")}
+                                            checked={settingValue(INSTANCE_POLICY_SETTING_KEYS.onlineRestore) === "true"}
+                                            onChange={(checked) => editSetting(INSTANCE_POLICY_SETTING_KEYS.onlineRestore, checked ? "true" : "false")}
                                         />
                                         <PolicySwitchSettingItem
                                             copyPath="preMigrationBackup"
                                             id="system-pre-migration-backup"
                                             icon={Database}
-                                            checked={policyValue(INSTANCE_POLICY_SETTING_KEYS.preMigrationBackup) === "true"}
-                                            onChange={(checked) => editPolicy(INSTANCE_POLICY_SETTING_KEYS.preMigrationBackup, checked ? "true" : "false")}
+                                            checked={settingValue(INSTANCE_POLICY_SETTING_KEYS.preMigrationBackup) === "true"}
+                                            onChange={(checked) => editSetting(INSTANCE_POLICY_SETTING_KEYS.preMigrationBackup, checked ? "true" : "false")}
                                         />
                                     </div>
                                 </div>
@@ -1749,7 +1647,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 <div className="sticky bottom-3 z-10 ml-auto w-fit rounded-xl border border-border/60 bg-card p-2 shadow-sm">
-                    <Button type="button" onClick={handleSaveGlobalSettings} disabled={savingGlobal}>
+                    <Button type="button" onClick={handleSaveGlobalSettings} disabled={formDisabled}>
                         <Save aria-hidden="true" />
                         {t("common.save")}
                     </Button>

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/task"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/notifications"
 	"maps"
 	"slices"
 	"time"
@@ -131,6 +132,20 @@ func (q *Queue) completeFetchCheck(ctx context.Context, check fetchCheck, runs [
 		if check.before.projection == nil {
 			return errors.New("missing_fetch_baseline")
 		}
+		var previous projection
+		var subscribers []notifications.Notifier
+		if len(failures) == 0 {
+			subscribers, e = listNotifiers(ctx, tx.QueryContext)
+			if e != nil {
+				return e
+			}
+			if len(subscribers) > 0 {
+				previous, e = (projectionReader{tx}).projection(ctx, p.Name)
+				if e != nil {
+					return e
+				}
+			}
+		}
 		ids, published, e := publishFetchTx(ctx, tx, c, p, runs, now)
 		if e != nil {
 			return e
@@ -161,6 +176,11 @@ func (q *Queue) completeFetchCheck(ctx context.Context, check fetchCheck, runs [
 		var latest any
 		if best != nil {
 			latest = best.summary["version"]
+		}
+		if published && len(subscribers) > 0 {
+			if e := enqueueReleaseChanges(ctx, tx, subscribers, p.Name, previous, view.obs, best, epoch(now)); e != nil {
+				return e
+			}
 		}
 		result := fields{"source_fetch_run_ids": ids, "latest_version": latest, "warnings": warnings && published}
 		if !published {

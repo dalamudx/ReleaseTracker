@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strconv"
 	"strings"
 	"time"
 
@@ -49,31 +48,22 @@ func (q *Queue) TaskExecutorInfo(ctx context.Context, taskID int64) (executorID 
 
 // EnqueueScheduledTrackers enqueues scheduled fetch tasks for enabled trackers whose check interval has elapsed.
 func (q *Queue) EnqueueScheduledTrackers(ctx context.Context, now time.Time) (int, error) {
-	rawInterval, err := q.SettingValue(ctx, "system.check_interval")
-	if err != nil {
-		return 0, err
-	}
-	intervalMinutes := 60
-	if strings.TrimSpace(rawInterval) != "" {
-		if parsed, err := strconv.Atoi(strings.TrimSpace(rawInterval)); err == nil {
-			intervalMinutes = parsed
-		}
-	}
-	if intervalMinutes <= 0 {
-		return 0, nil
-	}
-	cutoff := float64(now.Add(-time.Duration(intervalMinutes)*time.Minute).UnixMicro()) / 1e6
 	rows, err := q.db.QueryContext(ctx, `
 		SELECT a.name
 		FROM aggregate_trackers a
+		LEFT JOIN trackers cfg ON cfg.name=a.name AND cfg.repo IS NULL AND cfg.project IS NULL AND cfg.instance IS NULL
+		    AND cfg.chart IS NULL AND cfg.image IS NULL AND cfg.registry IS NULL
+		LEFT JOIN tracker_status s ON s.name=a.name
 		WHERE a.enabled = 1
+		  AND COALESCE(cfg.interval,60)>0
+		  AND COALESCE(unixepoch(s.last_check,'utc'),0) <= ? - 60*COALESCE(cfg.interval,60)
 		  AND EXISTS (SELECT 1 FROM aggregate_tracker_sources s WHERE s.aggregate_tracker_id = a.id AND s.enabled = 1)
 		  AND NOT EXISTS (
 		      SELECT 1 FROM tasks t
-		      WHERE t.kind = 'fetch' AND json_extract(t.payload, '$.tracker_name') = a.name
-		        AND (t.state IN ('queued', 'running', 'retry_wait') OR t.updated_at >= ?)
+		      WHERE t.kind='fetch' AND t.resource_key='tracker:'||a.id
+		        AND (t.state IN ('queued','running','retry_wait') OR t.updated_at > ? - 60*COALESCE(cfg.interval,60))
 		  )
-		ORDER BY a.id ASC`, cutoff)
+		ORDER BY a.id`, epoch(now), epoch(now))
 	if err != nil {
 		return 0, err
 	}
@@ -81,20 +71,24 @@ func (q *Queue) EnqueueScheduledTrackers(ctx context.Context, now time.Time) (in
 	var names []string
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err == nil && strings.TrimSpace(name) != "" {
-			names = append(names, name)
+		if err := rows.Scan(&name); err != nil {
+			return 0, err
 		}
+		names = append(names, name)
 	}
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
 	enqueued := 0
+	var firstErr error
 	for _, name := range names {
 		if _, err := q.EnqueueFetch(ctx, FetchRequest{Tracker: name, Mode: "scheduled"}, now); err == nil {
 			enqueued++
+		} else if firstErr == nil {
+			firstErr = err
 		}
 	}
-	return enqueued, nil
+	return enqueued, firstErr
 }
 
 // MultiRuntimeReadinessProbe dispatches readiness and runtime health checks across all 6 supported runtimes.
@@ -170,21 +164,9 @@ func (q *Queue) FinishDeploymentRun(ctx context.Context, c Claim, runID int64, s
 	if msg != "" {
 		comp.Message = &msg
 	}
-	ok, err := q.Finish(ctx, c, comp)
-	if err != nil {
-		return err
+	if runID <= 0 {
+		return errors.New("invalid deployment run")
 	}
-	if !ok || runID <= 0 {
-		return nil
-	}
-	runStatus := "failed"
-	switch state {
-	case "succeeded":
-		runStatus = "success"
-	case "no_change", "skipped":
-		runStatus = "skipped"
-	}
-	finished := q.now().Local().Format("2006-01-02T15:04:05.999999")
-	_, err = q.db.ExecContext(ctx, `UPDATE executor_run_history SET status=?, finished_at=?, message=COALESCE(NULLIF(?, ''), message) WHERE id=? AND status IN ('queued','running') AND finished_at IS NULL`, runStatus, finished, msg, runID)
+	_, err := q.finish(ctx, c, comp, runID)
 	return err
 }

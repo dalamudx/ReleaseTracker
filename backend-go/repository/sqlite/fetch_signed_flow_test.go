@@ -8,6 +8,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
 	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/notifications"
 	hook "github.com/dalamudx/ReleaseTracker/backend-go/usecase/webhook"
 	"github.com/gin-gonic/gin"
 	"io"
@@ -38,6 +39,10 @@ func TestReleasedFetchSignedFlow(t *testing.T) {
 		return q
 	}
 	q := open()
+	notif, err := q.CreateNotifier(ctx, notifications.CreateInput{Name: "verified image", Type: "webhook", URL: "https://notify.invalid", Enabled: true, Events: []string{"republish"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	var hookID string
 	var image int64
 	if e := q.db.QueryRow(`SELECT h.id,i.id FROM repository_webhooks h JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id JOIN aggregate_trackers t ON t.id=s.aggregate_tracker_id JOIN aggregate_tracker_sources i ON i.aggregate_tracker_id=t.id AND i.source_type='container' WHERE t.name='hook-check'`).Scan(&hookID, &image); e != nil {
@@ -138,6 +143,7 @@ func TestReleasedFetchSignedFlow(t *testing.T) {
 	}
 	run(partial)
 	eqQuery(t, q, "retry_wait", `SELECT state FROM tasks WHERE id=?`, partial)
+	eqQuery(t, q, "0", `SELECT count(*) FROM release_notification_outbox WHERE notifier_id=?`, notif.ID)
 	eqQuery(t, q, "v1.2.3", `SELECT last_version FROM tracker_status WHERE name='hook-check'`)
 	eqQuery(t, q, "1", `SELECT count(*) FROM source_release_history WHERE tracker_source_id=? AND digest=?`, image, sha)
 	if got, err := q.DispatchDesired(ctx, now); got != 0 || err != errStaleDesired {
@@ -147,6 +153,7 @@ func TestReleasedFetchSignedFlow(t *testing.T) {
 	now = now.Add(10 * time.Minute)
 	failGit = false
 	run(partial)
+	eqQuery(t, q, "1", `SELECT count(*) FROM release_notification_outbox WHERE notifier_id=? AND event='republish'`, notif.ID)
 	next, e := q.DispatchDesired(ctx, now)
 	if e != nil || next <= deploy {
 		t.Fatal("missing new confirmed deployment", next, e)

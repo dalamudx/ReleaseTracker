@@ -108,7 +108,7 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 		if e != nil {
 			return e
 		}
-		s, e := storedDeploymentSnapshot(ctx, tx, executor)
+		s, e := readExecutorSnapshot(ctx, tx, executor, false, true)
 		if e == nil {
 			id, e = enqueueDesired(ctx, tx, executor, revision, s, now)
 		}
@@ -116,7 +116,7 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 		complete := false
 		var retry *desiredRetryDue
 		switch {
-		case errors.Is(e, errSnapshotUnsupported), errors.Is(e, errStaleDesired):
+		case errors.Is(e, errSnapshotUnsupported), errors.Is(e, errStaleDesired), errors.Is(e, errSSHOwner):
 			held = e
 			next = now.Add(time.Minute)
 		case errors.As(e, &retry):

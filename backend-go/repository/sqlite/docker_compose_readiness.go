@@ -69,7 +69,7 @@ func (q *Queue) composeNativeRead(ctx context.Context, task, executor, run int64
 	if err != nil {
 		return
 	}
-	row, err = rt.ReadDockerComposeReplacements(ctx, m, []byte(q.jwtSecret), point)
+	row, err = rt.ReadDockerComposeReplacements(ctx, m, q.JWTKey(), point)
 	if err != nil {
 		return
 	}

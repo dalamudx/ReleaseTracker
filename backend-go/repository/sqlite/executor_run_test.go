@@ -10,6 +10,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/discovery"
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/executormgmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/selection"
 	"github.com/gin-gonic/gin"
 )
@@ -32,6 +33,37 @@ func runExecutorFixture(t *testing.T) (*Queue, string, *gin.Engine) {
 	r := gin.New()
 	controller.RegisterExecutorRuns(r, q)
 	return q, token, r
+}
+
+func TestExecutorUpdateModes(t *testing.T) {
+	q, _, _ := runExecutorFixture(t)
+	source, channel := int64(10), "stable"
+	in := executormgmt.ExecutorInput{
+		Name: "modes", RuntimeType: "docker", RuntimeConnectionID: 1,
+		TrackerSourceID: &source, ChannelName: &channel,
+		TargetRef: map[string]any{"mode": "container", "container_name": "web"},
+	}
+	created, err := q.CreateExecutor(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created["id"].(int64)
+	for _, mode := range []string{"manual", "immediate", "maintenance_window"} {
+		var saved, policy string
+		if mode != "manual" {
+			in.UpdateMode = mode
+			if _, err := q.UpdateExecutor(t.Context(), id, in); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := q.db.QueryRow(`SELECT update_mode,auto_update_policy FROM executors WHERE id=?`, id).Scan(&saved, &policy); err != nil || saved != mode || policy != "all" {
+			t.Fatalf("mode %s: saved %q, policy %q, error %v", mode, saved, policy, err)
+		}
+	}
+	in.UpdateMode = "auto"
+	if _, err := q.UpdateExecutor(t.Context(), id, in); err == nil {
+		t.Fatal("accepted an update mode the scheduler cannot dispatch")
+	}
 }
 
 func TestManualExecutorHTTP(t *testing.T) {

@@ -39,6 +39,23 @@ func trackerResult(c *gin.Context, result map[string]any, e error) {
 		c.JSON(200, result)
 	}
 }
+
+func historyPrerelease(q url.Values, issues *[]gin.H) *bool {
+	raw := lastQuery(q, "prerelease")
+	if raw == nil {
+		return nil
+	}
+	b := false
+	switch strings.ToLower(*raw) {
+	case "1", "true", "on", "y", "yes", "t":
+		b = true
+	case "0", "false", "off", "n", "no", "f":
+	default:
+		*issues = append(*issues, gin.H{"loc": []string{"query", "prerelease"}, "input": *raw, "type": "bool_parsing", "msg": "Input should be a valid boolean, unable to interpret input"})
+	}
+	return &b
+}
+
 func trackerRead(reader trackermgmt.Reader, history bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		name := c.Param("tracker_name")
@@ -50,16 +67,8 @@ func trackerRead(reader trackermgmt.Reader, history bool) gin.HandlerFunc {
 			limit = trackerInt(q, "limit", 20, &issues)
 		}
 		var pre *bool
-		if raw := lastQuery(q, "prerelease"); history && raw != nil {
-			b := false
-			switch strings.ToLower(*raw) {
-			case "1", "true", "on", "y", "yes", "t":
-				b = true
-			case "0", "false", "off", "n", "no", "f":
-			default:
-				issues = append(issues, gin.H{"loc": []string{"query", "prerelease"}, "input": *raw, "type": "bool_parsing", "msg": "Input should be a valid boolean, unable to interpret input"})
-			}
-			pre = &b
+		if history {
+			pre = historyPrerelease(q, &issues)
 		}
 		if len(issues) > 0 {
 			c.JSON(422, gin.H{"detail": issues})

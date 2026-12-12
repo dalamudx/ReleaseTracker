@@ -37,7 +37,11 @@ type serviceTaskInputs struct {
 	Bindings deployplan.BoundServices
 }
 
-func (q *Queue) serviceTaskInputs(ctx context.Context, tx *sql.Tx, executor, task int64, kind, mode string) (v serviceTaskInputs, err error) {
+func (q *Queue) serviceTaskInputs(ctx context.Context, tx *sql.Tx, executor, task int64, kind, mode string) (serviceTaskInputs, error) {
+	return q.loadServiceTaskInputs(ctx, tx, executor, task, kind, mode, false)
+}
+
+func (q *Queue) loadServiceTaskInputs(ctx context.Context, tx *sql.Tx, executor, task int64, kind, mode string, inspection bool) (v serviceTaskInputs, err error) {
 	v.Executor, err = storedExecutorSnapshot(ctx, tx, executor, true)
 	if err != nil {
 		return
@@ -45,7 +49,7 @@ func (q *Queue) serviceTaskInputs(ctx context.Context, tx *sql.Tx, executor, tas
 	if v.Executor.Executor["runtime_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
 		return v, errSnapshotUnsupported
 	}
-	v.Bindings, err = q.queueServiceBindings(ctx, tx, executor, task, kind)
+	v.Bindings, err = serviceBindingsFromSnapshot(ctx, tx, executor, task, kind, inspection, v.Executor)
 	if err != nil {
 		return
 	}
@@ -59,7 +63,7 @@ func (q *Queue) reviewServiceDeploymentTask(ctx context.Context, executor, task 
 	load := func() (v serviceTaskInputs, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
 			var err error
-			v, err = q.serviceTaskInputs(ctx, tx, executor, task, kind, mode)
+			v, err = q.loadServiceTaskInputs(ctx, tx, executor, task, kind, mode, true)
 			return err
 		})
 		return
@@ -68,7 +72,7 @@ func (q *Queue) reviewServiceDeploymentTask(ctx context.Context, executor, task 
 	if e != nil {
 		return deployplan.Evidence{}, e
 	}
-	v, e := read(ctx, before.Material, before.Executor.Executor["target_ref"].(fields), []byte(q.jwtSecret), before.Bindings)
+	v, e := read(ctx, before.Material, before.Executor.Executor["target_ref"].(fields), q.JWTKey(), before.Bindings)
 	if e != nil {
 		return deployplan.Evidence{}, e
 	}

@@ -160,7 +160,7 @@ func (q *Queue) submitNativeContainer(ctx context.Context, c Claim, run int64, k
 		})
 		return e
 	}
-	err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, b fields) (fields, error) {
+	err = apply(ctx, before.Material, ref, q.JWTKey(), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, b fields) (fields, error) {
 		if err := point(ctx, ev, s, b); err != nil {
 			return nil, err
 		}

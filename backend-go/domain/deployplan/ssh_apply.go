@@ -18,4 +18,4 @@ type SSHDeploymentResult struct {
 	Plan, ReadinessContext Object
 }
 
-type SSHDeploymentApply func(context.Context, runtimeconn.Material, *runtimeconn.Material, Object, runtimeconn.SSHProjectOwner, []byte, BoundServices, func(context.Context, SSHDeploymentPoint) error) (SSHDeploymentResult, error)
+type SSHDeploymentApply func(context.Context, runtimeconn.Material, *runtimeconn.Material, Object, runtimeconn.SSHProjectOwner, []byte, BoundServices, map[string]string, func(context.Context, SSHDeploymentPoint) error) (SSHDeploymentResult, error)

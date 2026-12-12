@@ -8,31 +8,47 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 )
 
-// A closed window may settle proven no-op work, but must never stage approval or start an attempt.
-func settleClosedDeploymentWindow(ctx context.Context, tx *sql.Tx, c Claim, executor int64, p fields, ev deployplan.Evidence, clock time.Time) (bool, error) {
-	var mode string
-	if err := tx.QueryRowContext(ctx, `SELECT update_mode FROM executors WHERE id=?`, executor).Scan(&mode); err != nil {
-		return false, err
+// An already-current target needs no adoption or approval, even outside a maintenance window.
+func settleBeforeAdmission(ctx context.Context, tx *sql.Tx, c Claim, executor int64, p fields, ev deployplan.Evidence, clock time.Time) (bool, error) {
+	manual := p["manual"] == true
+	var delay time.Duration
+	if !manual {
+		var mode string
+		if err := tx.QueryRowContext(ctx, `SELECT update_mode FROM executors WHERE id=?`, executor).Scan(&mode); err != nil {
+			return false, err
+		}
+		if mode == "maintenance_window" {
+			var err error
+			delay, err = deploymentWindowDelay(ctx, tx, executor, clock)
+			if err != nil {
+				return false, err
+			}
+		}
 	}
-	if mode != "maintenance_window" {
+	current := deployplan.AlreadyCurrent(p, ev)
+	if delay == 0 && !current {
 		return false, nil
 	}
-	delay, err := deploymentWindowDelay(ctx, tx, executor, clock)
-	if err != nil || delay == 0 {
-		return false, err
-	}
-	s, err := readExecutorSnapshot(ctx, tx, executor, false, true)
+	s, err := readExecutorSnapshot(ctx, tx, executor, manual, true)
 	if err != nil {
 		return false, err
 	}
 	if s.Identity != p["config_identity"] || s.ResourceKey != c.ResourceKey {
 		return false, errPayloadChanged
 	}
-	if err = verifyAutomaticTargets(ctx, tx, p); err != nil {
+	if manual {
+		err = verifyLegacyManual(ctx, tx, p, c.ResourceKey)
+	} else {
+		err = verifyAutomaticTargets(ctx, tx, p)
+	}
+	if err != nil {
 		return false, err
 	}
 	state, code, due := "queued", "maintenance_window", clock.Add(delay)
-	if ev.Configuration["mode"] == objMode(s.Executor["target_ref"]) && deployplan.AlreadyCurrent(p, ev) {
+	if current && ev.Configuration["mode"] != objMode(s.Executor["target_ref"]) {
+		return false, errPayloadChanged
+	}
+	if current {
 		state, code, due = "no_change", "already_current", clock
 	}
 	now := epoch(clock)

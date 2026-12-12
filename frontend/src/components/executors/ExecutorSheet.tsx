@@ -75,8 +75,22 @@ interface ExecutorSheetProps {
     onSuccess: () => void
 }
 
-export function ExecutorSheet({
-    open,
+export function ExecutorSheet(props: ExecutorSheetProps) {
+    const { t } = useTranslation()
+    return (
+        <Sheet open={props.open} onOpenChange={props.onOpenChange}>
+            <SheetContent side="right" className="w-full border-l sm:max-w-5xl">
+                <SheetHeader className="border-b border-border/60 pb-4">
+                    <SheetTitle>{props.executorId === null ? t("executors.sheet.addTitle") : t("executors.sheet.editTitle")}</SheetTitle>
+                    <SheetDescription className="sr-only">{t("executors.sheet.description")}</SheetDescription>
+                </SheetHeader>
+                {props.open && <ExecutorSheetForm key={props.executorId ?? "new"} {...props} />}
+            </SheetContent>
+        </Sheet>
+    )
+}
+
+function ExecutorSheetForm({
     onOpenChange,
     executorId,
     runtimeConnections,
@@ -88,7 +102,8 @@ export function ExecutorSheet({
     const [step, setStep] = useState<StepKey>("target")
     const [saving, setSaving] = useState(false)
     const [sshTargetReady, setSshTargetReady] = useState(false)
-    const [loadingConfig, setLoadingConfig] = useState(false)
+    const [configState, setConfigState] = useState<"loading" | "ready" | "failed">(executorId === null ? "ready" : "loading")
+    const configReady = configState === "ready"
     const [discovering, setDiscovering] = useState(false)
     const [discoveryMessage, setDiscoveryMessage] = useState<string | null>(null)
     const [discoveredTargets, setDiscoveredTargets] = useState<RuntimeTargetDiscoveryItem[]>([])
@@ -100,8 +115,16 @@ export function ExecutorSheet({
     const [existingHealthCheck, setExistingHealthCheck] = useState<HealthCheckProfile | null>(null)
     const stepScrollRef = useRef<HTMLDivElement | null>(null)
 
+    const enabledRuntimeConnections = useMemo(
+        () => runtimeConnections.filter((connection) => connection.enabled),
+        [runtimeConnections],
+    )
+
     const form = useForm<ExecutorFormValues>({
-        defaultValues: createDefaultExecutorValues(),
+        defaultValues: {
+            ...createDefaultExecutorValues(executorId === null ? enabledRuntimeConnections[0] : undefined),
+            maintenance_timezone: systemTimezone,
+        },
     })
 
     const formValues = useWatch({ control: form.control }) as ExecutorFormValues
@@ -113,10 +136,6 @@ export function ExecutorSheet({
     const trackerName = formValues.tracker_name
     const trackerSourceId = formValues.tracker_source_id
 
-    const enabledRuntimeConnections = useMemo(
-        () => runtimeConnections.filter((connection) => connection.enabled),
-        [runtimeConnections],
-    )
 
     const currentRuntimeConnection = useMemo(
         () => runtimeConnections.find((connection) => String(connection.id) === runtimeConnectionId) ?? null,
@@ -337,34 +356,15 @@ export function ExecutorSheet({
     }, [allTrackerContainerSources, executorId, form, isContainerRuntime, selectedTrackerBindableSources, trackerSourceId])
 
     useEffect(() => {
-        if (!open) {
-            return
-        }
+        if (executorId === null) return
 
-        void Promise.resolve().then(() => {
-            setStep("target")
-            setSshTargetReady(false)
-            setDiscoveryMessage(null)
-            setDiscoveredTargets([])
-            setSelectedTargetRef(EMPTY_TARGET_REF)
-            setSelectedSingleContainerImage(null)
-            setCurrentServiceImages(null)
-            setServiceBindings([])
-            setExistingHealthCheck(null)
-        })
-
-        if (executorId === null) {
-            form.reset({
-                ...createDefaultExecutorValues(enabledRuntimeConnections[0]),
-                maintenance_timezone: systemTimezone,
-            })
-            return
-        }
-
+        let cancelled = false
         const loadExecutor = async () => {
-            setLoadingConfig(true)
+            setConfigState("loading")
             try {
                 const config = await api.getExecutorConfig(executorId)
+                if (cancelled) return
+                if (config.id != null && config.id !== executorId) throw new Error("Executor config ID mismatch")
                 form.reset({
                     ...buildExecutorFormValues(config),
                     maintenance_timezone: systemTimezone,
@@ -379,16 +379,18 @@ export function ExecutorSheet({
                 setSelectedSingleContainerImage(currentImage)
                 setServiceBindings(buildExecutorServiceBindingValues(config, trackers))
                 setExistingHealthCheck(config.health_check ?? null)
+                setConfigState("ready")
             } catch (error) {
+                if (cancelled) return
+                setConfigState("failed")
                 console.error("Failed to load executor config", error)
                 toast.error(t("executors.toasts.loadConfigFailed"))
-            } finally {
-                setLoadingConfig(false)
             }
         }
 
         void loadExecutor()
-    }, [enabledRuntimeConnections, executorId, form, open, systemTimezone, t, trackers])
+        return () => { cancelled = true }
+    }, [executorId, form, systemTimezone, t, trackers])
 
     useEffect(() => {
         if (selectedRuntimeConnection?.type !== "kubernetes") {
@@ -637,6 +639,7 @@ export function ExecutorSheet({
     }
 
     const handleStepChange = (nextStep: StepKey) => {
+        if (!configReady) return
         if (runtimeType === "ssh" && nextStep !== "target" && !sshTargetReady) {
             toast.error(t("sshExecutor.analysisIncomplete"))
             return
@@ -645,6 +648,7 @@ export function ExecutorSheet({
     }
 
     const handleNext = async () => {
+        if (!configReady) return
         if (step === "target") {
             if (runtimeType === "ssh" && !sshTargetReady) {
                 toast.error(t("sshExecutor.analysisIncomplete"))
@@ -719,6 +723,7 @@ export function ExecutorSheet({
     }
 
     const handleSave = async (values: ExecutorFormValues) => {
+        if (!configReady) return
         if (validationMessage) {
             toast.error(validationMessage)
             return
@@ -765,141 +770,134 @@ export function ExecutorSheet({
     })
 
     return (
-        <Sheet open={open} onOpenChange={onOpenChange}>
-            <SheetContent side="right" className="w-full border-l sm:max-w-5xl">
-                <SheetHeader className="border-b border-border/60 pb-4">
-                    <SheetTitle>{executorId === null ? t("executors.sheet.addTitle") : t("executors.sheet.editTitle")}</SheetTitle>
-                    <SheetDescription className="sr-only">{t("executors.sheet.description")}</SheetDescription>
-                </SheetHeader>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <ExecutorSheetStepTabs step={step} onStepChange={handleStepChange} />
 
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                    <ExecutorSheetStepTabs step={step} onStepChange={handleStepChange} />
+            <Form {...form}>
+                <form onSubmit={handleImplicitFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                    <div ref={stepScrollRef} className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+                        {configState === "loading" ? (
+                            <div className="flex h-full items-center justify-center py-20 text-muted-foreground">
+                                <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+                                {t("common.loading")}
+                            </div>
+                        ) : configState === "failed" ? (
+                            <p role="alert">{t("executors.toasts.loadConfigFailed")}</p>
+                        ) : (
+                            <div className="space-y-4">
+                                <div hidden={step !== "target"}>
+                                    <ExecutorSheetTargetSection
+                                        executorId={executorId}
+                                        form={form}
+                                        runtimeType={runtimeType}
+                                        selectedRuntimeConnection={selectedRuntimeConnection}
+                                        enabledRuntimeConnections={runtimeConnectionOptions}
+                                        discovering={discovering}
+                                         discoveryMessage={discoveryMessage}
+                                         selectedTargetRef={selectedTargetRef}
+                                         discoveredTargets={discoveredTargets}
+                                         configuredDiscoveryNamespaces={configuredDiscoveryNamespaces}
+                                         selectedDiscoveryNamespace={selectedDiscoveryNamespace}
+                                         onDiscoverTargets={handleDiscoverTargets}
+                                         onSelectDiscoveryNamespace={handleSelectDiscoveryNamespace}
+                                         onSelectRuntimeConnection={handleSelectRuntimeConnection}
+                                         onSelectTarget={handleSelectTarget}
+                                         onSSHChange={(next) => {
+                                             if (next.project !== selectedTargetRef.project || next.working_dir !== selectedTargetRef.working_dir) {
+                                                 setServiceBindings([])
+                                             }
+                                             setSelectedTargetRef(next)
+                                         }}
+                                         onSSHReadinessChange={setSshTargetReady}
+                                    />
+                                </div>
 
-                    <Form {...form}>
-                        <form onSubmit={handleImplicitFormSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                            <div ref={stepScrollRef} className="flex-1 overflow-y-auto px-4 py-4 sm:px-6">
-                                {loadingConfig ? (
-                                    <div className="flex h-full items-center justify-center py-20 text-muted-foreground">
-                                        <Loader2 className="mr-2 h-5 w-5 animate-spin" />
-                                        {t("common.loading")}
-                                    </div>
+                                {step === "binding" ? (
+                                    <ExecutorSheetBindingSection
+                                        form={form}
+                                        trackers={containerCompatibleTrackers}
+                                        isContainerRuntime={isContainerRuntime}
+                                        trackerName={trackerName}
+                                        effectiveTrackerSourceId={effectiveTrackerSourceId}
+                                        selectedTrackerBindableSources={trackerSourceOptions}
+                                        scopedReleaseChannels={scopedReleaseChannels}
+                                        runtimeType={runtimeType}
+                                        selectedTargetRef={selectedTargetRef}
+                                        serviceBindings={serviceBindings}
+                                        currentImages={currentServiceImages}
+                                        onSelectTracker={handleSelectTracker}
+                                        onSelectTrackerSource={handleSelectTrackerSource}
+                                        onSelectChannel={handleSelectChannel}
+                                        onAddServiceBinding={handleAddServiceBinding}
+                                        onUpdateServiceBinding={handleUpdateServiceBinding}
+                                        onRemoveServiceBinding={handleRemoveServiceBinding}
+                                    />
+                                ) : null}
+
+                                {step === "policy" ? (
+                                    <ExecutorSheetPolicySection
+                                        form={form}
+                                        updateMode={updateMode}
+                                        imageSelectionMode={imageSelectionMode}
+                                        selectedTargetRef={selectedTargetRef}
+                                        selectedTracker={selectedTracker}
+                                        selectedBindableSource={selectedBindableSource}
+                                    />
+                                ) : null}
+
+                                {step === "review" ? (
+                                    <ExecutorSheetReviewSection
+                                        reviewItems={reviewItems}
+                                        trackers={containerCompatibleTrackers}
+                                        serviceBindings={serviceBindings}
+                                        runtimeType={runtimeType}
+                                        selectedTargetRef={selectedTargetRef}
+                                        imageSelectionMode={imageSelectionMode}
+                                        imageReferenceMode={imageReferenceMode}
+                                        singleContainerBinding={singleContainerBinding}
+                                        singleContainerCurrentImage={selectedSingleContainerImage}
+                                        currentImages={currentServiceImages}
+                                        validationMessage={validationMessage}
+                                        configurationPreview={!validationMessage ? <ExecutorConfigurationPreview
+                                        executorId={executorId}
+                                        payloadJson={JSON.stringify(buildExecutorPayload({
+                                            values: { ...formValues, maintenance_timezone: systemTimezone || formValues.maintenance_timezone },
+                                            effectiveTrackerSourceId, selectedTargetRef,
+                                            trackers: containerCompatibleTrackers, serviceBindings, existingHealthCheck,
+                                        }))}
+                                        /> : undefined}
+                                    />
+                                ) : null}
+                            </div>
+                        )}
+                    </div>
+
+                    <SheetFooter className="border-t border-border/60 px-4 py-4 sm:px-6">
+                        <div className="flex w-full items-center justify-between gap-3">
+                            <Button type="button" variant="ghost" onClick={handleBack} disabled={step === "target"}>
+                                <ArrowLeft className="h-4 w-4" />
+                                {t("common.back")}
+                            </Button>
+                            <div className="flex items-center gap-2">
+                                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                                    {t("common.cancel")}
+                                </Button>
+                                {step === "review" ? (
+                                    <Button type="button" onClick={handleExplicitSave} disabled={saving || !configReady || !!validationMessage}>
+                                        {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                                        {executorId === null ? t("executors.actions.create") : t("common.save")}
+                                    </Button>
                                 ) : (
-                                    <div className="space-y-4">
-                                        <div hidden={step !== "target"}>
-                                            <ExecutorSheetTargetSection
-                                                executorId={executorId}
-                                                form={form}
-                                                runtimeType={runtimeType}
-                                                selectedRuntimeConnection={selectedRuntimeConnection}
-                                                enabledRuntimeConnections={runtimeConnectionOptions}
-                                                discovering={discovering}
-                                                 discoveryMessage={discoveryMessage}
-                                                 selectedTargetRef={selectedTargetRef}
-                                                 discoveredTargets={discoveredTargets}
-                                                 configuredDiscoveryNamespaces={configuredDiscoveryNamespaces}
-                                                 selectedDiscoveryNamespace={selectedDiscoveryNamespace}
-                                                 onDiscoverTargets={handleDiscoverTargets}
-                                                 onSelectDiscoveryNamespace={handleSelectDiscoveryNamespace}
-                                                 onSelectRuntimeConnection={handleSelectRuntimeConnection}
-                                                 onSelectTarget={handleSelectTarget}
-                                                 onSSHChange={(next) => {
-                                                     if (next.project !== selectedTargetRef.project || next.working_dir !== selectedTargetRef.working_dir) {
-                                                         setServiceBindings([])
-                                                     }
-                                                     setSelectedTargetRef(next)
-                                                 }}
-                                                 onSSHReadinessChange={setSshTargetReady}
-                                            />
-                                        </div>
-
-                                        {step === "binding" ? (
-                                            <ExecutorSheetBindingSection
-                                                form={form}
-                                                trackers={containerCompatibleTrackers}
-                                                isContainerRuntime={isContainerRuntime}
-                                                trackerName={trackerName}
-                                                effectiveTrackerSourceId={effectiveTrackerSourceId}
-                                                selectedTrackerBindableSources={trackerSourceOptions}
-                                                scopedReleaseChannels={scopedReleaseChannels}
-                                                runtimeType={runtimeType}
-                                                selectedTargetRef={selectedTargetRef}
-                                                serviceBindings={serviceBindings}
-                                                currentImages={currentServiceImages}
-                                                onSelectTracker={handleSelectTracker}
-                                                onSelectTrackerSource={handleSelectTrackerSource}
-                                                onSelectChannel={handleSelectChannel}
-                                                onAddServiceBinding={handleAddServiceBinding}
-                                                onUpdateServiceBinding={handleUpdateServiceBinding}
-                                                onRemoveServiceBinding={handleRemoveServiceBinding}
-                                            />
-                                        ) : null}
-
-                                        {step === "policy" ? (
-                                            <ExecutorSheetPolicySection
-                                                form={form}
-                                                updateMode={updateMode}
-                                                imageSelectionMode={imageSelectionMode}
-                                                selectedTargetRef={selectedTargetRef}
-                                                selectedTracker={selectedTracker}
-                                                selectedBindableSource={selectedBindableSource}
-                                            />
-                                        ) : null}
-
-                                        {step === "review" ? (
-                                            <ExecutorSheetReviewSection
-                                                reviewItems={reviewItems}
-                                                trackers={containerCompatibleTrackers}
-                                                serviceBindings={serviceBindings}
-                                                runtimeType={runtimeType}
-                                                selectedTargetRef={selectedTargetRef}
-                                                imageSelectionMode={imageSelectionMode}
-                                                imageReferenceMode={imageReferenceMode}
-                                                singleContainerBinding={singleContainerBinding}
-                                                singleContainerCurrentImage={selectedSingleContainerImage}
-                                                currentImages={currentServiceImages}
-                                                validationMessage={validationMessage}
-                                                configurationPreview={!validationMessage ? <ExecutorConfigurationPreview
-                                                executorId={executorId}
-                                                payloadJson={JSON.stringify(buildExecutorPayload({
-                                                    values: { ...formValues, maintenance_timezone: systemTimezone || formValues.maintenance_timezone },
-                                                    effectiveTrackerSourceId, selectedTargetRef,
-                                                    trackers: containerCompatibleTrackers, serviceBindings, existingHealthCheck,
-                                                }))}
-                                                /> : undefined}
-                                            />
-                                        ) : null}
-                                    </div>
+                                    <Button type="button" onClick={handleNext} disabled={!configReady || (step === "target" && runtimeType === "ssh" && !sshTargetReady)}>
+                                        {t("executors.actions.continue")}
+                                        <ArrowRight className="h-4 w-4" />
+                                    </Button>
                                 )}
                             </div>
-
-                            <SheetFooter className="border-t border-border/60 px-4 py-4 sm:px-6">
-                                <div className="flex w-full items-center justify-between gap-3">
-                                    <Button type="button" variant="ghost" onClick={handleBack} disabled={step === "target"}>
-                                        <ArrowLeft className="h-4 w-4" />
-                                        {t("common.back")}
-                                    </Button>
-                                    <div className="flex items-center gap-2">
-                                        <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-                                            {t("common.cancel")}
-                                        </Button>
-                                        {step === "review" ? (
-                                            <Button type="button" onClick={handleExplicitSave} disabled={saving || loadingConfig || !!validationMessage}>
-                                                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                                                {executorId === null ? t("executors.actions.create") : t("common.save")}
-                                            </Button>
-                                        ) : (
-                                            <Button type="button" onClick={handleNext} disabled={loadingConfig || (step === "target" && runtimeType === "ssh" && !sshTargetReady)}>
-                                                {t("executors.actions.continue")}
-                                                <ArrowRight className="h-4 w-4" />
-                                            </Button>
-                                        )}
-                                    </div>
-                                </div>
-                            </SheetFooter>
-                        </form>
-                    </Form>
-                </div>
-            </SheetContent>
-        </Sheet>
+                        </div>
+                    </SheetFooter>
+                </form>
+            </Form>
+        </div>
     )
 }

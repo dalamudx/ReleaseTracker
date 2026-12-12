@@ -90,7 +90,7 @@ func (q *Queue) ReviewHelmTakeover(ctx context.Context, token string, task int64
 		return out, errHelmReview
 	}
 	load := func(tx *sql.Tx) (helmReviewInputs, string, error) {
-		admin, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true)
+		admin, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true)
 		if e != nil {
 			return helmReviewInputs{}, "", e
 		}
@@ -114,7 +114,7 @@ func (q *Queue) ReviewHelmTakeover(ctx context.Context, token string, task int64
 		if !reflect.DeepEqual(v, w) {
 			return errHelmReview
 		}
-		out, e = w.preview(q.jwtSecret, live)
+		out, e = w.preview(string(q.JWTKey()), live)
 		if e != nil || expected == nil {
 			return e
 		}
@@ -135,7 +135,7 @@ func (q *Queue) verifyHelmTakeover(ctx context.Context, tx *sql.Tx, task, execut
 		if e != nil {
 			return e
 		}
-		preview, e := v.preview(q.jwtSecret, *live)
+		preview, e := v.preview(string(q.JWTKey()), *live)
 		if e != nil || v.Plan != plan || v.Saved != preview.Fingerprint {
 			return errHelmReview
 		}

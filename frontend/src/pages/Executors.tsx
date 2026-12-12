@@ -97,7 +97,7 @@ export default function ExecutorsPage() {
     const executionHistorySheetOpenRef = useRef(executionHistorySheetOpen)
     const selectedExecutorIdRef = useRef(selectedExecutorId)
     const auxiliaryLoadedRef = useRef(false)
-    const runPollTimeoutsRef = useRef(new Map<number, { runId: number; timeout: number }>())
+    const runPollTimeoutsRef = useRef(new Map<number, number>())
     const mountedRef = useRef(true)
 
     useEffect(() => {
@@ -240,50 +240,41 @@ export default function ExecutorsPage() {
         void loadExecutors({ showLoading: false, showErrorToast: false })
     }, [loadExecutors])
 
-    const pollExecutorRun = useCallback((executorId: number, runId: number, taskId?: number) => {
-        const existing = runPollTimeoutsRef.current.get(executorId)
-        if (existing) {
-            window.clearTimeout(existing.timeout)
-        }
+    const pollExecutorRun = useCallback((executorId: number, run: Awaited<ReturnType<typeof api.runExecutor>>) => {
+        if (!mountedRef.current) return
+        const timers = runPollTimeoutsRef.current
+        window.clearTimeout(timers.get(executorId))
         const startedAt = Date.now()
 
         const poll = async () => {
-            const active = runPollTimeoutsRef.current.get(executorId)
-            if (!mountedRef.current || active?.runId !== runId) {
-                return
-            }
+            let finished = false
             try {
-                const task = taskId ? await api.getTask(taskId) : null
-                if (task && !["queued", "running", "retry_wait"].includes(task.state)) {
-                    runPollTimeoutsRef.current.delete(executorId)
-                    silentlyRefreshExecutors()
-                    setExecutionHistoryRefreshKey((value) => value + 1)
-                    return
-                }
-                const detail = await api.getExecutor(executorId)
-                const latestRun = taskId ? null : detail.latest_run
-                if (
-                    latestRun?.id === runId
-                    && TERMINAL_EXECUTOR_RUN_STATUSES.has(latestRun.status)
-                ) {
-                    runPollTimeoutsRef.current.delete(executorId)
-                    silentlyRefreshExecutors()
-                    setExecutionHistoryRefreshKey((value) => value + 1)
-                    return
+                if ("task_id" in run) {
+                    const task = await api.getTask(run.task_id)
+                    finished = !["queued", "running", "retry_wait"].includes(task.state)
+                } else {
+                    const { latest_run } = await api.getExecutor(executorId)
+                    finished = latest_run?.id === run.run_id && TERMINAL_EXECUTOR_RUN_STATUSES.has(latest_run.status)
                 }
             } catch (error) {
                 console.error("Failed to poll executor run", error)
             }
-            if (Date.now() - startedAt >= EXECUTOR_RUN_POLL_TIMEOUT_MS) {
-                runPollTimeoutsRef.current.delete(executorId)
+            // A newer submission or unmount can retire this poll while the request is in flight.
+            if (timers.get(executorId) !== timeout) return
+            if (finished || Date.now() - startedAt >= EXECUTOR_RUN_POLL_TIMEOUT_MS) {
+                timers.delete(executorId)
+                if (finished) {
+                    silentlyRefreshExecutors()
+                    setExecutionHistoryRefreshKey((value) => value + 1)
+                }
                 return
             }
-            const timeout = window.setTimeout(() => void poll(), EXECUTOR_RUN_POLL_INTERVAL_MS)
-            runPollTimeoutsRef.current.set(executorId, { runId, timeout })
+            timeout = window.setTimeout(poll, EXECUTOR_RUN_POLL_INTERVAL_MS)
+            timers.set(executorId, timeout)
         }
 
-        const timeout = window.setTimeout(() => void poll(), EXECUTOR_RUN_POLL_INTERVAL_MS)
-        runPollTimeoutsRef.current.set(executorId, { runId, timeout })
+        let timeout = window.setTimeout(poll, EXECUTOR_RUN_POLL_INTERVAL_MS)
+        timers.set(executorId, timeout)
     }, [silentlyRefreshExecutors])
 
     useEffect(() => {
@@ -291,7 +282,7 @@ export default function ExecutorsPage() {
         const runPollTimeouts = runPollTimeoutsRef.current
         return () => {
             mountedRef.current = false
-            for (const { timeout } of runPollTimeouts.values()) {
+            for (const timeout of runPollTimeouts.values()) {
                 window.clearTimeout(timeout)
             }
             runPollTimeouts.clear()
@@ -322,7 +313,7 @@ export default function ExecutorsPage() {
             if ("task_id" in response) {
                 toast.info(t("tasks.submitted", { name: executor?.name ?? t("tasks.executorTarget", { id: executorId }), operation: t("tasks.kind.deploy") }), { id: toastId })
                 setSelectedExecutorId(executorId)
-                pollExecutorRun(executorId, response.task_id, response.task_id)
+                pollExecutorRun(executorId, response)
                 return
             }
             const message = response.status === "queued"
@@ -335,7 +326,7 @@ export default function ExecutorsPage() {
             }
             setExecutionHistoryRefreshKey((value) => value + 1)
             silentlyRefreshExecutors()
-            pollExecutorRun(executorId, response.run_id)
+            pollExecutorRun(executorId, response)
         }).catch((error: unknown) => {
             console.error('Failed to run executor', error)
             const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail

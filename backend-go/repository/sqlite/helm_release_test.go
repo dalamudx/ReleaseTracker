@@ -189,6 +189,7 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal("checkpointed upgrade", e)
 	}
 	targetReceipt := fields{"kind": "helm_release", "release": fields{"version": after.Facts.Revision}, "chart_version": after.Facts.Version, "chart_digest": "sha256:" + sum, "revision_uid": after.Facts.RecordUID}
+	targetReceipt["app_version"] = after.Facts.AppVersion
 	substitute := maps.Clone(targetReceipt)
 	substitute["chart_digest"] = "sha256:" + strings.Repeat("0", 64)
 	if err := q.HandoffReadiness(ctx, receipt, Submission{Target: substitute}); err != errStaleDesired {
@@ -208,6 +209,7 @@ func TestHelmReleaseQueue(t *testing.T) {
 	}
 	defer q.Close()
 	eqQuery(t, q, fmt.Sprintf("1.1.0:%d:sha256:%s", initialRevision+1, sum), `SELECT json_extract(target_ref,'$.chart_version')||':'||json_extract(target_ref,'$.chart_revision')||':'||json_extract(target_ref,'$.chart_digest') FROM executors WHERE id=1`)
+	eqQuery(t, q, after.Facts.AppVersion, `SELECT json_extract(target_ref,'$.app_version') FROM executors WHERE id=1`)
 	saved, e := q.InstalledHelmArtifact(ctx, 1)
 	if e != nil || !after.At(after.Facts.Version, "sha256:"+sum, saved) {
 		t.Fatal("restart lost accepted archive/revision proof", e)

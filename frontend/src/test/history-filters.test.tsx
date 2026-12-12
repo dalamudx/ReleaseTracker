@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import HistoryPage from "@/pages/History"
+import { useReleaseHistory } from "@/hooks/queries"
+import { SHARED_PAGE_SIZE_KEY } from "@/hooks/use-page-size"
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
@@ -15,7 +17,12 @@ const mockTrackers = [
       {
         source_key: "gitea_src",
         source_type: "gitea",
-        release_channels: [{ name: "stable" }, { name: "prerelease" }],
+        release_channels: [{ name: "stable", release_channel_key: "repo-stable" }, { name: "prerelease", release_channel_key: "repo-pre" }],
+      },
+      {
+        source_key: "mirror",
+        source_type: "github",
+        release_channels: [{ name: "stable", release_channel_key: "mirror-stable" }],
       },
     ],
   },
@@ -25,7 +32,7 @@ const mockTrackers = [
       {
         source_key: "docker_src",
         source_type: "container",
-        release_channels: [{ name: "canary" }],
+        release_channels: [{ name: "canary", release_channel_key: "image-canary" }],
       },
     ],
   },
@@ -59,15 +66,16 @@ const mockReleases = [
 vi.mock("@/hooks/queries", () => ({
   useTrackers: () => ({ data: { items: mockTrackers, total: 2 } }),
   useReleaseHistory: vi.fn(() => ({
-    data: { items: mockReleases, total: 2 },
+    data: { items: mockReleases, total: 32 },
     isLoading: false,
     isFetching: false,
   })),
 }))
 
-vi.mock("@/hooks/use-page-size", () => ({
-  usePageSize: () => [20, vi.fn()],
-}))
+async function choose(label: string, option: string) {
+  fireEvent.keyDown(screen.getByRole("combobox", { name: label }), { key: "ArrowDown" })
+  fireEvent.click(await screen.findByRole("option", { name: option }))
+}
 
 describe("HistoryPage Filters and UI Interaction", () => {
   it("renders all enriched filter controls and handles reset", () => {
@@ -83,7 +91,7 @@ describe("HistoryPage Filters and UI Interaction", () => {
     expect(screen.getByRole("combobox", { name: "history.filters.trackerLabel" })).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "history.filters.channelTypeLabel" })).toBeInTheDocument()
     expect(screen.getByRole("combobox", { name: "history.filters.typeLabel" })).toBeInTheDocument()
-    expect(screen.getByText("history.filters.totalCount:2")).toBeInTheDocument()
+    expect(screen.getByText("history.filters.totalCount:32")).toBeInTheDocument()
     expect(screen.getByTitle("common.refresh")).toBeInTheDocument()
 
     // 渲染各版本条目
@@ -98,4 +106,45 @@ describe("HistoryPage Filters and UI Interaction", () => {
     expect(searchInput).toHaveValue("")
   })
 
+  it("requests filtered pages with the canonical channel key and resets offsets", async ({ onTestFinished }) => {
+    const scroll = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = vi.fn()
+    const saved = localStorage.getItem(SHARED_PAGE_SIZE_KEY)
+    localStorage.setItem(SHARED_PAGE_SIZE_KEY, "20")
+    onTestFinished(() => {
+      Element.prototype.scrollIntoView = scroll
+      if (saved === null) localStorage.removeItem(SHARED_PAGE_SIZE_KEY)
+      else localStorage.setItem(SHARED_PAGE_SIZE_KEY, saved)
+    })
+    render(<QueryClientProvider client={new QueryClient()}><HistoryPage /></QueryClientProvider>)
+    const nextPage = () => fireEvent.click(screen.getByRole("button", { name: "pagination.nextPage" }))
+    nextPage()
+    expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 20 }))
+    await choose("history.filters.channelTypeLabel", "trackers.aggregate.detail.channelType.gitea")
+    expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ source_type: "gitea", skip: 0 }))
+    expect(screen.getByText("history.filters.totalCount:32")).toBeInTheDocument()
+    // The API owns filtering and totals, so the page renders its entire result.
+    expect(screen.getByText("1.2.0")).toBeInTheDocument()
+    await choose("history.filters.trackerLabel", "nginx_frontend")
+    await choose("history.filters.channelLabel", "stable (gitea_src)")
+    await choose("history.filters.typeLabel", "history.filters.stableOnly")
+    nextPage()
+    expect(useReleaseHistory).toHaveBeenLastCalledWith({
+      tracker: "nginx_frontend", source_type: "gitea", channel: "repo-stable",
+      prerelease: false, search: undefined, skip: 20, limit: 20,
+    })
+    fireEvent.change(screen.getByPlaceholderText("history.searchPlaceholder"), { target: { value: "v2" } })
+    await waitFor(() => expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ search: "v2", skip: 0 })))
+    nextPage()
+    await choose("pagination.rowsPerPage", "10")
+    expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 10, skip: 0 }))
+    expect(localStorage.getItem(SHARED_PAGE_SIZE_KEY)).toBe("10")
+    await choose("history.filters.trackerLabel", "backend_service")
+    expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ tracker: "backend_service", channel: undefined }))
+    fireEvent.click(screen.getByRole("button", { name: "history.filters.reset" }))
+    expect(useReleaseHistory).toHaveBeenLastCalledWith({
+      tracker: undefined, source_type: undefined, channel: undefined, prerelease: undefined,
+      search: undefined, skip: 0, limit: 10,
+    })
+  })
 })

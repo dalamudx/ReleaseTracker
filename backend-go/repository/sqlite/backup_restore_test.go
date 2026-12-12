@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend-go/api/controller"
-	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/backup"
 	domainid "github.com/dalamudx/ReleaseTracker/backend-go/domain/identity"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/backup"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/observability"
 	"github.com/fernet/fernet-go"
@@ -572,10 +572,10 @@ func (h *testRuntimeHarness) CurrentBackup() *InstanceBackup {
 	return h.backupSvc
 }
 
-func (h *testRuntimeHarness) PauseScheduler()                 { h.paused.Store(true) }
-func (h *testRuntimeHarness) ResumeScheduler()                { h.paused.Store(false) }
+func (h *testRuntimeHarness) PauseScheduler()                       { h.paused.Store(true) }
+func (h *testRuntimeHarness) ResumeScheduler()                      { h.paused.Store(false) }
 func (h *testRuntimeHarness) DrainBackground(context.Context) error { return nil }
-func (h *testRuntimeHarness) HasActiveWork(bool) bool         { return h.activeWork.Load() }
+func (h *testRuntimeHarness) HasActiveWork(bool) bool               { return h.activeWork.Load() }
 
 func (h *testRuntimeHarness) StopRuntime(context.Context) error {
 	if h.failStop.Load() {

@@ -131,11 +131,12 @@ describe("SystemSettingsPage OCI registry redirects", () => {
     await waitFor(()=>expect(updateSettingMock).toHaveBeenCalledWith({key:"system.backup_interval_hours",value:"0"}))
     expect(updateSettingMock).toHaveBeenNthCalledWith(1,{key:"system.backup_retention",value:"2"})
     expect(updateSettingMock).toHaveBeenNthCalledWith(2,{key:"system.backup_interval_hours",value:"0"})
-    await waitFor(()=>expect(updateSettingMock).toHaveBeenCalledWith({key:"system.timezone",value:expect.any(String)}))
+    await waitFor(() => expect(screen.getByRole("button", { name: "common.save" })).toBeEnabled())
+    expect(updateSettingMock).toHaveBeenCalledTimes(2)
   })
 
   it("loads, validates and saves system readiness defaults", async () => {
-    renderPage([{key: "system.readiness_timeout_seconds", value: "240"}])
+    const page = renderPage([{ key: "system.readiness_timeout_seconds", value: "240" }])
     const timeout = screen.getByLabelText("readiness.readiness_timeout_seconds")
     expect(timeout).toHaveValue(240)
     expect(screen.getByLabelText("readiness.readiness_interval_seconds")).toHaveValue(5)
@@ -145,8 +146,14 @@ describe("SystemSettingsPage OCI registry redirects", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("readiness.invalid")
     fireEvent.change(timeout, {target: {value: "300"}})
     fireEvent.click(screen.getByRole("button", {name: "common.save"}))
-    await waitFor(() => expect(updateSettingMock).toHaveBeenCalledWith({key: "system.readiness_timeout_seconds", value: "300"}))
-    expect(updateSettingMock).toHaveBeenCalledWith({key: "system.readiness_stable_seconds", value: "10"})
+    await waitFor(() => expect(screen.getByRole("button", { name: "common.save" })).toBeEnabled())
+    expect(updateSettingMock.mock.calls).toEqual([[{ key: "system.readiness_timeout_seconds", value: "300" }]])
+
+    settingsState.items = [{ key: "system.readiness_timeout_seconds", value: "360" }]
+    page.rerender(<SystemSettingsPage />)
+    expect(timeout).toHaveValue(360)
+    fireEvent.click(screen.getByRole("button", { name: "common.save" }))
+    expect(updateSettingMock).toHaveBeenCalledTimes(1)
   })
   it("defaults the global redirect switch to disabled when the setting is absent", async () => {
     renderPage()
@@ -157,14 +164,14 @@ describe("SystemSettingsPage OCI registry redirects", () => {
     expect(toggle).not.toBeChecked()
     expect(screen.getByText("systemSettings.global.ociRegistryRedirects.description")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "common.save" }))
-
-    await waitFor(() => {
-      expect(updateSettingMock).toHaveBeenCalledWith({
-        key: SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY,
-        value: "false",
-      })
-    })
+    const save = screen.getByRole("button", { name: "common.save" })
+    fireEvent.click(save)
+    await waitFor(() => expect(save).toBeEnabled())
+    fireEvent.click(toggle)
+    fireEvent.click(toggle)
+    fireEvent.click(save)
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(updateSettingMock).not.toHaveBeenCalled()
   })
 
   it("saves the canonical true value when the admin enables redirect compatibility", async () => {

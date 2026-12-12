@@ -3,7 +3,9 @@ package sshruntime
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -65,6 +67,7 @@ func TestConnection(ctx context.Context, target runtimeconn.Material, proxy *run
 	_ = c.Close()
 	return map[string]any{
 		"ok":      true,
+		"success": true,
 		"status":  "ok",
 		"message": "SSH connection verified",
 	}, nil
@@ -74,26 +77,24 @@ func TestConnection(ctx context.Context, target runtimeconn.Material, proxy *run
 func AnalyzeComposeProject(ctx context.Context, target runtimeconn.Material, proxy *runtimeconn.Material, ref map[string]any) (map[string]any, error) {
 	var out map[string]any
 	_, err := inspectProject(ctx, target, proxy, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
-		_, rendered, _, err := readOwnedRender(p, owner, owner, fs, c)
+		inputs, rendered, process, err := readOwnedRender(p, owner, owner, fs, c)
 		if err != nil {
 			return err
 		}
-		services := map[string]any{}
-		if rawSvc, ok := rendered["services"].(map[string]any); ok {
-			for name, v := range rawSvc {
-				if m, ok := v.(map[string]any); ok {
-					img, _ := m["image"].(string)
-					services[name] = map[string]any{"image": img}
-				}
-			}
+		services, err := p.analyzeServices(inputs, rendered, process)
+		if err != nil {
+			return err
 		}
 		out = map[string]any{
-			"project":        p.Project,
-			"working_dir":    owner.Directory,
-			"tool":           p.Tool,
-			"write_strategy": p.Strategy,
-			"config_files":   p.Config,
-			"services":       services,
+			"project":                 p.Project,
+			"working_dir":             owner.Directory,
+			"tool":                    p.Tool,
+			"selected_tool":           p.Tool,
+			"requires_tool_selection": false,
+			"tools":                   []map[string]any{{"tool": p.Tool, "available": true, "reason": nil}},
+			"write_strategy":          p.Strategy,
+			"config_files":            p.Config,
+			"services":                services,
 		}
 		return nil
 	})
@@ -101,4 +102,61 @@ func AnalyzeComposeProject(ctx context.Context, target runtimeconn.Material, pro
 		return nil, err
 	}
 	return out, nil
+}
+
+func (p ComposeProject) analyzeServices(inputs SourceInputs, rendered map[string]any, process map[string]string) ([]map[string]any, error) {
+	actual, ok := rendered["services"].(map[string]any)
+	if !ok {
+		return nil, errImagePlan
+	}
+	type origin struct{ path, expression string }
+	origins := map[string]origin{}
+	uses := map[string]int{}
+	for _, file := range projectPaths(p.Dir, p.Config) {
+		raw := inputs.files[file]
+		if raw == nil {
+			return nil, errImagePlan
+		}
+		services, err := sourceServices(*raw)
+		if err != nil {
+			return nil, err
+		}
+		for i := 0; i < len(services.Content); i += 2 {
+			if image := child(services.Content[i+1], "image"); image != nil {
+				origins[services.Content[i].Value] = origin{file, image.Value}
+			}
+		}
+		for _, m := range imageVariable.FindAllStringSubmatch(*raw, -1) {
+			uses[m[1]+m[4]]++
+		}
+	}
+	var env []envInput
+	for _, file := range projectPaths(p.Dir, p.withObservedEnv(inputs).Env) {
+		if raw := inputs.files[file]; raw != nil {
+			env = append(env, envInput{file, *raw})
+		}
+	}
+	rows := make([]map[string]any, 0, len(actual))
+	for _, name := range slices.Sorted(maps.Keys(actual)) {
+		svc, _ := actual[name].(map[string]any)
+		image, _ := svc["image"].(string)
+		if svc["image"] != nil && !validImage(image) {
+			return nil, errImagePlan
+		}
+		row := map[string]any{"service": name, "image": svc["image"], "source": "unresolved", "expression": nil, "variable": nil, "write_file": nil, "safe_to_edit": false, "warnings": []string{}}
+		o := origins[name]
+		if image == "" || o.expression == "" {
+			row["warnings"] = []string{"image_not_explicit_or_build_only"}
+		} else if !strings.Contains(o.expression, "$") {
+			row["expression"], row["source"], row["write_file"], row["safe_to_edit"] = o.expression, "compose", o.path, image == o.expression
+		} else if file, _, _, _, err := dotenvReplacement(uses, o.expression, image, image, env, process); err == nil {
+			m := imageVariable.FindStringSubmatch(o.expression)
+			row["expression"], row["variable"] = o.expression, m[1]+m[4]
+			row["source"], row["write_file"], row["safe_to_edit"] = "env_file", file.path, true
+		} else {
+			row["warnings"] = []string{"complex_image_expression"}
+		}
+		rows = append(rows, row)
+	}
+	return rows, nil
 }

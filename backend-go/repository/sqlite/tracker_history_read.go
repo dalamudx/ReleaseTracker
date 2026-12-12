@@ -3,11 +3,59 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/currentview"
 	"math"
 	"strings"
 )
+
+const historyColumns = `t.id AS tracker_release_history_id,t.identity_key,coalesce(nullif(h.version,''),t.version) AS version,
+	t.digest,t.created_at,h.name,h.tag_name,json_extract(h.raw_payload,'$.appVersion') AS app_version,
+	json_extract(h.raw_payload,'$.chartVersion') AS chart_version,h.published_at,h.url,h.changelog_url,h.prerelease,h.body,
+	json_extract(h.raw_payload,'$.channel_name') AS channel_name,h.commit_sha,h.id AS source_release_history_id,h.source_type,s.source_key`
+const historyFrom = ` FROM tracker_release_history t
+	JOIN source_release_history h ON h.id=t.primary_source_release_history_id
+	JOIN aggregate_tracker_sources s ON h.tracker_source_id=s.id AND s.aggregate_tracker_id=t.aggregate_tracker_id`
+
+func setHistoryPrimarySource(v fields) {
+	v["primary_source"] = pick(v, "source_key source_type source_release_history_id")
+	delete(v, "source_key")
+	delete(v, "source_type")
+	delete(v, "source_release_history_id")
+}
+
+type historyChannel struct {
+	channelColumn
+	kind string
+}
+
+func (r projectionReader) historyChannels(ctx context.Context, names ...string) (map[string][]historyChannel, error) {
+	encoded, err := json.Marshal(names)
+	if err != nil {
+		return nil, err
+	}
+	sources, err := r.readFields(ctx, `SELECT a.name,s.id,s.source_type,s.source_config FROM aggregate_tracker_sources s
+		JOIN aggregate_trackers a ON a.id=s.aggregate_tracker_id
+		WHERE a.name IN (SELECT value FROM json_each(?)) AND s.enabled ORDER BY s.source_rank,s.id`, string(encoded))
+	if err != nil {
+		return nil, err
+	}
+	cols := map[string][]historyChannel{}
+	for _, s := range sources {
+		list, err := channelColumns(str(s["source_config"]), s["id"].(int64))
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range list {
+			if c.Enabled {
+				name := str(s["name"])
+				cols[name] = append(cols[name], historyChannel{c, str(s["source_type"])})
+			}
+		}
+	}
+	return cols, nil
+}
 
 func (p *Preview) TrackerHistory(ctx context.Context, name string, skip, limit int, search string, prerelease *bool) (fields, error) {
 	tx, e := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
@@ -22,26 +70,12 @@ func (p *Preview) TrackerHistory(ctx context.Context, name string, skip, limit i
 		return nil, e
 	}
 	r := projectionReader{tx}
-	sources, e := r.readFields(ctx, `SELECT id,source_type,source_config FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND enabled ORDER BY source_rank,id`, id)
+	channels, e := r.historyChannels(ctx, name)
 	if e != nil {
 		return nil, e
 	}
-	var cols []channelColumn
-	kinds := map[int64]string{}
-	for _, s := range sources {
-		sid := s["id"].(int64)
-		kinds[sid] = str(s["source_type"])
-		list, e := channelColumns(str(s["source_config"]), sid)
-		if e != nil {
-			return nil, e
-		}
-		for _, c := range list {
-			if c.Enabled {
-				cols = append(cols, c)
-			}
-		}
-	}
-	query := `SELECT t.id AS tracker_release_history_id,t.identity_key,coalesce(nullif(h.version,''),t.version) AS version,t.digest,t.created_at,h.name,h.tag_name,json_extract(h.raw_payload,'$.appVersion') AS app_version,json_extract(h.raw_payload,'$.chartVersion') AS chart_version,h.published_at,h.url,h.changelog_url,h.prerelease,h.body,json_extract(h.raw_payload,'$.channel_name') AS channel_name,h.commit_sha,h.id AS source_release_history_id,h.source_type,s.source_key FROM tracker_release_history t JOIN source_release_history h ON h.id=t.primary_source_release_history_id JOIN aggregate_tracker_sources s ON h.tracker_source_id=s.id AND s.aggregate_tracker_id=t.aggregate_tracker_id WHERE t.aggregate_tracker_id=? AND t.merged_into_tracker_release_history_id IS NULL`
+	cols := channels[name]
+	query := `SELECT ` + historyColumns + historyFrom + ` WHERE t.aggregate_tracker_id=? AND t.merged_into_tracker_release_history_id IS NULL`
 	args := []any{id}
 	if prerelease != nil {
 		query += " AND h.prerelease=?"
@@ -68,7 +102,7 @@ func (p *Preview) TrackerHistory(ctx context.Context, name string, skip, limit i
 		v["prerelease"] = pre
 		if len(cols) > 0 && str(v["channel_name"]) == "" {
 			for _, c := range cols {
-				ok, e := aliasMatches(c, kinds[c.Source], str(v["tag_name"]), pre)
+				ok, e := aliasMatches(c.channelColumn, c.kind, str(v["tag_name"]), pre)
 				if e != nil {
 					return nil, e
 				}
@@ -82,10 +116,7 @@ func (p *Preview) TrackerHistory(ctx context.Context, name string, skip, limit i
 			}
 		}
 		v["tracker_name"] = name
-		v["primary_source"] = pick(v, "source_key source_type source_release_history_id")
-		delete(v, "source_key")
-		delete(v, "source_type")
-		delete(v, "source_release_history_id")
+		setHistoryPrimarySource(v)
 		items = append(items, v)
 		ids = append(ids, v["tracker_release_history_id"].(int64))
 	}

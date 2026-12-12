@@ -15,8 +15,8 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/sshruntime"
 	"github.com/dalamudx/ReleaseTracker/backend-go/repository/sqlite"
-	pool "github.com/dalamudx/ReleaseTracker/backend-go/usecase/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/identity"
+	pool "github.com/dalamudx/ReleaseTracker/backend-go/usecase/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/taskmgmt"
 	hookuc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/webhook"
 	"github.com/gin-gonic/gin"
@@ -99,5 +99,5 @@ func registerRuntimeAndApprovalRoutes(r gin.IRoutes, q *sqlite.Queue, rc *runtim
 	controller.RegisterDeploymentPlans(r, q, planRead)
 	controller.RegisterDeploymentApproval(r, q, planRead)
 	controller.RegisterManagementCRUD(r, q, access, sshruntime.DiscoverHostKey, sshruntime.TestConnection)
-	controller.RegisterExecutorCRUD(r, q, access, runtimeprobe.ConfigurationImages, sshruntime.AnalyzeComposeProject)
+	controller.RegisterExecutorCRUD(r, q, access, executorDraftPreview(q), sshruntime.AnalyzeComposeProject)
 }

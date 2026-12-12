@@ -15,7 +15,7 @@ import (
 func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor int64, id *int64, include bool, read recovery.Read) (preview recovery.Preview, err error) {
 	var before recoveryInputs
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var runtime string
@@ -112,7 +112,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		comparison, readErr = read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
 	}
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		after, e := q.loadReviewInputs(ctx, tx, executor, preview.ID, str(before.executor.Executor["runtime_type"]))
@@ -124,7 +124,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		}
 		var diff recovery.Diff
 		if readErr == nil {
-			diff, readErr = after.review([]byte(q.jwtSecret), preview.ID, comparison)
+			diff, readErr = after.review(q.JWTKey(), preview.ID, comparison)
 		}
 		if readErr != nil {
 			message := "Current recovery configuration could not be compared. Refresh and retry."

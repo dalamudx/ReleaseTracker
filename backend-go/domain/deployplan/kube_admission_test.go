@@ -54,6 +54,22 @@ func TestKubeAdmissionBoundary(t *testing.T) {
 	}
 }
 
+func TestKubeRefreshSameTag(t *testing.T) {
+	proofs := []Object{{"service": "web", "same_artifact": false}, {"service": "peer", "same_artifact": true}}
+	if !KubeRefreshSameTag("web", "nginx:1", "nginx:1", proofs) {
+		t.Fatal("changed digest did not refresh the bound service")
+	}
+	for _, service := range []string{"peer", "missing"} {
+		if KubeRefreshSameTag(service, "nginx:1", "nginx:1", proofs) {
+			t.Fatalf("another service's digest triggered a refresh for %s", service)
+		}
+	}
+	pinned := "nginx@sha256:" + strings.Repeat("a", 64)
+	if KubeRefreshSameTag("web", pinned, pinned, proofs) || KubeRefreshSameTag("web", "nginx:1", "nginx:2", proofs) {
+		t.Fatal("pinned or retagged image triggered a same-tag refresh")
+	}
+}
+
 func TestReleasedKubeAdmission(t *testing.T) {
 	path := os.Getenv("RT_KUBE_ADMISSION")
 	if path == "" {

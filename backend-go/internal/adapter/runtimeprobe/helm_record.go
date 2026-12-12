@@ -9,6 +9,10 @@ import (
 
 // Helm's secrets driver reuses revision numbers after uninstall/install. Fetch only the metadata of the bound, numbered release record, not its private release payload.
 func (k *Kubernetes) HelmRecordUID(ctx context.Context, ns, name string, revision int) (string, error) {
+	return k.helmRecordUID(ctx, ns, name, revision, false)
+}
+
+func (k *Kubernetes) helmRecordUID(ctx context.Context, ns, name string, revision int, deployed bool) (string, error) {
 	if len(ns) > 63 || !slices.Contains(k.namespaces, ns) || !label.MatchString(ns) || len(name) > 53 || len(validation.IsDNS1123Subdomain(name)) != 0 || revision < 1 {
 		return "", ErrWorkload
 	}
@@ -25,6 +29,9 @@ func (k *Kubernetes) HelmRecordUID(ctx context.Context, ns, name string, revisio
 		return "", e
 	}
 	m := out.Metadata
+	if deployed && m.Labels["status"] != "deployed" {
+		return "", ErrWorkloadChanged
+	}
 	if out.Kind != "PartialObjectMetadata" || out.APIVersion != "meta.k8s.io/v1" || m.Name != key || m.Namespace != ns || m.UID == "" || m.Labels["name"] != name || m.Labels["owner"] != "helm" || m.Labels["version"] != rev {
 		return "", ErrWorkload
 	}

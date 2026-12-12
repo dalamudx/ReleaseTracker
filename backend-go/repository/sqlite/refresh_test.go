@@ -103,6 +103,26 @@ func TestRefreshRejectsInvalidSessionEvidence(t *testing.T) {
 		})
 	}
 }
+func TestConcurrentJWTKeyRotationAndRefresh(t *testing.T) {
+	q, _ := newTestQueue(t)
+	fixtureApprover(t, q)
+	ctx := t.Context()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 20 {
+			if _, err := q.RotateJWTSecret(ctx, nil, true); err != nil {
+				t.Error(err)
+				return
+			}
+		}
+	})
+	for range 50 {
+		if _, err := q.Refresh(ctx, "invalid"); err == nil {
+			t.Fatal("accepted invalid refresh token")
+		}
+	}
+	wg.Wait()
+}
 func TestConcurrentRefreshRotatesOnePersistedSession(t *testing.T) {
 	q, dir := newTestQueue(t)
 	old := fixtureApprover(t, q)

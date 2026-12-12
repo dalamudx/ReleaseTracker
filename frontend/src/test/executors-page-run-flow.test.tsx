@@ -8,6 +8,7 @@ import { createRuntimeConnection } from "./factories"
 
 const {
   deleteExecutorMock,
+  getTaskMock,
   getExecutorMock,
   getExecutorsMock,
   getSettingsMock,
@@ -21,6 +22,7 @@ const {
   toastSuccessMock,
 } = vi.hoisted(() => ({
   deleteExecutorMock: vi.fn(),
+  getTaskMock: vi.fn(),
   getExecutorMock: vi.fn(),
   getExecutorsMock: vi.fn(),
   getSettingsMock: vi.fn(),
@@ -37,6 +39,7 @@ const {
 vi.mock("@/api/client", () => ({
   api: {
     deleteExecutor: deleteExecutorMock,
+    getTask: getTaskMock,
     getExecutor: getExecutorMock,
     getExecutors: getExecutorsMock,
     getSettings: getSettingsMock,
@@ -250,6 +253,7 @@ describe("ExecutorsPage run flow", () => {
   beforeEach(() => {
     vi.useRealTimers()
     deleteExecutorMock.mockReset()
+    getTaskMock.mockReset()
     getExecutorMock.mockReset()
     getExecutorsMock.mockReset()
     getSettingsMock.mockReset()
@@ -331,6 +335,35 @@ describe("ExecutorsPage run flow", () => {
     })
 
     expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false")
+  })
+
+  it("polls only the task receipt until completion and refreshes the list once", async () => {
+    getExecutorsMock.mockResolvedValue({ items: [createExecutor()], total: 1 })
+    getRuntimeConnectionsMock.mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
+    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
+    getSettingsMock.mockResolvedValue([])
+    const oldPoll = deferred<{ state: string }>()
+    runExecutorMock.mockResolvedValueOnce({ task_id: 7, status: "queued" }).mockResolvedValueOnce({ task_id: 8, status: "queued" })
+    getTaskMock.mockResolvedValueOnce({ state: "running" }).mockReturnValueOnce(oldPoll.promise).mockResolvedValueOnce({ state: "succeeded" })
+    renderExecutorsPage()
+    const run = await screen.findByRole("button", { name: "run executor 1" })
+    vi.useFakeTimers()
+    try {
+      await act(async () => { fireEvent.click(run) })
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+      expect(getTaskMock).toHaveBeenCalledWith(7)
+      expect(getExecutorsMock).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
+      await act(async () => { fireEvent.click(run) })
+      await act(async () => oldPoll.resolve({ state: "succeeded" }))
+      expect(getExecutorsMock).toHaveBeenCalledTimes(1)
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+      expect(getTaskMock.mock.calls).toEqual([[7], [7], [8]])
+      expect(getExecutorsMock).toHaveBeenCalledTimes(2)
+      expect(getExecutorMock).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("refreshes a manual run when its asynchronous result becomes terminal", async () => {

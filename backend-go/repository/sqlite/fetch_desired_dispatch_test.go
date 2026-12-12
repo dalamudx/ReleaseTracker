@@ -3,21 +3,52 @@ package sqlite
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
-	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
-	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/adapter/source"
+	"github.com/dalamudx/ReleaseTracker/backend-go/internal/worker"
+	uc "github.com/dalamudx/ReleaseTracker/backend-go/usecase/fetch"
+	"github.com/dalamudx/ReleaseTracker/backend-go/usecase/notifications"
 )
+
+func TestScheduledTrackerIntervals(t *testing.T) {
+	q, _ := newTestQueue(t)
+	now := time.Now()
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'fast','now','now'),(2,'slow','now','now');
+	INSERT INTO aggregate_tracker_sources(aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) SELECT id,'container','image','{"registry":"registry.invalid","image":"nginx"}','now','now' FROM aggregate_trackers;
+	INSERT INTO trackers(name,type,interval,created_at,updated_at) VALUES('fast','container',5,'now','now'),('slow','container',360,'now','now');
+	INSERT INTO tracker_status(name,type,enabled,last_check) VALUES('fast','container',1,?),('slow','container',1,?)`, fetchStamp(now.Add(-6*time.Minute)), fetchStamp(now.Add(-61*time.Minute)))
+	for _, step := range []struct {
+		at   time.Time
+		want int
+	}{{now, 1}, {now, 0}, {now.Add(6 * time.Hour), 1}} {
+		if n, err := q.EnqueueScheduledTrackers(t.Context(), step.at); err != nil || n != step.want {
+			t.Fatalf("scheduled %d, want %d: %v", n, step.want, err)
+		}
+	}
+	eqQuery(t, q, "fast", `SELECT target_label FROM tasks ORDER BY id LIMIT 1`)
+}
 
 func TestFetchToDesiredQueue(t *testing.T) {
 	q, dir := newTestQueue(t)
 	ctx := t.Context()
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'edge','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'edge',10,'stable',1,'immediate','{"mode":"container","container_name":"nginx"}','2026-01-01T00:00:00','2026-01-01T00:00:00')`)
+	delivered := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		delivered <- string(body)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if _, err := q.CreateNotifier(ctx, notifications.CreateInput{Name: "updates", Type: "webhook", URL: srv.URL, Enabled: true, Events: []string{"new_release", "republish"}}); err != nil {
+		t.Fatal(err)
+	}
 	execQueue(t, q, `UPDATE executors SET health_check='{"readiness_enabled":true}' WHERE id=1`)
 	digest := "sha256:" + strings.Repeat("a", 64)
 	wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
@@ -105,6 +136,24 @@ func TestFetchToDesiredQueue(t *testing.T) {
 		}
 		eqQuery(t, q, wantState, `SELECT state FROM tasks WHERE id=?`, id)
 		eqQuery(t, q, "1.0", `SELECT last_version FROM tracker_status WHERE name='edge' AND error IS NULL`)
+		if step <= 2 {
+			outbox := notifications.OutboxWorker{Store: q, Clock: func() float64 { return epoch(now) }, Deliverer: notifications.Deliverer{Sender: synthSender{client: srv.Client()}, Renderer: directTplRenderer{}}}
+			worked, err := outbox.DeliverOneRelease(ctx)
+			if err != nil || worked != (step != 1) {
+				t.Fatalf("step %d: release delivery %v: %v", step, worked, err)
+			}
+			if worked {
+				want := []string{"new_release", "", "republish"}[step]
+				select {
+				case body := <-delivered:
+					if !strings.Contains(body, want) || !strings.Contains(body, "1.0") {
+						t.Fatalf("expected %s for 1.0: %s", want, body)
+					}
+				default:
+					t.Fatal("webhook not received")
+				}
+			}
+		}
 		q.Close()
 		q, e = OpenQueue(ctx, dir)
 		if e != nil {

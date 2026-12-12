@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"strings"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/trackermgmt"
 )
 
 // ListRuntimeConnectionsPage returns paginated public runtime connection metadata (never secrets).
@@ -77,125 +79,152 @@ func (q *Queue) ListRuntimeConnectionsPage(ctx context.Context, skip, limit int,
 
 // ListRepositoryWebhooksPublic returns configured repository webhooks without exposing secrets.
 func (q *Queue) ListRepositoryWebhooksPublic(ctx context.Context, baseEndpoint string) ([]map[string]any, error) {
-	rows, err := q.db.QueryContext(ctx, `
-		SELECT w.id, w.tracker_source_id, a.name, s.source_key, w.provider, w.enabled, w.auth_mode,
-		       CASE WHEN COALESCE(w.secret,'')!='' THEN 1 ELSE 0 END, w.config, w.created_at, w.updated_at
-		FROM repository_webhooks w
-		LEFT JOIN aggregate_tracker_sources s ON s.id = w.tracker_source_id
-		LEFT JOIN aggregate_trackers a ON a.id = s.aggregate_tracker_id
-		ORDER BY w.created_at DESC, w.id ASC
-	`)
+	rows, err := q.db.QueryContext(ctx, publicWebhookSQL+` ORDER BY w.created_at DESC, w.id ASC`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []map[string]any{}
 	for rows.Next() {
-		var id, provider, authMode, cfgRaw string
-		var sourceID int64
-		var trackerName, sourceKey sql.NullString
-		var enabled, secretConfigured bool
-		var createdAt, updatedAt float64
-		if err := rows.Scan(&id, &sourceID, &trackerName, &sourceKey, &provider, &enabled, &authMode, &secretConfigured, &cfgRaw, &createdAt, &updatedAt); err != nil {
+		item, err := scanPublicWebhook(rows, baseEndpoint)
+		if err != nil {
 			return nil, err
 		}
-		item := map[string]any{}
-		_ = json.Unmarshal([]byte(cfgRaw), &item)
-		item["id"] = id
-		item["tracker_source_id"] = sourceID
-		if trackerName.Valid {
-			item["tracker_name"] = trackerName.String
-		} else {
-			item["tracker_name"] = nil
-		}
-		if sourceKey.Valid {
-			item["source_key"] = sourceKey.String
-		} else {
-			item["source_key"] = nil
-		}
-		item["provider"] = provider
-		item["enabled"] = enabled
-		item["auth_mode"] = authMode
-		item["secret_configured"] = secretConfigured
-		item["endpoint_url"] = strings.TrimRight(baseEndpoint, "/") + "/api/webhooks/repository/" + id
-		item["created_at"] = createdAt
-		item["updated_at"] = updatedAt
 		out = append(out, item)
 	}
 	return out, rows.Err()
 }
 
 // ListGlobalReleasesPage returns paginated global release history for /api/releases.
-func (q *Queue) ListGlobalReleasesPage(ctx context.Context, skip, limit int, tracker, search string) (map[string]any, error) {
-	if skip < 0 {
-		skip = 0
-	}
-	if limit < 1 {
-		limit = 20
-	}
-	if limit > 1000 {
-		limit = 1000
-	}
-	conds := []string{"h.merged_into_tracker_release_history_id IS NULL"}
-	var args []any
-	if t := strings.TrimSpace(tracker); t != "" {
-		conds = append(conds, "a.name = ?")
-		args = append(args, t)
-	}
-	if s := strings.ToLower(strings.TrimSpace(search)); s != "" {
-		conds = append(conds, "(lower(a.name) LIKE ? OR lower(coalesce(h.version,'')) LIKE ? OR lower(coalesce(s.tag_name,'')) LIKE ?)")
-		like := "%" + s + "%"
-		args = append(args, like, like, like)
-	}
-	where := " WHERE " + strings.Join(conds, " AND ")
-	var total int
-	if err := q.db.QueryRowContext(ctx, `
-		SELECT COUNT(*)
-		FROM tracker_release_history h
-		JOIN aggregate_trackers a ON a.id = h.aggregate_tracker_id
-		LEFT JOIN source_release_history s ON s.id = h.primary_source_release_history_id
-	`+where, args...).Scan(&total); err != nil {
-		return nil, err
-	}
-	rows, err := q.db.QueryContext(ctx, `
-		SELECT h.id, a.name, h.version, coalesce(s.tag_name, h.version), coalesce(s.name, h.version),
-		       coalesce(s.url,''), s.published_at, h.digest, h.created_at
-		FROM tracker_release_history h
-		JOIN aggregate_trackers a ON a.id = h.aggregate_tracker_id
-		LEFT JOIN source_release_history s ON s.id = h.primary_source_release_history_id
-	`+where+` ORDER BY coalesce(s.published_at, h.created_at) DESC, h.id DESC LIMIT ? OFFSET ?`, append(args, limit, skip)...)
+func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.HistoryFilter) (fields, error) {
+	tx, err := q.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	items := []map[string]any{}
-	for rows.Next() {
-		var id int64
-		var trackerName, version, tagName, name, itemURL, createdAt string
-		var publishedAt, digest sql.NullString
-		if err := rows.Scan(&id, &trackerName, &version, &tagName, &name, &itemURL, &publishedAt, &digest, &createdAt); err != nil {
+	defer tx.Rollback()
+	r := projectionReader{tx}
+	skip, limit := max(0, f.Skip), max(1, min(100, f.Limit))
+	query := historyFrom + ` JOIN aggregate_trackers a ON a.id=t.aggregate_tracker_id WHERE t.merged_into_tracker_release_history_id IS NULL`
+	var args []any
+	if f.Tracker != "" {
+		query += ` AND a.name=?`
+		args = append(args, f.Tracker)
+	}
+	if f.SourceType != "" {
+		query += ` AND h.source_type=?`
+		args = append(args, f.SourceType)
+	}
+	if f.Prerelease != nil {
+		query += ` AND h.prerelease=?`
+		args = append(args, *f.Prerelease)
+	}
+	if needle := strings.ToLower(strings.TrimSpace(f.Search)); needle != "" {
+		query += ` AND (lower(a.name) LIKE ? OR lower(t.identity_key) LIKE ? OR lower(coalesce(nullif(h.version,''),t.version)) LIKE ?
+			OR lower(h.name) LIKE ? OR lower(h.tag_name) LIKE ? OR lower(t.digest) LIKE ? OR lower(h.commit_sha) LIKE ?)`
+		like := "%" + needle + "%"
+		args = append(args, like, like, like, like, like, like, like)
+	}
+	const order = ` ORDER BY t.created_at DESC,t.id DESC`
+	var channels map[string][]historyChannel
+	var total int
+	if f.Channel == nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*)`+query, args...).Scan(&total); err != nil {
 			return nil, err
 		}
-		var pubOut, digOut any
-		if publishedAt.Valid {
-			pubOut = publishedAt.String
+		query += order + ` LIMIT ? OFFSET ?`
+		args = append(args, limit, skip)
+	} else {
+		channels, err = r.historyChannels(ctx, f.Tracker)
+		if err != nil {
+			return nil, err
 		}
-		if digest.Valid && digest.String != "" {
-			digOut = digest.String
+		cols := channels[f.Tracker]
+		var selected *historyChannel
+		for i := range cols {
+			if cols[i].Key == *f.Channel {
+				selected = &cols[i]
+				break
+			}
 		}
-		items = append(items, map[string]any{
-			"id":           id,
-			"tracker_name": trackerName,
-			"version":      version,
-			"tag_name":     tagName,
-			"name":         name,
-			"url":          itemURL,
-			"published_at": pubOut,
-			"digest":       digOut,
-			"created_at":   createdAt,
-		})
+		if selected == nil {
+			return nil, trackermgmt.ErrChannelNotFound
+		}
+		// Evaluate channel rules before paging, loading release notes only for the requested page.
+		rows, err := tx.QueryContext(ctx, `SELECT t.id,h.tag_name,h.prerelease`+query+order, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		ids := []int64{}
+		for rows.Next() {
+			var id int64
+			var tag string
+			var pre bool
+			if err := rows.Scan(&id, &tag, &pre); err != nil {
+				return nil, err
+			}
+			ok, err := aliasMatches(selected.channelColumn, selected.kind, tag, pre)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				if total >= skip && len(ids) < limit {
+					ids = append(ids, id)
+				}
+				total++
+			}
+		}
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+		encoded, err := json.Marshal(ids)
+		if err != nil {
+			return nil, err
+		}
+		query += ` AND t.id IN (SELECT value FROM json_each(?))` + order
+		args = append(args, string(encoded))
 	}
-	return map[string]any{"items": items, "total": total, "skip": skip, "limit": limit}, rows.Err()
+	items, err := r.readFields(ctx, `SELECT a.name AS tracker_name,`+historyColumns+query, args...)
+	if err != nil {
+		return nil, err
+	}
+	if channels == nil && len(items) > 0 {
+		names := make([]string, len(items))
+		for i, item := range items {
+			names[i] = str(item["tracker_name"])
+		}
+		channels, err = r.historyChannels(ctx, names...)
+		if err != nil {
+			return nil, err
+		}
+	}
+	for _, item := range items {
+		name := str(item["tracker_name"])
+		pre := item["prerelease"] == int64(1)
+		item["prerelease"] = pre
+		item["channel_type"] = nil
+		stored := str(item["channel_name"])
+		for _, c := range channels[name] {
+			if stored != "" {
+				if stored != c.Name && stored != c.Key {
+					continue
+				}
+			} else {
+				ok, err := aliasMatches(c.channelColumn, c.kind, str(item["tag_name"]), pre)
+				if err != nil {
+					return nil, err
+				}
+				if !ok {
+					continue
+				}
+				item["channel_name"] = c.Name
+			}
+			item["channel_type"] = c.Type
+			break
+		}
+		setHistoryPrimarySource(item)
+	}
+	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
 }
 
 // ExecutorRuntimeAndMode returns an executor's runtime_type and target_ref.mode for runtime dispatch.

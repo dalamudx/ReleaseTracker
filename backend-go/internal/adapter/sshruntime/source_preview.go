@@ -25,7 +25,7 @@ func list(v []string) []any {
 // SourcePreview reviews ordered Compose files and dotenv inputs. A missing implicit .env is evidence too; the public review contains only hashes and selected images.
 func (p ComposeProject) SourcePreview(inputs map[string]*string, rendered map[string]any, targets map[string]string, process map[string]string) (LiteralImagePlan, map[string]any, error) {
 	if p.Strategy == "override" {
-		return p.overridePreview(inputs, rendered, targets)
+		return p.overridePreview(inputs, rendered, targets, nil)
 	}
 	var bad LiteralImagePlan
 	if _, e := p.ProjectArgs(false); e != nil || p.Strategy != "source" {

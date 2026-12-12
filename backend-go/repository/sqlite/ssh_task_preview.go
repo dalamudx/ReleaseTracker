@@ -45,14 +45,22 @@ func (q *Queue) PreviewSSHSourceTask(ctx context.Context, executor, task int64, 
 		return zero, errSSHOwner
 	}
 	load := func() (v sshTaskInputs, e error) {
-		e = q.transaction(ctx, func(tx *sql.Tx) error { var err error; v, err = q.sshTaskInputs(ctx, tx, executor, task); return err })
+		e = q.transaction(ctx, func(tx *sql.Tx) error {
+			var err error
+			v.host, err = q.sshOwnerInputs(ctx, tx, executor)
+			if err != nil {
+				return err
+			}
+			v.bindings, err = q.serviceBindings(ctx, tx, executor, task, "ssh", true)
+			return err
+		})
 		return
 	}
 	before, e := load()
 	if e != nil {
 		return zero, e
 	}
-	v, e := read(ctx, before.host.target, before.host.jump, before.host.ref, before.host.owner, []byte(q.jwtSecret), before.bindings)
+	v, e := read(ctx, before.host.target, before.host.jump, before.host.ref, before.host.owner, q.JWTKey(), before.bindings)
 	if e != nil {
 		return zero, e
 	}

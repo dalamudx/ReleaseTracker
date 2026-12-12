@@ -29,10 +29,10 @@ type RestoreFiles struct {
 	Previous    string
 	Safety      string
 
-	mu             sync.Mutex
-	ownerFD        int
-	directoryFD    int
-	locksAcquired  bool
+	mu            sync.Mutex
+	ownerFD       int
+	directoryFD   int
+	locksAcquired bool
 }
 
 func NewRestoreFiles(dbPath string) *RestoreFiles {
@@ -314,6 +314,7 @@ type OnlineRestore struct {
 	now   func() time.Time
 
 	mu          sync.Mutex
+	enabled     bool
 	maintenance bool
 	closing     bool
 	requests    int
@@ -350,14 +351,37 @@ func (o *OnlineRestore) Open(ctx context.Context) error {
 		o.files.Release()
 		return err
 	}
-	o.mu.Lock()
-	o.receipt = rec
-	o.mu.Unlock()
+	// Recover the original database and key pair before reading its startup policy.
+	if err := EnsureFreshSystemSecrets(ctx, filepath.Dir(o.files.DB)); err != nil {
+		o.files.Release()
+		return err
+	}
 	if err := o.hooks.StartRuntime(ctx); err != nil {
 		o.files.Release()
 		return err
 	}
+	var enabled bool
+	if err := o.hooks.CurrentQueue().db.QueryRowContext(ctx,
+		`SELECT COALESCE((SELECT value FROM settings WHERE key='system.online_restore'), 'true')='true'`,
+	).Scan(&enabled); err != nil {
+		_ = o.hooks.StopRuntime(context.Background())
+		o.files.Release()
+		return err
+	}
+	o.mu.Lock()
+	o.receipt = rec
+	o.enabled = enabled
+	o.mu.Unlock()
+	if !enabled {
+		o.files.Release()
+	}
 	return nil
+}
+
+func (o *OnlineRestore) Enabled() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.enabled
 }
 
 func (o *OnlineRestore) Close(ctx context.Context) error {
@@ -440,6 +464,13 @@ func (o *OnlineRestore) dropPlanLocked() {
 }
 
 func (o *OnlineRestore) ensureAvailableLocked() error {
+	if !o.enabled {
+		return backup.NewRestoreError("online_restore_unavailable", 503)
+	}
+	return o.ensureIdleLocked()
+}
+
+func (o *OnlineRestore) ensureIdleLocked() error {
 	if o.closing || o.maintenance || o.running {
 		return backup.NewRestoreError("restore_busy", 409)
 	}
@@ -790,8 +821,10 @@ func (o *OnlineRestore) run(plan *restorePlan) {
 		o.mu.Lock()
 		o.maintenance = false
 		o.mu.Unlock()
-		if svc := o.hooks.CurrentBackup(); svc == nil || !svc.hasSetting(context.Background(), backup.ReviewSettingKey) {
-			o.hooks.ResumeScheduler()
+		if svc := o.hooks.CurrentBackup(); svc != nil {
+			if pending, err := svc.RestoreReviewRequired(context.Background()); err == nil && !pending {
+				o.hooks.ResumeScheduler()
+			}
 		}
 		return nil
 	}()
@@ -887,11 +920,10 @@ func (o *OnlineRestore) ReleaseDownload(name string) {
 
 func (o *OnlineRestore) Review(ctx context.Context) error {
 	o.mu.Lock()
-	if err := o.ensureAvailableLocked(); err != nil {
-		o.mu.Unlock()
+	defer o.mu.Unlock()
+	if err := o.ensureIdleLocked(); err != nil {
 		return err
 	}
-	o.mu.Unlock()
 
 	q := o.hooks.CurrentQueue()
 	if q == nil || q.db == nil {

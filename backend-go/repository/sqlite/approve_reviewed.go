@@ -44,7 +44,7 @@ func (q *Queue) ApproveReviewedDeployment(ctx context.Context, token string, id,
 
 // A nil evidence argument is private to the HTTP flow after transactional plan staging.
 func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token string, id, plan int64, fingerprint string, ev *deployplan.Evidence) error {
-	admin, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true)
+	admin, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true)
 	if e != nil {
 		return e
 	}

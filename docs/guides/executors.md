@@ -73,6 +73,8 @@ Helm 更新先下载 Chart 包；目标含 SHA256 摘要时，校验通过后才
 
 Helm 准入与写前复核还绑定同一 revision 的用户 values 和声明 manifest；升级后核对目标 Chart 与精确用户 values，允许新版 Chart 正常改变模板和默认值。声明参与后续漂移检查，但这不代表完整审计所有 live workload 配置。公开部署／恢复差异和快照详情会整体隐藏这些文档，包括可能含凭证的映射键；旧批准没有新范围证明时仍需配置复核，不能自动接纳当前配置。
 
+Helm 执行器需要在目标命名空间列出 Deployment、StatefulSet 和 DaemonSet，并能读取和 `patch` 该 Release 管理的目标工作负载。升级后，执行器核对修订记录 UID 和资源归属，只在工作负载顶层写入纳管注解，不修改 Pod 模板。若标记写入失败，先核实实际修订和工作负载状态，不要直接重复升级。Helm 原生就绪检查核验目标修订、Chart 版本和 `deployed` 状态，不代表业务接口可用。
+
 资源门禁只在能够证明运行时身份时收窄到引擎或集群。同一 Docker 引擎的 SDK、Portainer 和 SSH 入口共享范围；同一 Kubernetes 集群的 Helm 和 workload 仍相互约束。无法证明身份、原生 Podman 和旧格式记录继续使用保守范围。
 
 Helm 3 的 `status -o json` 不包含 Chart 信息，部署版本与修订号统一从 `helm get metadata` 读取，`helm list --all` 仅在没有可用元数据时回退。所有读取经过同一入口，并核对 release、namespace、状态和 revision；读取期间发生升级时拒绝混合证据，权限或命令错误不会静默回退。读不到实时 Chart 版本时不使用配置中保存的旧版本，也不生成不可靠的恢复快照。列表回退按完整 SemVer 识别预发布和构建信息，有歧义时保持未知。发现页以实时元数据为准，workload 标签只用于展示回退。

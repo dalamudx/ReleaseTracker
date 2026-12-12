@@ -41,6 +41,23 @@ func checkWriteBoundary(t *testing.T, parent *Queue, dir string, taskID int64, n
 	if e != nil {
 		t.Fatal(e)
 	}
+	t.Run("pre-write failure dispatches after cooldown", func(t *testing.T) {
+		alt, err := OpenQueue(ctx, cloneFetchSnapshot(t, q, copyDir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer alt.Close()
+		alt.now = q.now
+		if err := alt.FinishDeploymentRun(ctx, *c, run, "failed", "deploy_failed", ""); err != nil {
+			t.Fatal(err)
+		}
+		if next, err := alt.DispatchDesired(ctx, now); err != nil || next != 0 {
+			t.Fatal("premature retry", next, err)
+		}
+		if next, err := alt.DispatchDesired(ctx, now.Add(6*time.Minute)); err != nil || next <= c.ID {
+			t.Fatal("missing retry", next, err)
+		}
+	})
 	t.Run("restart before write marker", func(t *testing.T) {
 		restarted, e := OpenQueue(ctx, cloneFetchSnapshot(t, q, copyDir))
 		if e != nil {

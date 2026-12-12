@@ -20,7 +20,7 @@ func (q *Queue) supersedeDeletedExecutor(ctx context.Context, tx *sql.Tx, id int
 
 func (q *Queue) approvalPlanRead(ctx context.Context, tx *sql.Tx, token string, id int64, in taskmgmt.PlanApproval) (deploymentPlanRead, error) {
 	var v deploymentPlanRead
-	if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+	if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 		return v, e
 	}
 	var missing bool

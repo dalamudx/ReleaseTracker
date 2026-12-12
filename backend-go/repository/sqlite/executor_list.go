@@ -237,18 +237,11 @@ func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error)
 
 // Preserve stored probe settings; effective system defaults belong to execution, not this view.
 func executorReadHealth(m fields, mode string) fields {
-	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0, "readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
+	out := healthDefaults(m)
 	for key, value := range m {
 		out[key] = value
 	}
-	if _, ok := m["readiness_enabled"]; !ok {
-		for _, key := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
-			if _, ok := m[key]; ok {
-				out["readiness_enabled"] = m["use_default_strategy"] == true || out["strategy"] != "none"
-				break
-			}
-		}
-	} else if m["readiness_enabled"] == false {
+	if m["readiness_enabled"] == false {
 		out["strategy"] = "none"
 		out["use_default_strategy"] = false
 		out["failure_policy"] = "mark_failed"

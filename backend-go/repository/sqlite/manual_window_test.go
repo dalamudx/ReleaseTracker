@@ -114,14 +114,43 @@ func TestAutomaticWindowWriteBoundary(t *testing.T) {
 		})
 	}
 }
+func TestAdmissionInspectionBudget(t *testing.T) {
+	q, _, _ := runExecutorFixture(t)
+	now := time.Now()
+	q.now = func() time.Time { return now }
+	execQueue(t, q, `UPDATE executors SET update_mode='immediate',maintenance_window=NULL`)
+	replayDesired(t, q, 1, "edge", true)
+	id, err := q.DispatchDesired(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []int{0, 119} {
+		execQueue(t, q, `UPDATE tasks SET result=json_object('admission_evidence_failures',?,'kept',1) WHERE id=?`, n, id)
+		c := take(t, q, "deploy", 1, id)
+		if err := q.AdmissionReadFailed(t.Context(), *c, deployplan.ErrEvidence); err != nil {
+			t.Fatal(err)
+		}
+		if err := q.AdmissionReadFailed(t.Context(), *c, deployplan.ErrEvidence); !errors.Is(err, errLeaseLost) {
+			t.Fatalf("stale claim: %v", err)
+		}
+		if n == 0 {
+			eqQuery(t, q, "queued", `SELECT state FROM tasks WHERE id=? AND due_at=? AND attempts=0 AND json_extract(result,'$.admission_evidence_failures')=1`, id, epoch(now.Add(30*time.Second)))
+		}
+		now = now.Add(30 * time.Second)
+	}
+	eqQuery(t, q, "needs_attention", `SELECT state FROM tasks WHERE id=? AND attempts=0 AND error_code='admission_evidence_stalled' AND json_extract(result,'$.kept')=1`, id)
+}
 func TestClosedWindowSettlesWithoutAttempt(t *testing.T) {
-	for _, result := range []string{"verified", "same-tag-only", "different-config", "unavailable", "stale-desired"} {
+	for _, result := range []string{"verified", "immediate", "same-tag-only", "different-config", "unavailable", "stale-desired"} {
 		t.Run(result, func(t *testing.T) {
 			q, _, _ := runExecutorFixture(t)
 			now := time.Date(2025, 1, 6, 9, 0, 0, 0, time.UTC)
 			q.now = func() time.Time { return now }
 			ctx := t.Context()
 			execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window='{"start_time":"10:00","end_time":"11:00","days_of_week":[0]}'`)
+			if result == "immediate" {
+				execQueue(t, q, `UPDATE executors SET update_mode='immediate',maintenance_window=NULL`)
+			}
 			replayDesired(t, q, 1, "edge", true)
 			id, err := q.DispatchDesired(ctx, now)
 			if err != nil || id == 0 {
@@ -157,7 +186,7 @@ func TestClosedWindowSettlesWithoutAttempt(t *testing.T) {
 				t.Fatal(plan, err)
 			}
 			state, code, due := "queued", "maintenance_window", now.Add(time.Hour)
-			if result == "verified" {
+			if result == "verified" || result == "immediate" {
 				state, code, due = "no_change", "already_current", now
 			}
 			eqQuery(t, q, state+":"+code, `SELECT state||':'||error_code FROM tasks WHERE id=? AND due_at=? AND attempts=0 AND owner IS NULL AND lease_until IS NULL AND approval_pending=0`, id, epoch(due))
@@ -168,6 +197,28 @@ func TestClosedWindowSettlesWithoutAttempt(t *testing.T) {
 		})
 	}
 }
+func TestDesiredReplayAfterRuntimeSubmission(t *testing.T) {
+	for _, kind := range []string{"docker", "podman", "docker_compose", "podman_compose", "stack"} {
+		t.Run(kind, func(t *testing.T) {
+			q, _, _ := runExecutorFixture(t)
+			execQueue(t, q, `UPDATE executors SET update_mode='immediate'`)
+			replayDesired(t, q, 1, "edge", true)
+			now := time.Unix(100, 0)
+			id, err := q.DispatchDesired(t.Context(), now)
+			if err != nil || id == 0 {
+				t.Fatal(id, err)
+			}
+			execQueue(t, q, `UPDATE tasks SET state='succeeded',result='{"mutation_started":true}',
+				payload=json_set(payload,?,json('{}'),'$.readiness_baseline',json('{}')) WHERE id=?`, "$."+kind+"_submission", id)
+			got, err := q.DispatchDesired(t.Context(), now.Add(time.Minute))
+			if err != nil || got != id {
+				t.Fatal(got, err)
+			}
+			eqQuery(t, q, "0", `SELECT pending FROM executor_desired_state WHERE executor_id=1`)
+		})
+	}
+}
+
 func TestWindowDispatchRepairsOnlyWindowWait(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	ctx := t.Context()

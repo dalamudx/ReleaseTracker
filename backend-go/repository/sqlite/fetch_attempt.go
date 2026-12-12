@@ -144,9 +144,6 @@ type sourceRun struct {
 }
 
 // Open the run only after a durable attempt has started. No network call holds a DB transaction.
-func (q *Queue) beginSourceRun(ctx context.Context, c Claim, source int64) (sourceRun, error) {
-	return q.startSourceRead(ctx, c, source, nil)
-}
 func (q *Queue) startSourceRead(ctx context.Context, c Claim, source int64, input *uc.Input) (sourceRun, error) {
 	var run sourceRun
 	err := q.transaction(ctx, func(tx *sql.Tx) error {

@@ -77,6 +77,7 @@ func (s StackReview) captureConfiguration(ctx context.Context) (stackConfigurati
 		value recoveryObject
 	}
 	groups := map[string][]member{}
+	paths := deployplan.StackMemberPaths{StackID: s.ref.ID, ProjectPath: s.projectPath, EntryPoint: s.entryPoint}
 	for _, id := range slices.Sorted(maps.Keys(raw)) {
 		inspect, e := stackJSON(raw[id])
 		if e != nil {
@@ -96,7 +97,7 @@ func (s StackReview) captureConfiguration(ctx context.Context) (stackConfigurati
 			}
 			capture.images[iid] = image
 		}
-		live, override, e := deployplan.StackMemberConfiguration(service, obj(services[service]), inspect, image)
+		live, override, e := deployplan.StackMemberConfiguration(service, obj(services[service]), inspect, image, paths)
 		if e != nil {
 			return zero, e
 		}

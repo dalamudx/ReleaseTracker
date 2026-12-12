@@ -60,6 +60,7 @@ func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, 
 				return zero, e
 			}
 			_, actual, pinned := strings.Cut(identity, "@")
+			var membership string
 			if pinned && proof["same_artifact"] == false && verify != nil {
 				id, ok := subject.Selected["source_id"].(json.Number)
 				if !ok {
@@ -70,11 +71,15 @@ func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, 
 					return zero, deployplan.ErrEvidence
 				}
 				selected := subject.Selected["target"].([]any)
-				membership := verify(ctx, source, targets[name], text(selected[1]), actual)
+				membership = verify(ctx, source, targets[name], text(selected[1]), actual)
 				proof, e = deployplan.KubeArtifactProof(subject.Selected, subject.Channel, name, current[name], targets[name], identity, membership)
 				if e != nil {
 					return zero, e
 				}
+			}
+			// A Pod's platform manifest can differ from its parent index without a tag change.
+			if current[name] == targets[name] && !strings.Contains(targets[name], "@") && proof["same_artifact"] == false && membership != "mismatch" {
+				return zero, deployplan.ErrEvidence
 			}
 			if _, exists := byRank[subject.Rank]; exists {
 				return zero, deployplan.ErrEvidence

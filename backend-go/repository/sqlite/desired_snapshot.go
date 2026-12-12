@@ -68,11 +68,14 @@ func objectField(m fields, k string) (fields, error) {
 	return out, nil
 }
 
-// The queue-only slice supports persisted, normalized native container, Compose and Helm models.
-// Other target/credential/probe models must fail closed until the runtime readers are integrated.
-func storedDeploymentSnapshot(ctx context.Context, tx *sql.Tx, id int64) (deploymentSnapshot, error) {
-	return storedExecutorSnapshot(ctx, tx, id, false)
+func stripDiscoveredServices(ref fields) {
+	// These previews are not service bindings or part of the saved project identity.
+	if ref["mode"] == "portainer_stack" || ref["mode"] == "ssh_compose" {
+		delete(ref, "services")
+		delete(ref, "service_count")
+	}
 }
+
 func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback bool) (deploymentSnapshot, error) {
 	return readExecutorSnapshot(ctx, tx, id, rollback, false)
 }
@@ -133,6 +136,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		return s, err
 	}
 	kind := str(e["runtime_type"])
+	stripDiscoveredServices(ref)
 	native := kind == "docker" || kind == "podman"
 	var allowed string
 	switch ref["mode"] {
@@ -437,6 +441,26 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	return s, nil
 }
 
+var readinessDefaults = map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
+
+func healthDefaults(stored fields) fields {
+	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
+	for key, value := range readinessDefaults {
+		out[key] = value
+	}
+	// Legacy probe fields distinguish a disabled check from a new, empty profile.
+	if _, explicit := stored["readiness_enabled"]; !explicit {
+		for _, key := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
+			if _, ok := stored[key]; ok {
+				strategy := str(stored["strategy"])
+				out["readiness_enabled"] = stored["use_default_strategy"] == true || strategy != "" && strategy != "none"
+				break
+			}
+		}
+	}
+	return out
+}
+
 // Never silently replace a configured health probe with the default profile.
 func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode string, storedOnly bool) (fields, error) {
 	if mode == "ssh_compose" && m["strategy"] != nil && m["strategy"] != "none" {
@@ -452,11 +476,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && supported
 	auto := supported && m["strategy"] == "auto"
 	active := tcp || http || native || auto
-	out := fields{"strategy": "none", "use_default_strategy": false, "failure_policy": "mark_failed", "notify_result": false, "readiness_enabled": true, "use_system_readiness_defaults": true, "http": nil, "tcp": nil, "services": nil, "grace_period_seconds": 0, "attempt_timeout_seconds": 0, "interval_seconds": 0, "probe_window_seconds": 0}
-	defaults := map[string]int{"readiness_timeout_seconds": 600, "readiness_interval_seconds": 5, "readiness_attempt_timeout_seconds": 10, "readiness_stable_seconds": 10}
-	for k, v := range defaults {
-		out[k] = v
-	}
+	out := healthDefaults(m)
 	for k, v := range m {
 		d, ok := out[k]
 		if !ok {
@@ -476,7 +496,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 			if err != nil || i < 0 || i > 86400 {
 				return nil, errSnapshotUnsupported
 			}
-			if _, ok = defaults[k]; ok && ((i == 0 && k != "readiness_stable_seconds") || (k != "readiness_timeout_seconds" && i > 3600)) {
+			if _, ok = readinessDefaults[k]; ok && ((i == 0 && k != "readiness_stable_seconds") || (k != "readiness_timeout_seconds" && i > 3600)) {
 				return nil, errSnapshotUnsupported
 			}
 		case string:
@@ -508,14 +528,6 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 	}
 	if out["use_default_strategy"] != false && !native && !auto {
 		return nil, errSnapshotUnsupported
-	}
-	if _, ok := m["readiness_enabled"]; !ok {
-		for _, k := range strings.Fields("use_default_strategy failure_policy grace_period_seconds attempt_timeout_seconds interval_seconds probe_window_seconds services http tcp") {
-			if _, ok := m[k]; ok {
-				out["readiness_enabled"] = active
-				break
-			}
-		}
 	}
 	if active {
 		seconds := func(key string) int64 { n, _ := out[key].(json.Number); v, _ := n.Int64(); return v }
@@ -555,7 +567,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 		}
 	}
 	if out["use_system_readiness_defaults"] == true && !storedOnly {
-		for k, v := range defaults {
+		for k, v := range readinessDefaults {
 			var text string
 			err := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, "system."+k).Scan(&text)
 			if err != nil && !errors.Is(err, sql.ErrNoRows) {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/trackermgmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/internal/cli"
 	"github.com/dalamudx/ReleaseTracker/backend-go/repository/sqlite"
 )
@@ -68,7 +69,7 @@ func main() {
 		if claim, err := q.Claim(ctx, "deploy", 60*time.Second, 3); err != nil || claim != nil {
 			panic(fmt.Sprintf("awaiting approval claimed unexpectedly: %+v %v", claim, err))
 		}
-		rel, err := q.ListGlobalReleasesPage(ctx, 0, 10, "", "")
+		rel, err := q.ListGlobalReleasesPage(ctx, trackermgmt.HistoryFilter{Limit: 10})
 		if err != nil || rel["total"] != 1 {
 			panic(fmt.Sprintf("releases mismatch: %v %v", rel, err))
 		}

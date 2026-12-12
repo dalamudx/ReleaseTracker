@@ -53,7 +53,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 			msg = "Readiness " + outcome
 		}
 		status, state, obs := "failed", "failed", "completed"
-		var lastError, code any
+		var code any
 		if outcome == "healthy" && f["status"] != "failed" {
 			status, state, msg = "success", "succeeded", "Deployment ready"
 		} else {
@@ -71,7 +71,6 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 				msg = "degraded: " + msg
 				h["failure_policy"] = "mark_degraded"
 			}
-			lastError = msg
 		}
 		original := id
 		current := true
@@ -108,7 +107,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 				current = false
 				status, state, obs, outcome = "failed", "needs_attention", "blocked", "superseded"
 				msg = "Container binding changed after verification"
-				code, lastError = "readiness_superseded", msg
+				code = "readiness_superseded"
 				h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
 			}
 		}
@@ -122,7 +121,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 					current = false
 					status, state, obs, outcome = "failed", "needs_attention", "blocked", "superseded"
 					msg = "Compose binding changed after verification"
-					code, lastError = "readiness_superseded", msg
+					code = "readiness_superseded"
 					h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
 				}
 			}
@@ -147,81 +146,14 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 			if e = settleRecheckRun(ctx, tx, id, original, run, executor, current, status == "success", h, string(hb), date, stamp); e != nil {
 				return e
 			}
-		} else {
-			diagnostics["health_check"] = h
-			dg, e := json.Marshal(diagnostics)
-			if e != nil {
-				return e
-			}
-			if _, e = tx.ExecContext(ctx, `UPDATE executor_run_history SET status=?,finished_at=?,message=?,diagnostics=?,from_version=?,to_version=? WHERE id=?`, status, date, msg, string(dg), f["from_version"], f["to_version"], run); e != nil {
-				return e
-			}
-			if current {
-				if _, e = tx.ExecContext(ctx, `INSERT INTO executor_status(executor_id,last_run_at,last_result,last_error,last_version,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(executor_id) DO UPDATE SET last_run_at=excluded.last_run_at,last_result=excluded.last_result,last_error=excluded.last_error,last_version=excluded.last_version,updated_at=excluded.updated_at`, executor, date, status, lastError, f["to_version"], date); e != nil {
-					return e
-				}
-			}
 		}
-		if current {
-			var zone string
-			e = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='system.timezone'`).Scan(&zone)
-			if e != nil && !errors.Is(e, sql.ErrNoRows) {
-				return e
-			}
-			loc, e := time.LoadLocation(zone)
-			if e != nil || zone == "" || zone == "Local" {
-				loc = time.UTC
-			}
-			if parent != nil {
-				loc = time.UTC
-			}
-			utc := func(s string) (string, error) {
-				v, e := time.ParseInLocation("2006-01-02T15:04:05", s, loc)
-				if e != nil {
-					v, e = time.Parse(time.RFC3339Nano, s)
-				}
-				if e != nil {
-					return "", errRunActive
-				}
-				layout := "2006-01-02T15:04:05Z"
-				if v.Nanosecond() != 0 {
-					layout = "2006-01-02T15:04:05.000000Z"
-				}
-				return v.UTC().Format(layout), nil
-			}
-			beg, e := utc(start)
-			if e != nil {
-				return e
-			}
-			end, e := utc(date)
-			if e != nil {
-				return e
-			}
-			services, _ := diagnostics["services"].([]any)
-			meta := fields{"executor_id": executor, "executor_name": cfg["name"], "runtime_type": cfg["runtime_type"], "target_mode": ref["mode"], "run_id": run, "from_version": f["from_version"], "to_version": f["to_version"], "started_at": beg}
-			if parent != nil {
-				meta["entity"] = "executor_health_recheck"
-				meta["status"] = "readiness_recheck_failed"
-				if status == "success" {
-					meta["status"] = "readiness_recovered"
-				}
-				services = nil
-			} else {
-				meta["entity"] = "executor_run"
-				meta["status"] = status
-				meta["tracker_name"] = cfg["tracker_name"]
-				meta["tracker_source_id"] = cfg["tracker_source_id"]
-				meta["finished_at"] = end
-			}
-			notice := task.ReadinessNotice(meta, services, h)
-			nb, e := json.Marshal(notice)
-			if e != nil {
-				return e
-			}
-			key := str(meta["status"]) + ":" + notice["health_check"].(fields)["outcome"].(string)
-			if _, e = tx.ExecContext(ctx, `INSERT INTO executor_notification_intents(run_id,final_result,payload,notify_health_result,available_at,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(run_id,final_result) DO NOTHING`, run, key, string(nb), profile["notify_result"] == true, stamp, stamp); e != nil {
-				return e
-			}
+		resultRun := runSettlement{
+			run: run, executor: executor, start: start, status: status, message: msg,
+			from: f["from_version"], to: f["to_version"], cfg: cfg, diagnostics: diagnostics,
+			health: h, recheck: parent != nil, historical: !current,
+		}
+		if e = resultRun.save(ctx, tx, now); e != nil {
+			return e
 		}
 		var result string
 		e = tx.QueryRowContext(ctx, `UPDATE tasks SET state=?,result=json_set(result,'$.phase','completed','$.health_check',json(?)),error_code=?,message=?,updated_at=? WHERE id=? RETURNING result`, state, string(hb), code, msg, stamp, id).Scan(&result)
@@ -250,4 +182,112 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		return e
 	})
 	return done && e == nil, e
+}
+
+// Run history, the executor list and delivery intent must agree at commit.
+type runSettlement struct {
+	run, executor            int64
+	start, status            string
+	message                  any
+	from, to                 any
+	cfg, diagnostics, health fields
+	recheck, historical      bool
+}
+
+func (r runSettlement) save(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	run, executor, status, start := r.run, r.executor, r.status, r.start
+	diagnostics, cfg, h := r.diagnostics, r.cfg, r.health
+	ref, _ := cfg["target_ref"].(fields)
+	profile, _ := cfg["health_check"].(fields)
+	stamp, date := epoch(now), now.Local().Format("2006-01-02T15:04:05.999999")
+	if !r.recheck {
+		var diag any
+		if diagnostics != nil {
+			diagnostics["health_check"] = h
+			b, err := json.Marshal(diagnostics)
+			if err != nil {
+				return err
+			}
+			diag = string(b)
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE executor_run_history SET status=?,finished_at=?,message=coalesce(?,message),diagnostics=coalesce(?,diagnostics),from_version=?,to_version=? WHERE id=? AND executor_id=? AND finished_at IS NULL`, status, date, r.message, diag, r.from, r.to, run, executor)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return errRunActive
+		}
+		if !r.historical {
+			var lastError any
+			if status == "failed" {
+				lastError = r.message
+			}
+			if _, err = tx.ExecContext(ctx, `INSERT INTO executor_status(executor_id,last_run_at,last_result,last_error,last_version,updated_at) VALUES(?,?,?,?,?,?) ON CONFLICT(executor_id) DO UPDATE SET last_run_at=excluded.last_run_at,last_result=excluded.last_result,last_error=excluded.last_error,last_version=coalesce(excluded.last_version,executor_status.last_version),updated_at=excluded.updated_at`, executor, date, status, lastError, r.to, date); err != nil {
+				return err
+			}
+		}
+	}
+	if r.historical {
+		return nil
+	}
+	var zone string
+	e := tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='system.timezone'`).Scan(&zone)
+	if e != nil && !errors.Is(e, sql.ErrNoRows) {
+		return e
+	}
+	loc, e := time.LoadLocation(zone)
+	if e != nil || zone == "" || zone == "Local" {
+		loc = time.UTC
+	}
+	if r.recheck {
+		loc = time.UTC
+	}
+	utc := func(s string) (string, error) {
+		v, e := time.ParseInLocation("2006-01-02T15:04:05", s, loc)
+		if e != nil {
+			v, e = time.Parse(time.RFC3339Nano, s)
+		}
+		if e != nil {
+			return "", errRunActive
+		}
+		layout := "2006-01-02T15:04:05Z"
+		if v.Nanosecond() != 0 {
+			layout = "2006-01-02T15:04:05.000000Z"
+		}
+		return v.UTC().Format(layout), nil
+	}
+	beg, e := utc(start)
+	if e != nil {
+		return e
+	}
+	end, e := utc(date)
+	if e != nil {
+		return e
+	}
+	services, _ := diagnostics["services"].([]any)
+	meta := fields{"executor_id": executor, "executor_name": cfg["name"], "runtime_type": cfg["runtime_type"], "target_mode": ref["mode"], "run_id": run, "from_version": r.from, "to_version": r.to, "started_at": beg}
+	if r.recheck {
+		meta["entity"] = "executor_health_recheck"
+		meta["status"] = "readiness_recheck_failed"
+		if status == "success" {
+			meta["status"] = "readiness_recovered"
+		}
+		services = nil
+	} else {
+		meta["entity"] = "executor_run"
+		meta["status"] = status
+		meta["tracker_name"] = cfg["tracker_name"]
+		meta["tracker_source_id"] = cfg["tracker_source_id"]
+		meta["finished_at"] = end
+	}
+	notice := task.ReadinessNotice(meta, services, h)
+	nb, e := json.Marshal(notice)
+	if e != nil {
+		return e
+	}
+	key := str(meta["status"]) + ":" + notice["health_check"].(fields)["outcome"].(string)
+	if _, e = tx.ExecContext(ctx, `INSERT INTO executor_notification_intents(run_id,final_result,payload,notify_health_result,available_at,created_at) VALUES(?,?,?,?,?,?) ON CONFLICT(run_id,final_result) DO NOTHING`, run, key, string(nb), h["performed"] == true && profile["notify_result"] == true, stamp, stamp); e != nil {
+		return e
+	}
+	return nil
 }

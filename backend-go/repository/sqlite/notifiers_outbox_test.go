@@ -395,7 +395,6 @@ func int64ToStr(v int64) string {
 	return string(b)
 }
 
-
 type captureSender struct {
 	mu   sync.Mutex
 	wire map[string]any

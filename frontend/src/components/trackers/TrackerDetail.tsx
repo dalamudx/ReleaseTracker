@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { ArrowLeft, BookOpen, ChevronDown, Copy, Edit, Inbox, Loader2, Play } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
@@ -135,11 +135,6 @@ export function TrackerDetail({
         || trackerCurrentViewQuery.isError
         || trackerReleaseHistoryQuery.isError
 
-    const refetchDetailQueries = useCallback(() => Promise.all([
-        refetchTracker(),
-        refetchTrackerCurrentView(),
-        refetchTrackerReleaseHistory(),
-    ]), [refetchTracker, refetchTrackerCurrentView, refetchTrackerReleaseHistory])
 
 
     const copyArtifactDigest = useCallback(async (digest: string) => {
@@ -163,10 +158,15 @@ export function TrackerDetail({
         })
     }, [])
 
+    const previousRefreshKey = useRef(refreshKey)
     useEffect(() => {
+        if (previousRefreshKey.current === refreshKey) return
+        previousRefreshKey.current = refreshKey
         if (!trackerName) return
-        void refetchDetailQueries()
-    }, [refetchDetailQueries, refreshKey, trackerName])
+        void refetchTracker()
+        void refetchTrackerCurrentView()
+        void refetchTrackerReleaseHistory()
+    }, [refreshKey, trackerName, refetchTracker, refetchTrackerCurrentView, refetchTrackerReleaseHistory])
 
     const versionViewMatrixModel = useMemo(() => {
         if (!tracker) return null

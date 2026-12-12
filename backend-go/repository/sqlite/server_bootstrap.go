@@ -223,14 +223,13 @@ func (q *Queue) EnsureAdminUser(ctx context.Context) (string, error) {
 
 // PreviewReader exposes read-only query methods backed by the live Queue database handle.
 func (q *Queue) PreviewReader() *Preview {
-	return &Preview{db: q.db, jwtSecret: q.jwtSecret}
+	return &Preview{db: q.db, jwtSecret: string(q.JWTKey())}
 }
 
 // SessionReader returns an identity.Reader backed by this Queue.
 func (q *Queue) SessionReader() identity.Reader {
 	return sessionQueries{q.db}
 }
-
 
 // CurrentLogLevel returns the saved system.log_level setting, defaulting to INFO.
 func (q *Queue) CurrentLogLevel(ctx context.Context) string {

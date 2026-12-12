@@ -17,7 +17,7 @@ func (q *Queue) executorConfigurationRead(ctx context.Context, token string, id 
 		return nil, nil, err
 	}
 	defer tx.Rollback()
-	if _, err = (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); err != nil {
+	if _, err = (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); err != nil {
 		return nil, nil, err
 	}
 	config, err := executorSavedConfig(ctx, tx, id)

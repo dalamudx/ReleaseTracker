@@ -24,7 +24,7 @@ func TestOwnedComposeRender(t *testing.T) {
 	p := ComposeProject{Tool: "docker-compose", Project: "rt-render", Dir: dir, Config: []string{"compose.yml"}, Strategy: "source"}
 	src := filepath.Join(dir, "compose.yml")
 	env := filepath.Join(dir, ".env")
-	raw := "services:\n  a:\n    image: nginx:1\n    environment: {OTHER: '${OTHER}'}\n  b:\n    image: nginx:1 # keep\n"
+	raw := "services:\n  a:\n    image: nginx:1\n    environment: {OTHER: '${OTHER}'}\n  b:\n    image: nginx:1 # keep\n    labels: [team=ops, releasetracker.io/deployment-id=1]\n"
 	dotenv := "OTHER=private-fixture-only\n"
 	write := func(path, text string) {
 		if e := os.WriteFile(path, []byte(text), 0600); e != nil {
@@ -49,6 +49,12 @@ func TestOwnedComposeRender(t *testing.T) {
 		}
 		return cfg
 	}
+	markers := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/target-id": "target", "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": "42"}
+	mark := func(plan LiteralImagePlan, files map[string]*string) (LiteralImagePlan, error) {
+		s := preparedSource{project: p, inputs: SourceInputs{files}, plan: plan, rendered: render(src), targets: map[string]string{"b": "nginx:2"}}
+		marked, _, err := s.markDeployment(markers)
+		return marked, err
+	}
 	actual := render(src)
 	plan, review, e := p.SourcePreview(map[string]*string{src: &raw, env: &dotenv}, actual, map[string]string{"b": "nginx:2"}, map[string]string{})
 	if e != nil {
@@ -59,6 +65,10 @@ func TestOwnedComposeRender(t *testing.T) {
 		t.Fatal("public review leaked env")
 	}
 	stage := filepath.Join(dir, "staged.yml")
+	plan, e = mark(plan, map[string]*string{src: &raw, env: &dotenv})
+	if e != nil || strings.Count(plan.staged, "releasetracker.io/deployment-id") != 1 || !strings.Contains(plan.staged, "deployment-id=42") {
+		t.Fatal("source enrollment", e)
+	}
 	write(stage, plan.staged)
 	if e = plan.ValidateRendered(render(stage)); e != nil {
 		t.Fatal("B-only staged render", e)
@@ -81,6 +91,9 @@ func TestOwnedComposeRender(t *testing.T) {
 	if e != nil || plan.file != env || plan.staged != "OTHER=private-fixture-only\r\nexport TAG=2\r\n" {
 		t.Fatal("dotenv scope", e)
 	}
+	if _, err := mark(plan, map[string]*string{src: &raw, env: &dotenv}); err == nil {
+		t.Fatal("allowed enrollment requiring two writes")
+	}
 	write(env, plan.staged)
 	if e = plan.ValidateRendered(render(src)); e != nil {
 		t.Fatal("dotenv staged render", e)
@@ -98,6 +111,13 @@ func TestOwnedComposeRender(t *testing.T) {
 	plan, _, e = p.SourcePreview(overrideInputs, render(src), map[string]string{"b": "nginx:2"}, nil)
 	if e != nil || plan.file != extra {
 		t.Fatal("override destination", e)
+	}
+	plan, e = mark(plan, overrideInputs)
+	if e != nil {
+		t.Fatal("override enrollment", e)
+	}
+	if _, e = ownedOverride(plan.staged); e != nil {
+		t.Fatal("cannot read enrolled override", e)
 	}
 	write(extra, plan.staged)
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)

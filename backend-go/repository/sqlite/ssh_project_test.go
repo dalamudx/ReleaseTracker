@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
@@ -19,6 +20,44 @@ func sshOwnerFixture(t *testing.T) (*Queue, runtimeconn.SSHProjectOwner) {
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(`["docker", "isolated-daemon"]`)))
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(50,'target','ssh','','{"auth_method":"password","password":"target-only"}','now','now'),(51,'jump','ssh','','{"auth_method":"password","password":"jump-only"}','now','now');INSERT INTO runtime_connections(id,name,type,config,credential_id,created_at,updated_at) VALUES(50,'target','ssh','{}',50,'now','now'),(51,'jump','ssh','{"allow_proxy":true}',51,'now','now');INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(20,'bound','ssh',50,'tracker','immediate','{"mode":"ssh_compose","project":"app","tool":"docker_compose","working_dir":"/linked","config_files":["compose.yaml"],"write_strategy":"source"}','now','now');INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(20,'selected',10,'stable','now','now');INSERT INTO ssh_compose_ownership(executor_id,runtime_key,project,working_dir) VALUES(20,?,'app','/real')`, key)
 	return q, runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: "app", Directory: "/real"}
+}
+func TestSSHProjectReservation(t *testing.T) {
+	q, owner := sshOwnerFixture(t)
+	ctx := t.Context()
+	execQueue(t, q, `DELETE FROM ssh_compose_ownership`)
+	var raw string
+	if err := q.db.QueryRow(`SELECT target_ref FROM executors WHERE id=20`).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := materialJSON(&raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := validatedExecutor{RuntimeType: "ssh", RuntimeConnectionID: 50, TargetRefMap: ref}
+	r := sshReservation{owner: owner}
+	if err := q.transaction(ctx, func(tx *sql.Tx) error {
+		var err error
+		r.inputs, err = q.reservationInputs(ctx, tx, 20, 50, ref)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	save := func() error {
+		return q.transaction(ctx, func(tx *sql.Tx) error { return q.reserveSSHProject(ctx, tx, 20, v, r) })
+	}
+	if err := save(); err != nil {
+		t.Fatal(err)
+	}
+	r.owner.RuntimeKey = strings.Repeat("b", 64)
+	if err := save(); err != errSSHReservation {
+		t.Fatal("reassigned verified engine", err)
+	}
+	r.owner = owner
+	execQueue(t, q, `UPDATE credentials SET secrets='{}' WHERE id=50`)
+	if err := save(); err != errSSHReservation {
+		t.Fatal("accepted a stale connection", err)
+	}
+	eqQuery(t, q, owner.RuntimeKey, `SELECT runtime_key FROM ssh_compose_ownership WHERE executor_id=20`)
 }
 func TestSSHProjectOwner(t *testing.T) {
 	for _, mode := range []string{"unchanged", "missing", "unverified", "locked", "no-binding", "other-engine", "other-project", "other-directory", "changed-binding", "changed-config", "rotated-key", "lock-during-read"} {

@@ -48,7 +48,7 @@ func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runti
 		for k, v := range markers {
 			owner[k] = str(v)
 		}
-		rows, e := read(ctx, m, ref, i, []byte(q.jwtSecret), ids, owner)
+		rows, e := read(ctx, m, ref, i, q.JWTKey(), ids, owner)
 		if e != nil {
 			return nil, nil, e
 		}

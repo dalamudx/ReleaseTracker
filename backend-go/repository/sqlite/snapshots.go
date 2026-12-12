@@ -27,7 +27,7 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 		return nil, e
 	}
 	defer tx.Rollback()
-	if _, e = (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+	if _, e = (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 		return nil, e
 	}
 	var runtime string

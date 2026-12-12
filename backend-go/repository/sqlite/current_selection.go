@@ -115,11 +115,7 @@ func normalizeSourceChannels(channels []any) error {
 	return nil
 }
 
-// readSelections does not discard an observation when its write evidence has expired.
-func (p *Preview) readSelections(ctx context.Context, trackerID int64) ([]snapshotRow, error) {
-	return loadSelections(ctx, trackerID, p.db.QueryContext)
-}
-
+// Keep observations visible even when their write evidence has expired.
 func loadSelections(ctx context.Context, trackerID int64, query func(context.Context, string, ...any) (*sql.Rows, error)) ([]snapshotRow, error) {
 	rows, err := query(ctx, `SELECT c.tracker_source_id,c.channel_key,c.channel_name,c.state,c.reason,c.revision,c.updated_at,c.inventory_revision,c.config_hash,c.release_payload,i.updated_at,i.origin,s.aggregate_tracker_id,s.source_key,s.source_type,s.enabled,s.credential_name,s.source_rank,s.source_config,
  CASE WHEN i.origin='bootstrap' AND s.source_type='container' AND c.state='ready' THEN coalesce((SELECT a.alias=json_extract(c.release_payload,'$.tag_name') AND h.digest!='' AND h.digest=coalesce(nullif(json_extract(c.release_payload,'$.artifact_digest'),''),json_extract(c.release_payload,'$.commit_sha'))

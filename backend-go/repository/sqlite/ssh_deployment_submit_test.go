@@ -5,13 +5,14 @@ import (
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend-go/domain/runtimeconn"
+	"maps"
 	"testing"
 )
 
 // Released task/approval data, with a controlled adapter; not a remote deployment acceptance.
 func testSSHSubmission(t *testing.T, source *Queue, dir string, c Claim, ev deployplan.Evidence, snapshot fields) {
 	t.Helper()
-	for _, mode := range []string{"submitted", "snapshot-failed", "binding-drift", "approval-drift", "lease-lost", "ack-lost", "no-change", "missing-checkpoint", "duplicate"} {
+	for _, mode := range []string{"submitted", "snapshot-failed", "marker-drift", "binding-drift", "approval-drift", "lease-lost", "ack-lost", "no-change", "missing-checkpoint", "duplicate"} {
 		t.Run(mode, func(t *testing.T) {
 			q, e := OpenQueue(t.Context(), cloneFetchSnapshot(t, source, dir))
 			if e != nil {
@@ -34,13 +35,16 @@ func testSSHSubmission(t *testing.T, source *Queue, dir string, c Claim, ev depl
 				t.Fatal(e)
 			}
 			calls, writes := 0, 0
-			apply := func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, point func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
+			apply := func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, point func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
 				calls++
 				var result deployplan.SSHDeploymentResult
-				p := deployplan.SSHDeploymentPoint{Owner: owner, Evidence: ev, Snapshot: snapshot, Baseline: fields{"kind": "ssh_compose", "fixture": true}}
+				p := deployplan.SSHDeploymentPoint{Owner: owner, Evidence: ev, Snapshot: maps.Clone(snapshot), Baseline: fields{"kind": "ssh_compose", "fixture": true}}
+				p.Snapshot["managed_markers"] = markers
 				switch mode {
 				case "snapshot-failed":
 					execQueue(t, q, `CREATE TRIGGER reject_ssh_submit BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture'); END`)
+				case "marker-drift":
+					markers["releasetracker.io/deployment-id"] = "other"
 				case "binding-drift":
 					execQueue(t, q, `UPDATE executor_service_bindings SET service=service||'-changed' WHERE executor_id=json_extract((SELECT payload FROM tasks WHERE id=?),'$.executor_id')`, c.ID)
 				case "approval-drift":

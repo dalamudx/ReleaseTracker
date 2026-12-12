@@ -26,7 +26,7 @@ type deploymentPlanRead struct {
 }
 
 func (q *Queue) deploymentPlanRead(ctx context.Context, tx *sql.Tx, token string, id int64, refresh bool) (v deploymentPlanRead, e error) {
-	if _, e = (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+	if _, e = (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 		return
 	}
 	v.Plan, e = admissionPlan(tx.QueryRowContext(ctx, `SELECT `+admissionColumns+` FROM deployment_plans WHERE task_id=? ORDER BY id DESC LIMIT 1`, id))

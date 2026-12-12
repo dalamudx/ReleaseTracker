@@ -41,8 +41,8 @@ func TestLivePortainerBEEdgeStackLifecycle(t *testing.T) {
 	oldTag := strings.TrimSpace(os.Getenv("RT_PORTAINER_BE_OLD_TAG"))
 	newTag := strings.TrimSpace(os.Getenv("RT_PORTAINER_BE_NEW_TAG"))
 	newDigest := strings.TrimSpace(os.Getenv("RT_PORTAINER_BE_NEW_DIGEST"))
-	if baseURL == "" || apiKey == "" || epID <= 0 || registry == "" || image == "" || oldTag == "" || newTag == "" || newDigest == "" {
-		t.Fatal("missing required RT_PORTAINER_BE_* environment variables")
+	if err != nil || baseURL == "" || apiKey == "" || epID <= 0 || registry == "" || image == "" || oldTag == "" || newTag == "" || newDigest == "" {
+		t.Fatal("missing or invalid RT_PORTAINER_BE_* environment variables")
 	}
 
 	httpClient := &http.Client{Timeout: 90 * time.Second}

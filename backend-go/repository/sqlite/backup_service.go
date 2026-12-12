@@ -216,12 +216,13 @@ func (b *InstanceBackup) getSetting(ctx context.Context, key string) string {
 	return v.String
 }
 
-func (b *InstanceBackup) hasSetting(ctx context.Context, key string) bool {
+func (b *InstanceBackup) RestoreReviewRequired(ctx context.Context) (bool, error) {
 	if b.queue == nil || b.queue.db == nil {
-		return false
+		return false, errors.New("restore review storage unavailable")
 	}
-	var one int
-	return b.queue.db.QueryRowContext(ctx, "SELECT 1 FROM settings WHERE key=?", key).Scan(&one) == nil
+	var pending bool
+	err := b.queue.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM settings WHERE key=?)", backup.ReviewSettingKey).Scan(&pending)
+	return pending, err
 }
 
 func (b *InstanceBackup) setSetting(ctx context.Context, key, val string) error {
@@ -356,6 +357,10 @@ func (b *InstanceBackup) List(ctx context.Context, onlineRestoreAvailable bool, 
 	if err != nil {
 		return backup.ListResponse{}, err
 	}
+	pending, err := b.RestoreReviewRequired(ctx)
+	if err != nil {
+		return backup.ListResponse{}, err
+	}
 	status := b.Status(ctx)
 	archives := b.Archives()
 	items := make([]backup.ListEntry, 0, len(archives))
@@ -390,7 +395,7 @@ func (b *InstanceBackup) List(ctx context.Context, onlineRestoreAvailable bool, 
 		TotalSize:              totalSize,
 		MinimumLocalArchives:   backup.MinimumLocalCopies,
 		Running:                b.IsRunning(),
-		RestoreReviewRequired:  b.hasSetting(ctx, backup.ReviewSettingKey),
+		RestoreReviewRequired:  pending,
 		LastSuccessAt:          latestPtr,
 		LastFailureAt:          floatPtrFromAny(status["last_failure_at"]),
 		LastErrorCode:          stringPtrFromAny(status["last_error_code"]),
@@ -455,7 +460,7 @@ func (b *InstanceBackup) Create(ctx context.Context, retainOverride *int, schedu
 }
 
 func (b *InstanceBackup) createLocked(ctx context.Context, retainOverride *int) (string, error) {
-	retain := 7
+	var retain int
 	if retainOverride != nil {
 		retain = *retainOverride
 	} else {

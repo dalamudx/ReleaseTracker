@@ -27,7 +27,7 @@ func cancelTaskTx(ctx context.Context, tx *sql.Tx, id int64, now time.Time) (boo
 func (q *Queue) CancelTask(ctx context.Context, token string, id int64) (bool, error) {
 	var cancelled bool
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var e error
@@ -40,7 +40,7 @@ func (q *Queue) CancelTask(ctx context.Context, token string, id int64) (bool, e
 func (q *Queue) RetryFetchTask(ctx context.Context, token string, id int64) (taskmgmt.Receipt, error) {
 	var receipt taskmgmt.Receipt
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var raw []byte
@@ -69,7 +69,7 @@ func (q *Queue) RetryFetchTask(ctx context.Context, token string, id int64) (tas
 // RecheckBaseline schedules evidence collection only; it never requeues a deployment or alters its receipt.
 func (q *Queue) RecheckBaseline(ctx context.Context, token string, id int64) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var kind, state string

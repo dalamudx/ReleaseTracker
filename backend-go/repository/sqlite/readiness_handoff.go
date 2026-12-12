@@ -66,35 +66,15 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 		if e != nil {
 			return e
 		}
-		baseline, ok := p["readiness_baseline"].(fields)
-		if !ok || len(baseline) == 0 {
-			return errWriteBlocked
-		}
+		baseline, _ := p["readiness_baseline"].(fields)
 		conf, e := materialJSON(&w.config)
 		if e != nil {
 			return e
 		}
 		profile, _ := conf["health_check"].(fields)
-		timeout, _ := profile["readiness_timeout_seconds"].(json.Number)
-		seconds, e := timeout.Int64()
-		if e != nil || seconds < 1 || seconds > 86400 || profile["readiness_enabled"] != true {
+		enabled, ok := profile["readiness_enabled"].(bool)
+		if !ok || enabled && len(baseline) == 0 {
 			return errWriteBlocked
-		}
-		var value string
-		e = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='system.readiness_pull_grace_seconds'`).Scan(&value)
-		if e != nil && !errors.Is(e, sql.ErrNoRows) {
-			return e
-		}
-		grace := 1800
-		value = strings.TrimSpace(value)
-		if value != "" && strings.Trim(value, "0123456789") == "" {
-			if v, e := strconv.Atoi(value); e == nil && v <= 3600 {
-				grace = v
-			}
-		}
-		start, _, e := legacyTime(startedAt)
-		if e != nil {
-			return errRunActive
 		}
 		target := sub.Target
 		if ref, _ := conf["target_ref"].(fields); ref["mode"] == "helm_release" {
@@ -107,7 +87,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				return errPayloadChanged
 			}
 			v := helmReceipt(target)
-			if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version',?,'$.chart_digest',?,'$.chart_revision',?) WHERE id=?`, v.Version, v.Digest, v.Revision, w.executor); e != nil {
+			if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version',?,'$.chart_digest',?,'$.chart_revision',?,'$.app_version',?) WHERE id=?`, v.Version, v.Digest, v.Revision, str(target["app_version"]), w.executor); e != nil {
 				return e
 			}
 			if e := validateHelmReceipt(p, baseline, target); e != nil {
@@ -237,6 +217,60 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 				target = baseline
 			}
 		}
+		// A confirmed submission still needs the binding transitions above, even without a probe.
+		if !enabled {
+			const msg = "Deployment submitted; readiness disabled"
+			run := runSettlement{
+				run: w.run, executor: w.executor, start: startedAt, status: "success", message: msg,
+				from: stringValueOrNil(sub.FromVersion), to: stringValueOrNil(sub.ToVersion), cfg: conf, diagnostics: diagnostics,
+				health: fields{"performed": false, "outcome": "not_checked"},
+			}
+			if e := run.save(ctx, tx, now); e != nil {
+				return e
+			}
+			if id := diagnostics["snapshot_id"]; objMode(conf["target_ref"]) == "ssh_compose" {
+				if _, e := tx.ExecContext(ctx, `UPDATE executor_snapshots SET locked=0,updated_at=? WHERE id=? AND executor_id=? AND executor_run_id=? AND locked=1`, now.Local().Format("2006-01-02T15:04:05.999999"), id, w.executor, w.run); e != nil {
+					return e
+				}
+			}
+			var result string
+			e := tx.QueryRowContext(ctx, `UPDATE tasks SET state='succeeded',owner=NULL,lease_until=NULL,error_code=NULL,message=?,updated_at=?,
+				result=json_set(result,'$.mutation_complete',json('true'),'$.phase','completed','$.health_check',json('{"performed":false,"outcome":"not_checked"}'),'$.baseline_status','pending','$.baseline_next_attempt',?)
+				WHERE `+owned+` RETURNING result`, msg, stamp, stamp, w.task, w.owner, epoch(q.now())).Scan(&result)
+			if e != nil {
+				return e
+			}
+			res, e := tx.ExecContext(ctx, `UPDATE task_attempts SET state='succeeded',result=?,message=?,finished_at=? WHERE task_id=? AND owner=? AND state='running' AND finished_at IS NULL`, result, msg, stamp, w.task, w.owner)
+			if e != nil {
+				return e
+			}
+			if n, e := res.RowsAffected(); e != nil || n != 1 {
+				return errRunActive
+			}
+			return nil
+		}
+		timeout, _ := profile["readiness_timeout_seconds"].(json.Number)
+		seconds, e := timeout.Int64()
+		if e != nil || seconds < 1 || seconds > 86400 {
+			return errWriteBlocked
+		}
+		var value string
+		e = tx.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='system.readiness_pull_grace_seconds'`).Scan(&value)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return e
+		}
+		grace := 1800
+		value = strings.TrimSpace(value)
+		if value != "" && strings.Trim(value, "0123456789") == "" {
+			if v, e := strconv.Atoi(value); e == nil && v <= 3600 {
+				grace = v
+			}
+		}
+		start, _, e := legacyTime(startedAt)
+		if e != nil {
+			return errRunActive
+		}
+
 		pending := fields{"outcome": "pending", "services": []any{}, "elapsed_seconds": 0, "strategy": "runtime_native", "performed": true}
 		diagnostics["health_check"] = pending
 		services := diagnostics["services"]

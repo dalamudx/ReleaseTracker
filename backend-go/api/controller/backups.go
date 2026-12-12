@@ -27,6 +27,7 @@ type BackupService interface {
 }
 
 type OnlineRestoreService interface {
+	Enabled() bool
 	IsMaintenanceOrClosing() bool
 	BeginRequest()
 	EndRequest()
@@ -127,7 +128,7 @@ func RegisterBackups(r gin.IRoutes, provider BackupProvider, restore OnlineResto
 		return svc
 	}
 	getRestore := func(c *gin.Context) OnlineRestoreService {
-		if restore == nil {
+		if restore == nil || !restore.Enabled() {
 			c.JSON(503, gin.H{"detail": "online_restore_unavailable"})
 			return nil
 		}
@@ -165,10 +166,11 @@ func RegisterBackups(r gin.IRoutes, provider BackupProvider, restore OnlineResto
 			return
 		}
 		var safety *backup.Entry
-		if restore != nil {
+		available := restore != nil && restore.Enabled()
+		if available {
 			safety = restore.SafetyEntry()
 		}
-		res, err := svc.List(c.Request.Context(), restore != nil, safety)
+		res, err := svc.List(c.Request.Context(), available, safety)
 		if err != nil {
 			c.JSON(503, gin.H{"detail": "Backup service is unavailable"})
 			return
@@ -305,11 +307,12 @@ func RegisterBackups(r gin.IRoutes, provider BackupProvider, restore OnlineResto
 			c.JSON(400, gin.H{"detail": "restore_review_required"})
 			return
 		}
-		ctrl := getRestore(c)
-		if ctrl == nil {
+		// Offline restores also require review when online restore is disabled.
+		if restore == nil {
+			c.JSON(503, gin.H{"detail": "online_restore_unavailable"})
 			return
 		}
-		if err := ctrl.Review(c.Request.Context()); err != nil {
+		if err := restore.Review(c.Request.Context()); err != nil {
 			if !writeBackupError(c, err) {
 				c.JSON(500, gin.H{"detail": "restore_failed"})
 			}

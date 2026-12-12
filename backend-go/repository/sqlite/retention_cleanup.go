@@ -21,12 +21,12 @@ var (
 )
 
 const (
-	defaultReleaseHistoryRetention  = 20
+	defaultReleaseHistoryRetention   = 20
 	defaultExecutorSnapshotRetention = 10
-	minHistoryRetentionCount        = 1
-	maxHistoryRetentionCount        = 1000
-	vacuumDeletedThreshold          = 1000
-	vacuumFreelistRatioThreshold    = 0.2
+	minHistoryRetentionCount         = 1
+	maxHistoryRetentionCount         = 1000
+	vacuumDeletedThreshold           = 1000
+	vacuumFreelistRatioThreshold     = 0.2
 )
 
 type ReleaseHistoryCleanupResult = policy.ReleaseHistoryCleanupResult
@@ -222,7 +222,7 @@ func (q *Queue) PruneExecutorSnapshots(ctx context.Context, executorID int64, re
 // DeleteExecutorSnapshot deletes a single executor snapshot unless locked or claimed by an in-flight rollback.
 func (q *Queue) DeleteExecutorSnapshot(ctx context.Context, token string, executorID, snapshotID int64) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, err := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); err != nil {
+		if _, err := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); err != nil {
 			return err
 		}
 		var exists int

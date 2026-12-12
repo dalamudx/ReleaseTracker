@@ -143,7 +143,7 @@ func (q *Queue) submitCompose(ctx context.Context, c Claim, run int64, kind stri
 			parts = append(parts, s+"="+i)
 		}
 		slices.Sort(parts)
-		peerHash, e := deployplan.ProtectedState([]byte(q.jwtSecret), peers)
+		peerHash, e := deployplan.ProtectedState(q.JWTKey(), peers)
 		if e != nil {
 			return e
 		}
@@ -199,7 +199,7 @@ func (q *Queue) submitCompose(ctx context.Context, c Claim, run int64, kind stri
 		})
 		return e
 	}
-	err = apply(ctx, before.Material, ref, []byte(q.jwtSecret), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, base fields) (fields, error) {
+	err = apply(ctx, before.Material, ref, q.JWTKey(), before.Bindings, owner, func(ctx context.Context, ev deployplan.Evidence, s, base fields) (fields, error) {
 		if err := point(ctx, ev, s, base); err != nil {
 			return nil, err
 		}

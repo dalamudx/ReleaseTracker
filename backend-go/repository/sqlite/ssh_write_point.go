@@ -38,6 +38,10 @@ func (q *Queue) verifySSHWritePoint(ctx context.Context, tx *sql.Tx, id int64, c
 		return no, errSSHOwner
 	}
 	m := point.payload
+	markers, e := stackOwner(ctx, tx, c.ID)
+	if e != nil || !sameBindingJSON(m["managed_markers"], markers) {
+		return no, errWriteBlocked
+	}
 	if !sameBindingJSON(m["connection_identity"], now.host.target.SSHSnapshotIdentity()) || !validSSHPointLock(now.host.owner, m) {
 		return no, errWriteBlocked
 	}

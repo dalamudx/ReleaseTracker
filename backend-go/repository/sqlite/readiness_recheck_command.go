@@ -15,7 +15,7 @@ import (
 func (q *Queue) RecheckReadiness(ctx context.Context, token string, task int64) (taskmgmt.Receipt, error) {
 	var receipt taskmgmt.Receipt
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var kind string

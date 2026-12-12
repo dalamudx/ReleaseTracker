@@ -1,6 +1,14 @@
 package executormgmt
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dalamudx/ReleaseTracker/backend-go/domain/webhook"
+)
 
 var (
 	ErrConflict     = errors.New("conflict")
@@ -8,12 +16,65 @@ var (
 )
 
 type RepositoryWebhookInput struct {
-	TrackerSourceID int64          `json:"tracker_source_id"`
-	Provider        string         `json:"provider"`
-	Enabled         bool           `json:"enabled"`
-	AuthMode        string         `json:"auth_mode"`
-	Secret          *string        `json:"secret"`
-	Config          map[string]any `json:"config"`
+	TrackerSourceID int64   `json:"tracker_source_id"`
+	Provider        string  `json:"provider"`
+	Enabled         bool    `json:"enabled"`
+	AuthMode        string  `json:"auth_mode"`
+	Secret          *string `json:"secret"`
+	webhook.Config
+}
+
+func (in *RepositoryWebhookInput) Validate() error {
+	if in.TrackerSourceID <= 0 {
+		return fmt.Errorf("%w: tracker_source_id is required", ErrInvalidInput)
+	}
+	switch in.Provider {
+	case "github", "gitea", "forgejo":
+		if in.AuthMode != "hmac" {
+			return fmt.Errorf("%w: HMAC authentication is required", ErrInvalidInput)
+		}
+	case "gitlab":
+		if in.AuthMode != "gitlab_signing" && in.AuthMode != "gitlab_token" {
+			return fmt.Errorf("%w: Invalid GitLab authentication mode", ErrInvalidInput)
+		}
+	default:
+		return fmt.Errorf("%w: Unsupported webhook provider", ErrInvalidInput)
+	}
+	if in.Secret != nil {
+		if n := utf8.RuneCountInString(*in.Secret); n < 16 || n > 512 || strings.TrimSpace(*in.Secret) == "" {
+			return fmt.Errorf("%w: Secret must be 16 to 512 characters", ErrInvalidInput)
+		}
+		if in.AuthMode == "gitlab_signing" {
+			if _, ok := webhook.GitLabSigningKey(*in.Secret); !ok {
+				return fmt.Errorf("%w: Invalid GitLab signing token", ErrInvalidInput)
+			}
+		}
+	}
+	if !in.Release && !in.Workflow {
+		return fmt.Errorf("%w: Enable at least one webhook event", ErrInvalidInput)
+	}
+	if len(in.Linked) > 20 || len(in.Branches) > 20 || len(in.Workflows) > 20 {
+		return fmt.Errorf("%w: At most 20 entries per webhook list", ErrInvalidInput)
+	}
+	for i, id := range in.Linked {
+		if id <= 0 || id == in.TrackerSourceID || slices.Contains(in.Linked[:i], id) {
+			return fmt.Errorf("%w: Invalid or duplicate linked source", ErrInvalidInput)
+		}
+	}
+	for _, filters := range []*[]string{&in.Branches, &in.Workflows} {
+		clean := make([]string, 0, len(*filters))
+		for _, pattern := range *filters {
+			pattern = strings.TrimSpace(pattern)
+			if pattern == "" || utf8.RuneCountInString(pattern) > 200 {
+				return fmt.Errorf("%w: Filters must be non-empty and at most 200 characters", ErrInvalidInput)
+			}
+			if !slices.Contains(clean, pattern) {
+				clean = append(clean, pattern)
+			}
+		}
+		*filters = clean
+	}
+	return nil
 }
 
 type RuntimeConnectionInput struct {

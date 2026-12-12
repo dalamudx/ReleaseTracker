@@ -24,7 +24,10 @@ func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int
 	load := func() (v inputs, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
 			var scope string
-			if err := tx.QueryRowContext(ctx, `SELECT payload,resource_key FROM tasks WHERE id=? AND kind='deploy' AND json_extract(payload,'$.executor_id')=? AND state IN ('queued','retry_wait','running','awaiting_approval')`, task, executor).Scan(&v.Payload, &scope); err != nil {
+			var baseline bool
+			var err error
+			v.Payload, scope, baseline, err = evidenceRequest(ctx, tx, executor, task, true)
+			if err != nil {
 				return err
 			}
 			p, err := materialJSON(&v.Payload)
@@ -38,16 +41,18 @@ func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int
 			if v.Executor.Executor["runtime_type"] != "kubernetes" || objMode(v.Executor.Executor["target_ref"]) != "helm_release" {
 				return errSnapshotUnsupported
 			}
-			if p["config_identity"] != v.Executor.Identity || scope != v.Executor.ResourceKey {
+			if p["config_identity"] != v.Executor.Identity || !baseline && scope != v.Executor.ResourceKey {
 				return errPayloadChanged
 			}
-			if p["manual"] == true {
-				err = verifyLegacyManual(ctx, tx, p, scope)
-			} else {
-				err = verifyAutomaticTargets(ctx, tx, p)
-			}
-			if err != nil {
-				return err
+			if !baseline {
+				if p["manual"] == true {
+					err = verifyLegacyManual(ctx, tx, p, scope)
+				} else {
+					err = verifyAutomaticTargets(ctx, tx, p)
+				}
+				if err != nil {
+					return err
+				}
 			}
 			targets, _ := p["targets"].([]any)
 			if len(targets) != 1 {
@@ -70,7 +75,7 @@ func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int
 	if e != nil {
 		return deployplan.Evidence{}, e
 	}
-	v, e := read(ctx, before.Material, before.Executor.Executor["target_ref"].(fields), []byte(q.jwtSecret), before.Selected, before.Installed)
+	v, e := read(ctx, before.Material, before.Executor.Executor["target_ref"].(fields), q.JWTKey(), before.Selected, before.Installed)
 	if e != nil {
 		return deployplan.Evidence{}, e
 	}

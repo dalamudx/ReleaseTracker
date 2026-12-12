@@ -22,6 +22,26 @@ func HelmConfiguration(snapshot Object) (Object, error) {
 	if e != nil || schema != "1" || !ok || !helmJSON(values) || strings.TrimSpace(manifest) == "" {
 		return nil, ErrEvidence
 	}
+	declarations, e := HelmDeclarations(manifest)
+	if e != nil {
+		return nil, e
+	}
+	projection := Object{"chart_name": snapshot["chart_name"], "chart_version": snapshot["chart_version"], "revision": snapshot["revision"], "helm_configuration": Object{"schema": 1, "values": values, "manifest": declarations}}
+	// Normalize numeric representation without retaining aliases to caller-owned values.
+	raw, e := json.Marshal(projection)
+	if e != nil {
+		return nil, ErrEvidence
+	}
+	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
+	if d.Decode(&projection) != nil {
+		return nil, ErrEvidence
+	}
+	return projection, nil
+}
+
+// HelmDeclarations indexes validated resources from a private release manifest.
+func HelmDeclarations(manifest string) (Object, error) {
 	declarations := Object{}
 	decoder := yaml.NewDecoder(strings.NewReader(manifest))
 	for {
@@ -73,18 +93,7 @@ func HelmConfiguration(snapshot Object) (Object, error) {
 	if len(declarations) == 0 {
 		return nil, ErrEvidence
 	}
-	projection := Object{"chart_name": snapshot["chart_name"], "chart_version": snapshot["chart_version"], "revision": snapshot["revision"], "helm_configuration": Object{"schema": 1, "values": values, "manifest": declarations}}
-	// Normalize numeric representation without retaining aliases to caller-owned values.
-	raw, e := json.Marshal(projection)
-	if e != nil {
-		return nil, ErrEvidence
-	}
-	d := json.NewDecoder(bytes.NewReader(raw))
-	d.UseNumber()
-	if d.Decode(&projection) != nil {
-		return nil, ErrEvidence
-	}
-	return projection, nil
+	return declarations, nil
 }
 
 func helmJSON(v any) bool {

@@ -57,6 +57,7 @@ var ReservedKeys = map[string]bool{
 	"system.admin_oidc_subject":            true,
 	"system.legacy_policy_imported":        true,
 	"system.metrics_token_digest":          true,
+	"restore.review_required":              true,
 }
 
 var RemovedBackupKeys = map[string]bool{

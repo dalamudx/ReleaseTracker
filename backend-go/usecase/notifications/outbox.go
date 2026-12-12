@@ -138,7 +138,7 @@ func ReleaseDedupeKey(event string, releaseID *int64, trackerName, version, arti
 
 func (w *OutboxWorker) EnqueueReleaseNotification(ctx context.Context, event string, releaseID *int64, rel templates.ReleasePayload) (int, error) {
 	key := ReleaseDedupeKey(event, releaseID, rel.TrackerName, rel.Version, rel.ArtifactDigest)
-	raw, err := json.Marshal(releaseWireJSON(releaseID, rel))
+	raw, err := MarshalRelease(releaseID, rel)
 	if err != nil {
 		return 0, err
 	}
@@ -162,16 +162,25 @@ func (w *OutboxWorker) enqueueRelease(ctx context.Context, event, dedupeKey, pay
 	if err != nil {
 		return 0, err
 	}
+	ids := ReleaseRecipients(notifiers, event)
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	return w.Store.EnqueueReleaseOutbox(ctx, ids, event, dedupeKey, payload, w.now())
+}
+
+func MarshalRelease(id *int64, rel templates.ReleasePayload) ([]byte, error) {
+	return json.Marshal(releaseWireJSON(id, rel))
+}
+
+func ReleaseRecipients(notifiers []Notifier, event string) []int64 {
 	var ids []int64
 	for _, n := range notifiers {
 		if n.Enabled && SupportedTypes[n.Type] && slices.Contains(n.Events, event) {
 			ids = append(ids, n.ID)
 		}
 	}
-	if len(ids) == 0 {
-		return 0, nil
-	}
-	return w.Store.EnqueueReleaseOutbox(ctx, ids, event, dedupeKey, payload, w.now())
+	return ids
 }
 
 func releaseWireJSON(id *int64, rel templates.ReleasePayload) map[string]any {
@@ -228,44 +237,14 @@ func (w *OutboxWorker) DeliverOneRelease(ctx context.Context) (bool, error) {
 	if err != nil || row == nil {
 		return false, err
 	}
-	status := "pending"
-	item, err := w.Store.GetNotifier(ctx, row.NotifierID)
-	if err == nil {
-		if item == nil || !item.Enabled || !SupportedTypes[item.Type] || !slices.Contains(item.Events, row.Event) {
-			status = "discarded"
-		} else {
-			tz, _ := w.Store.SystemTimezone(ctx)
-			tpl, tplErr := w.Store.GetNotificationTemplate(ctx, item.TemplateID)
-			if tplErr == nil {
-				payload, pErr := parseReleasePayload(row.Release)
-				if pErr == nil {
-					sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-					ok, sendErr := w.Deliverer.Notify(sendCtx, *item, row.Event, payload, &tpl, "", tz)
-					cancel()
-					if ctx.Err() != nil {
-						// Leave row in 'sending' for lease reclamation / restart recovery.
-						return true, ctx.Err()
-					}
-					if sendErr == nil && ok {
-						status = "delivered"
-					}
-				}
-			}
+	return w.deliver(ctx, row.ID, row.NotifierID, row.Event, row.Attempts, ReleaseRetryDelays, w.Store.SettleReleaseOutbox, func(item Notifier) (any, *templates.Template, error) {
+		tpl, err := w.Store.GetNotificationTemplate(ctx, item.TemplateID)
+		if err != nil {
+			return nil, nil, err
 		}
-	}
-	attempts := row.Attempts + 1
-	if status == "pending" && attempts >= MaxAttempts {
-		status = "failed"
-	}
-	done := w.now()
-	var deliveredAt *float64
-	if status == "delivered" {
-		deliveredAt = &done
-	}
-	if err := w.Store.SettleReleaseOutbox(ctx, row.ID, status, done+retryDelay(ReleaseRetryDelays, attempts), deliveredAt); err != nil {
-		return true, err
-	}
-	return true, nil
+		payload, err := parseReleasePayload(row.Release)
+		return payload, &tpl, err
+	})
 }
 
 func (w *OutboxWorker) snapshotFor(ctx context.Context, item Notifier, event string, payload map[string]any) (string, error) {
@@ -343,46 +322,7 @@ func (w *OutboxWorker) DeliverOneExecutor(ctx context.Context) (bool, error) {
 	if err != nil || row == nil {
 		return false, err
 	}
-	status := "pending"
-	item, err := w.Store.GetNotifier(ctx, row.NotifierID)
-	if err == nil {
-		if item == nil || !item.Enabled || !SupportedTypes[item.Type] || !slices.Contains(item.Events, row.Event) {
-			status = "discarded"
-		} else {
-			var payload map[string]any
-			if json.Unmarshal([]byte(row.Payload), &payload) == nil {
-				tz, _ := w.Store.SystemTimezone(ctx)
-				var tpl *templates.Template
-				if _, hasPrep := payload["_prepared_notification"]; !hasPrep {
-					if loaded, tErr := w.Store.GetNotificationTemplate(ctx, item.TemplateID); tErr == nil {
-						tpl = &loaded
-					}
-				}
-				sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-				ok, sendErr := w.Deliverer.Notify(sendCtx, *item, row.Event, payload, tpl, "", tz)
-				cancel()
-				if ctx.Err() != nil {
-					return true, ctx.Err()
-				}
-				if sendErr == nil && ok {
-					status = "delivered"
-				}
-			}
-		}
-	}
-	attempts := row.Attempts + 1
-	if status == "pending" && attempts >= MaxAttempts {
-		status = "failed"
-	}
-	done := w.now()
-	var deliveredAt *float64
-	if status == "delivered" {
-		deliveredAt = &done
-	}
-	if err := w.Store.SettleExecutorOutbox(ctx, row.ID, status, done+retryDelay(ExecutorRetryDelays, attempts), deliveredAt); err != nil {
-		return true, err
-	}
-	return true, nil
+	return w.deliver(ctx, row.ID, row.NotifierID, row.Event, row.Attempts, ExecutorRetryDelays, w.Store.SettleExecutorOutbox, w.snapshotPayload(ctx, row.Payload))
 }
 
 func (w *OutboxWorker) ExpandOneAdmissionEvent(ctx context.Context) (bool, error) {
@@ -432,34 +372,48 @@ func (w *OutboxWorker) DeliverOneAdmission(ctx context.Context) (bool, error) {
 	if err != nil || row == nil {
 		return false, err
 	}
+	return w.deliver(ctx, row.ID, row.NotifierID, row.Event, row.Attempts, AdmissionRetryDelays, w.Store.SettleAdmissionOutbox, w.snapshotPayload(ctx, row.Payload))
+}
+
+type loadPayload func(Notifier) (any, *templates.Template, error)
+
+func (w *OutboxWorker) snapshotPayload(ctx context.Context, raw string) loadPayload {
+	return func(item Notifier) (any, *templates.Template, error) {
+		var payload map[string]any
+		if err := json.Unmarshal([]byte(raw), &payload); err != nil {
+			return nil, nil, err
+		}
+		if _, prepared := payload["_prepared_notification"]; !prepared {
+			if tpl, err := w.Store.GetNotificationTemplate(ctx, item.TemplateID); err == nil {
+				return payload, &tpl, nil
+			}
+		}
+		return payload, nil, nil
+	}
+}
+
+func (w *OutboxWorker) deliver(ctx context.Context, id, notifierID int64, event string, attempts int, delays []float64,
+	settle func(context.Context, int64, string, float64, *float64) error, load loadPayload) (bool, error) {
 	status := "pending"
-	item, err := w.Store.GetNotifier(ctx, row.NotifierID)
+	item, err := w.Store.GetNotifier(ctx, notifierID)
 	if err == nil {
-		if item == nil || !item.Enabled || !SupportedTypes[item.Type] || !slices.Contains(item.Events, row.Event) {
+		if item == nil || !item.Enabled || !SupportedTypes[item.Type] || !slices.Contains(item.Events, event) {
 			status = "discarded"
-		} else {
-			var payload map[string]any
-			if json.Unmarshal([]byte(row.Payload), &payload) == nil {
-				tz, _ := w.Store.SystemTimezone(ctx)
-				var tpl *templates.Template
-				if _, hasPrep := payload["_prepared_notification"]; !hasPrep {
-					if loaded, tErr := w.Store.GetNotificationTemplate(ctx, item.TemplateID); tErr == nil {
-						tpl = &loaded
-					}
-				}
-				sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
-				ok, sendErr := w.Deliverer.Notify(sendCtx, *item, row.Event, payload, tpl, "", tz)
-				cancel()
-				if ctx.Err() != nil {
-					return true, ctx.Err()
-				}
-				if sendErr == nil && ok {
-					status = "delivered"
-				}
+		} else if payload, tpl, err := load(*item); err == nil {
+			tz, _ := w.Store.SystemTimezone(ctx)
+			sendCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+			ok, sendErr := w.Deliverer.Notify(sendCtx, *item, event, payload, tpl, "", tz)
+			cancel()
+			if ctx.Err() != nil {
+				// Leave sending rows for lease reclamation or restart recovery.
+				return true, ctx.Err()
+			}
+			if sendErr == nil && ok {
+				status = "delivered"
 			}
 		}
 	}
-	attempts := row.Attempts + 1
+	attempts++
 	if status == "pending" && attempts >= MaxAttempts {
 		status = "failed"
 	}
@@ -468,8 +422,5 @@ func (w *OutboxWorker) DeliverOneAdmission(ctx context.Context) (bool, error) {
 	if status == "delivered" {
 		deliveredAt = &done
 	}
-	if err := w.Store.SettleAdmissionOutbox(ctx, row.ID, status, done+retryDelay(AdmissionRetryDelays, attempts), deliveredAt); err != nil {
-		return true, err
-	}
-	return true, nil
+	return true, settle(ctx, id, status, done+retryDelay(delays, attempts), deliveredAt)
 }

@@ -88,3 +88,71 @@ func TestHelmMarkers(t *testing.T) {
 		})
 	}
 }
+
+func TestMarkHelmWorkloads(t *testing.T) {
+	const manifest = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\n"
+	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/target-id": "unit", "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": "7"}
+	for _, scenario := range []string{"ok", "foreign_release", "foreign_owner", "superseded", "reinstalled", "conflict", "lost_ack"} {
+		t.Run(scenario, func(t *testing.T) {
+			patches := 0
+			srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				out := map[string]any{"kind": "PartialObjectMetadata", "apiVersion": "meta.k8s.io/v1"}
+				switch r.URL.Path {
+				case "/prefix/api/v1/namespaces/test/secrets/sh.helm.release.v1.app.v2":
+					status, uid := "deployed", "record"
+					if scenario == "superseded" {
+						status = "superseded"
+					}
+					if scenario == "reinstalled" {
+						uid = "other"
+					}
+					out["metadata"] = map[string]any{"namespace": "test", "name": "sh.helm.release.v1.app.v2", "uid": uid, "labels": map[string]string{"version": "2", "owner": "helm", "name": "app", "status": status}}
+				case "/prefix/apis/apps/v1/namespaces/test/deployments/web":
+					annotations := map[string]string{"meta.helm.sh/release-name": "app", "meta.helm.sh/release-namespace": "test"}
+					if scenario == "foreign_release" {
+						annotations["meta.helm.sh/release-name"] = "other"
+					}
+					if scenario == "foreign_owner" {
+						annotations["releasetracker.io/managed-by"] = "other"
+					}
+					if r.Method == http.MethodPatch {
+						patches++
+						var body map[string]map[string]any
+						if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 1 || len(body["metadata"]) != 3 || body["metadata"]["uid"] != "workload" || body["metadata"]["resourceVersion"] != "6" {
+							t.Error("expected metadata-only conditional patch")
+						}
+						if scenario == "conflict" {
+							w.WriteHeader(http.StatusConflict)
+							return
+						}
+						if scenario != "lost_ack" {
+							for key, value := range body["metadata"]["annotations"].(map[string]any) {
+								annotations[key] = value.(string)
+							}
+						}
+					}
+					out["metadata"] = map[string]any{"namespace": "test", "name": "web", "uid": "workload", "resourceVersion": "6", "annotations": annotations}
+				default:
+					t.Error("unexpected resource", r.URL.Path)
+				}
+				json.NewEncoder(w).Encode(out)
+			}))
+			defer srv.Close()
+			m := kubeMaterial(t, srv, "a", "")
+			m.Config["namespaces"] = []any{"test"}
+			k, err := NewKubernetes(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer k.Close()
+			err = k.MarkHelmWorkloads(t.Context(), "test", "app", 2, "record", manifest, owner)
+			want := 0
+			if scenario == "ok" || scenario == "conflict" || scenario == "lost_ack" {
+				want = 1
+			}
+			if (err == nil) != (scenario == "ok") || patches != want {
+				t.Fatal(err, patches)
+			}
+		})
+	}
+}

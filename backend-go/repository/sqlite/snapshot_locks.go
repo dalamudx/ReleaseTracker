@@ -11,7 +11,7 @@ import (
 
 func (q *Queue) SetSnapshotLocked(ctx context.Context, token string, executor, snapshot int64, locked bool) error {
 	return q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var kind string

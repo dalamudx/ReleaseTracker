@@ -38,10 +38,7 @@ func (q *Queue) decryptSnapshotObject(envelope fields) (fields, error) {
 	return v, nil
 }
 
-// readRecoverySnapshot is private. Select by both IDs; neither a verified checksum nor a snapshot lock authorizes a remote write. SSH has its own logical envelope.
-func (q *Queue) readRecoverySnapshot(ctx context.Context, executor, id int64) (fields, error) {
-	return q.recoverySnapshot(ctx, q.db.QueryRowContext, executor, id)
-}
+// A checksum or snapshot lock alone does not authorize a remote write.
 func (q *Queue) recoverySnapshot(ctx context.Context, query rowQuery, executor, id int64) (fields, error) {
 	return q.verifiedSnapshot(ctx, query, executor, id, false)
 }

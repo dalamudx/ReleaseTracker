@@ -15,7 +15,7 @@ import (
 var errSSHNoChange = errors.New("ssh_no_project_mutation_needed")
 
 // ApplyOwnedDeployment submits only bound services. An acknowledged up is not readiness success.
-func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, checkpoint func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
+func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, checkpoint func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
 	var result deployplan.SSHDeploymentResult
 	if checkpoint == nil {
 		return result, errProject
@@ -70,9 +70,13 @@ func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump
 		}); err != nil {
 			return err
 		}
-		result.Plan = s.review.Summary
+		plan, summary, err := s.markDeployment(markers)
+		if err != nil {
+			return err
+		}
+		result.Plan = summary
 		expected, counts := map[string]any{}, map[string]any{}
-		err = installReviewedFile(ctx, fs, c, p, owner, token, s.inputs, s.plan, func(ctx context.Context) error {
+		err = installReviewedFile(ctx, fs, c, p, owner, token, s.inputs, plan, func(ctx context.Context) error {
 			pulled := map[string]bool{}
 			for _, name := range names {
 				image := s.targets[name]
@@ -126,7 +130,7 @@ func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump
 					}
 				}
 				if !point.NoChange {
-					point.Snapshot, e = p.deploymentSnapshot(target, owner, token, s.inputs, s.plan, s.review.Summary, s.current, nil)
+					point.Snapshot, e = p.deploymentSnapshot(target, owner, token, s.inputs, plan, summary, s.current, markers)
 				}
 				return e
 			})

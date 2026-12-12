@@ -15,7 +15,7 @@ import (
 func (q *Queue) RunExecutor(ctx context.Context, token string, executor int64) (taskmgmt.Receipt, error) {
 	var receipt taskmgmt.Receipt
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: []byte(q.jwtSecret)}).Read(ctx, token, true); e != nil {
+		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
 		var enabled bool
@@ -59,7 +59,7 @@ func (q *Queue) RunExecutor(ctx context.Context, token string, executor int64) (
 		return tx.QueryRowContext(ctx, `SELECT state FROM tasks WHERE id=?`, receipt.ID).Scan(&receipt.State)
 	})
 	if err != nil {
-		if errors.Is(err, errSnapshotUnsupported) || errors.Is(err, errInventoryBackfill) {
+		if errors.Is(err, errSnapshotUnsupported) || errors.Is(err, errInventoryBackfill) || errors.Is(err, errSSHOwner) {
 			err = taskmgmt.ErrRunUnavailable
 		}
 		return taskmgmt.Receipt{}, err

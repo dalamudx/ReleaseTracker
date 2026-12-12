@@ -8,6 +8,13 @@ import (
 var ErrSourceNotFound = errors.New("Tracker source not found")
 var ErrChannelNotFound = errors.New("Release channel not found")
 
+type HistoryFilter struct {
+	Skip, Limit                 int
+	Tracker, Search, SourceType string
+	Prerelease                  *bool
+	Channel                     *string
+}
+
 type Reader interface {
 	TrackerPage(context.Context, int, int, string) (map[string]any, error)
 	TrackerDetail(context.Context, string) (map[string]any, error)

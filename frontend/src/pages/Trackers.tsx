@@ -144,7 +144,6 @@ export default function TrackersPage() {
         const toastId = toast.loading(t("common.checkSubmitting"))
         try {
             const status = await checkTracker.mutateAsync(name)
-            setDetailRefreshKey((value) => value + 1)
             if ("task_id" in status) {
                 toast.info(t("tasks.submitted", { name, operation: t("tasks.kind.fetch") }), { id: toastId })
                 return
@@ -380,7 +379,6 @@ export default function TrackersPage() {
                 onSuccess={async (trackerName) => {
                     await queryClient.invalidateQueries({ queryKey: ["trackers"] })
                     setSelectedTrackerName(trackerName)
-                    setDetailRefreshKey((value) => value + 1)
                 }}
             />
 

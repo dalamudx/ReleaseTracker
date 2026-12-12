@@ -75,11 +75,16 @@ func (h *liveRuntimeHarness) CurrentClients() *runtimeClients {
 }
 
 func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
-	q, err := sqlite.OpenQueue(ctx, h.dir)
+	q, _, err := sqlite.OpenQueueWithRecovery(ctx, h.dir)
 	if err != nil {
 		return err
 	}
 	bk := sqlite.NewInstanceBackup(q, sqlite.InstanceBackupOptions{Now: h.now, Counters: &h.backupCounters})
+	pending, err := bk.RestoreReviewRequired(ctx)
+	if err != nil {
+		_ = q.Close()
+		return err
+	}
 	rc := newRuntimeClients(q)
 	deliverer := notifications.Deliverer{
 		Sender:   outboundhttp.Client{Setting: q.SettingValue},
@@ -99,7 +104,10 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	if built != nil {
 		h.activeRouter.Store(&built)
 	}
-	if !h.disableWorkers {
+	// Even startup work such as outbox recovery must wait for review.
+	if pending {
+		wh.Pause()
+	} else if !h.disableWorkers {
 		wh.Start(context.Background())
 	}
 	return nil
@@ -147,6 +155,9 @@ func (h *liveRuntimeHarness) ResumeScheduler() {
 	disabled := h.disableWorkers
 	h.mu.RUnlock()
 	if wh != nil {
+		if pending, err := wh.backup.RestoreReviewRequired(context.Background()); err != nil || pending {
+			return
+		}
 		wh.Resume()
 		if !disabled && !wh.IsStarted() {
 			wh.Start(context.Background())
@@ -212,10 +223,6 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 	if sqlite.LegacyPathConflicts(opts.DataDir, os.Getenv(sqlite.LegacyDBPathEnv)) {
 		logger.Error("server.startup_failed", "component", "sqlite", "reason", "legacy_path_conflict")
 		return errors.New("RELEASETRACKER_DB_PATH override conflicts with fixed data directory")
-	}
-	if err := sqlite.EnsureFreshSystemSecrets(ctx, opts.DataDir); err != nil {
-		logger.Error("server.startup_failed", "component", "secrets", "error", err)
-		return err
 	}
 	nowFn := opts.Now
 	if nowFn == nil {

@@ -27,17 +27,11 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 	var executor int64
 	var before serviceTaskInputs
 	var owner map[string]string
-	var payload fields
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		var raw string
-		if e := tx.QueryRowContext(ctx, `SELECT payload, json_extract(payload,'$.executor_id') FROM tasks WHERE `+owned+` AND kind='deploy' AND json_type(result,'$.mutation_started')='false' AND json_extract(result,'$.run_id')=?`, c.ID, c.Owner, epoch(q.now()), run).Scan(&raw, &executor); e != nil {
+		if e := tx.QueryRowContext(ctx, `SELECT json_extract(payload,'$.executor_id') FROM tasks WHERE `+owned+` AND kind='deploy' AND json_type(result,'$.mutation_started')='false' AND json_extract(result,'$.run_id')=?`, c.ID, c.Owner, epoch(q.now()), run).Scan(&executor); e != nil {
 			return errWriteBlocked
 		}
 		var e error
-		payload, e = materialJSON(&raw)
-		if e != nil {
-			return errPayloadChanged
-		}
 		before, e = q.serviceTaskInputs(ctx, tx, executor, c.ID, "kubernetes", "kubernetes_workload")
 		if e != nil {
 			return e
@@ -49,14 +43,17 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 		return receipt, sub, err
 	}
 	refMap, _ := before.Executor.Executor["target_ref"].(fields)
-	ref := rt.WorkloadRef{Namespace: str(refMap["namespace"]), Kind: str(refMap["kind"]), Name: str(refMap["name"])}
-	allowNever, _ := refMap["allow_never_pull_override"].(bool)
+	ref := rt.WorkloadRef{Namespace: str(refMap["namespace"]), Kind: str(refMap["kind"]), Name: str(refMap["name"]), AllowNeverPullOverride: refMap["allow_never_pull_override"] == true}
 	k, err := rt.NewKubernetes(before.Material)
 	if err != nil {
 		return receipt, sub, err
 	}
 	defer k.Close()
 	live, err := k.Workload(ctx, ref)
+	if err != nil {
+		return receipt, sub, err
+	}
+	fresh, err := rt.ReadKubeAdmission(verify)(ctx, before.Material, refMap, q.JWTKey(), before.Bindings)
 	if err != nil {
 		return receipt, sub, err
 	}
@@ -80,7 +77,7 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 		if !ok || strings.TrimSpace(desiredImg) == "" {
 			return receipt, sub, errWriteBlocked
 		}
-		refreshSameTag := allowNever && ctr.Image == desiredImg && ctr.ImagePullPolicy == "Never" && !strings.Contains(desiredImg, "@")
+		refreshSameTag := deployplan.KubeRefreshSameTag(svc, ctr.Image, desiredImg, fresh.VersionEvidence)
 		targets[svc] = rt.WorkloadImage{Image: desiredImg, RefreshSameTag: refreshSameTag}
 		beforeImages[svc] = ctr.Image
 		changedImages[svc] = desiredImg
@@ -104,12 +101,24 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 	if err != nil {
 		return receipt, sub, err
 	}
-	readAdmission := rt.ReadKubeAdmission(verify)
 	sent, err := plan.Submit(ctx, func(ctx context.Context, actual string) error {
-		if actual != finger {
+		if actual != finger || !plan.Matches(live) {
 			return errPlanChanged
 		}
-		fresh, e := q.ReviewKubeDeploymentTask(ctx, executor, c.ID, readAdmission)
+		e := q.transaction(ctx, func(tx *sql.Tx) error {
+			after, e := q.serviceTaskInputs(ctx, tx, executor, c.ID, "kubernetes", "kubernetes_workload")
+			if e != nil {
+				return e
+			}
+			currentOwner, e := stackOwner(ctx, tx, c.ID)
+			if e != nil {
+				return e
+			}
+			if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(owner, currentOwner) {
+				return errPayloadChanged
+			}
+			return nil
+		})
 		if e != nil {
 			return e
 		}
@@ -119,7 +128,6 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 	if err != nil {
 		return receipt, sub, err
 	}
-	_ = payload
 	sub = Submission{
 		Diagnostics: fields{"services": diagServices},
 		Target:      sent.SubmissionTarget(changedImages),
@@ -144,6 +152,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 	var installed deployplan.HelmArtifact
 	var payload fields
 	var hasTakeover bool
+	var owner map[string]string
 	var src discovery.Source
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		var raw string
@@ -175,6 +184,10 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 			return e
 		}
 		hasTakeover = legacyCoordinates(payload, installed)
+		owner, e = stackOwner(ctx, tx, c.ID)
+		if e != nil {
+			return e
+		}
 		connID, ok := snap.Executor["runtime_connection_id"].(int64)
 		if !ok {
 			return errWriteBlocked
@@ -244,6 +257,14 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		if e != nil {
 			return e
 		}
+		if len(liveEv.Markers) == 0 {
+			return errWriteBlocked
+		}
+		for _, m := range liveEv.Markers {
+			if m["meta.helm.sh/release-name"] != beforeSnap.Target.Name || m["meta.helm.sh/release-namespace"] != beforeSnap.Target.Namespace {
+				return errWriteBlocked
+			}
+		}
 		if hasTakeover {
 			receipt, e = q.CheckpointHelmTakeover(ctx, c, run, liveEv, freshSnap.TakeoverLive())
 			return e
@@ -265,6 +286,14 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		}
 		return receipt, sub, err
 	}
+	k, err := rt.NewKubernetes(mat)
+	if err != nil {
+		return receipt, sub, err
+	}
+	defer k.Close()
+	if err = k.MarkHelmWorkloads(ctx, afterSnap.Target.Namespace, afterSnap.Target.Name, afterSnap.Facts.Revision, afterSnap.Facts.RecordUID, afterSnap.Manifest, owner); err != nil {
+		return receipt, sub, err
+	}
 	fromVer := beforeSnap.Facts.Version
 	toVer := afterSnap.Facts.Version
 	sub = Submission{
@@ -274,6 +303,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 			"kind":          "helm_release",
 			"release":       fields{"version": afterSnap.Facts.Revision},
 			"chart_version": afterSnap.Facts.Version,
+			"app_version":   afterSnap.Facts.AppVersion,
 			"chart_digest":  actualDigest,
 			"revision_uid":  afterSnap.Facts.RecordUID,
 		},

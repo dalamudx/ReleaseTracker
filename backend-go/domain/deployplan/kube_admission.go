@@ -21,6 +21,19 @@ type StackReplicaApply func(context.Context, runtimeconn.Material, Object, []byt
 type ComposeReplicaApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, StackCheckpoint, func(context.Context, string, string) error) error
 type PodmanComposeApply func(context.Context, runtimeconn.Material, Object, []byte, BoundServices, map[string]string, ContainerCheckpoint, func(context.Context, string, string) error) error
 
+// KubeRefreshSameTag uses only the bound service's admission proof. Pull policy governs permission separately.
+func KubeRefreshSameTag(service, current, target string, proofs []Object) bool {
+	if current != target || strings.Contains(target, "@") {
+		return false
+	}
+	for _, proof := range proofs {
+		if proof["service"] == service && proof["same_artifact"] == false {
+			return true
+		}
+	}
+	return false
+}
+
 // KubeAdmissionEvidence projects an adapter-verified snapshot and frozen targets. It neither verifies Pod artifacts nor authorizes a write.
 func KubeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {
 	var zero Evidence
@@ -62,12 +75,7 @@ func KubeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets
 		if !ok || image == "" {
 			return zero, ErrEvidence
 		}
-		refresh := false
-		if current == image && !strings.Contains(image, "@") {
-			for _, proof := range proofs {
-				refresh = refresh || proof["service"] == service && proof["same_artifact"] == false
-			}
-		}
+		refresh := KubeRefreshSameTag(service, current, image, proofs)
 		if desired["spec"] == nil {
 			if refresh {
 				return zero, ErrEvidence

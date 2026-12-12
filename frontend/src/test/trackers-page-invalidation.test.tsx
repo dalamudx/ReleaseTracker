@@ -35,9 +35,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 vi.mock("@/components/trackers/TrackerDetail", () => ({
-  TrackerDetail: function MockTrackerDetail() {
-    return null
-  },
+  TrackerDetail: ({ refreshKey }: { refreshKey: number }) => <span data-testid="detail-refresh">{refreshKey}</span>,
 }))
 
 vi.mock("@/components/trackers/TrackerList", () => ({
@@ -47,19 +45,16 @@ vi.mock("@/components/trackers/TrackerList", () => ({
   ),
 }))
 
-vi.mock("@/hooks/queries", () => ({
-  queryKeys: {
-    trackers: (params?: { skip?: number; limit?: number }) => ["trackers", params] as const,
-  },
+vi.mock("@/api/client", () => ({ api: { checkTracker: checkTrackerMock } }))
+
+vi.mock("@/hooks/queries", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/hooks/queries")>(),
   useTrackers: () => ({
     data: { items: [], total: 0 },
     isLoading: false,
   }),
   useDeleteTracker: () => ({
     mutateAsync: deleteTrackerMock,
-  }),
-  useCheckTracker: () => ({
-    mutateAsync: checkTrackerMock,
   }),
 }))
 
@@ -88,9 +83,13 @@ describe("TrackersPage tracker invalidation", () => {
   })
   it("identifies the tracker and fetch operation in queued feedback", async () => {
     checkTrackerMock.mockResolvedValue({task_id: 7, status: "queued"})
-    render(<QueryClientProvider client={new QueryClient()}><TrackersPage /></QueryClientProvider>)
+    const client = new QueryClient()
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    render(<QueryClientProvider client={client}><TrackersPage /></QueryClientProvider>)
     fireEvent.click(screen.getByRole("button", {name: "check tracker"}))
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalledWith("tasks.submitted:qa-tracker:tasks.kind.fetch", {id: "tracker-check-toast"}))
+    expect(invalidate).not.toHaveBeenCalled()
+    expect(screen.getByTestId("detail-refresh")).toHaveTextContent("0")
     expect(toastSuccessMock).not.toHaveBeenCalled()
   })
   beforeEach(() => {
@@ -167,8 +166,22 @@ describe("TrackersPage tracker invalidation", () => {
     })
 
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["trackers"] })
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("detail-refresh")).toHaveTextContent("0")
   })
 
+  it("invalidates each query family only once for a synchronous check", async () => {
+    checkTrackerMock.mockResolvedValue({ manual_check_outcome: "success" })
+    const client = new QueryClient()
+    const invalidate = vi.spyOn(client, "invalidateQueries")
+    render(<QueryClientProvider client={client}><TrackersPage /></QueryClientProvider>)
+    fireEvent.click(screen.getByRole("button", { name: "check tracker" }))
+    await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled())
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
+      ["trackers"], ["releases", "history"], ["releases", "latest-current"], ["stats"],
+    ])
+    expect(screen.getByTestId("detail-refresh")).toHaveTextContent("0")
+  })
   it("updates tracker check toast for cooldown skips without showing queued", async () => {
     checkTrackerMock.mockResolvedValue({
       manual_check_outcome: "skipped",

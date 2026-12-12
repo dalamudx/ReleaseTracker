@@ -24,6 +24,7 @@ import type {
   CreateExecutorRequest,
   UpdateExecutorRequest,
   RepositoryWebhookInput,
+  ReleaseHistoryParams,
 } from "@/api/types"
 
 // ==================== Query Keys ====================
@@ -50,14 +51,7 @@ export const queryKeys = {
   ) => ["trackers", name, "release-history", params] as const,
 
   // Releases
-  releaseHistory: (params?: {
-    tracker?: string
-    skip?: number
-    limit?: number
-    search?: string
-    prerelease?: boolean
-    channel?: string
-  }) => ["releases", "history", params] as const,
+  releaseHistory: (params?: ReleaseHistoryParams) => ["releases", "history", params] as const,
 
   // Credentials
   credentials: (params?: { skip?: number; limit?: number }) =>
@@ -189,9 +183,8 @@ export function useUpdateTracker() {
   return useMutation({
     mutationFn: ({ name, data }: { name: string; data: UpdateTrackerRequest }) =>
       api.updateTracker(name, data),
-    onSuccess: (_data, { name }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["trackers"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.tracker(name) })
     },
   })
 }
@@ -211,13 +204,11 @@ export function useCheckTracker() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (name: string) => api.checkTracker(name),
-    onSuccess: (_data, name) => {
-      // Refresh the Trackers list and detail after checks complete
+    onSuccess: (result) => {
+      // Queued checks refresh through useCompletedFetchInvalidation when the task settles.
+      if ("task_id" in result) return
       queryClient.invalidateQueries({ queryKey: ["trackers"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.tracker(name) })
-      queryClient.invalidateQueries({ queryKey: queryKeys.trackerCurrentView(name) })
       queryClient.invalidateQueries({ queryKey: ["releases", "history"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.trackerReleaseHistory(name) })
       queryClient.invalidateQueries({ queryKey: queryKeys.latestCurrentReleases })
       queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
@@ -226,14 +217,7 @@ export function useCheckTracker() {
 
 // ==================== Releases ====================
 
-export function useReleaseHistory(params?: {
-  tracker?: string
-  skip?: number
-  limit?: number
-  search?: string
-  prerelease?: boolean
-  channel?: string
-}) {
+export function useReleaseHistory(params?: ReleaseHistoryParams) {
   return useQuery({
     queryKey: queryKeys.releaseHistory(params),
     queryFn: () => api.getReleaseHistory(params),
@@ -321,9 +305,8 @@ export function useUpdateNotifier() {
       id: number
       data: Parameters<typeof api.updateNotifier>[1]
     }) => api.updateNotifier(id, data),
-    onSuccess: (_data, { id }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["notifiers"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifier(id) })
     },
   })
 }
@@ -523,11 +506,8 @@ export function useUpdateRuntimeConnection() {
       id: number
       data: UpdateRuntimeConnectionRequest
     }) => api.updateRuntimeConnection(id, data),
-    onSuccess: (_data, { id }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["runtime-connections"] })
-      queryClient.invalidateQueries({
-        queryKey: queryKeys.runtimeConnection(id),
-      })
     },
   })
 }
@@ -596,9 +576,8 @@ export function useUpdateExecutor() {
   return useMutation({
     mutationFn: ({ id, data }: { id: number; data: UpdateExecutorRequest }) =>
       api.updateExecutor(id, data),
-    onSuccess: (_data, { id }) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
-      queryClient.invalidateQueries({ queryKey: queryKeys.executor(id) })
     },
   })
 }
@@ -620,9 +599,6 @@ export function useRunExecutor() {
     onSuccess: (_data, id) => {
       // After triggering a run, refresh executor detail and history
       queryClient.invalidateQueries({ queryKey: queryKeys.executor(id) })
-      queryClient.invalidateQueries({
-        queryKey: ["executors", id, "history"],
-      })
     },
   })
 }
@@ -692,8 +668,6 @@ export function useRollbackExecutor() {
       api.rollbackExecutor(executorId, { snapshot_id: snapshotId, ...(reviewFingerprint ? { review_fingerprint: reviewFingerprint } : {}) }),
     onSuccess: (_data, { executorId }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.executor(executorId) })
-      queryClient.invalidateQueries({ queryKey: ["executors", executorId, "history"] })
-      queryClient.invalidateQueries({ queryKey: ["executors", executorId, "snapshots"] })
     },
   })
 }

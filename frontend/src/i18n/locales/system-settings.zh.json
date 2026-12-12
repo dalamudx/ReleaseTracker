@@ -47,9 +47,9 @@
     "baseUrl": {
       "title": "公开基础 URL",
       "label": "公开基础 URL",
-      "description": "部署在子路径时需包含完整路径。",
+      "description": "请使用 HTTPS 并包含完整部署路径。留空可清除公开基础 URL。",
       "placeholder": "https://example.com/releasetracker",
-      "invalid": "请输入有效的 http(s) 地址。"
+      "invalid": "请输入完整的 HTTPS 地址，不能包含凭据、查询参数或片段。路径中不能有连续斜杠、单独的 . 或 .. 段，也不能包含编码后的点或斜杠。"
     },
     "timezone": {
       "title": "时区",

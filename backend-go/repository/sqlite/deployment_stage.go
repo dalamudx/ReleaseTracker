@@ -51,7 +51,7 @@ func approvableReason(reason string) bool {
 	return slices.Contains([]string{"unmanaged", "marker_missing", "configuration_drift", "baseline_review_required", "helm_identity_review_required", "version_policy_requires_approval", "version_downgrade_requires_approval", "version_unknown_requires_approval", "manual_update_review"}, reason)
 }
 
-// StageDeployment consumes adapter-collected evidence before an attempt starts. A nil plan without error means the window check already released the lease.
+// StageDeployment returns no plan when a no-op or closed window has already released the lease.
 func (q *Queue) StageDeployment(ctx context.Context, c Claim, ev deployplan.Evidence) (*deployplan.Plan, error) {
 	var p *deployplan.Plan
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -106,8 +106,8 @@ func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evi
 	if e != nil || executor <= 0 {
 		return nil, errPayloadChanged
 	}
-	if !parked && p["manual"] == false {
-		handled, err := settleClosedDeploymentWindow(ctx, tx, c, executor, p, ev, clock)
+	if !parked {
+		handled, err := settleBeforeAdmission(ctx, tx, c, executor, p, ev, clock)
 		if handled || err != nil {
 			return nil, err
 		}
