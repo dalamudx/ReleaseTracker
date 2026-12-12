@@ -4,7 +4,7 @@
 
 Lightweight version tracking and update orchestration. Track GitHub, GitLab, Gitea, Helm charts, and OCI images, then apply selected versions to supported Docker, Podman, Portainer, Kubernetes, Helm, and SSH Compose targets.
 
-![Python](https://img.shields.io/badge/Python-3.12+-blue)
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8)
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![License](https://img.shields.io/badge/License-GPL%20v3-blue)
 
@@ -38,11 +38,11 @@ Use Docker / Docker Compose for production. See [Installation and first run](htt
 
 ## Architecture
 
-In production, one FastAPI process hosts static frontend assets, APIs, and schedulers. SQLite stores configuration and run records; `system-secrets.json` holds system keys. Source APIs and runtime control planes are external dependencies. Deploy a single instance.
+A single Go process serves the frontend and API and runs background jobs. SQLite stores configuration and run history; `system-secrets.json` holds the system keys. Deploy one instance.
 
 ## Development commands
 
-Development requires Go 1.26+, Node.js 24+, npm, Make, and `dbmate` on `PATH`. Install `helm` for Helm executors. Python 3.12+ and uv are only needed for version synchronization or legacy backend tooling.
+Development requires Go 1.26+, Node.js 24+, npm, Make, and `dbmate` on `PATH`. Install `helm` for Helm executors.
 
 ```bash
 git clone https://github.com/dalamudx/ReleaseTracker.git
@@ -51,11 +51,10 @@ make install
 make dev
 ```
 
-Open the frontend at `http://localhost:5173`; API and Swagger run at `http://localhost:8000` and `/docs`. The frontend waits for the backend API first (60 seconds by default, adjustable with `DEV_BACKEND_WAIT_TIMEOUT_SECONDS`); for UI-only work use `npm --prefix frontend run dev:ui`.
+Open the frontend at `http://localhost:5173` and the API at `http://localhost:8000`. The frontend waits up to 60 seconds for the API by default (`DEV_BACKEND_WAIT_TIMEOUT_SECONDS`). For UI-only work, use `npm --prefix frontend run dev:ui`.
 
 ```bash
-uv --directory backend run pytest -q
-npm --prefix frontend run test
+make test
 make lint
 make build
 ```

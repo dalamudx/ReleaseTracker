@@ -4,7 +4,7 @@ title: 从 1.1.19 升级到 Go
 
 # 从 1.1.19 升级到 Go
 
-仅适用于从 Python 1.1.19 切换到 Go 镜像。新实例请按[安装指南](../getting-started/installation.md)部署，后续版本见[常规升级](backup-and-upgrade.md#upgrade)。
+仅适用于从 1.1.19 切换到 Go 镜像。新实例请按[安装指南](../getting-started/installation.md)部署，后续版本见[常规升级](backup-and-upgrade.md#upgrade)。
 
 !!! warning "同一时间只运行一个实例"
     先停止旧实例，再启动新实例。即使关闭了外部访问，后台任务仍可能执行。不要让两个版本同时消费同一队列。
@@ -39,6 +39,6 @@ docker compose up -d --wait releasetracker
 | 情况 | 处理方式 |
 | --- | --- |
 | 未发生外部写入，且数据库和密钥仍兼容 1.1.19 | 停止 Go 后，可用原镜像启动。若已应用索引迁移 `20261020000001`，1.1.19 会拒绝启动；不要只换镜像或手改迁移记录。 |
-| 已迁移、可能写过远端或无法确认兼容性 | 核对实际镜像、Helm 修订或 Compose 配置。用原镜像将切换前的 [ZIP 恢复到新目录](backup-and-upgrade.md#restore)，保留原卷。 |
+| 已迁移、可能写过远端或无法确认兼容性 | 核对实际镜像、Helm 修订或 Compose 配置。保留原卷，用旧版镜像和切换前的备份恢复到新目录。 |
 
-使用 1.1.19 镜像恢复 ZIP 时，沿用离线恢复示例的挂载和参数，将 `releasetracker restore-backup` 换成 `--entrypoint python releasetracker -m releasetracker.cli restore-backup`。`inspect-backup` 同理。恢复后先核对远端和任务，再解除暂停。需要继续的更新请重新发起，不要重放旧任务。
+回退时按 1.1.19 的恢复步骤操作，不要对旧镜像执行新版 CLI 命令。解除暂停前核对远端和任务，仍需更新时重新发起，不要重放旧任务。

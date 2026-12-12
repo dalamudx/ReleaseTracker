@@ -2,21 +2,22 @@
 .git
 .gitignore
 
-# Python
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-.Python
-*.so
-*.egg
-*.egg-info
-dist
-build
-.pytest_cache
-.ruff_cache
-.coverage
-htmlcov
+# Only send Go sources and migrations, never local databases or system keys.
+backend/*
+!backend/go.mod
+!backend/go.sum
+!backend/api/
+!backend/bootstrap/
+!backend/cmd/
+!backend/dbmate/
+!backend/domain/
+!backend/internal/
+!backend/repository/
+!backend/usecase/
+compat/
+**/.venv
+**/__pycache__
+**/*.pyc
 
 # Node
 node_modules

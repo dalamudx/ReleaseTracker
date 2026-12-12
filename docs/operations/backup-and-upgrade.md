@@ -58,7 +58,7 @@ tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
 
 ## 升级 {#upgrade}
 
-从 Python 1.1.19 迁移请按[专用升级步骤](go-cutover-and-rollback.md)操作。常规升级前先备份，等待部署和恢复完成。将 `latest` 换成已验证的版本，保留 `migrate-and-serve` 和原数据挂载。
+从 1.1.19 迁移请按[专用升级步骤](go-cutover-and-rollback.md)操作。常规升级前先备份，等待部署和恢复完成。将 `latest` 换成已验证的版本，保留 `migrate-and-serve` 和原数据挂载。
 
 === "Docker Compose"
 

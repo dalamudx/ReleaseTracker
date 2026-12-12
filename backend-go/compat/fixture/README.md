@@ -1,7 +1,0 @@
-# Paired synthetic instance
-
-`set -o pipefail; bash backend-go/compat/run-oracle.sh fixture | diff - backend-go/compat/fixture/shape.json`. Requires the same tools as `compat/baseline`. No secrets, DBs or ZIP files are tracked. The original Python image generates a fresh random admin credential and fresh signing/encryption keys, creates an authenticated session, a disabled tracker/executor with a real source binding, one encrypted locked snapshot, a parked deployment and pending plan, and one undelivered notification for an `.invalid` receiver. No worker runs. The snapshot decrypts using the original key manager.
-
-The generator leaves `releases.db`, `system-secrets.json`, `backups/` and per-generation SHA-256 checksums in **its private container data directory** until exit, allowing use as a setup step inside a future integration test. Compare two copies of the same generation, not separately generated keys. The wrapper destroys this directory by default. The stable published checksum is the digest of the verified *shape*, not a claim that random secret or archive bytes are reproducible.
-
-Original `audit-database`, `inspect-backup` and `restore-backup --confirm-stopped` run against the synthetic instance. A direct upgrade has a session, parked approval and pending delivery; restoring the archive is deliberately different: these three are not live after restore, while the source binding, locked snapshot and paired key file survive. This is not authorization to restart a worker on production data.

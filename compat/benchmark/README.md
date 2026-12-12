@@ -1,0 +1,5 @@
+# Baseline workload
+
+Run `bash compat/run-oracle.sh benchmark`. Requires Linux cgroup v2 with CPU and memory controllers. `sample.json` is an observation, not a performance threshold. The private linux/amd64 image runs at a verified 1 CPU quota and 512 MiB memory limit with no swap allowance beyond that limit. No business data, host sockets or published ports are used.
+
+Image size is Podman's local image size, not compressed transfer size. Ready time runs from starting the image entrypoint to the first successful loopback `/api/health/ready` (25 ms sampling; pull excluded); RSS is the serving process after two idle seconds, excluding the harness. Repeat with an empty database and then the existing synthetic database. Once the service is stopped, create 512 uniquely keyed fetch tasks, run 30 filtered pages plus totals (offset 50 / limit 25) and 30 successful real task claims. Lock wait uses eight second-writer attempts with an artificial 50 ms writer hold; it is not a production lock-contention estimate. Compare measurements on like hosts, quotas, cache states and row counts.

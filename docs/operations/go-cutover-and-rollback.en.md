@@ -4,7 +4,7 @@ title: Upgrade from 1.1.19 to Go
 
 # Upgrade from 1.1.19 to Go
 
-Use this procedure only when moving from Python 1.1.19 to the Go image. For a new instance, see [Installation](../getting-started/installation.md). For later releases, see [Routine upgrades](backup-and-upgrade.md#upgrade).
+Use this procedure only when moving from 1.1.19 to the Go image. For a new instance, see [Installation](../getting-started/installation.md). For later releases, see [Routine upgrades](backup-and-upgrade.md#upgrade).
 
 !!! warning "Run only one instance at a time"
     Stop the old instance before starting the new one. Blocking inbound traffic does not stop background jobs. Never let both versions consume the same queue.
@@ -39,6 +39,6 @@ Stop Go and preserve its data if you see duplicate writes, decryption or databas
 | Situation | Action |
 | --- | --- |
 | No external writes and the database and keys are still compatible with 1.1.19 | After stopping Go, start the old image. If index migration `20261020000001` was applied, 1.1.19 will refuse to start. Do not just change the image or edit migration records. |
-| Migrations ran, remote writes are possible or compatibility is uncertain | Check the live images, Helm revisions or Compose configuration. Use the old image to [restore the pre-upgrade ZIP into a new directory](backup-and-upgrade.md#restore). Keep the old volume. |
+| Migrations ran, remote writes are possible or compatibility is uncertain | Check live images, Helm revisions or Compose configuration. Keep the original volume and restore the pre-upgrade backup to a new directory with the old image. |
 
-For a 1.1.19 ZIP restore, keep the mounts and arguments in the offline example. Replace `releasetracker restore-backup` with `--entrypoint python releasetracker -m releasetracker.cli restore-backup`. Do the same for `inspect-backup`. Verify remote state and tasks before resuming. Request any remaining updates again rather than replaying old tasks.
+Use the 1.1.19 restore procedure, not the new CLI commands. Verify remote state and tasks before resuming. Request any remaining updates again rather than replaying old tasks.

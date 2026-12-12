@@ -4,7 +4,7 @@
 
 轻量级版本追踪与更新编排工具：追踪 GitHub、GitLab、Gitea、Helm Chart 和 OCI 镜像版本，并将选定版本应用到受支持的 Docker、Podman、Portainer、Kubernetes、Helm 和 SSH Compose 目标。
 
-![Python](https://img.shields.io/badge/Python-3.12+-blue)
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8)
 ![React](https://img.shields.io/badge/React-19-61dafb)
 ![License](https://img.shields.io/badge/License-GPL%20v3-blue)
 
@@ -38,11 +38,11 @@
 
 ## 架构概览
 
-生产环境由一个 FastAPI 进程托管前端静态资源、API 和调度器，使用 SQLite 保存配置与运行记录，`system-secrets.json` 保存系统密钥。版本源 API 与运行时控制面是外部依赖。按单实例部署。
+单个 Go 进程提供前端静态资源、API 和后台调度。SQLite 保存配置和运行记录，`system-secrets.json` 保存系统密钥。请按单实例部署。
 
 ## 开发命令
 
-开发环境需要 Go 1.26+、Node.js 24+、npm、Make 和 `dbmate`（需在 `PATH` 中）。使用 Helm 执行器还需安装 `helm`。仅同步版本元数据或运行旧后端工具时需要 Python 3.12+ 和 uv。
+开发环境需要 Go 1.26+、Node.js 24+、npm、Make 和 `dbmate`（需在 `PATH` 中）。使用 Helm 执行器还需安装 `helm`。
 
 ```bash
 git clone https://github.com/dalamudx/ReleaseTracker.git
@@ -51,11 +51,10 @@ make install
 make dev
 ```
 
-访问前端 `http://localhost:5173`；API 与 Swagger 在 `http://localhost:8000` 和 `/docs`。前端会先等待后端 API 就绪（默认 60 秒，可用 `DEV_BACKEND_WAIT_TIMEOUT_SECONDS` 调整）；只开发界面时使用 `npm --prefix frontend run dev:ui`。
+前端地址为 `http://localhost:5173`，API 地址为 `http://localhost:8000`。前端默认等待后端就绪 60 秒，可通过 `DEV_BACKEND_WAIT_TIMEOUT_SECONDS` 调整。只开发界面时可运行 `npm --prefix frontend run dev:ui`。
 
 ```bash
-uv --directory backend run pytest -q
-npm --prefix frontend run test
+make test
 make lint
 make build
 ```

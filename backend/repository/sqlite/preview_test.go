@@ -1,0 +1,161 @@
+package sqlite
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/fernet/fernet-go"
+)
+
+// Build a synthetic database from the actual released up migrations without needing dbmate in CI.
+func fixture(t *testing.T) (string, *fernet.Key) {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "copy #1?")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "releases.db")
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`CREATE TABLE schema_migrations(version TEXT PRIMARY KEY)`)
+	raw, err := os.ReadFile("../../../compat/baseline/release.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var release struct {
+		Migrations []string `json:"migrations"`
+	}
+	if err = json.Unmarshal(raw, &release); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range release.Migrations {
+		raw, err := os.ReadFile(filepath.Join("../../dbmate/migrations", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, _, ok := strings.Cut(string(raw), "-- migrate:down")
+		if !ok {
+			t.Fatalf("no down marker: %s", name)
+		}
+		exec(up)
+		version, _, _ := strings.Cut(name, "_")
+		exec(`INSERT INTO schema_migrations VALUES(?)`, version)
+	}
+	key := new(fernet.Key)
+	if err := key.Generate(); err != nil {
+		t.Fatal(err)
+	}
+	writeKeys(t, dir, key)
+	tok, err := fernet.EncryptAndSign([]byte("synthetic credential"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO credentials(name,type,token,created_at,updated_at) VALUES('synthetic','docker',?,'now','now')`, string(tok))
+	return dir, key
+}
+
+func writeKeys(t *testing.T, dir string, k *fernet.Key) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]string{"jwt_secret": strings.Repeat("x", 32), "encryption_key": k.Encode()})
+	if err := os.WriteFile(filepath.Join(dir, "system-secrets.json"), raw, 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPreviewAcceptsOnlyFrozenPairedCopy(t *testing.T) {
+	ctx := t.Context()
+	dir, _ := fixture(t)
+	p, err := OpenPreview(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { p.Close() })
+	if err := p.Ready(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"query_only", "foreign_keys"} {
+		var on int
+		if p.db.QueryRow("PRAGMA "+name).Scan(&on) != nil || on != 1 {
+			t.Fatal(name)
+		}
+	}
+	if _, err = p.db.Exec(`DELETE FROM schema_migrations`); err == nil {
+		t.Fatal("read-only database accepted a write")
+	}
+	path := filepath.Join(dir, "system-secrets.json")
+	if err = os.Rename(path, path+".old"); err != nil {
+		t.Fatal(err)
+	}
+	writeKeys(t, dir, new(fernet.Key))
+	if !errors.Is(p.Ready(ctx), errMutable) {
+		t.Fatal("key replacement not detected")
+	}
+	if _, err = OpenPreview(ctx, dir); !errors.Is(err, errPair) {
+		t.Fatal("expected mismatched key", err)
+	}
+}
+
+func TestSessionUsesPersistedAdminID(t *testing.T) {
+	dir, _ := fixture(t)
+	u := url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db")}
+	db, err := sql.Open("sqlite", u.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO users(id,username,email,password_hash,created_at) VALUES(9,'renamed','first@example.invalid','','2025-01-02T03:04:05+00:00'),(10,'admin','second@example.invalid','','2025-01-02T03:04:05+00:00');
+ INSERT INTO sessions(user_id,token_hash,expires_at,created_at) VALUES(9,'first','2030-01-02T03:04:05','2025-01-02T03:04:05'),(10,'second','2030-01-02T03:04:05','2025-01-02T03:04:05');
+ INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.admin_user_id','9','2025-01-02');`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenPreview(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	for hash, expected := range map[string]bool{"first": true, "second": false} {
+		s, err := p.Session(t.Context(), hash)
+		if err != nil || s == nil || s.Admin != expected || s.User.Created != "2025-01-02T03:04:05Z" {
+			t.Fatalf("%s: incorrect session mapping (%v)", hash, err)
+		}
+	}
+}
+func TestPreviewRejectsMissingFilesAndSidecars(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := OpenPreview(t.Context(), dir); !errors.Is(err, errFiles) {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 0 {
+		t.Fatal("created files", err)
+	}
+	for _, s := range []string{"-wal", "-shm", "-journal"} {
+		path := filepath.Join(dir, "releases.db"+s)
+		if err := os.WriteFile(path, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := OpenPreview(t.Context(), dir); !errors.Is(err, errMutable) {
+			t.Fatal(s, err)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

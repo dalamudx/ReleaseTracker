@@ -11,7 +11,7 @@ const packageJson = JSON.parse(
 
 // https://vite.dev/config/
 export default defineConfig(({ command }) => ({
-  // FastAPI injects a runtime <base> element for production sub-path deployments.
+  // The server injects a runtime <base> element for production sub-path deployments.
   // Relative build assets let the same image run under any validated BASE URL path.
   base: command === "build" ? "./" : "/",
   define: {

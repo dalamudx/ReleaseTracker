@@ -58,7 +58,7 @@ Verify the archive contains `data/releases.db` and `data/system-secrets.json`. R
 
 ## Upgrade {#upgrade}
 
-For Python 1.1.19, follow the [Go upgrade guide](go-cutover-and-rollback.md). For routine upgrades, back up first and wait for deployments and restores to finish. Replace `latest` with a tested release. Keep `migrate-and-serve` and the original data mount.
+For 1.1.19, follow the [Go upgrade guide](go-cutover-and-rollback.md). For routine upgrades, back up first and wait for deployments and restores to finish. Replace `latest` with a tested release. Keep `migrate-and-serve` and the original data mount.
 
 === "Docker Compose"
 

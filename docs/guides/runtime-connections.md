@@ -68,7 +68,7 @@ Portainer 后接 Podman 时，部署与恢复按端点路由、主机、存储�
 排查镜像版本抓取慢时，可在源码环境的 `backend/` 目录运行：
 
 ```bash
-.venv/bin/python scripts/probe_registry_manifest.py \
+go run ./cmd/probe-registry-manifest \
   --registry registry.example.com --image team/app
 ```
 

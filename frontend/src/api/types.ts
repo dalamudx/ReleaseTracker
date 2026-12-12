@@ -213,10 +213,6 @@ export interface TrackerChannel {
     source_rank?: number
 }
 
-/**
- * Controls how accurately we try to record a container tag's publish time.
- * See backend/src/releasetracker/trackers/docker.py for the full behaviour.
- */
 
 export interface TrackerReleaseNotesConfig {
     source: ReleaseNotesSource

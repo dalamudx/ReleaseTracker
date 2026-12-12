@@ -8,10 +8,10 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS backend-builder
-WORKDIR /src/backend-go
-COPY backend-go/go.mod backend-go/go.sum ./
+WORKDIR /src/backend
+COPY backend/go.mod backend/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY backend-go/ ./
+COPY backend/ ./
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 RUN --mount=type=cache,target=/go/pkg/mod \

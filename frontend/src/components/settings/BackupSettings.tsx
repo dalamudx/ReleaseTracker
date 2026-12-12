@@ -220,7 +220,7 @@ export function BackupSettings() {
                 <details className="border-t pt-4 text-sm">
                     <summary className="cursor-pointer font-medium">{t("restoreTitle")}</summary>
                     <p className="my-2 text-muted-foreground">{t("restoreDescription")}</p>
-                    <code className="block break-all rounded-md bg-muted p-3 text-xs">python -m releasetracker.cli restore-backup BACKUP.zip --destination /restore/new-data --confirm-stopped</code>
+                    <code className="block break-all rounded-md bg-muted p-3 text-xs">releasetracker restore-backup /backups/BACKUP.zip --destination /restore/new-data --confirm-stopped</code>
                 </details>
             </CardContent>
         </Card>

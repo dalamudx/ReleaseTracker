@@ -31,7 +31,7 @@ web
   - **解耦声明式状态与物理部署**：多来源采集与当前版本投影解耦，将版本历史聚合为逻辑 Release 与不可变 Artifact（Digest/Tag）；
   - **严谨的单实例安全与零隐式回滚**：不盲目自动回滚掩盖故障，配置更新前原生快照锁定，支持显式安全恢复；
   - **原生就绪核验**：深度适配 Docker/Podman 原生 Healthcheck、Kubernetes 真实 Generation/Rollout 状态以及统一任务队列；
-  - **极简部署依赖**：Python FastAPI + React 单体，内嵌 SQLite，无需 Redis、Celery 或重量级外部消息队列即可稳定运行。
+  - **单实例部署**：Go + React，内嵌 SQLite，无需外部消息队列。
 
 ## Operating Context
 
@@ -67,8 +67,8 @@ web
 
 ## Evidence on Hand
 
-- 真实完整的全栈代码库（Python 3.12+ FastAPI 后端与 React 19 / Vite 前端）。
-- 全套测试覆盖（1300+ 后端自动化测试、350+ 前端单元测试及 Playwright 端到端浏览器测试）。
+- 完整的全栈代码库（Go 后端与 React 19 / Vite 前端）。
+- Go 单元与集成测试、前端单元测试及 Playwright 端到端测试。
 - 详尽的文档矩阵（README、FEATURES.md、mkdocs 用户文档及完整的 i18n 双语字典）。
 
 ## Product Principles

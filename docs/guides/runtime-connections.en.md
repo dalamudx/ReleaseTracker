@@ -68,7 +68,7 @@ Select the connection while creating an executor and run target discovery. Confi
 To investigate slow image version fetching, run from `backend/` in a source checkout:
 
 ```bash
-.venv/bin/python scripts/probe_registry_manifest.py \
+go run ./cmd/probe-registry-manifest \
   --registry registry.example.com --image team/app
 ```
 

@@ -22,38 +22,36 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend-go
+        working-directory: backend
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.10'
-          cache-dependency-path: backend-go/go.sum
+          cache-dependency-path: backend/go.sum
       - name: Check domain dependency boundary
         run: |
           go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' ./domain/... > "$RUNNER_TEMP/domain-packages"
-          if grep -Ev '^$|^github\.com/dalamudx/ReleaseTracker/backend-go/domain/' "$RUNNER_TEMP/domain-packages"; then exit 1; fi
+          # The domain uses only the channel regex engines and Helm YAML parser.
+          if grep -Ev '^$|^github\.com/dalamudx/ReleaseTracker/backend/domain/|^github\.com/dlclark/regexp2(/syntax)?$|^github\.com/magnetde/starlark-re/(regex|util)$|^gopkg\.in/yaml\.v3$' "$RUNNER_TEMP/domain-packages"; then exit 1; fi
           go list -deps ./domain/... > "$RUNNER_TEMP/domain-imports"
           if grep -Eq '^database/sql($|/)' "$RUNNER_TEMP/domain-imports"; then exit 1; fi
       - name: Vet and static unit tests
         run: |
           go vet -mod=readonly ./...
-          CGO_ENABLED=0 go test -mod=readonly ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
+          CGO_ENABLED=0 go test -mod=readonly ./cmd/... ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
       - name: Race unit tests
-        run: go test -mod=readonly -race -count=1 ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
+        run: go test -mod=readonly -race -count=1 ./cmd/... ./domain/... ./usecase/... ./api/... ./internal/worker/... ./internal/diagnostic/...
 
   go-differential:
     name: Go template and differential contract checks
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: backend-go
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.10'
-          cache-dependency-path: backend-go/compat/templates/go.sum
+          cache-dependency-path: compat/templates/go.sum
       - name: Template compatibility and resource isolation tests
         run: cd compat/templates && go test -mod=readonly -count=1 ./... && go vet -mod=readonly ./...
       - name: Differential comparator unit tests
@@ -64,49 +62,15 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: backend-go
+        working-directory: backend
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.26.10'
-          cache-dependency-path: backend-go/go.sum
+          cache-dependency-path: backend/go.sum
       - name: Integration and race suite
-        run: go test -mod=readonly -race -count=1 ./bootstrap/... ./internal/cli/... ./internal/adapter/... ./repository/sqlite/...
-  backend:
-    name: Backend quality and tests
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-
-      - name: Set up Python
-        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
-        with:
-          python-version: "3.12"
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Install dbmate
-        run: |
-          curl -fsSL -o /usr/local/bin/dbmate "https://github.com/amacneil/dbmate/releases/download/v2.32.0/dbmate-linux-amd64"
-          chmod +x /usr/local/bin/dbmate
-
-      - name: Install backend dependencies
-        run: uv --directory backend sync --locked --extra dev
-
-      - name: Lint backend
-        run: uv --directory backend run --locked --extra dev ruff check src tests
-
-      - name: Check backend formatting
-        run: uv --directory backend run --locked --extra dev black --check src tests
-
-      - name: Run backend tests
-        run: uv --directory backend run --locked --extra dev pytest -q -n 4 --dist loadfile
+        run: go test -mod=readonly -race -count=1 -timeout=25m ./bootstrap/... ./internal/cli/... ./internal/adapter/... ./repository/sqlite/...
 
   frontend:
     name: Frontend quality, tests, and bundle budget
