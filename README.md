@@ -42,7 +42,7 @@
 
 ## 开发命令
 
-需要 Python 3.12+、Node.js 20+、uv 和 npm：
+开发环境需要 Go 1.26+、Node.js 24+、npm、Make 和 `dbmate`（需在 `PATH` 中）。使用 Helm 执行器还需安装 `helm`。仅同步版本元数据或运行旧后端工具时需要 Python 3.12+ 和 uv。
 
 ```bash
 git clone https://github.com/dalamudx/ReleaseTracker.git
@@ -60,7 +60,7 @@ make lint
 make build
 ```
 
-开发数据默认位于 `backend/data`（含数据库与 `backups`），无需额外配置。迁移使用 `make dbmate-migrate`；`make version VERSION=x.y.z` 同步版本元数据；完整命令见 `make help`。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256`。
+开发数据默认位于 `backend/data`（含数据库与 `backups`），无需额外配置。迁移使用 `make dbmate-migrate`；`make version VERSION=x.y.z` 同步版本元数据；完整命令见 `make help`。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
 
 ### 文档维护
 

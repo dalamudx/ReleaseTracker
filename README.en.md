@@ -42,7 +42,7 @@ In production, one FastAPI process hosts static frontend assets, APIs, and sched
 
 ## Development commands
 
-Requires Python 3.12+, Node.js 20+, uv, and npm:
+Development requires Go 1.26+, Node.js 24+, npm, Make, and `dbmate` on `PATH`. Install `helm` for Helm executors. Python 3.12+ and uv are only needed for version synchronization or legacy backend tooling.
 
 ```bash
 git clone https://github.com/dalamudx/ReleaseTracker.git
@@ -60,7 +60,7 @@ make lint
 make build
 ```
 
-Development data lives in `backend/data` (database and `backups`) with no extra configuration. Use `make dbmate-migrate` for migrations and `make version VERSION=x.y.z` to synchronize version metadata; see `make help` for all commands. When building images with an overridden `DBMATE_VERSION` or `HELM_VERSION`, also supply the matching `*_SHA256`.
+Development data lives in `backend/data` (database and `backups`) with no extra configuration. Use `make dbmate-migrate` for migrations and `make version VERSION=x.y.z` to synchronize version metadata; see `make help` for all commands. When building images with an overridden `DBMATE_VERSION` or `HELM_VERSION`, also supply the matching `*_SHA256_AMD64` or `*_SHA256_ARM64`.
 
 ### Documentation maintenance
 

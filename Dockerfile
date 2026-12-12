@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.7
 
-FROM --platform=$BUILDPLATFORM node:22.22-alpine AS frontend-builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS frontend-builder
 WORKDIR /app/frontend
 COPY frontend/package*.json frontend/.npmrc ./
 RUN --mount=type=cache,target=/root/.npm npm ci
@@ -45,7 +45,11 @@ RUN set -e; \
 FROM alpine:3.21
 LABEL org.opencontainers.image.description="A lightweight, configurable release tracking and update orchestration tool" \
       org.opencontainers.image.authors="dalamudx"
-RUN set -e; for i in 1 2 3 4 5; do apk add --no-cache ca-certificates tzdata && break; sleep 2; done && \
+RUN set -e; for i in 1 2 3 4 5; do \
+        apk add --no-cache ca-certificates tzdata && break; \
+        if [ "$i" = 5 ]; then exit 1; fi; \
+        sleep 2; \
+    done; \
     mkdir -p /app/backend/data /app/backend/dbmate/migrations /app/backend/static
 WORKDIR /app/backend
 COPY --from=tools /usr/local/bin/dbmate /usr/local/bin/dbmate
