@@ -13,7 +13,7 @@ import (
 )
 
 func TestReleasedChangelog(t *testing.T) {
-	raw, e := os.ReadFile("../../../../compat/changelog/release.json")
+	raw, e := os.ReadFile("../../../testdata/changelog/release.json")
 	if e != nil {
 		t.Fatal(e)
 	}

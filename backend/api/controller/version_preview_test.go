@@ -17,7 +17,7 @@ import (
 )
 
 func TestReleasedVersionPreview(t *testing.T) {
-	raw, err := os.ReadFile("../../../compat/candidates/version_preview.json")
+	raw, err := os.ReadFile("../../testdata/candidates/version_preview.json")
 	if err != nil {
 		t.Fatal(err)
 	}

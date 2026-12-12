@@ -95,7 +95,7 @@ func TestReleasedManagementSPA(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "compat/management/browser.cjs"), srv.URL, root, "ui."+hex.EncodeToString(mac.Sum(nil)))
+	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "backend/testdata/management/browser.cjs"), srv.URL, root, "ui."+hex.EncodeToString(mac.Sum(nil)))
 	cmd.Dir = repo
 	if b, e := cmd.CombinedOutput(); e != nil {
 		t.Fatalf("browser: %s: %v", b, e)

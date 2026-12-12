@@ -45,7 +45,7 @@ func TestUpstreamFailureAndBoundedMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	seed, err := os.ReadFile("../../../compat/taskpage/seed.sql")
+	seed, err := os.ReadFile("../../testdata/taskpage/seed.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

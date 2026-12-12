@@ -52,7 +52,7 @@ var sourceAuditTables = []string{"source_release_history", "source_release_alias
 func TestReleasedSourceHistory(t *testing.T) {
 	dir := os.Getenv("RT_SOURCE_HISTORY_DB")
 	if dir == "" {
-		t.Skip("use compat/run-oracle.sh source-history")
+		t.Skip("set RT_SOURCE_HISTORY_DB to run source-history readback")
 	}
 	ctx := t.Context()
 	q, e := OpenQueue(ctx, dir)

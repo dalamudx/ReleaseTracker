@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-// Run only through compat/runtime/isolated-k3s.sh with its named-resource service account. Each phase has a fresh, disposable queue; the return phase is an explicitly reviewed reverse update, not a product snapshot restore.
+// Run only against an isolated cluster with a dedicated named-resource service account. Each phase has a fresh, disposable queue; the return phase is an explicitly reviewed reverse update, not a product snapshot restore.
 func TestIsolatedK3sWrite(t *testing.T) {
 	phase := os.Getenv("RT_K3S_PHASE")
 	if phase == "" {

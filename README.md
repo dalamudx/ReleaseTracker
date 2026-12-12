@@ -198,10 +198,10 @@ make dbmate-migrate
 同步维护中文 `.md` 和英文 `.en.md`，新增页面同步加入 `mkdocs.yml`。每项事实以一处为准，保留旧页锚点。操作指南只在文字难以说明时配图。
 
 ```bash
-python -m pip install -r docs-requirements.txt
-python -m unittest discover -s scripts/tests -p 'test_check_docs.py'
+python -m pip install -r .github/docs/requirements.txt
+node --test .github/scripts/check-docs.test.ts
 mkdocs build --strict --site-dir site
-python scripts/check_docs.py --site-dir site
+node .github/scripts/check-docs.ts --site-dir site
 ```
 
 检查覆盖双语配对、导航、内部链接、图片和旧锚点。产品行为变化时还需核对支持矩阵和操作示例。依赖审计、SBOM 与发布流程见 [CI](.github/workflows/ci.yml) 和 [发布工作流](.github/workflows/release.yml)。

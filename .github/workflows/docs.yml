@@ -8,10 +8,10 @@ on:
       - docs/**
       - README.md
       - README.en.md
-      - scripts/check_docs.py
-      - scripts/docs-legacy-anchors.json
-      - scripts/tests/test_check_docs.py
-      - docs-requirements.txt
+      - .github/docs/requirements.txt
+      - .github/scripts/check-docs.ts
+      - .github/scripts/check-docs.test.ts
+      - .github/scripts/docs-legacy-anchors.json
       - mkdocs.yml
       - .github/workflows/docs.yml
   pull_request:
@@ -19,10 +19,10 @@ on:
       - docs/**
       - README.md
       - README.en.md
-      - scripts/check_docs.py
-      - scripts/docs-legacy-anchors.json
-      - scripts/tests/test_check_docs.py
-      - docs-requirements.txt
+      - .github/docs/requirements.txt
+      - .github/scripts/check-docs.ts
+      - .github/scripts/check-docs.test.ts
+      - .github/scripts/docs-legacy-anchors.json
       - mkdocs.yml
       - .github/workflows/docs.yml
   workflow_dispatch:
@@ -41,24 +41,29 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
 
+      - name: Set up Node.js
+        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
+        with:
+          node-version: "24"
+
+      - name: Test documentation checks
+        run: node --test .github/scripts/check-docs.test.ts
+
       - name: Set up Python
         uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
         with:
           python-version: '3.12'
           cache: 'pip'
-          cache-dependency-path: docs-requirements.txt
+          cache-dependency-path: .github/docs/requirements.txt
 
       - name: Install documentation dependencies
-        run: pip install -r docs-requirements.txt
-
-      - name: Test documentation checks
-        run: python -m unittest discover -s scripts/tests -p 'test_check_docs.py'
+        run: pip install -r .github/docs/requirements.txt
 
       - name: Build MkDocs site (strict)
         run: mkdocs build --strict --site-dir site
 
       - name: Check Wiki links and translations
-        run: python scripts/check_docs.py --site-dir site
+        run: node .github/scripts/check-docs.ts --site-dir site
 
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'

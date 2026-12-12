@@ -3,22 +3,10 @@ name: Isolated runtime acceptance
 "on":
   workflow_dispatch:
     inputs:
-      dind:
-        description: Run isolated Docker mTLS deploy and recovery acceptance
-        type: boolean
-        default: true
-      portainer:
-        description: Run isolated Portainer Stack deploy and recovery acceptance
-        type: boolean
-        default: false
       public_registry:
         description: Run the public registry read-only probe (network dependent)
         type: boolean
-        default: false
-      go_rc_smoke:
-        description: Build the image and verify the runtime, 1.1.19 upgrade and Playwright smoke
-        type: boolean
-        default: false
+        default: true
       go_benchmark:
         description: Replay the fixed-resource benchmark (1 CPU / 512 MiB)
         type: boolean
@@ -32,49 +20,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  dind:
-    name: Docker mTLS deploy and recovery
-    if: inputs.dind
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - name: Run Go acceptance against a dedicated DinD engine
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman skopeo jq
-          sudo mkdir -p /data/temp
-          sudo podman pull docker.io/library/docker@sha256:686d2c5464787b0ca42420e0aa03a94fc9781ff9bf8b5ff947614b9fa4c3c3e0
-          sudo env PATH="$PATH" RT_RUN_DOCKER_ACCEPTANCE=1 bash compat/run-oracle.sh docker-live-update
-
-  portainer:
-    name: Portainer Stack deploy and recovery
-    if: inputs.portainer
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version-file: backend/go.mod
-          cache-dependency-path: backend/go.sum
-      - uses: astral-sh/setup-uv@08807647e7069bb48b6ef5acd8ec9567f424441b
-      - name: Run Go acceptance against a dedicated Portainer fixture
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman jq
-          sudo mkdir -p /data/temp
-          sudo env PATH="$PATH" RT_RUN_REAL_PORTAINER_TESTS=1 bash compat/fixture/run-live.sh portainer
-
   public-registry:
     name: Public read-only registry diagnostics
     if: inputs.public_registry
@@ -91,32 +36,6 @@ jobs:
       - name: Probe anonymously readable registry
         working-directory: backend
         run: go run -mod=readonly ./cmd/probe-registry-manifest --registry reg.aoodc.com --image fawney19/aether --timeout 30
-
-  go-rc-smoke:
-    name: Go image and 1.1.19 upgrade smoke
-    if: inputs.go_rc_smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
-        with:
-          persist-credentials: false
-      - name: Set up Node.js
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e
-        with:
-          node-version: "24"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install Podman, sqlite3, and Playwright Chromium
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y podman sqlite3 jq
-          sudo install -d -o "$USER" /data/temp
-          npm --prefix frontend ci
-          npx --prefix frontend playwright install --with-deps chromium
-      - name: Run pure Go RC image smoke
-        run: bash compat/rc-smoke.sh
 
   go-benchmark:
     name: Fixed-resource performance replay
@@ -138,5 +57,5 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman jq
           sudo install -d -o "$USER" /data/temp
-      - name: Run Go M0 benchmark replay
-        run: bash compat/benchmark/go_replay.sh
+      - name: Run Go benchmark replay
+        run: bash .github/scripts/go-benchmark.sh

@@ -22,7 +22,7 @@ func response(status int, body string) *http.Response {
 func stable(r GitHubRelease) bool { return !r.Prerelease }
 
 func TestGitHubReleasedConversations(t *testing.T) {
-	raw, err := os.ReadFile("../../../../compat/github/release.json")
+	raw, err := os.ReadFile("../../../testdata/github/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

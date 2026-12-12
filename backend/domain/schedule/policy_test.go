@@ -67,7 +67,7 @@ func TestSelectedWeekdayInShanghai(t *testing.T) {
 	}
 }
 func TestReleasedWindowPredicate(t *testing.T) {
-	raw, e := os.ReadFile("../../../compat/schedule/release.json")
+	raw, e := os.ReadFile("../../testdata/schedule/release.json")
 	if e != nil {
 		t.Fatal(e)
 	}

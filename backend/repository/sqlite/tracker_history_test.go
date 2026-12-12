@@ -61,7 +61,7 @@ func TestTrackerHistoryScope(t *testing.T) {
 func TestReleasedTrackerHistory(t *testing.T) {
 	dir := os.Getenv("RT_TRACKER_HISTORY_DB")
 	if dir == "" {
-		t.Skip("use compat/run-oracle.sh tracker-history")
+		t.Skip("set RT_TRACKER_HISTORY_DB to run tracker-history readback")
 	}
 	ctx := t.Context()
 	var steps []struct {

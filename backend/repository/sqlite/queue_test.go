@@ -417,7 +417,7 @@ func TestQueueReleaseOracle(t *testing.T) {
 	if ok, e := q.Finish(ctx, *c, Completion{State: "succeeded"}); !ok || e != nil {
 		t.Fatal(ok, e)
 	}
-	raw, e := os.ReadFile("../../../compat/queue/release.json")
+	raw, e := os.ReadFile("../../testdata/queue/release.json")
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -69,7 +69,7 @@ func TestReleasedCandidateLedger(t *testing.T) {
 		}
 	}
 	ctx := t.Context()
-	raw, err := os.ReadFile("../../../compat/candidates/release.json")
+	raw, err := os.ReadFile("../../testdata/candidates/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

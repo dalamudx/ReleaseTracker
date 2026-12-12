@@ -38,7 +38,7 @@ func TestAuditHistoryIdentity(t *testing.T) {
 func TestReleasedRetainedHistory(t *testing.T) {
 	dir := os.Getenv("RT_RETAINED_TEST_DB")
 	if dir == "" {
-		t.Skip("run compat/run-oracle.sh retained-readback for the released, pruned database")
+		t.Skip("set RT_RETAINED_TEST_DB to run retained-history readback")
 	}
 	ctx := t.Context()
 	q, err := OpenQueue(ctx, dir)
@@ -46,7 +46,7 @@ func TestReleasedRetainedHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer q.Close()
-	raw, err := os.ReadFile("../../../compat/candidates/retained_history.json")
+	raw, err := os.ReadFile("../../testdata/candidates/retained_history.json")
 	if err != nil {
 		t.Fatal(err)
 	}

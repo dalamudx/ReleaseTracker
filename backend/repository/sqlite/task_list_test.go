@@ -17,7 +17,7 @@ func TestTaskPageFiltersAndPrivateData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed, err := os.ReadFile("../../../compat/taskpage/seed.sql")
+	seed, err := os.ReadFile("../../testdata/taskpage/seed.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

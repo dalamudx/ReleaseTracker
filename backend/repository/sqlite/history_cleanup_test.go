@@ -52,7 +52,7 @@ func auditRows(t *testing.T, tx *sql.Tx, q string) string {
 func TestReleasedQuota(t *testing.T) {
 	root := os.Getenv("RT_QUOTA_TEST_DB")
 	if root == "" {
-		t.Skip("use RT_QUOTA_READBACK=1 with compat/run-oracle.sh retention-quota")
+		t.Skip("set RT_QUOTA_TEST_DB to run retention-quota readback")
 	}
 	for _, name := range []string{"overlap", "separate", "legacy", "latest-run", "two-sources", "old-current", "uninitialized-current", "stale-selection", "parent-outside-quota"} {
 		t.Run(name, func(t *testing.T) {

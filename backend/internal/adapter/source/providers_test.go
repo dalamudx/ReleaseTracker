@@ -14,7 +14,7 @@ import (
 )
 
 func TestProviderReleasedConversations(t *testing.T) {
-	raw, err := os.ReadFile("../../../../compat/providers/release.json")
+	raw, err := os.ReadFile("../../../testdata/providers/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,7 +24,7 @@ func TestReleasedProbeWindows(t *testing.T) {
 		Observed map[string]string
 		Pointers []uc.AliasPointer
 	}
-	b, e := os.ReadFile("../../../../compat/registry/windows.json")
+	b, e := os.ReadFile("../../../testdata/registry/windows.json")
 	if e != nil {
 		t.Fatal(e)
 	}

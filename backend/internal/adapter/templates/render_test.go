@@ -42,7 +42,7 @@ func loadM0Vectors(t *testing.T) []m0Vector {
 	t.Helper()
 	path := os.Getenv("RT_TEMPLATE_VECTORS")
 	if path == "" {
-		path = filepath.Join("..", "..", "..", "..", "compat", "templates", "release.json")
+		path = filepath.Join("..", "..", "..", "testdata", "templates", "release.json")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {

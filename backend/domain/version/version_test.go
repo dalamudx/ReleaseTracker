@@ -8,7 +8,7 @@ import (
 )
 
 func TestReleasedComparisonClasses(t *testing.T) {
-	raw, err := os.ReadFile("../../../compat/vectors/version_order.json")
+	raw, err := os.ReadFile("../../testdata/vectors/version_order.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestReleasedComparisonClasses(t *testing.T) {
 	}
 }
 func TestM0Pairs(t *testing.T) {
-	b, err := os.ReadFile("../../../compat/vectors/release.json")
+	b, err := os.ReadFile("../../testdata/vectors/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

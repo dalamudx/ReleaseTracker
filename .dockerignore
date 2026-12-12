@@ -14,7 +14,6 @@ backend/*
 !backend/internal/
 !backend/repository/
 !backend/usecase/
-compat/
 **/.venv
 **/__pycache__
 **/*.pyc

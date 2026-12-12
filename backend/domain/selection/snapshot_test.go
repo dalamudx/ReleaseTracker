@@ -7,7 +7,7 @@ import (
 )
 
 func TestSnapshotMatchesFrozenRelease(t *testing.T) {
-	f, err := os.Open("../../../compat/currentview/release.json")
+	f, err := os.Open("../../testdata/currentview/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

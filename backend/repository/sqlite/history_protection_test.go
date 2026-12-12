@@ -26,7 +26,7 @@ type protectionCase struct {
 
 func protectionCases(t *testing.T) []protectionCase {
 	t.Helper()
-	data, e := os.ReadFile("../../../compat/candidates/retention_protection.json")
+	data, e := os.ReadFile("../../testdata/candidates/retention_protection.json")
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -89,7 +89,7 @@ func TestMalformedActiveTaskPreventsRetention(t *testing.T) {
 func TestReleasedMergedProtection(t *testing.T) {
 	dir := os.Getenv("RT_PROTECTION_TEST_DB")
 	if dir == "" {
-		t.Skip("use RT_PROTECTION_READBACK=1 with compat/run-oracle.sh retention-protection")
+		t.Skip("set RT_PROTECTION_TEST_DB to run retention-protection readback")
 	}
 	ctx := t.Context()
 	q, e := OpenQueue(ctx, dir)

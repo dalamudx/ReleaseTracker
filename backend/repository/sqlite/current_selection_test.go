@@ -10,7 +10,7 @@ import (
 )
 
 func TestCurrentSelectionReadMatchesRelease(t *testing.T) {
-	b, err := os.ReadFile("../../../compat/currentview/release.json")
+	b, err := os.ReadFile("../../testdata/currentview/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

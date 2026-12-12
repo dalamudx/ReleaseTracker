@@ -38,7 +38,7 @@ func schemaFixture(t *testing.T, current bool) (string, *fernet.Key) {
 		}
 	}
 	exec(`CREATE TABLE schema_migrations(version TEXT PRIMARY KEY)`)
-	raw, err := os.ReadFile("../../../compat/baseline/release.json")
+	raw, err := os.ReadFile("../../testdata/baseline/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

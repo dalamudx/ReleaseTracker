@@ -35,7 +35,7 @@ func readNativeSSHAccess(t *testing.T, subdir string, cases int) nativeSSHAccess
 	t.Helper()
 	dir := os.Getenv("RT_SSH_NATIVE_DIR")
 	if dir == "" {
-		t.Skip("requires bash compat/fixture/run-live.sh ssh")
+		t.Skip("set RT_SSH_NATIVE_DIR to run native SSH fixture test")
 	}
 	if filepath.Dir(dir) != "/data/temp" || !strings.HasPrefix(filepath.Base(dir), "pi-task.") {
 		t.Fatal("invalid fixture directory")

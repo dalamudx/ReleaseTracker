@@ -20,7 +20,7 @@ func TestReleasedProbePriority(t *testing.T) {
 		Reset                  bool
 		Priority               []string
 	}
-	b, e := os.ReadFile("../../../../compat/registry/priority.json")
+	b, e := os.ReadFile("../../../testdata/registry/priority.json")
 	if e != nil {
 		t.Fatal(e)
 	}

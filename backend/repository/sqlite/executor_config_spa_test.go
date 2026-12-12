@@ -180,7 +180,7 @@ func runManagementSPA(t *testing.T, root string, router *gin.Engine, scenario st
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "compat/management/executor-browser.cjs"), srv.URL, root, scenario)
+	cmd := exec.CommandContext(ctx, "node", filepath.Join(repo, "backend/testdata/management/executor-browser.cjs"), srv.URL, root, scenario)
 	cmd.Dir = repo
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("browser: %s: %v", b, err)

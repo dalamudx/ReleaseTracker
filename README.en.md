@@ -198,10 +198,10 @@ Run `make version VERSION=x.y.z` to synchronize version metadata or `make help` 
 Maintain Chinese `.md` and English `.en.md` pages together. Register new pages in `mkdocs.yml`, give each fact one primary home and preserve legacy anchors. Use screenshots in guides only when text alone is unclear.
 
 ```bash
-python -m pip install -r docs-requirements.txt
-python -m unittest discover -s scripts/tests -p 'test_check_docs.py'
+python -m pip install -r .github/docs/requirements.txt
+node --test .github/scripts/check-docs.test.ts
 mkdocs build --strict --site-dir site
-python scripts/check_docs.py --site-dir site
+node .github/scripts/check-docs.ts --site-dir site
 ```
 
 Checks cover translation pairs, navigation, internal links, images and legacy anchors. Review the support matrix and examples when behavior changes. See [CI](.github/workflows/ci.yml) and the [release workflow](.github/workflows/release.yml) for dependency audits, SBOMs and publishing.

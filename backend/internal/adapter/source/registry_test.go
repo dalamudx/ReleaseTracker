@@ -16,7 +16,7 @@ import (
 )
 
 func TestRegistryReleasedConversations(t *testing.T) {
-	raw, err := os.ReadFile("../../../../compat/registry/release.json")
+	raw, err := os.ReadFile("../../../testdata/registry/release.json")
 	if err != nil {
 		t.Fatal(err)
 	}

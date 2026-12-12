@@ -10,7 +10,7 @@ import (
 )
 
 func TestReleasedPatterns(t *testing.T) {
-	data, err := os.ReadFile("../../../compat/candidates/channel_patterns.json")
+	data, err := os.ReadFile("../../testdata/candidates/channel_patterns.json")
 	if err != nil {
 		t.Fatal(err)
 	}
