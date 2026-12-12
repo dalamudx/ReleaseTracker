@@ -201,17 +201,17 @@ export function NotifierSettings() {
                     <Table className="table-fixed md:table-auto" containerClassName="overflow-visible">
                         <TableHeader className="sticky top-0 z-10 bg-background">
                             <TableRow>
-                                <TableHead className="md:min-w-[12rem]">
+                                <TableHead className="md:w-[40%] lg:w-[26%] lg:min-w-[12rem]">
                                     {t("settings.notifications.table.name")}
                                 </TableHead>
-                                <TableHead className="hidden min-w-[18rem] md:table-cell">
+                                <TableHead className="hidden w-[28%] lg:table-cell">
                                     {t("settings.notifications.table.url")}
                                 </TableHead>
                                 <TableHead className="hidden md:table-cell">
                                     {t("settings.notifications.table.events")}
                                 </TableHead>
                                 <TableHead className="w-20 md:w-auto">{t("settings.notifications.table.status")}</TableHead>
-                                <TableHead className="w-12 text-right md:w-[1%]">
+                                <TableHead className="w-18 text-right md:w-[1%]">
                                     {t("settings.notifications.table.actions")}
                                 </TableHead>
                             </TableRow>
@@ -232,7 +232,7 @@ export function NotifierSettings() {
                             ) : (
                                 notifiers.map((notifier) => (
                                     <TableRow key={notifier.id} className="transition-colors hover:bg-muted/40">
-                                        <TableCell className="py-3 align-middle font-medium">
+                                        <TableCell className="max-w-0 py-3 align-middle font-medium">
                                             <div className="min-w-0 space-y-0.5">
                                                 <div className="flex flex-wrap items-center gap-2">
                                                     <span className="min-w-0 max-w-full break-all whitespace-normal md:truncate">{notifier.name}</span>
@@ -242,7 +242,9 @@ export function NotifierSettings() {
                                                         })}
                                                     </Badge>
                                                 </div>
-                                                <code className="block max-w-full break-all whitespace-normal font-mono text-xs font-normal text-muted-foreground md:hidden">{notifier.url}</code>
+                                                <code className="block truncate font-mono text-xs font-normal text-muted-foreground lg:hidden" title={notifier.url}>
+                                                    {notifier.url}
+                                                </code>
                                                 {notifier.description ? (
                                                     <div
                                                         className="line-clamp-1 text-xs font-normal text-muted-foreground"
@@ -253,9 +255,9 @@ export function NotifierSettings() {
                                                 ) : null}
                                             </div>
                                         </TableCell>
-                                        <TableCell className="hidden py-3 align-middle md:table-cell">
+                                        <TableCell className="hidden max-w-0 py-3 align-middle lg:table-cell">
                                             <code
-                                                className="max-w-[22rem] truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-foreground/80"
+                                                className="block w-fit max-w-full truncate rounded bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-foreground/80"
                                                 title={notifier.url}
                                             >
                                                 {notifier.url}
