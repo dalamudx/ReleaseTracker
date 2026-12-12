@@ -58,7 +58,7 @@ vi.mock("@/hooks/queries", () => ({
     useUpdateSetting: () => ({ isPending: false, mutateAsync: updateSettingMock }),
 }))
 
-import { SystemSettingsPage } from "@/pages/SystemSettings"
+import { SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY, SystemSettingsPage } from "@/pages/SystemSettings"
 
 const label = (path: string) => `systemSettings.global.${path}.label`
 const metricsToken = "systemSettings.global.inbound.metricsToken"
@@ -343,5 +343,84 @@ describe("SystemSettingsPage instance policies", () => {
         fireEvent.click(save())
         await waitFor(() => expect(setMetricsTokenMock).toHaveBeenLastCalledWith(""))
         expect(updateSettingMock).not.toHaveBeenCalled()
+    })
+
+    it("adds, edits and removes fake-IP ranges before saving", async () => {
+        const key = "system.webhook_fake_ip_cidrs"
+        renderPage([{ key, value: "198.18.0.0/24\n198.19.0.0/24" }])
+        const input = screen.getByLabelText(label("fakeIp"))
+        expect(document.getElementById("section-inbound")).toContainElement(input)
+        fireEvent.click(screen.getByRole("button", { name: "common.delete 198.19.0.0/24" }))
+        fireEvent.change(input, { target: { value: "fd12::/48" } })
+        fireEvent.click(screen.getAllByRole("button", { name: "common.add" }).find(button => !button.hasAttribute("disabled"))!)
+        expect(updateSettingMock).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole("button", { name: "common.save" }))
+        await waitFor(() => expect(updateSettingMock).toHaveBeenCalledWith({ key, value: "198.18.0.0/24\nfd12::/48" }))
+    })
+
+    it("loads backup options, rejects invalid input and saves dirty keys in order", async () => {
+        renderPage([{ key: "system.backup_retention", value: "9" }, { key: "system.backup_interval_hours", value: "24" }])
+        const retention = screen.getByLabelText(label("backupRetention"))
+        const interval = screen.getByLabelText(label("backupInterval"))
+        const save = screen.getByRole("button", { name: "common.save" })
+        expect(retention).toHaveValue(9)
+        fireEvent.change(interval, { target: { value: "8761" } })
+        fireEvent.click(save)
+        expect(updateSettingMock).not.toHaveBeenCalled()
+        expect(screen.getByRole("alert")).toHaveTextContent("systemSettings.global.backupInterval.invalid")
+        fireEvent.change(interval, { target: { value: "0" } })
+        fireEvent.change(retention, { target: { value: "2" } })
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock.mock.calls).toEqual([
+            [{ key: "system.backup_retention", value: "2" }],
+            [{ key: "system.backup_interval_hours", value: "0" }],
+        ])
+    })
+
+    it("loads, validates and saves system readiness defaults", async () => {
+        const key = "system.readiness_timeout_seconds"
+        const page = renderPage([{ key, value: "240" }])
+        const timeout = screen.getByLabelText("readiness.readiness_timeout_seconds")
+        const save = screen.getByRole("button", { name: "common.save" })
+        expect(timeout).toHaveValue(240)
+        expect(screen.getByLabelText("readiness.readiness_interval_seconds")).toHaveValue(5)
+        fireEvent.change(timeout, { target: { value: "0" } })
+        fireEvent.click(save)
+        expect(updateSettingMock).not.toHaveBeenCalled()
+        expect(screen.getByRole("alert")).toHaveTextContent("readiness.invalid")
+        fireEvent.change(timeout, { target: { value: "300" } })
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock.mock.calls).toEqual([[{ key, value: "300" }]])
+
+        settingsState.items = [{ key, value: "360" }]
+        page.rerender(<SystemSettingsPage />)
+        expect(timeout).toHaveValue(360)
+        fireEvent.click(save)
+        expect(updateSettingMock).toHaveBeenCalledTimes(1)
+    })
+
+    it("defaults registry redirects to off and skips unchanged saves", async () => {
+        renderPage()
+        const toggle = screen.getByRole("switch", { name: label("ociRegistryRedirects") })
+        expect(toggle).not.toBeChecked()
+        expect(screen.getByText("systemSettings.global.ociRegistryRedirects.description")).toBeInTheDocument()
+        const save = screen.getByRole("button", { name: "common.save" })
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        fireEvent.click(toggle)
+        fireEvent.click(toggle)
+        fireEvent.click(save)
+        await waitFor(() => expect(save).toBeEnabled())
+        expect(updateSettingMock).not.toHaveBeenCalled()
+    })
+
+    it("saves the canonical true value when enabling registry redirects", async () => {
+        const key = SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY
+        renderPage([{ key, value: "false" }])
+        fireEvent.click(screen.getByRole("switch", { name: label("ociRegistryRedirects") }))
+        fireEvent.click(screen.getByRole("button", { name: "common.save" }))
+        await waitFor(() => expect(updateSettingMock).toHaveBeenCalledWith({ key, value: "true" }))
     })
 })

@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ExecutorListItem, ExecutorTargetRef, RuntimeConnection, RuntimeType, TrackerStatus } from "@/api/types"
-import { createRuntimeConnection } from "./factories"
+import { createReleaseExecutor as createExecutor, createRuntimeConnection, createTracker } from "./factories"
 
 const {
   deleteExecutorMock,
@@ -130,59 +130,6 @@ function deferred<T>() {
   return { promise, reject, resolve }
 }
 
-function createExecutor(overrides: Partial<ExecutorListItem> = {}): ExecutorListItem {
-  return {
-    id: overrides.id ?? 1,
-    name: overrides.name ?? "release-api",
-    runtime_type: overrides.runtime_type ?? "docker",
-    runtime_connection_id: overrides.runtime_connection_id ?? 1,
-    tracker_name: overrides.tracker_name ?? "release-tracker",
-    tracker_source_id: overrides.tracker_source_id ?? 1,
-    channel_name: overrides.channel_name ?? "stable",
-    enabled: overrides.enabled ?? true,
-    update_mode: overrides.update_mode ?? "manual",
-    image_selection_mode: overrides.image_selection_mode ?? "replace_tag_on_current_image",
-    image_reference_mode: overrides.image_reference_mode ?? "digest",
-    target_ref: overrides.target_ref ?? {
-      mode: "container",
-      container_id: "abc123",
-      container_name: "release-api",
-    },
-    maintenance_window: overrides.maintenance_window,
-    description: overrides.description ?? null,
-    runtime_connection_name: overrides.runtime_connection_name ?? "docker-prod",
-    status: overrides.status ?? null,
-  }
-}
-
-
-function createTracker(overrides: Partial<TrackerStatus> = {}): TrackerStatus {
-  return {
-    id: overrides.id ?? 1,
-    name: overrides.name ?? "release-tracker",
-    enabled: overrides.enabled ?? true,
-    description: overrides.description ?? null,
-    changelog_policy: overrides.changelog_policy,
-    primary_changelog_source_key: overrides.primary_changelog_source_key ?? "image",
-    sources: overrides.sources ?? [],
-    interval: overrides.interval ?? 360,
-    version_sort_mode: overrides.version_sort_mode ?? "published_at",
-    fetch_limit: overrides.fetch_limit ?? 10,
-    fetch_timeout: overrides.fetch_timeout ?? 15,
-    fallback_tags: overrides.fallback_tags ?? false,
-    github_fetch_mode: overrides.github_fetch_mode ?? "rest_first",
-    channels: overrides.channels ?? [],
-    status: overrides.status ?? {
-      enabled_source_count: 0,
-      error: null,
-      last_check: null,
-      last_version: null,
-      source_count: 0,
-      source_types: [],
-    },
-  }
-}
-
 function renderExecutorsPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
@@ -195,11 +142,22 @@ function renderExecutorsPage() {
 }
 
 describe("ExecutorsPage run flow", () => {
+  beforeEach(() => {
+    vi.useRealTimers()
+    deleteExecutorMock.mockReset()
+    getTaskMock.mockReset()
+    getExecutorMock.mockReset()
+    getExecutorsMock.mockReset().mockResolvedValue({ items: [createExecutor()], total: 1 })
+    getSettingsMock.mockReset().mockResolvedValue([])
+    getRuntimeConnectionsMock.mockReset().mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
+    getTrackersMock.mockReset().mockResolvedValue({ items: [createTracker({ name: "release-tracker" })], total: 1 })
+    runExecutorMock.mockReset()
+    toastErrorMock.mockReset()
+    toastLoadingMock.mockClear()
+    toastInfoMock.mockClear()
+    toastSuccessMock.mockReset()
+  })
   it("opens the execution history sheet when an executor entry is selected", async () => {
-    getExecutorsMock.mockResolvedValue({items:[createExecutor()],total:1})
-    getRuntimeConnectionsMock.mockResolvedValue({items:[createRuntimeConnection()],total:1})
-    getTrackersMock.mockResolvedValue({items:[createTracker()],total:1})
-    getSettingsMock.mockResolvedValue([])
     renderExecutorsPage()
     fireEvent.click(await screen.findByRole("button",{name:"select executor 1"}))
     const dialog=await screen.findByRole("dialog")
@@ -210,10 +168,6 @@ describe("ExecutorsPage run flow", () => {
   })
 
   it("deduplicates pending run clicks and allows retry after a failed submission", async () => {
-    getExecutorsMock.mockResolvedValue({items: [createExecutor()], total: 1})
-    getRuntimeConnectionsMock.mockResolvedValue({items: [createRuntimeConnection()], total: 1})
-    getTrackersMock.mockResolvedValue({items: [createTracker()], total: 1})
-    getSettingsMock.mockResolvedValue([])
     const request = deferred<{task_id: number; status: string}>()
     runExecutorMock.mockReturnValueOnce(request.promise).mockResolvedValue({task_id: 9, status: "queued"})
     renderExecutorsPage()
@@ -227,10 +181,6 @@ describe("ExecutorsPage run flow", () => {
     await waitFor(() => expect(runExecutorMock).toHaveBeenCalledTimes(2))
   })
   it("offers edit and run actions from the selected history drawer", async () => {
-    getExecutorsMock.mockResolvedValue({items: [createExecutor()], total: 1})
-    getRuntimeConnectionsMock.mockResolvedValue({items: [createRuntimeConnection()], total: 1})
-    getTrackersMock.mockResolvedValue({items: [createTracker()], total: 1})
-    getSettingsMock.mockResolvedValue([])
     runExecutorMock.mockResolvedValue({task_id: 9, status: "queued"})
     renderExecutorsPage()
     fireEvent.click(await screen.findByRole("button", {name: "history executor 1"}))
@@ -240,30 +190,11 @@ describe("ExecutorsPage run flow", () => {
   })
 
   it("identifies the executor and deployment operation in queued feedback", async () => {
-    getExecutorsMock.mockResolvedValue({items: [createExecutor()], total: 1})
-    getRuntimeConnectionsMock.mockResolvedValue({items: [createRuntimeConnection()], total: 1})
-    getTrackersMock.mockResolvedValue({items: [createTracker()], total: 1})
-    getSettingsMock.mockResolvedValue([])
     runExecutorMock.mockResolvedValue({task_id: 7, status: "queued"})
     renderExecutorsPage()
     fireEvent.click(await screen.findByRole("button", {name: "run executor 1"}))
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalledWith("tasks.submitted:release-api:tasks.kind.deploy", {id: "executor-run-toast"}))
     expect(toastSuccessMock).not.toHaveBeenCalled()
-  })
-  beforeEach(() => {
-    vi.useRealTimers()
-    deleteExecutorMock.mockReset()
-    getTaskMock.mockReset()
-    getExecutorMock.mockReset()
-    getExecutorsMock.mockReset()
-    getSettingsMock.mockReset()
-    getRuntimeConnectionsMock.mockReset()
-    getTrackersMock.mockReset()
-    runExecutorMock.mockReset()
-    toastErrorMock.mockReset()
-    toastLoadingMock.mockClear()
-    toastInfoMock.mockClear()
-    toastSuccessMock.mockReset()
   })
 
   it("does not flash prerequisite prompts while initial executor data is loading", async () => {
@@ -306,9 +237,6 @@ describe("ExecutorsPage run flow", () => {
     getExecutorsMock
       .mockResolvedValueOnce({ items: [createExecutor()], total: 1 })
       .mockReturnValue(refreshRequest.promise)
-    getRuntimeConnectionsMock.mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
     runExecutorMock.mockResolvedValue({ status: "queued", run_id: 101 })
 
     renderExecutorsPage()
@@ -338,10 +266,6 @@ describe("ExecutorsPage run flow", () => {
   })
 
   it("polls only the task receipt until completion and refreshes the list once", async () => {
-    getExecutorsMock.mockResolvedValue({ items: [createExecutor()], total: 1 })
-    getRuntimeConnectionsMock.mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
     const oldPoll = deferred<{ state: string }>()
     runExecutorMock.mockResolvedValueOnce({ task_id: 7, status: "queued" }).mockResolvedValueOnce({ task_id: 8, status: "queued" })
     getTaskMock.mockResolvedValueOnce({ state: "running" }).mockReturnValueOnce(oldPoll.promise).mockResolvedValueOnce({ state: "succeeded" })
@@ -367,10 +291,6 @@ describe("ExecutorsPage run flow", () => {
   })
 
   it("refreshes a manual run when its asynchronous result becomes terminal", async () => {
-    getExecutorsMock.mockResolvedValue({ items: [createExecutor()], total: 1 })
-    getRuntimeConnectionsMock.mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
     runExecutorMock.mockResolvedValue({ status: "queued", run_id: 101 })
     getExecutorMock
       .mockResolvedValueOnce({ latest_run: { id: 101, status: "running" } })
@@ -406,9 +326,6 @@ describe("ExecutorsPage run flow", () => {
 
   it("does not enqueue disabled executors when manually run", async () => {
     getExecutorsMock.mockResolvedValue({ items: [createExecutor({ enabled: false })], total: 1 })
-    getRuntimeConnectionsMock.mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
 
     renderExecutorsPage()
 
@@ -424,153 +341,34 @@ describe("ExecutorsPage run flow", () => {
     expect(toastSuccessMock).not.toHaveBeenCalledWith("executors.toasts.runQueued")
   })
 
-  it.each(
-    [
-      {
-        id: 1,
-        name: "docker-container-executor",
-        runtimeType: "docker",
-        runtimeConnectionName: "docker-prod",
-        targetRef: { mode: "container", container_id: "abc123", container_name: "docker-container-executor" },
-      },
-      {
-        id: 2,
-        name: "podman-container-executor",
-        runtimeType: "podman",
-        runtimeConnectionName: "podman-prod",
-        targetRef: { mode: "container", container_id: "def456", container_name: "podman-container-executor" },
-      },
-      {
-        id: 3,
-        name: "docker-compose-executor",
-        runtimeType: "docker",
-        runtimeConnectionName: "docker-prod",
-        targetRef: { mode: "docker_compose", project: "release-stack", services: [] },
-      },
-      {
-        id: 4,
-        name: "podman-compose-executor",
-        runtimeType: "podman",
-        runtimeConnectionName: "podman-prod",
-        targetRef: { mode: "docker_compose", project: "podman-stack", services: [] },
-      },
-    ] satisfies Array<{
-      id: number
-      name: string
-      runtimeType: Extract<RuntimeType, "docker" | "podman">
-      runtimeConnectionName: string
-      targetRef: ExecutorTargetRef
-    }>,
-  )("shows snapshot tab for destructive $name", async (caseData) => {
-    getExecutorsMock.mockResolvedValue({
-      items: [
-        createExecutor({
-          id: caseData.id,
-          name: caseData.name,
-          runtime_type: caseData.runtimeType,
-          runtime_connection_id: caseData.id,
-          runtime_connection_name: caseData.runtimeConnectionName,
-          target_ref: caseData.targetRef,
-        }),
-      ],
-      total: 1,
-    })
-    getRuntimeConnectionsMock.mockResolvedValue({
-      items: [
-        createRuntimeConnection({
-          id: caseData.id,
-          name: caseData.runtimeConnectionName,
-          type: caseData.runtimeType,
-        }),
-      ],
-      total: 1,
-    })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
-
-    renderExecutorsPage()
-
-    await waitFor(() => {
-      expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false")
-    })
-
-    fireEvent.click(screen.getByRole("button", { name: `history executor ${caseData.id}` }))
-
-    expect(screen.getByRole("tab", { name: "executors.snapshots.tab" })).toBeInTheDocument()
-  })
-
-  it.each(
-    [
-      {
-        id: 5,
-        name: "kubernetes-executor",
-        runtimeType: "kubernetes",
-        runtimeConnectionName: "k8s-prod",
-        targetRef: { mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "api" },
-      },
-      {
-        id: 6,
-        name: "helm-executor",
-        runtimeType: "kubernetes",
-        runtimeConnectionName: "k8s-prod",
-        targetRef: { mode: "helm_release", namespace: "apps", release_name: "certd" },
-      },
-      {
-        id: 7,
-        name: "portainer-stack-executor",
-        runtimeType: "portainer",
-        runtimeConnectionName: "portainer-prod",
-        targetRef: {
-          mode: "portainer_stack",
-          endpoint_id: 2,
-          stack_id: 11,
-          stack_name: "release-stack",
-          stack_type: "standalone",
-        },
-      },
-    ] satisfies Array<{
-      id: number
-      name: string
-      runtimeType: RuntimeType
-      runtimeConnectionName: string
-      targetRef: ExecutorTargetRef
-    }>,
-  )("hides snapshot tab for declarative $name", async (caseData) => {
-    getExecutorsMock.mockResolvedValue({
-      items: [
-        createExecutor({
-          id: caseData.id,
-          name: caseData.name,
-          runtime_type: caseData.runtimeType,
-          runtime_connection_id: caseData.id,
-          runtime_connection_name: caseData.runtimeConnectionName,
-          target_ref: caseData.targetRef,
-        }),
-      ],
-      total: 1,
-    })
-    getRuntimeConnectionsMock.mockResolvedValue({
-      items: [
-        createRuntimeConnection({
-          id: caseData.id,
-          name: caseData.runtimeConnectionName,
-          type: caseData.runtimeType,
-        }),
-      ],
-      total: 1,
-    })
-    getTrackersMock.mockResolvedValue({ items: [createTracker()], total: 1 })
-    getSettingsMock.mockResolvedValue([])
-
-    renderExecutorsPage()
-
-    await waitFor(() => {
-      expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false")
-    })
-
-    fireEvent.click(screen.getByRole("button", { name: `history executor ${caseData.id}` }))
-
-    expect(screen.queryByRole("tab", { name: "executors.snapshots.tab" })).not.toBeInTheDocument()
-    expect(screen.queryByTestId("executor-snapshots-panel")).not.toBeInTheDocument()
-  })
+  it.each([
+    { runtime: "docker", snapshots: true, target: { mode: "container", container_id: "abc123", container_name: "api" } },
+    { runtime: "podman", snapshots: true, target: { mode: "container", container_id: "def456", container_name: "worker" } },
+    { runtime: "docker", snapshots: true, target: { mode: "docker_compose", project: "release-stack", services: [] } },
+    { runtime: "podman", snapshots: true, target: { mode: "docker_compose", project: "podman-stack", services: [] } },
+    { runtime: "kubernetes", snapshots: false, target: { mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "api" } },
+    { runtime: "kubernetes", snapshots: false, target: { mode: "helm_release", namespace: "apps", release_name: "certd" } },
+    { runtime: "portainer", snapshots: false, target: {
+      mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone",
+    } },
+  ] satisfies Array<{ runtime: RuntimeType; snapshots: boolean; target: ExecutorTargetRef }>)(
+    "$runtime $target.mode: snapshot tab visible = $snapshots",
+    async ({ runtime, target, snapshots }) => {
+      const connection = createRuntimeConnection({ type: runtime, name: `${runtime}-prod` })
+      const executor = createExecutor({ runtime_type: runtime, runtime_connection_name: connection.name, target_ref: target })
+      getExecutorsMock.mockResolvedValue({ items: [executor], total: 1 })
+      getRuntimeConnectionsMock.mockResolvedValue({ items: [connection], total: 1 })
+      renderExecutorsPage()
+      await waitFor(() => expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false"))
+      fireEvent.click(screen.getByRole("button", { name: `history executor ${executor.id}` }))
+      expect(screen.getByRole("dialog")).toBeInTheDocument()
+      const tab = screen.queryByRole("tab", { name: "executors.snapshots.tab" })
+      if (snapshots) {
+        expect(tab).toBeInTheDocument()
+      } else {
+        expect(tab).not.toBeInTheDocument()
+        expect(screen.queryByTestId("executor-snapshots-panel")).not.toBeInTheDocument()
+      }
+    },
+  )
 })

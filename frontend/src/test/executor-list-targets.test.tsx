@@ -1,38 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-import type { ExecutorListItem } from "@/api/types"
+import { createReleaseExecutor as createExecutor } from "./factories"
 import { ExecutorList } from "@/components/executors/ExecutorList"
 
 vi.mock("react-i18next", async (importOriginal) => ({
   ...await importOriginal<typeof import("react-i18next")>(),
   ...await import("./i18n-mock"),
 }))
-
-function createExecutor(overrides: Partial<ExecutorListItem> = {}): ExecutorListItem {
-  return {
-    id: overrides.id ?? 1,
-    name: overrides.name ?? "release-api",
-    runtime_type: overrides.runtime_type ?? "docker",
-    runtime_connection_id: overrides.runtime_connection_id ?? 1,
-    tracker_name: overrides.tracker_name ?? "release-tracker",
-    tracker_source_id: overrides.tracker_source_id ?? 1,
-    channel_name: overrides.channel_name ?? "stable",
-    enabled: overrides.enabled ?? true,
-    update_mode: overrides.update_mode ?? "manual",
-    image_selection_mode: overrides.image_selection_mode ?? "replace_tag_on_current_image",
-    target_ref: overrides.target_ref ?? {
-      mode: "container",
-      container_name: "release-api",
-      container_id: "abc123",
-    },
-    maintenance_window: overrides.maintenance_window,
-    description: overrides.description ?? null,
-    runtime_connection_name: overrides.runtime_connection_name ?? "docker-prod",
-    status: overrides.status ?? null,
-    ...overrides,
-  }
-}
 
 describe("ExecutorList target rendering", () => {
   it("shows the tracker-style marker only on the selected row without clipping focus", () => {

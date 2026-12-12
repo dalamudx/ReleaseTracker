@@ -52,23 +52,7 @@ func TestMetricsTokenHealthRotationTimeoutAndPrivateFieldIsolation(t *testing.T)
 		ScrapeTimeout: 5 * time.Second,
 	})
 
-	call := func(method, path, authHeader string, body any) *httptest.ResponseRecorder {
-		t.Helper()
-		var raw []byte
-		if body != nil {
-			raw, _ = json.Marshal(body)
-		}
-		req := httptest.NewRequest(method, "http://fixture"+path, bytes.NewReader(raw))
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		if authHeader != "" {
-			req.Header.Set("Authorization", authHeader)
-		}
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		return rec
-	}
+	call := fixtureJSONCaller(t, r)
 
 	// 1. Health endpoints are unauthenticated and return 200 ok.
 	if rec := call("GET", "/api/health/live", "", nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "\"ok\"") {
@@ -211,20 +195,10 @@ func TestTasksPaginationClearAndFrontendNotificationSemantics(t *testing.T) {
 	r.GET("/api/tasks/:id", controller.ReadAccess(access, true), controller.TaskDetail(q))
 	controller.RegisterTaskClear(r, q, access)
 
+	request := fixtureJSONCaller(t, r)
 	call := func(method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
-		var raw []byte
-		if body != nil {
-			raw, _ = json.Marshal(body)
-		}
-		req := httptest.NewRequest(method, "http://fixture"+path, bytes.NewReader(raw))
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		return rec
+		return request(method, path, "Bearer "+adminToken, body)
 	}
 
 	rows := []struct {

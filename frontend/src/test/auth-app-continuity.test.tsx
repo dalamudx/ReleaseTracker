@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { StrictMode } from "react"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
-import type { AxiosAdapter, AxiosResponse, InternalAxiosRequestConfig } from "axios"
-import { AxiosError } from "axios"
+import { createAuthMock, REFRESH_ENDPOINT } from "./api-mock"
 
 vi.mock("sonner", () => ({
   Toaster: function MockToaster() {
@@ -51,93 +50,6 @@ import { apiClient } from "@/api/client"
 import "@/i18n/config"
 import { AuthProvider } from "@/providers/AuthProvider"
 
-const REFRESH_ENDPOINT = "/api/auth/browser/refresh"
-
-type MockState = {
-  accessTokenValid: boolean
-  refreshTokenValid: boolean
-  calls: Record<string, number>
-  nextAccessToken: string
-  nextRefreshToken: string
-}
-
-function resolvePath(requestUrl?: string): string | null {
-  if (!requestUrl) {
-    return null
-  }
-
-  try {
-    return new URL(requestUrl, window.location.origin).pathname
-  } catch {
-    return requestUrl.split("?")[0]
-  }
-}
-
-function recordCall(state: MockState, path: string) {
-  state.calls[path] = (state.calls[path] ?? 0) + 1
-}
-
-function createResponse<T>(
-  config: InternalAxiosRequestConfig,
-  status: number,
-  data: T,
-): AxiosResponse<T> {
-  return {
-    data,
-    status,
-    statusText: status === 200 ? "OK" : "Unauthorized",
-    headers: {},
-    config,
-  }
-}
-
-function createError<T>(config: InternalAxiosRequestConfig, status: number, data: T) {
-  return new AxiosError(
-    status === 401 ? "Unauthorized" : "Request failed",
-    `${status}`,
-    config,
-    undefined,
-    createResponse(config, status, data),
-  )
-}
-
-function createMockAdapter(state: MockState): AxiosAdapter {
-  return async (config: InternalAxiosRequestConfig) => {
-    const path = resolvePath(config.url) ?? ""
-    recordCall(state, path)
-
-    if (path === "/api/auth/browser/migrate") {
-      state.accessTokenValid = true
-      document.cookie = "releasetracker-csrf=csrf-migrated; path=/"
-      return createResponse(config, 200, {user:{id:1, username:"test"}})
-    }
-
-    if (path === REFRESH_ENDPOINT) {
-      if (!state.refreshTokenValid) {
-        throw createError(config, 401, { detail: "refresh invalid" })
-      }
-
-      state.accessTokenValid = true
-      document.cookie = "releasetracker-csrf=csrf-next; path=/"
-      return createResponse(config, 200, {user:{id:1, username:"test"}})
-    }
-
-    if (path === "/api/auth/me") {
-      if (!state.accessTokenValid) {
-        throw createError(config, 401, { detail: "expired" })
-      }
-
-      return createResponse(config, 200, {
-        id: 1,
-        username: "test",
-        email: "test@example.com",
-      })
-    }
-
-    return createResponse(config, 200, { ok: true })
-  }
-}
-
 function renderAppAt(pathname: string, hash?: string) {
   window.history.pushState({}, "", pathname)
   if (hash) {
@@ -154,7 +66,7 @@ function renderAppAt(pathname: string, hash?: string) {
 describe("protected app auth continuity", () => {
   const originalAdapter = apiClient.defaults.adapter
   let consoleErrorSpy: ReturnType<typeof vi.spyOn>
-  let state: MockState
+  let state: ReturnType<typeof createAuthMock>
 
   beforeEach(() => {
     cleanup()
@@ -162,14 +74,8 @@ describe("protected app auth continuity", () => {
     localStorage.clear()
     document.cookie = "releasetracker-csrf=; max-age=0; path=/"
     localStorage.setItem("language", "en")
-    state = {
-      accessTokenValid: false,
-      refreshTokenValid: true,
-      calls: {},
-      nextAccessToken: "access-next",
-      nextRefreshToken: "refresh-next",
-    }
-    apiClient.defaults.adapter = createMockAdapter(state)
+    state = createAuthMock()
+    apiClient.defaults.adapter = state.adapter
   })
 
   afterEach(() => {

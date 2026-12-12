@@ -30,26 +30,34 @@ vi.mock("react-i18next", () => ({
     }),
 }))
 
-function createRuntimeConnection(overrides: Partial<RuntimeConnection> = {}): RuntimeConnection {
+function portainerConnection(): RuntimeConnection {
     return {
-        id: overrides.id ?? 1,
-        name: overrides.name ?? "portainer-prod",
-        type: overrides.type ?? "portainer",
-        enabled: overrides.enabled ?? true,
-        config: overrides.config ?? {
-            base_url: "https://portainer.example.com",
-            endpoint_id: 12,
-            endpoint_name: "edge",
-        },
-        credential_id: overrides.credential_id ?? 7,
-        credential_name: overrides.credential_name ?? "portainer-credential",
-        secrets: overrides.secrets ?? {},
-        endpoint: overrides.endpoint ?? null,
-        description: overrides.description ?? "Production Portainer",
+        id: 1, name: "portainer-prod", type: "portainer", enabled: true,
+        config: { base_url: "https://portainer.example.com", endpoint_id: 12, endpoint_name: "edge" },
+        credential_id: 7, credential_name: "portainer-credential",
+        secrets: {}, endpoint: null, description: "Production Portainer",
     }
 }
 
-describe("Portainer runtime connection UI", () => {
+function renderDialog(connection: RuntimeConnection | null) {
+    render(<RuntimeConnectionDialog open onOpenChange={vi.fn()} runtimeConnection={connection} onSuccess={vi.fn()} />)
+}
+
+function startConnection(type: "Kubernetes" | "Portainer") {
+    renderDialog(null)
+    fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
+        target: { value: type === "Kubernetes" ? "k3s" : "portainer" },
+    })
+    fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
+    fireEvent.click(screen.getByRole("option", { name: type }))
+    if (type === "Portainer") {
+        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.baseUrl"), {
+            target: { value: "https://portainer.example.com" },
+        })
+    }
+}
+
+describe("Portainer and Kubernetes runtime connections", () => {
     beforeAll(() => {
         class ResizeObserverMock {
             observe() {}
@@ -64,18 +72,11 @@ describe("Portainer runtime connection UI", () => {
     beforeEach(() => {
         vi.clearAllMocks()
         vi.mocked(api.getCredentials).mockResolvedValue({ items: [], total: 0 })
+        vi.mocked(api.createRuntimeConnection).mockResolvedValue({ message: "created", id: 1 })
     })
 
     it("renders dedicated Portainer edit fields without Docker runtime inputs", async () => {
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={createRuntimeConnection()}
-                onSuccess={vi.fn()}
-            />,
-        )
-
+        renderDialog(portainerConnection())
         await waitFor(() => expect(api.getCredentials).toHaveBeenCalled())
 
         expect(screen.getByDisplayValue("https://portainer.example.com")).toBeInTheDocument()
@@ -90,7 +91,7 @@ describe("Portainer runtime connection UI", () => {
     it("renders Portainer list rows with base url and endpoint summary", () => {
         render(
             <RuntimeConnectionList
-                runtimeConnections={[createRuntimeConnection()]}
+                runtimeConnections={[portainerConnection()]}
                 loading={false}
                 onEdit={vi.fn()}
                 onDelete={vi.fn()}
@@ -112,15 +113,7 @@ describe("Portainer runtime connection UI", () => {
         })
         vi.mocked(api.updateRuntimeConnection).mockResolvedValue({ message: "updated", updated_at: "2026-06-13T00:00:00" })
 
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={createRuntimeConnection()}
-                onSuccess={vi.fn()}
-            />,
-        )
-
+        renderDialog(portainerConnection())
         await waitFor(() => expect(api.getCredentials).toHaveBeenCalled())
         expect(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.endpointName" })).toHaveTextContent("edge(#12)")
 
@@ -142,7 +135,7 @@ describe("Portainer runtime connection UI", () => {
         })
     })
 
-    it("discovers Kubernetes namespaces using a selected runtime credential", async () => {
+    it("discovers Kubernetes namespaces with the selected credential without saving them all", async () => {
         vi.mocked(api.getCredentials).mockResolvedValue({
             items: [
                 {
@@ -160,20 +153,7 @@ describe("Portainer runtime connection UI", () => {
         })
         vi.mocked(api.discoverKubernetesNamespaces).mockResolvedValue({ items: ["default", "apps"] })
 
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "k3s" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Kubernetes" }))
+        startConnection("Kubernetes")
         fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.credential" }))
         await waitFor(() => expect(screen.getByRole("option", { name: "k3s-credential" })).toBeInTheDocument())
         fireEvent.click(screen.getByRole("option", { name: "k3s-credential" }))
@@ -186,25 +166,14 @@ describe("Portainer runtime connection UI", () => {
             credential_id: 7,
             secrets: {},
         })
+
+        fireEvent.click(screen.getByRole("button", { name: "common.save" }))
+        await waitFor(() => expect(api.createRuntimeConnection).toHaveBeenCalled())
+        expect(vi.mocked(api.createRuntimeConnection).mock.calls[0][0].config).not.toHaveProperty("namespaces")
     })
 
     it("requires a Kubernetes credential unless in-cluster config is enabled", async () => {
-        vi.mocked(api.createRuntimeConnection).mockResolvedValue({ message: "created", id: 1 })
-
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "k3s" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Kubernetes" }))
+        startConnection("Kubernetes")
 
         fireEvent.click(screen.getByRole("button", { name: "common.save" }))
 
@@ -213,22 +182,7 @@ describe("Portainer runtime connection UI", () => {
     })
 
     it("allows Kubernetes save without credentials when in-cluster config is enabled", async () => {
-        vi.mocked(api.createRuntimeConnection).mockResolvedValue({ message: "created", id: 1 })
-
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "k3s" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Kubernetes" }))
+        startConnection("Kubernetes")
         fireEvent.click(screen.getByRole("switch", { name: "runtimeConnections.dialog.fields.inCluster" }))
 
         await waitFor(() => expect(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.credential" })).toBeDisabled())
@@ -245,23 +199,7 @@ describe("Portainer runtime connection UI", () => {
     })
 
     it("requires a Portainer credential before saving", async () => {
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "portainer" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Portainer" }))
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.baseUrl"), {
-            target: { value: "https://portainer.example.com" },
-        })
+        startConnection("Portainer")
 
         fireEvent.click(screen.getByRole("button", { name: "common.save" }))
 
@@ -291,25 +229,7 @@ describe("Portainer runtime connection UI", () => {
                 { id: 4, name: "staging" },
             ],
         })
-        vi.mocked(api.createRuntimeConnection).mockResolvedValue({ message: "created", id: 1 })
-
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "portainer" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Portainer" }))
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.baseUrl"), {
-            target: { value: "https://portainer.example.com" },
-        })
+        startConnection("Portainer")
         fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.credential" }))
         await waitFor(() => expect(screen.getByRole("option", { name: "portainer-credential" })).toBeInTheDocument())
         fireEvent.click(screen.getByRole("option", { name: "portainer-credential" }))
@@ -344,49 +264,4 @@ describe("Portainer runtime connection UI", () => {
         })
     })
 
-    it("does not automatically save all discovered Kubernetes namespaces", async () => {
-        vi.mocked(api.getCredentials).mockResolvedValue({
-            items: [
-                {
-                    id: 7,
-                    name: "k3s-credential",
-                    type: "kubernetes_runtime",
-                    token: "",
-                    secrets: { kubeconfig: "********" },
-                    secret_keys: ["kubeconfig"],
-                    description: null,
-                    created_at: "2026-05-03T00:00:00",
-                },
-            ],
-            total: 1,
-        })
-        vi.mocked(api.discoverKubernetesNamespaces).mockResolvedValue({ items: ["default", "apps"] })
-        vi.mocked(api.createRuntimeConnection).mockResolvedValue({ message: "created", id: 1 })
-
-        render(
-            <RuntimeConnectionDialog
-                open
-                onOpenChange={vi.fn()}
-                runtimeConnection={null}
-                onSuccess={vi.fn()}
-            />,
-        )
-
-        fireEvent.change(screen.getByPlaceholderText("runtimeConnections.dialog.placeholders.name"), {
-            target: { value: "k3s" },
-        })
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.type" }))
-        fireEvent.click(screen.getByRole("option", { name: "Kubernetes" }))
-        fireEvent.click(screen.getByRole("combobox", { name: "runtimeConnections.dialog.fields.credential" }))
-        await waitFor(() => expect(screen.getByRole("option", { name: "k3s-credential" })).toBeInTheDocument())
-        fireEvent.click(screen.getByRole("option", { name: "k3s-credential" }))
-
-        fireEvent.click(screen.getByRole("button", { name: "runtimeConnections.dialog.actions.discoverNamespaces" }))
-        await waitFor(() => expect(api.discoverKubernetesNamespaces).toHaveBeenCalled())
-
-        fireEvent.click(screen.getByRole("button", { name: "common.save" }))
-        await waitFor(() => expect(api.createRuntimeConnection).toHaveBeenCalled())
-
-        expect(vi.mocked(api.createRuntimeConnection).mock.calls[0][0].config).not.toHaveProperty("namespaces")
-    })
 })

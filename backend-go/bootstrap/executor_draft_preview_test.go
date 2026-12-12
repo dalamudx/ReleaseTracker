@@ -47,7 +47,7 @@ func TestExecutorDraftPreviewKube(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(ctx, dir); err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@ import { assertNoActWarnings } from "./assert-no-act-warnings"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ExecutorConfig, TrackerStatus } from "@/api/types"
-import { createRuntimeConnection } from "./factories"
+import { createRuntimeConnection, createTracker as makeTracker } from "./factories"
 import { ExecutorSheet } from "@/components/executors/ExecutorSheet"
 
 assertNoActWarnings()
@@ -57,16 +57,10 @@ vi.mock("react-i18next", async (importOriginal) => {
   }
 })
 
-
 function createTracker(overrides: Partial<TrackerStatus> = {}): TrackerStatus {
-  return {
-    id: overrides.id ?? 1,
-    name: overrides.name ?? "release-tracker",
-    enabled: overrides.enabled ?? true,
-    description: overrides.description ?? null,
-    changelog_policy: overrides.changelog_policy,
-    primary_changelog_source_key: overrides.primary_changelog_source_key ?? "image",
-    sources: overrides.sources ?? [
+  return makeTracker({
+    name: "release-tracker",
+    sources: [
       {
         id: 9,
         channel_key: "image",
@@ -83,14 +77,7 @@ function createTracker(overrides: Partial<TrackerStatus> = {}): TrackerStatus {
         source_rank: 0,
       },
     ],
-    interval: overrides.interval ?? 360,
-    version_sort_mode: overrides.version_sort_mode ?? "published_at",
-    fetch_limit: overrides.fetch_limit ?? 10,
-    fetch_timeout: overrides.fetch_timeout ?? 15,
-    fallback_tags: overrides.fallback_tags ?? false,
-    github_fetch_mode: overrides.github_fetch_mode ?? "rest_first",
-    channels: overrides.channels ?? [],
-    status: overrides.status ?? {
+    status: {
       last_check: null,
       last_version: "1.2.3",
       error: null,
@@ -98,7 +85,8 @@ function createTracker(overrides: Partial<TrackerStatus> = {}): TrackerStatus {
       enabled_source_count: 1,
       source_types: ["container"],
     },
-  }
+    ...overrides,
+  })
 }
 
 function createExecutorConfig(overrides: Partial<ExecutorConfig> = {}): ExecutorConfig {

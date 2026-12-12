@@ -48,7 +48,7 @@ func fileSHA256(t *testing.T, p string) string {
 func seedCompleteDrillInstance(t *testing.T, dir string) (credID int64, awaitingTaskID int64) {
 	t.Helper()
 	ctx := context.Background()
-	initFreshMigratedDB(t, dir)
+	bootstrap.InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(ctx, dir); err != nil {
 		t.Fatal(err)
 	}

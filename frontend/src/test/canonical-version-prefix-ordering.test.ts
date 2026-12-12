@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 
-import type { AggregateTracker, TrackerCurrentView, ReleaseHistoryItem } from "@/api/types"
+import type {
+    AggregateTracker,
+    ReleaseHistoryItem,
+    TrackerCurrentMatrixRow,
+    TrackerCurrentSourceContribution,
+} from "@/api/types"
 import {
     buildTrackerAliasTableRows,
     buildTrackerCurrentMatrixPresentationModel,
@@ -8,44 +13,63 @@ import {
     mergeTrackerVersionViewModels,
 } from "@/components/trackers/canonicalReleaseMatrixModel"
 
+function matrixRow(
+    id: number, version: string, digest: string, published_at: string | null,
+    overrides: Partial<TrackerCurrentMatrixRow> = {},
+): TrackerCurrentMatrixRow {
+    return {
+        tracker_release_history_id: id,
+        identity_key: version,
+        version, digest, published_at,
+        matched_channel_count: 0,
+        channel_keys: [],
+        primary_source: null,
+        source_contributions: [],
+        cells: {},
+        ...overrides,
+    }
+}
+
+function selectedRelease(channel_key: string) {
+    return {
+        matched_channel_count: 1,
+        channel_keys: [channel_key],
+        cells: { [channel_key]: { channel_key, channel_type: "release" as const, selected: true } },
+    }
+}
+
+function contribution(
+    id: number, version: string, date: string,
+    source: Pick<TrackerCurrentSourceContribution, "source_key" | "source_type" | "name" | "url"> &
+        Partial<TrackerCurrentSourceContribution>,
+): TrackerCurrentSourceContribution {
+    return {
+        source_release_history_id: id,
+        tracker_name: "sample-suite",
+        contribution_kind: "primary",
+        version,
+        tag_name: version,
+        published_at: `${date}T00:00:00Z`,
+        observed_at: `${date}T00:10:00Z`,
+        changelog_url: null,
+        prerelease: false,
+        body: null,
+        digest: `digest-${id}`,
+        app_version: null,
+        chart_version: null,
+        ...source,
+    }
+}
+
 describe("tracker current matrix presentation model", () => {
     it("preserves backend row order while normalizing display-only version prefixes", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
-            columns: [
-                {
-                    channel_key: "stable",
-                    channel_type: "release",
-                    enabled: true,
-                    channel_rank: 0,
-                },
-            ],
+            columns: [{ channel_key: "stable", channel_type: "release", enabled: true, channel_rank: 0 }],
             rows: [
-                {
-                    tracker_release_history_id: 2,
-                    identity_key: "version/2026.2.2",
-                    version: "version/2026.2.2",
-                    digest: "digest-2",
-                    published_at: "2026-02-10T00:00:00Z",
-                    matched_channel_count: 1,
-                    channel_keys: ["stable"],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: { stable: { channel_key: "stable", channel_type: "release", selected: true } },
-                },
-                {
-                    tracker_release_history_id: 1,
-                    identity_key: "version/2026.2.1",
-                    version: "version/2026.2.1",
-                    digest: "digest-1",
-                    published_at: "2026-02-20T00:00:00Z",
-                    matched_channel_count: 1,
-                    channel_keys: ["stable"],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: { stable: { channel_key: "stable", channel_type: "release", selected: true } },
-                },
+                matrixRow(2, "version/2026.2.2", "digest-2", "2026-02-10T00:00:00Z", selectedRelease("stable")),
+                matrixRow(1, "version/2026.2.1", "digest-1", "2026-02-20T00:00:00Z", selectedRelease("stable")),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows[0]?.displayVersion).toBe("2026.2.2")
         expect(model.rows[1]?.displayVersion).toBe("2026.2.1")
@@ -57,38 +81,13 @@ describe("tracker current matrix presentation model", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
             columns: [],
             rows: [
-                {
-                    tracker_release_history_id: 10,
-                    identity_key: "1.2.3",
-                    version: "1.2.3",
-                    digest: "digest-10",
-                    published_at: "2026-03-01T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 99,
-                            tracker_name: "helm-tracker",
-                            source_key: "helm",
-                            source_type: "helm",
-                            contribution_kind: "primary",
-                            version: "1.2.3",
-                            name: "Chart 1.2.3",
-                            tag_name: "chart-1.2.3",
-                            published_at: "2026-03-01T00:00:00Z",
-                            url: "https://example.com/chart",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-99",
-                            app_version: "1.2.3",
-                            chart_version: "9.9.9",
-                            observed_at: "2026-03-01T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
+                matrixRow(10, "1.2.3", "digest-10", "2026-03-01T00:00:00Z", {
+                    source_contributions: [contribution(99, "1.2.3", "2026-03-01", {
+                        tracker_name: "helm-tracker", source_key: "helm", source_type: "helm",
+                        name: "Chart 1.2.3", tag_name: "chart-1.2.3", url: "https://example.com/chart",
+                        app_version: "1.2.3", chart_version: "9.9.9",
+                    })],
+                }),
             ],
         })
 
@@ -99,44 +98,11 @@ describe("tracker current matrix presentation model", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
             columns: [],
             rows: [
-                {
-                    tracker_release_history_id: 1,
-                    identity_key: "0.7.0-rc9",
-                    version: "0.7.0-rc9",
-                    digest: "digest-rc9",
-                    published_at: "2026-04-22T05:17:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 2,
-                    identity_key: "0.7.0-rc14",
-                    version: "0.7.0-rc14",
-                    digest: "digest-rc14",
-                    published_at: "2026-04-23T09:22:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 3,
-                    identity_key: "0.7.0-rc2",
-                    version: "0.7.0-rc2",
-                    digest: "digest-rc2",
-                    published_at: "2026-04-21T03:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {},
-                },
+                matrixRow(1, "0.7.0-rc9", "digest-rc9", "2026-04-22T05:17:00Z"),
+                matrixRow(2, "0.7.0-rc14", "digest-rc14", "2026-04-23T09:22:00Z"),
+                matrixRow(3, "0.7.0-rc2", "digest-rc2", "2026-04-21T03:00:00Z"),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows.map((row) => row.displayVersion)).toEqual([
             "0.7.0-rc14",
@@ -149,32 +115,10 @@ describe("tracker current matrix presentation model", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
             columns: [],
             rows: [
-                {
-                    tracker_release_history_id: 1,
-                    identity_key: "0.7.0-rc14",
-                    version: "0.7.0-rc14",
-                    digest: "digest-rc14",
-                    published_at: "2026-04-23T09:22:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 2,
-                    identity_key: "0.7.0",
-                    version: "0.7.0",
-                    digest: "digest-stable",
-                    published_at: "2026-04-24T09:22:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {},
-                },
+                matrixRow(1, "0.7.0-rc14", "digest-rc14", "2026-04-23T09:22:00Z"),
+                matrixRow(2, "0.7.0", "digest-stable", "2026-04-24T09:22:00Z"),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows.map((row) => row.displayVersion)).toEqual([
             "0.7.0",
@@ -185,72 +129,23 @@ describe("tracker current matrix presentation model", () => {
     it("groups rows by shared display version and aggregates source type badges", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
             columns: [
-                {
-                    channel_key: "beta-channel",
-                    channel_type: "prerelease",
-                    enabled: false,
-                    channel_rank: 0,
-                },
-                {
-                    channel_key: "stable-channel",
-                    channel_type: "release",
-                    enabled: true,
-                    channel_rank: 1,
-                },
+                { channel_key: "beta-channel", channel_type: "prerelease", enabled: false, channel_rank: 0 },
+                { channel_key: "stable-channel", channel_type: "release", enabled: true, channel_rank: 1 },
             ],
             rows: [
-                {
-                    tracker_release_history_id: 7,
+                matrixRow(7, "1.2.3", "digest-7", "2026-03-02T00:00:00Z", {
                     identity_key: "1.2.3@no_digest",
-                    version: "1.2.3",
-                    digest: "digest-7",
-                    published_at: "2026-03-02T00:00:00Z",
-                    matched_channel_count: 1,
-                    channel_keys: ["stable-channel"],
-                    primary_source: null,
-                    source_contributions: [],
-                    cells: {
-                        "stable-channel": {
-                            channel_key: "stable-channel",
-                            channel_type: "release",
-                            selected: true,
-                        },
-                    },
-                },
-                {
-                    tracker_release_history_id: 8,
+                    ...selectedRelease("stable-channel"),
+                }),
+                matrixRow(8, "1.2.3", "sha256:abc", "2026-03-03T00:00:00Z", {
                     identity_key: "1.2.3@sha256:abc",
-                    version: "1.2.3",
-                    digest: "sha256:abc",
-                    published_at: "2026-03-03T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 11,
-                            tracker_name: "mixed-source",
-                            source_key: "image",
-                            source_type: "container",
-                            contribution_kind: "primary",
-                            version: "1.2.3",
-                            name: "Container 1.2.3",
-                            tag_name: "1.2.3",
-                            published_at: "2026-03-03T00:00:00Z",
-                            url: "https://example.com/container",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "sha256:abc",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-03T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
+                    source_contributions: [contribution(11, "1.2.3", "2026-03-03", {
+                        tracker_name: "mixed-source", source_key: "image", source_type: "container",
+                        name: "Container 1.2.3", url: "https://example.com/container", digest: "sha256:abc",
+                    })],
+                }),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows).toHaveLength(1)
         expect(model.rows[0]?.selectedChannelKeys).toEqual(["stable-channel"])
@@ -260,147 +155,41 @@ describe("tracker current matrix presentation model", () => {
 
     it("groups repo, helm, and container contributions with the same version into one row", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
-            columns: [
-                {
-                    channel_key: "stable",
-                    channel_type: "release",
-                    enabled: true,
-                    channel_rank: 0,
-                },
-            ],
+            columns: [{ channel_key: "stable", channel_type: "release", enabled: true, channel_rank: 0 }],
             rows: [
-                {
-                    tracker_release_history_id: 20,
+                matrixRow(20, "0.26.3", "digest-repo", "2026-03-01T00:00:00Z", {
                     identity_key: "0.26.3@no_digest",
-                    version: "0.26.3",
-                    digest: "digest-repo",
-                    published_at: "2026-03-01T00:00:00Z",
-                    matched_channel_count: 1,
-                    channel_keys: ["stable"],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 21,
-                            tracker_name: "sample-suite",
-                            source_key: "repo",
-                            source_type: "github",
-                            contribution_kind: "primary",
-                            version: "0.26.3",
-                            name: "Repo 0.26.3",
-                            tag_name: "v0.26.3",
-                            published_at: "2026-03-01T00:00:00Z",
-                            url: "https://example.com/repo",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-repo",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-01T00:10:00Z",
-                        },
-                    ],
-                    cells: {
-                        stable: { channel_key: "stable", channel_type: "release", selected: true },
-                    },
-                },
-                {
-                    tracker_release_history_id: 22,
+                    ...selectedRelease("stable"),
+                    source_contributions: [contribution(21, "0.26.3", "2026-03-01", {
+                        source_key: "repo", source_type: "github", name: "Repo 0.26.3",
+                        tag_name: "v0.26.3", url: "https://example.com/repo", digest: "digest-repo",
+                    })],
+                }),
+                matrixRow(22, "0.26.3", "digest-helm", "2026-03-02T00:00:00Z", {
                     identity_key: "0.26.3-chart.1@no_digest",
-                    version: "0.26.3",
-                    digest: "digest-helm",
-                    published_at: "2026-03-02T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 23,
-                            tracker_name: "sample-suite",
-                            source_key: "helm",
-                            source_type: "helm",
-                            contribution_kind: "primary",
-                            version: "0.26.3",
-                            name: "Helm 0.26.3",
-                            tag_name: "0.26.3-chart.1",
-                            published_at: "2026-03-02T00:00:00Z",
-                            url: "https://example.com/helm",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-helm",
-                            app_version: "0.26.3",
-                            chart_version: "0.26.3-chart.1",
-                            observed_at: "2026-03-02T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 26,
+                    source_contributions: [contribution(23, "0.26.3", "2026-03-02", {
+                        source_key: "helm", source_type: "helm", name: "Helm 0.26.3",
+                        tag_name: "0.26.3-chart.1", url: "https://example.com/helm", digest: "digest-helm",
+                        app_version: "0.26.3", chart_version: "0.26.3-chart.1",
+                    })],
+                }),
+                matrixRow(26, "0.26.3", "digest-helm-newer", "2026-03-04T00:00:00Z", {
                     identity_key: "0.26.3-chart.2@no_digest",
-                    version: "0.26.3",
-                    digest: "digest-helm-newer",
-                    published_at: "2026-03-04T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 27,
-                            tracker_name: "sample-suite",
-                            source_key: "helm",
-                            source_type: "helm",
-                            contribution_kind: "primary",
-                            version: "0.26.3",
-                            name: "Helm 0.26.3 newer chart",
-                            tag_name: "0.26.3-chart.2",
-                            published_at: "2026-03-04T00:00:00Z",
-                            url: "https://example.com/helm-newer",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-helm-newer",
-                            app_version: "0.26.3",
-                            chart_version: "1.0.6",
-                            observed_at: "2026-03-04T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 24,
+                    source_contributions: [contribution(27, "0.26.3", "2026-03-04", {
+                        source_key: "helm", source_type: "helm", name: "Helm 0.26.3 newer chart",
+                        tag_name: "0.26.3-chart.2", url: "https://example.com/helm-newer", digest: "digest-helm-newer",
+                        app_version: "0.26.3", chart_version: "1.0.6",
+                    })],
+                }),
+                matrixRow(24, "0.26.3", "sha256:def", "2026-03-03T00:00:00Z", {
                     identity_key: "0.26.3@sha256:def",
-                    version: "0.26.3",
-                    digest: "sha256:def",
-                    published_at: "2026-03-03T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 25,
-                            tracker_name: "sample-suite",
-                            source_key: "image",
-                            source_type: "container",
-                            contribution_kind: "primary",
-                            version: "0.26.3",
-                            name: "Container 0.26.3",
-                            tag_name: "0.26.3",
-                            published_at: "2026-03-03T00:00:00Z",
-                            url: "https://example.com/container",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "sha256:def",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-03T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
+                    source_contributions: [contribution(25, "0.26.3", "2026-03-03", {
+                        source_key: "image", source_type: "container", name: "Container 0.26.3",
+                        url: "https://example.com/container", digest: "sha256:def",
+                    })],
+                }),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows).toHaveLength(1)
         expect(model.rows[0]?.displayVersion).toBe("0.26.3")
@@ -408,7 +197,6 @@ describe("tracker current matrix presentation model", () => {
         expect(model.rows[0]?.helmChartVersion).toBe("1.0.6")
         expect(model.rows[0]?.selectedChannelKeys).toEqual(["stable"])
     })
-
 
     it("shows Affine's current and retained 0.27.4 as one version with all artifacts", () => {
         const makeRow = (
@@ -418,7 +206,7 @@ describe("tracker current matrix presentation model", () => {
             source_type: "github" | "helm" | "container",
             digest: string,
             chart_version: string | null = null,
-        ): TrackerCurrentView["matrix"]["rows"][number] => ({
+        ): TrackerCurrentMatrixRow => ({
             tracker_release_history_id: Number(identity),
             identity_key: identity,
             version,
@@ -475,128 +263,53 @@ describe("tracker current matrix presentation model", () => {
         expect(model.rows[0]?.aliases).toContain("1.0.11")
         expect(model.rows[0]?.sourceContributions[0]?.body).toBe("Release notes")
     })
-    it("builds the tracker version view from history rows that match channel regexes", () => {
-        const tracker = {
-            sources: [
-                {
-                    channel_key: "repo",
-                    channel_type: "github",
-                    enabled: true,
-                    source_key: "repo",
-                    source_type: "github",
-                    channel_config: {},
-                    channel_rank: 0,
-                    release_channels: [
-                        {
-                            release_channel_key: "repo-stable",
-                            name: "stable",
-                            type: "release",
-                            enabled: true,
-                            exclude_pattern: "(stable)",
-                        },
-                    ],
-                },
-                {
-                    channel_key: "container",
-                    channel_type: "container",
-                    enabled: true,
-                    source_key: "container",
-                    source_type: "container",
-                    channel_config: {},
-                    channel_rank: 1,
-                    release_channels: [
-                        {
-                            release_channel_key: "container-stable",
-                            name: "stable",
-                            type: "release",
-                            enabled: true,
-                        },
-                    ],
-                },
-                {
-                    channel_key: "helm",
-                    channel_type: "helm",
-                    enabled: true,
-                    source_key: "helm",
-                    source_type: "helm",
-                    channel_config: {},
-                    channel_rank: 2,
-                    release_channels: [
-                        {
-                            release_channel_key: "helm-stable",
-                            name: "stable",
-                            type: "release",
-                            enabled: true,
-                        },
-                    ],
-                },
-            ],
-        } satisfies Pick<AggregateTracker, "sources">
 
+    it("builds the tracker version view from history rows that match channel regexes", () => {
+        const stableSource = (
+            key: string, type: "github" | "container" | "helm", rank: number, exclude_pattern?: string,
+        ): AggregateTracker["sources"][number] => ({
+            channel_key: key, channel_type: type, enabled: true, channel_config: {}, channel_rank: rank,
+            source_key: key, source_type: type,
+            release_channels: [{
+                release_channel_key: `${key}-stable`, name: "stable", type: "release", enabled: true,
+                ...(exclude_pattern ? { exclude_pattern } : {}),
+            }],
+        })
+        const sources = [
+            stableSource("repo", "github", 0, "(stable)"),
+            stableSource("container", "container", 1),
+            stableSource("helm", "helm", 2),
+        ]
+        const common = {
+            tracker_name: "sample-flow", changelog_url: null, prerelease: false, body: null,
+            channel_name: null, app_version: null, chart_version: null, commit_sha: null,
+            created_at: "2026-04-23T14:41:07Z",
+        }
         const items = [
             {
-                tracker_name: "sample-flow",
-                tracker_release_history_id: 1,
-                identity_key: "stable@no_digest",
-                version: "stable",
-                digest: "digest-stable-tag",
-                name: "stable",
-                tag_name: "stable",
-                published_at: "2026-04-22T10:23:51Z",
-                url: "https://example.com/stable",
-                changelog_url: null,
-                prerelease: false,
-                body: null,
-                channel_name: null,
-                app_version: null,
-                chart_version: null,
-                commit_sha: null,
+                ...common,
+                tracker_release_history_id: 1, identity_key: "stable@no_digest", digest: "digest-stable-tag",
+                version: "stable", name: "stable", tag_name: "stable", url: "https://example.com/stable",
+                published_at: "2026-04-22T10:23:51Z", created_at: "2026-04-23T14:40:49Z",
                 primary_source: { source_key: "repo", source_type: "github", source_release_history_id: 1 },
-                created_at: "2026-04-23T14:40:49Z",
             },
             {
-                tracker_name: "sample-flow",
-                tracker_release_history_id: 2,
-                identity_key: "2.17.5@no_digest",
-                version: "2.17.5",
-                digest: "digest-helm",
-                name: "2.17.5",
-                tag_name: "1.0.41",
-                published_at: "2026-04-22T10:41:47Z",
-                url: "https://example.com/helm",
-                changelog_url: null,
-                prerelease: false,
-                body: null,
-                channel_name: null,
-                app_version: "2.17.5",
-                chart_version: "1.0.41",
-                commit_sha: null,
+                ...common,
+                tracker_release_history_id: 2, identity_key: "2.17.5@no_digest", digest: "digest-helm",
+                version: "2.17.5", name: "2.17.5", tag_name: "1.0.41", url: "https://example.com/helm",
+                published_at: "2026-04-22T10:41:47Z", app_version: "2.17.5", chart_version: "1.0.41",
                 primary_source: { source_key: "helm", source_type: "helm", source_release_history_id: 2 },
-                created_at: "2026-04-23T14:41:07Z",
             },
             {
-                tracker_name: "sample-flow",
-                tracker_release_history_id: 3,
-                identity_key: "2.18.1@sha256:abc",
-                version: "2.18.1",
-                digest: "sha256:abc",
-                name: "latest",
-                tag_name: "latest",
+                ...common,
+                tracker_release_history_id: 3, identity_key: "2.18.1@sha256:abc", digest: "sha256:abc",
+                version: "2.18.1", name: "latest", tag_name: "latest", url: "https://example.com/container",
                 published_at: "2026-04-23T15:00:01Z",
-                url: "https://example.com/container",
-                changelog_url: null,
-                prerelease: false,
-                body: null,
-                channel_name: null,
-                app_version: null,
-                chart_version: null,
-                commit_sha: null,
                 primary_source: { source_key: "container", source_type: "container", source_release_history_id: 3 },
-                created_at: "2026-04-23T14:41:07Z",
             },
         ] satisfies ReleaseHistoryItem[]
 
-        const model = buildTrackerHistoryMatrixPresentationModel(tracker.sources, items)
+        const model = buildTrackerHistoryMatrixPresentationModel(sources, items)
 
         expect(model.rows.map((row) => row.displayVersion)).toEqual(["2.18.1", "2.17.5"])
         expect(model.rows.some((row) => row.displayVersion === "stable")).toBe(false)
@@ -606,142 +319,43 @@ describe("tracker current matrix presentation model", () => {
         const model = buildTrackerCurrentMatrixPresentationModel({
             columns: [],
             rows: [
-                {
-                    tracker_release_history_id: 1,
+                matrixRow(1, "0.26.6", "digest-1", "2026-03-03T00:00:00Z", {
                     identity_key: "0.26.6@no_digest",
-                    version: "0.26.6",
-                    digest: "digest-1",
-                    published_at: "2026-03-03T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
-                    source_contributions: [
-                        {
-                            source_release_history_id: 1,
-                            tracker_name: "sample-suite",
-                            source_key: "container",
-                            source_type: "container",
-                            contribution_kind: "primary",
-                            version: "0.26.6",
-                            name: "Container 0.26.6",
-                            tag_name: "0.26.6",
-                            published_at: "2026-03-03T00:00:00Z",
-                            url: "https://example.com/container-0266",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-1",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-03T00:10:00Z",
-                        },
-                    ],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 2,
+                    source_contributions: [contribution(1, "0.26.6", "2026-03-03", {
+                        source_key: "container", source_type: "container", name: "Container 0.26.6",
+                        url: "https://example.com/container-0266",
+                    })],
+                }),
+                matrixRow(2, "0.26.3", "digest-2", "2026-03-02T00:00:00Z", {
                     identity_key: "0.26.3@no_digest",
-                    version: "0.26.3",
-                    digest: "digest-2",
-                    published_at: "2026-03-02T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
                     source_contributions: [
-                        {
-                            source_release_history_id: 2,
-                            tracker_name: "sample-suite",
-                            source_key: "repo",
-                            source_type: "github",
-                            contribution_kind: "primary",
-                            version: "0.26.3",
-                            name: "Repo 0.26.3",
-                            tag_name: "v0.26.3",
-                            published_at: "2026-03-02T00:00:00Z",
-                            url: "https://example.com/repo-0263",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-2",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-02T00:10:00Z",
-                        },
-                        {
-                            source_release_history_id: 3,
-                            tracker_name: "sample-suite",
-                            source_key: "helm",
-                            source_type: "helm",
-                            contribution_kind: "supporting",
-                            version: "0.26.3",
-                            name: "Helm 0.26.3",
-                            tag_name: "0.26.3-chart.1",
-                            published_at: "2026-03-02T00:00:00Z",
-                            url: "https://example.com/helm-0263",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-3",
-                            app_version: "0.26.3",
-                            chart_version: "1.0.5",
-                            observed_at: "2026-03-02T00:10:00Z",
-                        },
+                        contribution(2, "0.26.3", "2026-03-02", {
+                            source_key: "repo", source_type: "github", name: "Repo 0.26.3",
+                            tag_name: "v0.26.3", url: "https://example.com/repo-0263",
+                        }),
+                        contribution(3, "0.26.3", "2026-03-02", {
+                            source_key: "helm", source_type: "helm", contribution_kind: "supporting",
+                            name: "Helm 0.26.3", tag_name: "0.26.3-chart.1", url: "https://example.com/helm-0263",
+                            app_version: "0.26.3", chart_version: "1.0.5",
+                        }),
                     ],
-                    cells: {},
-                },
-                {
-                    tracker_release_history_id: 4,
+                }),
+                matrixRow(4, "0.26.4", "digest-4", "2026-03-04T00:00:00Z", {
                     identity_key: "0.26.4@no_digest",
-                    version: "0.26.4",
-                    digest: "digest-4",
-                    published_at: "2026-03-04T00:00:00Z",
-                    matched_channel_count: 0,
-                    channel_keys: [],
-                    primary_source: null,
                     source_contributions: [
-                        {
-                            source_release_history_id: 4,
-                            tracker_name: "sample-suite",
-                            source_key: "repo",
-                            source_type: "github",
-                            contribution_kind: "primary",
-                            version: "0.26.4",
-                            name: "Repo 0.26.4",
-                            tag_name: "v0.26.4",
-                            published_at: "2026-03-04T00:00:00Z",
-                            url: "https://example.com/repo-0264",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-4",
-                            app_version: null,
-                            chart_version: null,
-                            observed_at: "2026-03-04T00:10:00Z",
-                        },
-                        {
-                            source_release_history_id: 5,
-                            tracker_name: "sample-suite",
-                            source_key: "helm",
-                            source_type: "helm",
-                            contribution_kind: "supporting",
-                            version: "0.26.4",
-                            name: "Helm 0.26.4",
-                            tag_name: "0.26.4-chart.1",
-                            published_at: "2026-03-04T00:00:00Z",
-                            url: "https://example.com/helm-0264",
-                            changelog_url: null,
-                            prerelease: false,
-                            body: null,
-                            digest: "digest-5",
-                            app_version: "0.26.4",
-                            chart_version: "1.0.6",
-                            observed_at: "2026-03-04T00:10:00Z",
-                        },
+                        contribution(4, "0.26.4", "2026-03-04", {
+                            source_key: "repo", source_type: "github", name: "Repo 0.26.4",
+                            tag_name: "v0.26.4", url: "https://example.com/repo-0264",
+                        }),
+                        contribution(5, "0.26.4", "2026-03-04", {
+                            source_key: "helm", source_type: "helm", contribution_kind: "supporting",
+                            name: "Helm 0.26.4", tag_name: "0.26.4-chart.1", url: "https://example.com/helm-0264",
+                            app_version: "0.26.4", chart_version: "1.0.6",
+                        }),
                     ],
-                    cells: {},
-                },
+                }),
             ],
-        } satisfies TrackerCurrentView["matrix"])
+        })
 
         expect(model.rows.map((row) => row.displayVersion)).toEqual(["0.26.4", "0.26.3", "0.26.6"])
         expect(model.rows.map((row) => row.sourceTypeBadges.length)).toEqual([2, 2, 1])
@@ -817,7 +431,7 @@ describe("tracker current matrix presentation model", () => {
                 ],
             },
         ] satisfies AggregateTracker["sources"]
-        const contribution = (
+        const timedContribution = (
             id: number, sourceKey: "repo" | "container", publishedAt: string,
         ) => ({
             source_release_history_id: id, tracker_name: "affine", source_key: sourceKey,
@@ -841,8 +455,8 @@ describe("tracker current matrix presentation model", () => {
                     source_key: "repo", source_type: "github", source_release_history_id: 40,
                 },
                 source_contributions: [
-                    contribution(40, "repo", "2026-08-18T16:51:39Z"),
-                    contribution(41, "container", "2026-09-15T19:29:42Z"),
+                    timedContribution(40, "repo", "2026-08-18T16:51:39Z"),
+                    timedContribution(41, "container", "2026-09-15T19:29:42Z"),
                 ],
                 artifacts: [{
                     artifact_type: "container_image", digest: `sha256:${"b".repeat(64)}`,
@@ -876,7 +490,7 @@ describe("tracker current matrix presentation model", () => {
                 changelog_url: null, prerelease: false, body: null, channel_name: "stable",
                 primary_source: { source_key: "container", source_type: "container", source_release_history_id: 25 },
                 source_contributions: [{
-                    ...contribution(25, "container", "2026-09-15T19:20:11Z"),
+                    ...timedContribution(25, "container", "2026-09-15T19:20:11Z"),
                     version: "0.25.8", name: "0.25.8", tag_name: "0.25.8",
                     aliases: ["0.25.8"],
                 }],
@@ -943,7 +557,7 @@ describe("tracker current matrix presentation model", () => {
                 }],
                 cells: { prerelease: { channel_key: "prerelease", channel_type: "prerelease", selected: true } },
             }],
-        } satisfies TrackerCurrentView["matrix"], "published_at")
+        }, "published_at")
 
         expect(model.rows).toHaveLength(1)
         expect(model.rows[0]?.displayVersion).toBe(version)

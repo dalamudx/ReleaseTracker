@@ -12,7 +12,7 @@ import (
 func TestRestoreReviewGatesWorkerReloadAndRestart(t *testing.T) {
 	ctx := t.Context()
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	h := &liveRuntimeHarness{dir: dir, now: time.Now}
 	open := func() *sqlite.OnlineRestore {
 		t.Helper()

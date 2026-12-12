@@ -20,7 +20,7 @@ import (
 func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
-	initFreshMigratedDB(t, dir)
+	bootstrap.InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}

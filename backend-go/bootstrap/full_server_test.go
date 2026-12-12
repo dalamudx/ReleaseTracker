@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -23,59 +22,9 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func initFreshMigratedDB(t *testing.T, dir string) {
-	t.Helper()
-	migDir := filepath.Join("..", "..", "backend", "dbmate", "migrations")
-	entries, err := os.ReadDir(migDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
-	dbPath := filepath.Join(dir, "releases.db")
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: dbPath}).String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec("PRAGMA journal_mode=WAL; CREATE TABLE schema_migrations(version VARCHAR(128) PRIMARY KEY)"); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range names {
-		raw, err := os.ReadFile(filepath.Join(migDir, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		text := string(raw)
-		upIdx := strings.Index(text, "-- migrate:up")
-		if upIdx < 0 {
-			continue
-		}
-		up := text[upIdx:]
-		if nl := strings.IndexByte(up, '\n'); nl >= 0 {
-			up = up[nl+1:]
-		}
-		if downIdx := strings.Index(up, "-- migrate:down"); downIdx >= 0 {
-			up = up[:downIdx]
-		}
-		if _, err := db.Exec(up); err != nil {
-			t.Fatalf("apply %s: %v", name, err)
-		}
-		ver, _, _ := strings.Cut(name, "_")
-		if _, err := db.Exec("INSERT INTO schema_migrations(version) VALUES(?)", ver); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
 func TestFullServerStaticBasePathCSPHealthcheckAndGracefulShutdown(t *testing.T) {
 	dir := t.TempDir()
-	initFreshMigratedDB(t, dir)
+	bootstrap.InitTestDB(t, dir)
 
 	staticDir := filepath.Join(t.TempDir(), "static")
 	if err := os.MkdirAll(filepath.Join(staticDir, "assets"), 0o755); err != nil {
@@ -236,7 +185,7 @@ func TestFullServerStaticBasePathCSPHealthcheckAndGracefulShutdown(t *testing.T)
 
 func TestEnsureFreshSystemSecretsRefusesPopulatedEncryptedDB(t *testing.T) {
 	dir := t.TempDir()
-	initFreshMigratedDB(t, dir)
+	bootstrap.InitTestDB(t, dir)
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db")}).String())
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +201,7 @@ func TestEnsureFreshSystemSecretsRefusesPopulatedEncryptedDB(t *testing.T) {
 
 func TestFullServerOnlineRestoreHotSwapsRouterAndDynamicBasePath(t *testing.T) {
 	dir := t.TempDir()
-	initFreshMigratedDB(t, dir)
+	bootstrap.InitTestDB(t, dir)
 	staticDir := filepath.Join(t.TempDir(), "static")
 	if err := os.MkdirAll(staticDir, 0o755); err != nil {
 		t.Fatal(err)

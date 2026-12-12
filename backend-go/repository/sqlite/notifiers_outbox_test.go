@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -314,8 +315,8 @@ func TestOutboxesDedupeRetryBudgetCrashRestartAndNonBlockingTx(t *testing.T) {
 
 func TestNotifiersHTTPCRUDAndTestEndpoint(t *testing.T) {
 	q, _ := newTestQueue(t)
-	adminToken := fixtureApprover(t, q)
-	viewerToken := fixtureNonAdminToken(t, q)
+	adminToken := "Bearer " + fixtureApprover(t, q)
+	viewerToken := "Bearer " + fixtureNonAdminToken(t, q)
 
 	var testHits atomic.Int32
 	var shouldFail atomic.Bool
@@ -339,23 +340,7 @@ func TestNotifiersHTTPCRUDAndTestEndpoint(t *testing.T) {
 	r := gin.New()
 	controller.RegisterNotifiers(r, q, access, deliverer)
 
-	call := func(method, path, token string, body any) *httptest.ResponseRecorder {
-		t.Helper()
-		var raw []byte
-		if body != nil {
-			raw, _ = json.Marshal(body)
-		}
-		req := httptest.NewRequest(method, "http://fixture"+path, bytes.NewReader(raw))
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		return rec
-	}
+	call := fixtureJSONCaller(t, r)
 
 	if rec := call("GET", "/api/notifiers", "", nil); rec.Code != 401 {
 		t.Fatalf("expected 401, got %d", rec.Code)
@@ -379,7 +364,7 @@ func TestNotifiersHTTPCRUDAndTestEndpoint(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	idStr := int64ToStr(created.ID)
+	idStr := strconv.FormatInt(created.ID, 10)
 
 	if rec := call("POST", "/api/notifiers/"+idStr+"/test", adminToken, nil); rec.Code != 200 || testHits.Load() != 1 {
 		t.Fatalf("test notifier failed: code=%d body=%s hits=%d", rec.Code, rec.Body.String(), testHits.Load())
@@ -388,11 +373,6 @@ func TestNotifiersHTTPCRUDAndTestEndpoint(t *testing.T) {
 	if rec := call("POST", "/api/notifiers/"+idStr+"/test", adminToken, nil); rec.Code != 400 {
 		t.Fatalf("expected 400 when test delivery fails, got %d", rec.Code)
 	}
-}
-
-func int64ToStr(v int64) string {
-	b, _ := json.Marshal(v)
-	return string(b)
 }
 
 type captureSender struct {
@@ -421,18 +401,10 @@ func TestReleasedNotifiersAndChannelPayloadsOracle(t *testing.T) {
 	defer q.Close()
 
 	var meta struct {
-		AdminToken  string `json:"admin_token"`
-		ViewerToken string `json:"viewer_token"`
-		HTTPCases   []struct {
-			Name   string `json:"name"`
-			Method string `json:"method"`
-			Path   string `json:"path"`
-			Auth   string `json:"auth"`
-			Req    any    `json:"req"`
-			Code   int    `json:"code"`
-			Body   any    `json:"body"`
-		} `json:"http_cases"`
-		WireCases []struct {
+		AdminToken  string                 `json:"admin_token"`
+		ViewerToken string                 `json:"viewer_token"`
+		HTTPCases   []notificationHTTPCase `json:"http_cases"`
+		WireCases   []struct {
 			Name      string         `json:"name"`
 			Channel   string         `json:"channel"`
 			Event     string         `json:"event"`
@@ -499,38 +471,9 @@ func TestReleasedNotifiersAndChannelPayloadsOracle(t *testing.T) {
 
 	for _, c := range meta.HTTPCases {
 		t.Run(c.Name, func(t *testing.T) {
-			var body []byte
-			if c.Req != nil {
-				body, _ = json.Marshal(c.Req)
-			}
-			req := httptest.NewRequest(c.Method, "http://fixture"+c.Path, bytes.NewReader(body))
-			if c.Req != nil {
-				req.Header.Set("Content-Type", "application/json")
-			}
-			switch c.Auth {
-			case "admin":
-				req.Header.Set("Authorization", "Bearer "+meta.AdminToken)
-			case "viewer":
-				req.Header.Set("Authorization", "Bearer "+meta.ViewerToken)
-			}
-			rec := httptest.NewRecorder()
-			r.ServeHTTP(rec, req)
-			if rec.Code != c.Code {
-				t.Fatalf("HTTP %d want %d; got=%s want=%v", rec.Code, c.Code, rec.Body.String(), c.Body)
-			}
+			got := c.replay(t, r, meta.AdminToken, meta.ViewerToken)
 			if c.Code >= 400 {
-				var gotErr map[string]any
-				if err := json.Unmarshal(rec.Body.Bytes(), &gotErr); err != nil {
-					t.Fatalf("error body not json: %v", err)
-				}
-				if _, ok := gotErr["detail"]; !ok {
-					t.Fatalf("missing detail: %s", rec.Body.String())
-				}
 				return
-			}
-			var got any
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatalf("bad json: %v", err)
 			}
 			// For list-paginated where both items were created in the same millisecond, compare by name set when order ties.
 			normGot := stripTimestamps(got)

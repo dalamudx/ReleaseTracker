@@ -1,22 +1,14 @@
 import { describe, expect, it } from "vitest"
 
 import type { RuntimeConnection } from "@/api/types"
+import { createRuntimeConnection as makeConnection } from "./factories"
 import {
   buildExecutorTargetDiscoveryParams,
   getConfiguredKubernetesNamespaces,
 } from "@/components/executors/executorSheetHelpers"
 
-function createRuntimeConnection(overrides: Partial<RuntimeConnection> = {}): RuntimeConnection {
-  return {
-    id: overrides.id ?? 1,
-    name: overrides.name ?? "k8s-prod",
-    type: overrides.type ?? "kubernetes",
-    enabled: overrides.enabled ?? true,
-    config: overrides.config ?? { namespaces: ["apps"] },
-    secrets: overrides.secrets ?? {},
-    endpoint: overrides.endpoint ?? null,
-    description: overrides.description ?? null,
-  }
+function createRuntimeConnection(overrides: Partial<RuntimeConnection> = {}) {
+  return makeConnection({ name: "k8s-prod", type: "kubernetes", config: { namespaces: ["apps"] }, ...overrides })
 }
 
 describe("ExecutorSheet Kubernetes discovery helpers", () => {

@@ -16,7 +16,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -34,20 +33,13 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-func initWorkerTestDB(t *testing.T, dir string) {
+func InitTestDB(t *testing.T, dir string) {
 	t.Helper()
 	migDir := filepath.Join("..", "..", "backend", "dbmate", "migrations")
 	entries, err := os.ReadDir(migDir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var names []string
-	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".sql") {
-			names = append(names, e.Name())
-		}
-	}
-	sort.Strings(names)
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db")}).String())
 	if err != nil {
 		t.Fatal(err)
@@ -56,7 +48,11 @@ func initWorkerTestDB(t *testing.T, dir string) {
 	if _, err := db.Exec("PRAGMA journal_mode=WAL; CREATE TABLE schema_migrations(version VARCHAR(128) PRIMARY KEY)"); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range names {
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".sql") {
+			continue
+		}
 		raw, err := os.ReadFile(filepath.Join(migDir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -85,7 +81,7 @@ func initWorkerTestDB(t *testing.T, dir string) {
 
 func TestWave3SchedulerHostPauseResumeDrainAndStop(t *testing.T) {
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +108,7 @@ func TestWave3SchedulerHostPauseResumeDrainAndStop(t *testing.T) {
 
 func TestWorkerHostResumeRestartsDrainedWorkers(t *testing.T) {
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -293,7 +289,7 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 
 	caPEM := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: kubeSrv.Certificate().Raw}))
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +603,7 @@ func TestSSHSubmissionFromResultAndFinishDeploymentRun(t *testing.T) {
 
 	// Verify FinishDeploymentRun closes executor_run_history on no_change and respects mutation_started guard.
 	dir := t.TempDir()
-	initWorkerTestDB(t, dir)
+	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}

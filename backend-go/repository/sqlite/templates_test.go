@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -51,33 +52,42 @@ func fixtureNonAdminToken(t *testing.T, q *Queue) string {
 	return token
 }
 
+func fixtureJSONCaller(t *testing.T, r http.Handler) func(string, string, string, any) *httptest.ResponseRecorder {
+	t.Helper()
+	return func(method, path, authorization string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		var raw []byte
+		if body != nil {
+			var err error
+			raw, err = json.Marshal(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		req := httptest.NewRequest(method, "http://fixture"+path, bytes.NewReader(raw))
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		if authorization != "" {
+			req.Header.Set("Authorization", authorization)
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		return rec
+	}
+}
+
 func TestNotificationTemplatesCRUDValidationAndAuth(t *testing.T) {
 	q, _ := newTestQueue(t)
-	adminToken := fixtureApprover(t, q)
-	viewerToken := fixtureNonAdminToken(t, q)
+	adminToken := "Bearer " + fixtureApprover(t, q)
+	viewerToken := "Bearer " + fixtureNonAdminToken(t, q)
 
 	renderer := rtpl.NewSubprocessRenderer(buildReleasetrackerForTemplateTests(t))
 	access := identity.Access{Reader: sessionQueries{q.db}, KeyFunc: q.JWTKey}
 	r := gin.New()
 	controller.RegisterNotificationTemplates(r, q, access, renderer)
 
-	call := func(method, path, token string, body any) *httptest.ResponseRecorder {
-		t.Helper()
-		var raw []byte
-		if body != nil {
-			raw, _ = json.Marshal(body)
-		}
-		req := httptest.NewRequest(method, "http://fixture"+path, bytes.NewReader(raw))
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, req)
-		return rec
-	}
+	call := fixtureJSONCaller(t, r)
 
 	if rec := call("GET", "/api/notification-templates", "", nil); rec.Code != 401 {
 		t.Fatalf("expected 401 anon, got %d", rec.Code)
@@ -153,6 +163,43 @@ func TestNotificationTemplatesCRUDValidationAndAuth(t *testing.T) {
 	}
 }
 
+type notificationHTTPCase struct {
+	Name   string `json:"name"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Auth   string `json:"auth"`
+	Req    any    `json:"req"`
+	Code   int    `json:"code"`
+	Body   any    `json:"body"`
+}
+
+func (c notificationHTTPCase) replay(t *testing.T, r http.Handler, admin, viewer string) any {
+	t.Helper()
+	var auth string
+	switch c.Auth {
+	case "admin":
+		auth = "Bearer " + admin
+	case "viewer":
+		auth = "Bearer " + viewer
+	}
+	call := fixtureJSONCaller(t, r)
+	rec := call(c.Method, c.Path, auth, c.Req)
+	if rec.Code != c.Code {
+		t.Fatalf("HTTP %d want %d; got=%s want=%v", rec.Code, c.Code, rec.Body.String(), c.Body)
+	}
+	var got any
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("invalid json: %v", err)
+	}
+	if c.Code >= 400 {
+		gotErr, _ := got.(map[string]any)
+		if _, ok := gotErr["detail"]; !ok {
+			t.Fatalf("missing detail in error response: %s", rec.Body.String())
+		}
+	}
+	return got
+}
+
 func TestReleasedNotificationTemplatesOracle(t *testing.T) {
 	dir := os.Getenv("RT_TEMPLATES_DB")
 	if dir == "" {
@@ -165,18 +212,10 @@ func TestReleasedNotificationTemplatesOracle(t *testing.T) {
 	defer q.Close()
 
 	var meta struct {
-		AdminToken  string `json:"admin_token"`
-		ViewerToken string `json:"viewer_token"`
-		PreboundID  int64  `json:"prebound_id"`
-		Cases       []struct {
-			Name   string `json:"name"`
-			Method string `json:"method"`
-			Path   string `json:"path"`
-			Auth   string `json:"auth"`
-			Req    any    `json:"req"`
-			Code   int    `json:"code"`
-			Body   any    `json:"body"`
-		} `json:"cases"`
+		AdminToken  string                 `json:"admin_token"`
+		ViewerToken string                 `json:"viewer_token"`
+		PreboundID  int64                  `json:"prebound_id"`
+		Cases       []notificationHTTPCase `json:"cases"`
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "templates_meta.json"))
 	if err != nil {
@@ -193,44 +232,16 @@ func TestReleasedNotificationTemplatesOracle(t *testing.T) {
 
 	for _, c := range meta.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			var body []byte
-			if c.Req != nil {
-				body, _ = json.Marshal(c.Req)
-			}
-			req := httptest.NewRequest(c.Method, "http://fixture"+c.Path, bytes.NewReader(body))
-			if c.Req != nil {
-				req.Header.Set("Content-Type", "application/json")
-			}
-			switch c.Auth {
-			case "admin":
-				req.Header.Set("Authorization", "Bearer "+meta.AdminToken)
-			case "viewer":
-				req.Header.Set("Authorization", "Bearer "+meta.ViewerToken)
-			}
-			rec := httptest.NewRecorder()
-			r.ServeHTTP(rec, req)
-			if rec.Code != c.Code {
-				t.Fatalf("HTTP %d want %d; got=%s want=%v", rec.Code, c.Code, rec.Body.String(), c.Body)
-			}
+			got := c.replay(t, r, meta.AdminToken, meta.ViewerToken)
 			if c.Code >= 400 {
-				var gotErr map[string]any
-				if err := json.Unmarshal(rec.Body.Bytes(), &gotErr); err != nil {
-					t.Fatalf("error body not json: %v", err)
-				}
-				if _, ok := gotErr["detail"]; !ok {
-					t.Fatalf("missing detail in error response: %s", rec.Body.String())
-				}
 				if c.Code == 409 {
+					gotErr := got.(map[string]any)
 					wantMap, _ := c.Body.(map[string]any)
 					if gotErr["detail"] != wantMap["detail"] {
 						t.Fatalf("409 detail mismatch: got=%v want=%v", gotErr["detail"], wantMap["detail"])
 					}
 				}
 				return
-			}
-			var got any
-			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-				t.Fatalf("invalid json: %v", err)
 			}
 			normalize := func(v any) any {
 				m, ok := v.(map[string]any)

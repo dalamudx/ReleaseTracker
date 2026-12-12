@@ -65,6 +65,37 @@ async def _seed_runtime_release(storage: SQLiteStorage, release: Release) -> Non
     await storage.refresh_tracker_current_releases(aggregate_tracker.id, [release])
 
 
+async def _create_repo_image_tracker(
+    storage: SQLiteStorage, name: str, *, include_helm: bool = False
+) -> AggregateTracker:
+    sources = [
+        TrackerSource(
+            source_key="repo",
+            source_type="github",
+            source_rank=0,
+            source_config={"repo": "owner/project"},
+        ),
+        TrackerSource(
+            source_key="image",
+            source_type="container",
+            source_rank=1,
+            source_config={"image": "owner/project", "registry": "ghcr.io"},
+        ),
+    ]
+    if include_helm:
+        sources.append(
+            TrackerSource(
+                source_key="helm",
+                source_type="helm",
+                source_rank=2,
+                source_config={"repo": "https://charts.example.com", "chart": "demo"},
+            )
+        )
+    return await storage.create_aggregate_tracker(
+        AggregateTracker(name=name, primary_changelog_source_key="repo", sources=sources)
+    )
+
+
 async def _materialize_aggregate_truth_and_projection(
     storage: SQLiteStorage,
     aggregate_tracker: AggregateTracker,
@@ -874,26 +905,7 @@ async def test_latest_releases(authed_client, storage):
 
 @pytest.mark.asyncio
 async def test_current_release_helpers_return_truth_linked_projection_rows(storage):
-    aggregate_tracker = await storage.create_aggregate_tracker(
-        AggregateTracker(
-            name="projection-current-helpers",
-            primary_changelog_source_key="repo",
-            sources=[
-                TrackerSource(
-                    source_key="repo",
-                    source_type="github",
-                    source_rank=0,
-                    source_config={"repo": "owner/project"},
-                ),
-                TrackerSource(
-                    source_key="image",
-                    source_type="container",
-                    source_rank=1,
-                    source_config={"image": "owner/project", "registry": "ghcr.io"},
-                ),
-            ],
-        )
-    )
+    aggregate_tracker = await _create_repo_image_tracker(storage, "projection-current-helpers")
 
     repo_source = next(
         source for source in aggregate_tracker.sources if source.source_key == "repo"
@@ -979,26 +991,7 @@ async def test_current_release_helpers_return_truth_linked_projection_rows(stora
 async def test_tracker_current_endpoint_exposes_projection_rows_with_truth_contributions(
     authed_client, storage
 ):
-    aggregate_tracker = await storage.create_aggregate_tracker(
-        AggregateTracker(
-            name="aggregate-releases",
-            primary_changelog_source_key="repo",
-            sources=[
-                TrackerSource(
-                    source_key="repo",
-                    source_type="github",
-                    source_rank=0,
-                    source_config={"repo": "owner/project"},
-                ),
-                TrackerSource(
-                    source_key="image",
-                    source_type="container",
-                    source_rank=1,
-                    source_config={"image": "owner/project", "registry": "ghcr.io"},
-                ),
-            ],
-        )
-    )
+    aggregate_tracker = await _create_repo_image_tracker(storage, "aggregate-releases")
 
     release_timestamp = datetime(2025, 1, 1, 12, 0, 0)
     await _materialize_aggregate_truth_and_projection(
@@ -1053,26 +1046,7 @@ async def test_tracker_current_endpoint_exposes_projection_rows_with_truth_contr
 async def test_history_endpoint_hides_container_revisions_after_all_aliases_move(
     authed_client, storage
 ):
-    aggregate_tracker = await storage.create_aggregate_tracker(
-        AggregateTracker(
-            name="active-artifact-aliases",
-            primary_changelog_source_key="repo",
-            sources=[
-                TrackerSource(
-                    source_key="repo",
-                    source_type="github",
-                    source_rank=0,
-                    source_config={"repo": "owner/project"},
-                ),
-                TrackerSource(
-                    source_key="image",
-                    source_type="container",
-                    source_rank=1,
-                    source_config={"image": "owner/project", "registry": "ghcr.io"},
-                ),
-            ],
-        )
-    )
+    aggregate_tracker = await _create_repo_image_tracker(storage, "active-artifact-aliases")
     assert aggregate_tracker.id is not None
     repo_source, image_source = aggregate_tracker.sources
     assert repo_source.id is not None
@@ -1862,31 +1836,8 @@ async def test_tracker_current_endpoint_preserves_channel_relationship_when_disa
 async def test_tracker_current_endpoint_aligns_helm_with_repo_and_container_by_app_version(
     authed_client, storage
 ):
-    aggregate_tracker = await storage.create_aggregate_tracker(
-        AggregateTracker(
-            name="aggregate-helm-endpoint",
-            primary_changelog_source_key="repo",
-            sources=[
-                TrackerSource(
-                    source_key="repo",
-                    source_type="github",
-                    source_rank=0,
-                    source_config={"repo": "owner/project"},
-                ),
-                TrackerSource(
-                    source_key="image",
-                    source_type="container",
-                    source_rank=1,
-                    source_config={"image": "owner/project", "registry": "ghcr.io"},
-                ),
-                TrackerSource(
-                    source_key="helm",
-                    source_type="helm",
-                    source_rank=2,
-                    source_config={"repo": "https://charts.example.com", "chart": "demo"},
-                ),
-            ],
-        )
+    aggregate_tracker = await _create_repo_image_tracker(
+        storage, "aggregate-helm-endpoint", include_helm=True
     )
 
     release_timestamp = datetime(2025, 4, 1, 12, 0, 0)
@@ -2042,31 +1993,8 @@ async def test_release_history_and_latest_current_endpoints_have_distinct_semant
 async def test_history_endpoint_keeps_truth_rows_while_current_endpoints_use_projection_winner(
     authed_client, storage
 ):
-    aggregate_tracker = await storage.create_aggregate_tracker(
-        AggregateTracker(
-            name="aggregate-mixed-history",
-            primary_changelog_source_key="repo",
-            sources=[
-                TrackerSource(
-                    source_key="repo",
-                    source_type="github",
-                    source_rank=0,
-                    source_config={"repo": "owner/project"},
-                ),
-                TrackerSource(
-                    source_key="image",
-                    source_type="container",
-                    source_rank=1,
-                    source_config={"image": "owner/project", "registry": "ghcr.io"},
-                ),
-                TrackerSource(
-                    source_key="helm",
-                    source_type="helm",
-                    source_rank=2,
-                    source_config={"repo": "https://charts.example.com", "chart": "demo"},
-                ),
-            ],
-        )
+    aggregate_tracker = await _create_repo_image_tracker(
+        storage, "aggregate-mixed-history", include_helm=True
     )
 
     repo_timestamp = datetime(2025, 4, 1, 12, 0, 0)

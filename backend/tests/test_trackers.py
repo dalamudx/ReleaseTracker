@@ -90,48 +90,32 @@ async def _materialize_projection_rows(
     )
 
 
+async def _insert_tracker_row(db: aiosqlite.Connection, name: str, repo: str | None) -> None:
+    await db.execute(
+        """
+        INSERT INTO trackers (name, type, enabled, repo, channels, interval, created_at, updated_at)
+        VALUES (?, 'github', 1, ?, '[]', 60, ?, ?)
+        """,
+        (name, repo, datetime.now().isoformat(), datetime.now().isoformat()),
+    )
+
+
+async def _insert_blank_tracker_rows(db: aiosqlite.Connection) -> None:
+    await _insert_tracker_row(db, "   ", "dirty/repo")
+    await db.execute(
+        """
+        INSERT INTO tracker_status (name, type, enabled, last_check, last_version, error)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        ("   ", "github", 1, None, "v0.0.1", None),
+    )
+
+
 @pytest.mark.asyncio
 async def test_get_all_tracker_configs_cleans_blank_tracker_rows_before_materializing(storage):
     async with aiosqlite.connect(storage.db_path) as db:
-        await db.execute(
-            """
-            INSERT INTO trackers (name, type, enabled, repo, channels, interval, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "valid-storage-tracker",
-                "github",
-                1,
-                None,
-                "[]",
-                60,
-                datetime.now().isoformat(),
-                datetime.now().isoformat(),
-            ),
-        )
-        await db.execute(
-            """
-            INSERT INTO trackers (name, type, enabled, repo, channels, interval, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "   ",
-                "github",
-                1,
-                "dirty/repo",
-                "[]",
-                60,
-                datetime.now().isoformat(),
-                datetime.now().isoformat(),
-            ),
-        )
-        await db.execute(
-            """
-            INSERT INTO tracker_status (name, type, enabled, last_check, last_version, error)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            ("   ", "github", 1, None, "v0.0.1", None),
-        )
+        await _insert_tracker_row(db, "valid-storage-tracker", None)
+        await _insert_blank_tracker_rows(db)
         await db.commit()
 
     configs = await storage.get_all_tracker_configs()
@@ -1420,29 +1404,7 @@ async def test_get_trackers_cleans_up_blank_tracker_rows(authed_client, storage)
     authed_client.post("/api/trackers", json=make_tracker_payload("valid-tracker"))
 
     async with aiosqlite.connect(storage.db_path) as db:
-        await db.execute(
-            """
-            INSERT INTO trackers (name, type, enabled, repo, channels, interval, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                "   ",
-                "github",
-                1,
-                "dirty/repo",
-                "[]",
-                60,
-                datetime.now().isoformat(),
-                datetime.now().isoformat(),
-            ),
-        )
-        await db.execute(
-            """
-            INSERT INTO tracker_status (name, type, enabled, last_check, last_version, error)
-            VALUES (?, ?, ?, ?, ?, ?)
-            """,
-            ("   ", "github", 1, None, "v0.0.1", None),
-        )
+        await _insert_blank_tracker_rows(db)
         await db.commit()
 
     response = authed_client.get("/api/trackers")

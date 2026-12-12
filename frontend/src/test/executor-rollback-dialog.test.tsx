@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ExecutorListItem, RollbackResponse, SnapshotListItem } from "@/api/types"
+import type { RollbackResponse, SnapshotListItem } from "@/api/types"
+import { createExecutor } from "./factories"
 
 const reviewedDiff = { scope: "container_configuration", lines: [], truncated: false, current_missing: false, review_fingerprint: "reviewed-config" }
 
@@ -64,35 +65,17 @@ function deferred<T>() {
   return { promise, reject, resolve }
 }
 
-function createExecutor(overrides: Partial<ExecutorListItem> = {}): ExecutorListItem {
-  return {
-    id: overrides.id ?? 7,
-    name: overrides.name ?? "sample-executor",
-    runtime_type: overrides.runtime_type ?? "docker",
-    runtime_connection_id: overrides.runtime_connection_id ?? 1,
-    tracker_name: overrides.tracker_name ?? "sample-tracker",
-    tracker_source_id: overrides.tracker_source_id ?? 1,
-    channel_name: overrides.channel_name ?? "stable",
-    enabled: overrides.enabled ?? true,
-    update_mode: overrides.update_mode ?? "manual",
-    image_selection_mode: overrides.image_selection_mode ?? "replace_tag_on_current_image",
-    image_reference_mode: overrides.image_reference_mode ?? "digest",
-    target_ref: overrides.target_ref ?? {
-      mode: "container",
-      container_id: "abc123",
-      container_name: "sample",
-    },
-    maintenance_window: overrides.maintenance_window,
-    description: overrides.description,
-    runtime_connection_name: overrides.runtime_connection_name,
-    status: overrides.status ?? {
-      executor_id: overrides.id ?? 7,
+function rollbackExecutor() {
+  return createExecutor({
+    id: 7,
+    status: {
+      executor_id: 7,
       last_run_at: null,
       last_result: null,
       last_error: null,
       last_version: "docker.io/library/sample:2.0.0",
     },
-  }
+  })
 }
 
 function createSnapshot(overrides: Partial<SnapshotListItem> = {}): SnapshotListItem {
@@ -127,7 +110,7 @@ function createRollbackResponse(overrides: Partial<RollbackResponse> = {}): Roll
 function renderDialog() {
   return render(
     <ExecutorRollbackDialog
-      executor={createExecutor()}
+      executor={rollbackExecutor()}
       snapshot={createSnapshot()}
       open
       onOpenChange={onOpenChangeMock}

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
 import type { TFunction } from "i18next"
 
-import type { RuntimeConnection, TrackerStatus } from "@/api/types"
+import type { TrackerStatus } from "@/api/types"
+import { createRuntimeConnection, createTracker } from "./factories"
 import {
     buildExecutorImageTargetValue,
     buildExecutorReviewImageChanges,
@@ -35,51 +36,26 @@ import {
     usesGroupedServiceBindings,
 } from "@/components/executors/executorSheetHelpers"
 
-function createRuntimeConnection(overrides: Partial<RuntimeConnection>): RuntimeConnection {
-    return {
-        id: overrides.id ?? 1,
-        name: overrides.name ?? "runtime",
-        type: overrides.type ?? "docker",
-        enabled: overrides.enabled ?? true,
-        config: overrides.config ?? {},
-        secrets: overrides.secrets ?? {},
-        endpoint: overrides.endpoint ?? null,
-        description: overrides.description ?? null,
-    }
-}
+const t = ((key: string) => key) as unknown as TFunction
 
-function createTracker(overrides: Partial<TrackerStatus>): TrackerStatus {
-    return {
-        id: overrides.id ?? 1,
-        name: overrides.name ?? "tracker",
-        enabled: overrides.enabled ?? true,
-        description: overrides.description ?? null,
-        changelog_policy: overrides.changelog_policy,
-        primary_changelog_source_key: overrides.primary_changelog_source_key ?? "image",
-        sources: overrides.sources ?? [],
-        interval: overrides.interval ?? 360,
-        version_sort_mode: overrides.version_sort_mode ?? "published_at",
-        fetch_limit: overrides.fetch_limit ?? 10,
-        fetch_timeout: overrides.fetch_timeout ?? 15,
-        fallback_tags: overrides.fallback_tags ?? false,
-        github_fetch_mode: overrides.github_fetch_mode ?? "rest_first",
-        channels: overrides.channels ?? [],
-        status: overrides.status ?? {
-            last_check: null,
-            last_version: null,
-            error: null,
-            source_count: 0,
-            enabled_source_count: 0,
-            source_types: [],
-        },
-        created_at: overrides.created_at,
-        updated_at: overrides.updated_at,
-        type: overrides.type,
-        last_check: overrides.last_check,
-        last_version: overrides.last_version,
-        error: overrides.error,
-        channel_count: overrides.channel_count,
+function previewTracker(version: string, config?: { image: string; registry?: string }, digest?: string) {
+    const tracker = createTracker({
+        sources: [createTrackerSource({
+            id: 9,
+            source_config: config,
+            release_channels: [{
+                release_channel_key: "stable", name: "stable", type: "release",
+                enabled: true, last_version: version, digest,
+            }],
+        })],
+    })
+    if (!digest) {
+        tracker.status = {
+            last_check: null, last_version: version, error: null,
+            source_count: 1, enabled_source_count: 1, source_types: ["container"],
+        }
     }
+    return tracker
 }
 
 function createTrackerSource(
@@ -283,7 +259,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("validates health-check probe values before save", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const baseParams = {
             t,
             selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
@@ -395,7 +370,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns explicit source/channel validation messages for unavailable bindings", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const tracker = createTracker({
             sources: [
                 createTrackerSource({
@@ -428,7 +402,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns explicit message when the currently bound source is missing", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "999" }),
@@ -446,7 +419,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns explicit message when the currently bound channel is missing", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const tracker = createTracker({
             sources: [
                 createTrackerSource({
@@ -479,7 +451,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns explicit message when the currently bound channel is disabled", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const tracker = createTracker({
             sources: [
                 createTrackerSource({
@@ -610,7 +581,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("keeps target validation separate from binding validation", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const values = createValues({ tracker_name: "", tracker_source_id: "", channel_name: "" })
 
         const targetMessage = getExecutorTargetValidationMessage({
@@ -664,7 +634,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("builds portainer stack display details for review and list views", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const display = buildExecutorTargetDisplay("portainer", {
             mode: "portainer_stack",
             endpoint_id: 2,
@@ -806,7 +775,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns container-target validation when a docker executor has no discovered container target", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "1" }),
@@ -854,7 +822,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns validation message when portainer runtime target is not a portainer stack", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const message = getExecutorTargetValidationMessage({
             values: createValues({ runtime_type: "portainer" }),
@@ -867,7 +834,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("returns validation message when portainer stack is missing canonical identity", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const message = getExecutorTargetValidationMessage({
             values: createValues({ runtime_type: "portainer" }),
@@ -886,7 +852,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("rejects duplicate grouped service bindings in one executor", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const tracker = createTracker({
             name: "tracker",
             sources: [
@@ -1038,7 +1003,16 @@ describe("executor binding edit state helpers", () => {
         expect(payload.health_check?.failure_policy).toBe("mark_failed")
     })
 
-    it("builds portainer stack executor payloads with child service bindings", () => {
+    it.each([
+        { mode: "tag" as const, discovery: {} },
+        { mode: "digest" as const, discovery: {
+            services: [
+                { service: "api", image: "ghcr.io/acme/api:1.0" },
+                { service: "worker", image: "ghcr.io/acme/worker:1.0" },
+            ],
+            service_count: 2,
+        } },
+    ])("builds grouped Portainer service bindings in $mode mode", ({ mode, discovery }) => {
         const trackerA = createTracker({
             name: "tracker-a",
             sources: [
@@ -1069,7 +1043,10 @@ describe("executor binding edit state helpers", () => {
         })
 
         const payload = buildExecutorPayload({
-            values: createValues({ runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "", image_reference_mode: "tag" }),
+            values: createValues({
+                runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "",
+                image_reference_mode: mode,
+            }),
             effectiveTrackerSourceId: "",
             selectedTargetRef: {
                 mode: "portainer_stack",
@@ -1077,6 +1054,7 @@ describe("executor binding edit state helpers", () => {
                 stack_id: 11,
                 stack_name: "release-stack",
                 stack_type: "standalone",
+                ...discovery,
             },
             serviceBindings: [
                 createServiceBinding({ service: "api", tracker_name: "tracker-a", tracker_source_id: "11", channel_name: "stable" }),
@@ -1086,7 +1064,7 @@ describe("executor binding edit state helpers", () => {
         })
 
         expect(payload.tracker_name).toBe("tracker-a")
-        expect(payload.image_reference_mode).toBe("tag")
+        expect(payload.image_reference_mode).toBe(mode)
         expect(payload.tracker_source_id).toBe(11)
         expect(payload.channel_name).toBe("stable")
         expect(payload.service_bindings).toEqual([
@@ -1415,69 +1393,8 @@ describe("executor binding edit state helpers", () => {
         })
     })
 
-    it("builds portainer stack executor payloads with grouped service bindings", () => {
-        const trackerA = createTracker({
-            name: "tracker-a",
-            sources: [
-                createTrackerSource({
-                    id: 11,
-                    source_key: "image-a",
-                    source_type: "container",
-                    enabled: true,
-                    source_config: { image: "ghcr.io/acme/api" },
-                    release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true }],
-                    source_rank: 0,
-                }),
-            ],
-        })
-        const trackerB = createTracker({
-            name: "tracker-b",
-            sources: [
-                createTrackerSource({
-                    id: 22,
-                    source_key: "image-b",
-                    source_type: "container",
-                    enabled: true,
-                    source_config: { image: "ghcr.io/acme/worker" },
-                    release_channels: [{ release_channel_key: "canary", name: "canary", type: "prerelease", enabled: true }],
-                    source_rank: 0,
-                }),
-            ],
-        })
-
-        const payload = buildExecutorPayload({
-            values: createValues({ runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "" }),
-            effectiveTrackerSourceId: "",
-            selectedTargetRef: {
-                mode: "portainer_stack",
-                endpoint_id: 2,
-                stack_id: 11,
-                stack_name: "release-stack",
-                stack_type: "standalone",
-                services: [
-                    { service: "api", image: "ghcr.io/acme/api:1.0" },
-                    { service: "worker", image: "ghcr.io/acme/worker:1.0" },
-                ],
-                service_count: 2,
-            },
-            serviceBindings: [
-                createServiceBinding({ service: "api", tracker_name: "tracker-a", tracker_source_id: "11", channel_name: "stable" }),
-                createServiceBinding({ service: "worker", tracker_name: "tracker-b", tracker_source_id: "22", channel_name: "canary" }),
-            ],
-            trackers: [trackerA, trackerB],
-        })
-
-        expect(payload.tracker_name).toBe("tracker-a")
-        expect(payload.tracker_source_id).toBe(11)
-        expect(payload.channel_name).toBe("stable")
-        expect(payload.service_bindings).toEqual([
-            { service: "api", tracker_source_id: 11, channel_name: "stable" },
-            { service: "worker", tracker_source_id: 22, channel_name: "canary" },
-        ])
-    })
 
     it("builds helm release review items without image-only strategy fields", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const reviewItems = buildExecutorReviewItems({
             values: createValues({
@@ -1537,7 +1454,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("does not build image review changes for helm release targets", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const targetDisplay = buildExecutorTargetDisplay("kubernetes", {
             mode: "helm_release",
             namespace: "apps",
@@ -1555,7 +1471,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("builds review items for portainer stack grouped bindings", () => {
-        const t = ((key: string) => key) as unknown as TFunction
 
         const reviewItems = buildExecutorReviewItems({
             values: createValues({ name: "portainer-executor", runtime_type: "portainer" }),
@@ -1587,7 +1502,6 @@ describe("executor binding edit state helpers", () => {
 
     describe.each(["docker", "portainer"] as const)("%s source-scoped image preview", (runtimeType) => {
         it.each([undefined, "", "   ", "3.6.0-dev"])("does not fall back to the global stable version when the dev version is %s", (version) => {
-            const t = ((key: string) => key) as unknown as TFunction
             const currentImage = "registry.example.com/canvas/nginx_frontend:3.6.0-dev-abc123"
             const targetDisplay = buildExecutorTargetDisplay(runtimeType, runtimeType === "docker"
                 ? { mode: "container", container_name: "frontend" }
@@ -1619,7 +1533,6 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("shows the logical release while building the image from the source-valid deployment alias", () => {
-        const t = ((key: string) => key) as unknown as TFunction
         const currentImage = "registry.example.com/canvas/nginx_frontend:old"
         const targetDisplay = buildExecutorTargetDisplay("docker", { mode: "container", container_name: "frontend" }, t)
         const tracker = createTracker({
@@ -1647,193 +1560,38 @@ describe("executor binding edit state helpers", () => {
         }])
     })
 
-    it("builds actual target image changes from stored binding versions", () => {
-        const t = ((key: string, options?: Record<string, unknown>) => options?.count ? `${options.count} ${key}` : key) as unknown as TFunction
+    const digest = `sha256:${"d".repeat(64)}`
+    const api = {
+        service: "api", sourceImage: "ghcr.io/acme/current-api:1.0", version: "2.0.0",
+        targetImage: "ghcr.io/acme/tracker-api:2.0.0", digest: undefined,
+    }
+    const web = {
+        service: "web", sourceImage: "docker.io/library/nginx:alpine", version: "1.30.0-trixie",
+        targetImage: "docker.io/library/nginx:1.30.0-trixie", digest: undefined,
+    }
+    it.each([
+        { ...api, config: { image: "ghcr.io/acme/tracker-api" } },
+        { ...api, config: { image: "acme/tracker-api", registry: "ghcr.io" } },
+        { ...web, config: { image: "library/nginx", registry: "docker.io" } },
+        { ...web, config: { image: "library/nginx", registry: "registry-1.docker.io" } },
+        { ...web, config: { image: "library/nginx", registry: "registry-1.docker.io" }, digest, targetImage: `docker.io/library/nginx@${digest}` },
+    ])("previews $config as $targetImage", ({ service, sourceImage, version, config, digest, targetImage }) => {
         const targetDisplay = buildExecutorTargetDisplay("portainer", {
-            mode: "portainer_stack",
-            endpoint_id: 2,
-            stack_id: 11,
-            stack_name: "release-stack",
-            stack_type: "standalone",
-            services: [{ service: "api", image: "ghcr.io/acme/current-api:1.0" }],
-            service_count: 1,
+            mode: "portainer_stack", endpoint_id: 2, stack_id: 11,
+            stack_name: "release-stack", stack_type: "standalone",
+            services: [{ service, image: sourceImage }], service_count: 1,
         }, t)
-        const tracker = createTracker({
-            name: "tracker",
-            status: {
-                last_check: null,
-                last_version: "2.0.0",
-                error: null,
-                source_count: 1,
-                enabled_source_count: 1,
-                source_types: ["container"],
-            },
-            sources: [
-                createTrackerSource({
-                    id: 9,
-                    source_config: { image: "ghcr.io/acme/tracker-api" },
-                    release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "2.0.0" }],
-                }),
-            ],
-        })
+        const tracker = previewTracker(version, config, digest)
 
         const changes = buildExecutorReviewImageChanges({
             targetDisplay,
-            serviceBindings: [createServiceBinding({ service: "api", tracker_source_id: "9", channel_name: "stable" })],
+            serviceBindings: [createServiceBinding({ service, tracker_source_id: "9", channel_name: "stable" })],
             trackers: [tracker],
             imageSelectionMode: "use_tracker_image_and_tag",
-            imageReferenceMode: "tag",
+            imageReferenceMode: digest ? "digest" : "tag",
         })
 
-        expect(changes).toEqual([
-            {
-                service: "api",
-                sourceImage: "ghcr.io/acme/current-api:1.0",
-                targetImage: "ghcr.io/acme/tracker-api:2.0.0",
-                targetVersion: "2.0.0",
-            },
-        ])
-    })
-
-    it("builds target image changes with separate tracker registry and image", () => {
-        const t = ((key: string, options?: Record<string, unknown>) => options?.count ? `${options.count} ${key}` : key) as unknown as TFunction
-        const targetDisplay = buildExecutorTargetDisplay("portainer", {
-            mode: "portainer_stack",
-            endpoint_id: 2,
-            stack_id: 11,
-            stack_name: "release-stack",
-            stack_type: "standalone",
-            services: [{ service: "api", image: "ghcr.io/acme/current-api:1.0" }],
-            service_count: 1,
-        }, t)
-        const tracker = createTracker({
-            name: "tracker",
-            status: {
-                last_check: null,
-                last_version: "2.0.0",
-                error: null,
-                source_count: 1,
-                enabled_source_count: 1,
-                source_types: ["container"],
-            },
-            sources: [
-                createTrackerSource({
-                    id: 9,
-                    source_config: { image: "acme/tracker-api", registry: "ghcr.io" },
-                    release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "2.0.0" }],
-                }),
-            ],
-        })
-
-        const changes = buildExecutorReviewImageChanges({
-            targetDisplay,
-            serviceBindings: [createServiceBinding({ service: "api", tracker_source_id: "9", channel_name: "stable" })],
-            trackers: [tracker],
-            imageSelectionMode: "use_tracker_image_and_tag",
-            imageReferenceMode: "tag",
-        })
-
-        expect(changes).toEqual([
-            {
-                service: "api",
-                sourceImage: "ghcr.io/acme/current-api:1.0",
-                targetImage: "ghcr.io/acme/tracker-api:2.0.0",
-                targetVersion: "2.0.0",
-            },
-        ])
-    })
-
-    it("builds target image changes with Docker Hub tracker registry and image", () => {
-        const t = ((key: string, options?: Record<string, unknown>) => options?.count ? `${options.count} ${key}` : key) as unknown as TFunction
-        const dockerHubRegistries = ["registry-1.docker.io", "docker.io"] as const
-
-        dockerHubRegistries.forEach((registry) => {
-            const targetDisplay = buildExecutorTargetDisplay("portainer", {
-                mode: "portainer_stack",
-                endpoint_id: 2,
-                stack_id: 11,
-                stack_name: "release-stack",
-                stack_type: "standalone",
-                services: [{ service: "web", image: "docker.io/library/nginx:alpine" }],
-                service_count: 1,
-            }, t)
-            const tracker = createTracker({
-                name: "tracker",
-                status: {
-                    last_check: null,
-                    last_version: "1.30.0-trixie",
-                    error: null,
-                    source_count: 1,
-                    enabled_source_count: 1,
-                    source_types: ["container"],
-                },
-                sources: [
-                    createTrackerSource({
-                        id: 9,
-                        source_config: { image: "library/nginx", registry },
-                        release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "1.30.0-trixie" }],
-                    }),
-                ],
-            })
-
-            const changes = buildExecutorReviewImageChanges({
-                targetDisplay,
-                serviceBindings: [createServiceBinding({ service: "web", tracker_source_id: "9", channel_name: "stable" })],
-                trackers: [tracker],
-                imageSelectionMode: "use_tracker_image_and_tag",
-                imageReferenceMode: "tag",
-            })
-
-            expect(changes).toEqual([
-                {
-                    service: "web",
-                    sourceImage: "docker.io/library/nginx:alpine",
-                    targetImage: "docker.io/library/nginx:1.30.0-trixie",
-                    targetVersion: "1.30.0-trixie",
-                },
-            ])
-        })
-    })
-
-    it("builds digest target image changes for immutable tracker image references", () => {
-        const t = ((key: string, options?: Record<string, unknown>) => options?.count ? `${options.count} ${key}` : key) as unknown as TFunction
-        const digest = `sha256:${"d".repeat(64)}`
-        const targetDisplay = buildExecutorTargetDisplay("portainer", {
-            mode: "portainer_stack",
-            endpoint_id: 2,
-            stack_id: 11,
-            stack_name: "release-stack",
-            stack_type: "standalone",
-            services: [{ service: "web", image: "docker.io/library/nginx:alpine" }],
-            service_count: 1,
-        }, t)
-        const tracker = createTracker({
-            name: "tracker",
-            sources: [
-                createTrackerSource({
-                    id: 9,
-                    source_config: { image: "library/nginx", registry: "registry-1.docker.io" },
-                    release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "1.30.0-trixie", digest }],
-                }),
-            ],
-        })
-
-        const changes = buildExecutorReviewImageChanges({
-            targetDisplay,
-            serviceBindings: [createServiceBinding({ service: "web", tracker_source_id: "9", channel_name: "stable" })],
-            trackers: [tracker],
-            imageSelectionMode: "use_tracker_image_and_tag",
-            imageReferenceMode: "digest",
-        })
-
-        expect(changes).toEqual([
-            {
-                service: "web",
-                sourceImage: "docker.io/library/nginx:alpine",
-                targetImage: `docker.io/library/nginx@${digest}`,
-                targetVersion: "1.30.0-trixie",
-            },
-        ])
+        expect(changes).toEqual([{ service, sourceImage, targetImage, targetVersion: version }])
     })
 
     it("preserves full Docker Hub current image for single-container targets", () => {
@@ -1844,89 +1602,39 @@ describe("executor binding edit state helpers", () => {
         })).toBe("docker.io/library/nginx:alpine")
     })
 
-    it("builds single-container review image changes from the current runtime image", () => {
-        const t = ((key: string) => key) as unknown as TFunction
-        const targetDisplay = buildExecutorTargetDisplay("docker", {
-            mode: "container",
-            container_name: "sample-web",
-            container_id: "abc123",
+    it.each([
+        {
+            runtime: "docker", service: "sample-web", id: "abc123",
+            selection: "replace_tag_on_current_image", config: undefined,
+            sourceImage: "registry.local:5000/acme/current-api:1.0",
+            targetImage: "registry.local:5000/acme/current-api:2.0.0",
+        },
+        {
+            runtime: "podman", service: "sample-worker", id: "def456",
+            selection: "use_tracker_image_and_tag",
+            config: { image: "acme/tracker-api", registry: "ghcr.io" },
+            sourceImage: "docker.io/acme/current-worker:1.0",
+            targetImage: "ghcr.io/acme/tracker-api:2.0.0",
+        },
+    ] as const)("previews $runtime single-container changes with $selection", ({
+        runtime, service, id, selection, config, sourceImage, targetImage,
+    }) => {
+        const targetDisplay = buildExecutorTargetDisplay(runtime, {
+            mode: "container", container_name: service, container_id: id,
         }, t)
-        const tracker = createTracker({
-            name: "tracker",
-            status: {
-                last_check: null,
-                last_version: "2.0.0",
-                error: null,
-                source_count: 1,
-                enabled_source_count: 1,
-                source_types: ["container"],
-            },
-            sources: [createTrackerSource({ id: 9, release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "2.0.0" }] })],
-        })
+        const tracker = previewTracker("2.0.0", config)
 
         const changes = buildExecutorReviewImageChanges({
             targetDisplay,
             serviceBindings: [],
             trackers: [tracker],
-            imageSelectionMode: "replace_tag_on_current_image",
+            imageSelectionMode: selection,
             imageReferenceMode: "tag",
-            singleContainerCurrentImage: "registry.local:5000/acme/current-api:1.0",
-            singleContainerBinding: createServiceBinding({ service: "sample-web", tracker_source_id: "9", channel_name: "stable" }),
+            singleContainerCurrentImage: sourceImage,
+            singleContainerBinding: createServiceBinding({ service, tracker_source_id: "9", channel_name: "stable" }),
         })
 
-        expect(changes).toEqual([
-            {
-                service: "sample-web",
-                sourceImage: "registry.local:5000/acme/current-api:1.0",
-                targetImage: "registry.local:5000/acme/current-api:2.0.0",
-                targetVersion: "2.0.0",
-            },
-        ])
-    })
-
-    it("builds single-container review image changes with tracker image selection", () => {
-        const t = ((key: string) => key) as unknown as TFunction
-        const targetDisplay = buildExecutorTargetDisplay("podman", {
-            mode: "container",
-            container_name: "sample-worker",
-            container_id: "def456",
-        }, t)
-        const tracker = createTracker({
-            name: "tracker",
-            status: {
-                last_check: null,
-                last_version: "2.0.0",
-                error: null,
-                source_count: 1,
-                enabled_source_count: 1,
-                source_types: ["container"],
-            },
-            sources: [
-                createTrackerSource({
-                    id: 9, release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true, last_version: "2.0.0" }],
-                    source_config: { image: "acme/tracker-api", registry: "ghcr.io" },
-                }),
-            ],
-        })
-
-        const changes = buildExecutorReviewImageChanges({
-            targetDisplay,
-            serviceBindings: [],
-            trackers: [tracker],
-            imageSelectionMode: "use_tracker_image_and_tag",
-            imageReferenceMode: "tag",
-            singleContainerCurrentImage: "docker.io/acme/current-worker:1.0",
-            singleContainerBinding: createServiceBinding({ service: "sample-worker", tracker_source_id: "9", channel_name: "stable" }),
-        })
-
-        expect(changes).toEqual([
-            {
-                service: "sample-worker",
-                sourceImage: "docker.io/acme/current-worker:1.0",
-                targetImage: "ghcr.io/acme/tracker-api:2.0.0",
-                targetVersion: "2.0.0",
-            },
-        ])
+        expect(changes).toEqual([{ service, sourceImage, targetImage, targetVersion: "2.0.0" }])
     })
 
     it("builds tracker image base without duplicate registry prefixes", () => {
