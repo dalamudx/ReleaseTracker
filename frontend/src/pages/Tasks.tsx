@@ -192,17 +192,26 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
         },
     })
     const action = useMutation({
-        mutationFn: (mode: "cancel" | "retry" | "resolve") =>
-            mode === "cancel"
-                ? api.cancelTask(task.id)
-                : mode === "retry"
-                  ? api.retryTask(task.id)
-                  : api.resolveTask(task.id),
-        onSuccess: () => {
-            void cache.invalidateQueries({ queryKey: ["tasks"] })
+        mutationFn: (mode: "cancel" | "retry" | "resolve" | "runNow") => {
+            switch (mode) {
+                case "cancel": return api.cancelTask(task.id)
+                case "retry": return api.retryTask(task.id)
+                case "resolve": return api.resolveTask(task.id)
+                case "runNow": return api.runTaskNow(task.id)
+            }
         },
-        onError: (_error, mode) =>
-            toast.error(t(mode === "resolve" ? "tasks.resolveBlocked" : "common.unexpectedError")),
+        onSuccess: (_, mode) => {
+            if (mode === "runNow") toast.success(t("tasks.runNowQueued"))
+        },
+        onError: (error, mode) => {
+            const status = (error as { response?: { status?: number } }).response?.status
+            if (mode === "runNow" && (status === 404 || status === 409)) {
+                toast.error(t("tasks.runNowConflict"))
+            } else {
+                toast.error(t(mode === "resolve" ? "tasks.resolveBlocked" : "common.unexpectedError"))
+            }
+        },
+        onSettled: () => cache.invalidateQueries({ queryKey: ["tasks"] }),
     })
 
     const recheck = useMutation({
@@ -268,7 +277,11 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
                         </div>
                         <div data-testid="task-summary-state" className="col-start-1 row-start-2 flex items-center @[760px]:col-start-2 @[760px]:row-start-1">
-                            <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
+                            {task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
+                                <Badge variant="info">{t("tasks.runNowPriority")}</Badge>
+                            ) : (
+                                <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
+                            )}
                         </div>
                         <div className="contents text-xs text-muted-foreground">
                             <span data-testid="task-summary-attempts" className={cn(
@@ -454,6 +467,11 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                 </div>
                             )}
 
+                            {task.run_now_requested_at != null && (
+                                <p className="break-words text-xs text-muted-foreground">
+                                    {t("tasks.runNowAudit", { actor: task.run_now_requested_by, time: time(task.run_now_requested_at) })}
+                                </p>
+                            )}
                             {detail.data?.triggers && detail.data.triggers.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                     <span className="text-muted-foreground">{t("tasks.triggers")}:</span>
@@ -533,6 +551,25 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                                 <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                                                 <AlertDialogAction onClick={() => action.mutate("resolve")}>
                                                     {t("tasks.resolveConfirm")}
+                                                </AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
+                                )}
+                                {task.can_run_now && (
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <Button size="sm" disabled={action.isPending}>{t("tasks.runNow")}</Button>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent>
+                                            <AlertDialogHeader>
+                                                <AlertDialogTitle className="break-words">{t("tasks.runNowTitle", { name: task.target_label, id: task.id })}</AlertDialogTitle>
+                                                <AlertDialogDescription>{t("tasks.runNowDescription")}</AlertDialogDescription>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter>
+                                                <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
+                                                <AlertDialogAction disabled={action.isPending} onClick={() => action.mutate("runNow")}>
+                                                    {t("tasks.runNowConfirm")}
                                                 </AlertDialogAction>
                                             </AlertDialogFooter>
                                         </AlertDialogContent>

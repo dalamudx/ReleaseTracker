@@ -146,14 +146,12 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		}
 		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf), resourceKey: resourceKey}
 		clock := q.now()
-		if p["manual"] == false && s.Executor["update_mode"] == "maintenance_window" {
-			delay, err := deploymentWindowDelay(ctx, tx, id, clock)
-			if err != nil {
-				return err
-			}
-			if delay != 0 {
-				return errWriteBlocked
-			}
+		delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
+		if err != nil {
+			return err
+		}
+		if delay != 0 {
+			return errWriteBlocked
 		}
 		now := epoch(clock)
 		r, e := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.mutation_started',json('true')),resource_key=?,payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.readiness_baseline',json(?)) END,updated_at=?

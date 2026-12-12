@@ -25,11 +25,11 @@ func (q *Queue) Ping(ctx context.Context) error {
 }
 
 func (q *Queue) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.Item, int, error) {
-	return (&Preview{db: q.db}).ListTasks(ctx, f)
+	return q.PreviewReader().ListTasks(ctx, f)
 }
 
 func (q *Queue) TaskDetail(ctx context.Context, id int64) (*tasklist.Detail, error) {
-	return (&Preview{db: q.db}).TaskDetail(ctx, id)
+	return q.PreviewReader().TaskDetail(ctx, id)
 }
 
 // ClearFinishedTasks hides settled tasks while keeping audit records and trigger deduplication.

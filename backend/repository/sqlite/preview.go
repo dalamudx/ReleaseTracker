@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite"
 )
@@ -29,7 +30,8 @@ var (
 
 // Pinned to the released dbmate ledger, not to the latest checkout.
 const baselineVersions = "20000101000001 20260508152003 20260508153215 20260513000001 20260517000001 20260808000001 20260809000001 20260906000001 20260916000001 20260916000002 20260918000001 20260919000001 20260919000002 20260920000001 20260920000002 20260920000003 20260920000004 20260921000001 20260922000001 20260922000002 20260922000003 20261001000001 20261002000001 20261002000002 20261012000001 20261012000002"
-const currentVersions = baselineVersions + " 20261020000001"
+const indexedVersions = baselineVersions + " 20261020000001"
+const currentVersions = indexedVersions + " 20261021000001"
 
 //go:embed baseline_layout.sql
 var layoutSQL string
@@ -37,7 +39,7 @@ var layoutSQL string
 //go:embed invalid_history_merges.sql
 var invalidHistoryMergesSQL string
 
-func supportedLayout(ctx context.Context, db *sql.DB) bool {
+func supportedLayout(ctx context.Context, db *sql.DB, legacy bool) bool {
 	rows, err := db.QueryContext(ctx, layoutSQL)
 	if err != nil {
 		return false
@@ -51,13 +53,19 @@ func supportedLayout(ctx context.Context, db *sql.DB) bool {
 		}
 		h.Write([]byte(row + "\n"))
 	}
-	return rows.Err() == nil && hex.EncodeToString(h.Sum(nil)) == "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
+	want := "a2cfd71430adcdf9df904980f09c39edeaf9354a266a19cbf4c3b735ef0e74a5"
+	if legacy {
+		want = "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
+	}
+	return rows.Err() == nil && hex.EncodeToString(h.Sum(nil)) == want
 }
 
 type Preview struct {
 	db        *sql.DB
 	jwtSecret string
 	logLevel  string
+	legacy    bool
+	now       func() time.Time
 	dir       string
 	files     [2]os.FileInfo
 }
@@ -112,11 +120,17 @@ func (p *Preview) Ready(ctx context.Context) error {
 }
 
 func checkBaseline(ctx context.Context, db *sql.DB) error {
+	var legacy bool
+	return checkSchema(ctx, db, &legacy)
+}
+
+func checkSchema(ctx context.Context, db *sql.DB, legacy *bool) error {
 	var versions, integrity string
-	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || (versions != baselineVersions && versions != currentVersions) {
+	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || (versions != baselineVersions && versions != indexedVersions && versions != currentVersions) {
 		return errSchema
 	}
-	if !supportedLayout(ctx, db) {
+	*legacy = versions != currentVersions
+	if !supportedLayout(ctx, db, *legacy) {
 		return errSchema
 	}
 	if err := db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
@@ -157,7 +171,7 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 			db.Close()
 		}
 	}()
-	if err = checkBaseline(ctx, db); err != nil {
+	if err = checkSchema(ctx, db, &p.legacy); err != nil {
 		return nil, err
 	}
 	if err = checkPair(ctx, db, key); err != nil {

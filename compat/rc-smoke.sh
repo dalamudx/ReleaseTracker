@@ -55,6 +55,7 @@ echo "$hc" | grep -Fqi "python" && { echo "HEALTHCHECK still references python!"
     test -s /app/backend/static/index.html
     ls /app/backend/static/assets/*.js >/dev/null
     test -f /app/backend/dbmate/migrations/20261020000001_task_and_admission_indexes.sql
+    test -f /app/backend/dbmate/migrations/20261021000001_task_run_now.sql
     # Subprocess template rendering (zero Python)
     rendered=$(/usr/local/bin/releasetracker render-template <<'JSON'
 {"title":"Release {{ name }}","body":"Version {{ version }}","contexts":[{"name":"GoRC","version":"2.0.0"}]}
@@ -132,12 +133,14 @@ if [ "$ready" -ne 1 ]; then
 fi
 echo "Container non-Python healthcheck passed on port $port"
 
-# Verify migration 20261020000001 ran and pre-migration backup archive was created
+# Verify Go migrations and the paired pre-migration backup.
 mig_count=$(sqlite3 "$work/data/releases.db" "SELECT COUNT(*) FROM schema_migrations")
 has_idx=$(sqlite3 "$work/data/releases.db" "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name IN ('idx_tasks_kind_executor_id','idx_deployment_admission_events_unexpanded')")
+run_now_cols=$(sqlite3 "$work/data/releases.db" "SELECT COUNT(*) FROM pragma_table_info('tasks') WHERE name IN ('run_now_requested_at','run_now_requested_by')")
 backup_zips=$(ls "$work/data/backups/"*.zip 2>/dev/null | wc -l)
 echo "Post-migration state: migrations=$mig_count new_indexes=$has_idx pre_migration_backups=$backup_zips"
-test "$mig_count" -eq 27
+test "$mig_count" -eq 28
+test "$run_now_cols" -eq 2
 test "$has_idx" -eq 2
 test "$backup_zips" -ge 1
 

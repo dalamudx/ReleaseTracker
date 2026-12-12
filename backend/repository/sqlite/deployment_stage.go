@@ -56,7 +56,7 @@ func (q *Queue) StageDeployment(ctx context.Context, c Claim, ev deployplan.Evid
 	var p *deployplan.Plan
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
-		p, err = stageDeployment(ctx, tx, c, ev, q.now(), false)
+		p, err = q.stageDeployment(ctx, tx, c, ev, q.now(), false)
 		return err
 	})
 	if e != nil {
@@ -65,7 +65,9 @@ func (q *Queue) StageDeployment(ctx context.Context, c Claim, ev deployplan.Evid
 	return p, nil
 }
 
-func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evidence, clock time.Time, parked bool) (*deployplan.Plan, error) {
+const resumeApprovedTask = `UPDATE tasks SET approval_pending=0,due_at=?,updated_at=?,error_code=CASE WHEN ? THEN 'maintenance_window' END WHERE id=?`
+
+func (q *Queue) stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evidence, clock time.Time, parked bool) (*deployplan.Plan, error) {
 	now := epoch(clock)
 	var payload, label string
 	var attempts, started int
@@ -107,7 +109,7 @@ func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evi
 		return nil, errPayloadChanged
 	}
 	if !parked {
-		handled, err := settleBeforeAdmission(ctx, tx, c, executor, p, ev, clock)
+		handled, err := q.settleBeforeAdmission(ctx, tx, c, executor, p, ev, clock)
 		if handled || err != nil {
 			return nil, err
 		}
@@ -194,7 +196,7 @@ func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evi
 	}
 	if reason == "" {
 		var status *string
-		e = tx.QueryRowContext(ctx, `SELECT json_extract(result,'$.baseline_status') FROM tasks WHERE kind='deploy' AND id<? AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1 ORDER BY id DESC LIMIT 1`, c.ID, executor).Scan(&status)
+		e = tx.QueryRowContext(ctx, `SELECT json_extract(result,'$.baseline_status') FROM tasks WHERE kind='deploy' AND id=(`+latestMutation+`)`, executor).Scan(&status)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return nil, e
 		}
@@ -251,7 +253,15 @@ func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evi
 	if len(identityReview) > 0 {
 		summary["helm_identity_review"] = identityReview
 	}
-	expires := now + 1800
+	due := now
+	if authorized && pending {
+		delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
+		if err != nil {
+			return nil, err
+		}
+		due = epoch(clock.Add(delay))
+	}
+	expires := due + 1800
 	var approvedAt *float64
 	var approvedBy *string
 	if approved {
@@ -304,7 +314,7 @@ func stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev deployplan.Evi
 			return nil, e
 		}
 	} else if pending {
-		if _, e = tx.ExecContext(ctx, `UPDATE tasks SET approval_pending=0,due_at=?,updated_at=?,error_code=NULL WHERE id=?`, now, now, c.ID); e != nil {
+		if _, e = tx.ExecContext(ctx, resumeApprovedTask, due, now, due > now, c.ID); e != nil {
 			return nil, e
 		}
 	}

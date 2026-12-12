@@ -132,13 +132,13 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 			if e != nil {
 				return e
 			}
-			if waitingWindow && s.Executor["update_mode"] == "maintenance_window" {
-				delay, err := deploymentWindowDelay(ctx, tx, executor, now)
+			if waitingWindow {
+				delay, err := q.deploymentWindowDelay(ctx, tx, id, now)
 				if err != nil {
 					return err
 				}
 				if delay == 0 {
-					if _, err = tx.ExecContext(ctx, `UPDATE tasks SET due_at=? WHERE id=?`, epoch(now), id); err != nil {
+					if _, err = tx.ExecContext(ctx, `UPDATE tasks SET due_at=?,error_code=NULL WHERE id=?`, epoch(now), id); err != nil {
 						return err
 					}
 				}

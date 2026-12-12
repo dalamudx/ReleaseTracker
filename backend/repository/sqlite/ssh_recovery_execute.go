@@ -85,7 +85,7 @@ func (q *Queue) ExecuteClaimedSSHRecovery(ctx context.Context, c Claim, apply ru
 		}
 		now := epoch(q.now())
 		var result string
-		e = tx.QueryRowContext(ctx, `UPDATE tasks SET state='succeeded',owner=NULL,lease_until=NULL,updated_at=?,error_code=NULL,message=NULL,result=json_object('status',?,'lock_retained',json(CASE WHEN ? THEN 'false' ELSE 'true' END),'containers_restored',json('false')) WHERE `+owned+` AND attempts=1 AND json_extract(result,'$.mutation_started')=1 AND json_extract(result,'$.snapshot_id')=? RETURNING result`, now, status, unlock, c.ID, c.Owner, now, before.snapshot).Scan(&result)
+		e = tx.QueryRowContext(ctx, `UPDATE tasks SET state='succeeded',owner=NULL,lease_until=NULL,updated_at=?,error_code=NULL,message=NULL,result=json_object('mutation_started',json('true'),'status',?,'lock_retained',json(CASE WHEN ? THEN 'false' ELSE 'true' END),'containers_restored',json('false')) WHERE `+owned+` AND attempts=1 AND json_extract(result,'$.mutation_started')=1 AND json_extract(result,'$.snapshot_id')=? RETURNING result`, now, status, unlock, c.ID, c.Owner, now, before.snapshot).Scan(&result)
 		if errors.Is(e, sql.ErrNoRows) {
 			return errLeaseLost
 		}

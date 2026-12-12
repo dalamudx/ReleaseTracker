@@ -12,6 +12,17 @@ import (
 const effectiveState = `CASE WHEN approval_pending=1 AND state='queued' THEN 'awaiting_approval' ELSE state END`
 const publicTaskColumns = `id,kind,target_label,` + effectiveState + `,max_retries,attempts,due_at,created_at,updated_at,error_code,message,result,cleared_at,approval_pending,payload`
 
+func (p *Preview) taskColumns(args []any) (string, []any) {
+	if p.legacy {
+		return publicTaskColumns + `,0,NULL,NULL`, args
+	}
+	const audit = `,run_now_requested_at,run_now_requested_by`
+	if p.now == nil { // Immutable preview, no command routes.
+		return publicTaskColumns + `,0` + audit, args
+	}
+	return publicTaskColumns + `,coalesce(run_now_requested_at IS NULL AND ` + runNowEligible + `,0)` + audit, append([]any{epoch(p.now())}, args...)
+}
+
 func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.Item, int, error) {
 	where := "cleared_at IS NULL"
 	var args []any
@@ -51,7 +62,8 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 			return nil, 0, err
 		}
 	}
-	rows, err := p.db.QueryContext(ctx, `SELECT `+publicTaskColumns+` FROM tasks WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
+	columns, args := p.taskColumns(args)
+	rows, err := p.db.QueryContext(ctx, `SELECT `+columns+` FROM tasks WHERE `+where+` ORDER BY id DESC LIMIT ? OFFSET ?`, append(args, f.Limit, f.Offset)...)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -70,7 +82,7 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 func scanPublicTask(row interface{ Scan(...any) error }) (v tasklist.Item, err error) {
 	var result sql.NullString
 	var payload []byte
-	if err = row.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload); err != nil {
+	if err = row.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload, &v.CanRunNow, &v.RunNowRequestedAt, &v.RunNowRequestedBy); err != nil {
 		return v, err
 	}
 	if result.String != "" {

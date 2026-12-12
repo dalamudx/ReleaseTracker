@@ -32,6 +32,25 @@ beforeEach(async () => {
 })
 
 describe("persistent task queue", () => {
+    it.each(["zh", "en"])("confirms the original deployment, refreshes priority and records the requester (%s)", async language => {
+        await i18n.changeLanguage(language)
+        const queued = { ...task("queued", "deploy"), attempts: 0, can_run_now: true, error_code: "maintenance_window" }
+        const accepted = { ...queued, can_run_now: false, error_code: null, run_now_requested_at: queued.updated_at, run_now_requested_by: "operator" }
+        vi.mocked(api.getTasks).mockResolvedValueOnce([queued]).mockResolvedValue([accepted])
+        vi.mocked(api.getTask).mockResolvedValue(accepted)
+        vi.mocked(api.runTaskNow).mockResolvedValue({ task_id: queued.id, status: "queued" })
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("tasks.details", { id: queued.id }) }))
+        const run = screen.getByRole("button", { name: i18n.t("tasks.runNow") })
+        fireEvent.click(run)
+        expect(screen.getByRole("alertdialog")).toHaveTextContent(queued.target_label)
+        expect(api.runTaskNow).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.runNowConfirm") }))
+        expect(await screen.findByText(i18n.t("tasks.runNowPriority"))).toBeVisible()
+        expect(api.runTaskNow).toHaveBeenCalledExactlyOnceWith(17)
+        expect(screen.getByText(/operator/)).toBeVisible()
+        expect(screen.queryByRole("button", { name: i18n.t("tasks.runNow") })).not.toBeInTheDocument()
+    })
     it("pages through the server total without clearing or changing queue entries", async () => {
         // A small page keeps the render cheap; the paging logic is the same at any size.
         localStorage.setItem(SHARED_PAGE_SIZE_KEY, "10")

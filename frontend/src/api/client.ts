@@ -258,6 +258,7 @@ export const api = {
     getDeploymentPlan: (id: number, refresh = false) => apiClient.get<import("./task-types").DeploymentPlan>(`/api/tasks/${id}/deployment-plan`, refresh ? { params: { refresh: true } } : undefined).then(res => res.data),
     approveDeployment: (id: number, plan: { plan_id: number; fingerprint: string }) => apiClient.post<TaskReceipt>(`/api/tasks/${id}/approve`, { ...plan, plan_reviewed: true }).then(res => res.data),
     cancelTask: (id: number) => apiClient.post(`/api/tasks/${id}/cancel`).then(res => res.data),
+    runTaskNow: (id: number) => apiClient.post<TaskReceipt>(`/api/tasks/${id}/run-now`).then(res => res.data),
     retryTask: (id: number) => apiClient.post<TaskReceipt>(`/api/tasks/${id}/retry`).then(res => res.data),
     recheckTask: (id: number) => apiClient.post<TaskReceipt>(`/api/tasks/${id}/recheck`).then(res => res.data),
     recheckBaseline: (id: number) => apiClient.post(`/api/tasks/${id}/baseline/recheck`).then(res => res.data),

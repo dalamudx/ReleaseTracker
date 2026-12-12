@@ -30,7 +30,7 @@ func restoreAdmissionBaseline(ctx context.Context, tx *sql.Tx, target admissionT
 	}
 	var id int64
 	var state string
-	e := tx.QueryRowContext(ctx, `SELECT id,state FROM tasks WHERE kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1 ORDER BY id DESC LIMIT 1`, target.Executor).Scan(&id, &state)
+	e := tx.QueryRowContext(ctx, `SELECT id,state FROM tasks WHERE kind='deploy' AND id=(`+latestMutation+`)`, target.Executor).Scan(&id, &state)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}

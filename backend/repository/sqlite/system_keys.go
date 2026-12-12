@@ -189,11 +189,14 @@ func openQueue(ctx context.Context, dir string, recoverRotation bool) (*Queue, b
 	}
 	db.SetMaxOpenConns(4)
 	db.SetMaxIdleConns(4)
-	if err := checkBaseline(ctx, db); err != nil {
+	var legacy bool
+	if err := checkSchema(ctx, db, &legacy); err != nil {
 		db.Close()
 		return nil, false, err
 	}
 	q := &Queue{
+		legacy:      legacy,
+		wake:        make(chan struct{}, 1),
 		db:          db,
 		now:         time.Now,
 		dbPath:      dbPath,

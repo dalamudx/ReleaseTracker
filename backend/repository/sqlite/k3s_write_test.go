@@ -63,6 +63,10 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": kind, "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5}','2026-01-01','2026-01-01')`, string(refJSON))
+	if kind == "Deployment" {
+		start := time.Now().UTC().Add(3 * time.Hour)
+		execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window=json_object('start_time',?,'end_time',?) WHERE id=1`, start.Format("15:04"), start.Add(time.Hour).Format("15:04"))
+	}
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',10,'stable','2026-01-01','2026-01-01')`)
 	wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
 		body := ""
@@ -126,6 +130,15 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("live admission evidence", e)
 	}
 	admissionRef := ev.Configuration["target"].(fields)
+	token := fixtureApprover(t, q)
+	if kind == "Deployment" {
+		if plan, err := q.StageDeployment(ctx, *cl, ev); err != nil || plan != nil {
+			t.Fatal("expected a closed window", plan, err)
+		}
+		eqQuery(t, q, "maintenance_window", `SELECT error_code FROM tasks WHERE id=? AND attempts=0`, cid)
+		requestRunNow(t, q, token, cid, 202)
+		cl = take(t, q, "deploy", 1, cid)
+	}
 	review, e := q.StageDeployment(ctx, *cl, ev)
 	if e != nil || review == nil || review.State != "pending" || review.Summary["configuration_diff"] == nil {
 		t.Fatal("stage live admission", review, e)
@@ -133,7 +146,6 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if _, e = q.VerifyDeploymentApproval(ctx, *cl, ev); e == nil {
 		t.Fatal("pending plan permitted")
 	}
-	token := fixtureApprover(t, q)
 	var expectedRef fields
 	if json.Unmarshal(refJSON, &expectedRef) != nil {
 		t.Fatal("invalid expected target")

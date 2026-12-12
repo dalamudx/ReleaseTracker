@@ -16,7 +16,7 @@ import (
 func point[T any](v T) *T { return &v }
 func newTestQueue(t *testing.T) (*Queue, string) {
 	t.Helper()
-	dir, _ := fixture(t)
+	dir, _ := schemaFixture(t, true)
 	q, e := OpenQueue(t.Context(), dir)
 	if e != nil {
 		t.Fatal(e)

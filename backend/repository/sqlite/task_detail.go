@@ -14,7 +14,8 @@ func (p *Preview) TaskDetail(ctx context.Context, id int64) (*tasklist.Detail, e
 		return nil, err
 	}
 	defer tx.Rollback()
-	item, err := scanPublicTask(tx.QueryRowContext(ctx, `SELECT `+publicTaskColumns+` FROM tasks WHERE id=?`, id))
+	columns, args := p.taskColumns([]any{id})
+	item, err := scanPublicTask(tx.QueryRowContext(ctx, `SELECT `+columns+` FROM tasks WHERE id=?`, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}

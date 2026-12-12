@@ -174,7 +174,7 @@ func TestDeploymentStageAtomicRefresh(t *testing.T) {
 			var next *deployplan.Plan
 			e = q.transaction(t.Context(), func(tx *sql.Tx) error {
 				var err error
-				next, err = stageDeployment(t.Context(), tx, c, ev, time.Unix(103, 0), true)
+				next, err = q.stageDeployment(t.Context(), tx, c, ev, time.Unix(103, 0), true)
 				return err
 			})
 			if e != nil || next.ID != p.ID || next.Fingerprint != p.Fingerprint {
@@ -236,7 +236,7 @@ func TestDeploymentStageLeavesApprovalQueueAfterBaselineRefresh(t *testing.T) {
 	execQueue(t, q, `INSERT INTO managed_targets(target_id,executor_id,identity_key,baseline,created_at,updated_at) VALUES(?,1,?,?,0,0)`, p.TargetID, review.IdentityKey, review.EvidenceHash)
 	e = q.transaction(t.Context(), func(tx *sql.Tx) error {
 		var err error
-		p, err = stageDeployment(t.Context(), tx, c, ev, time.Unix(103, 0), true)
+		p, err = q.stageDeployment(t.Context(), tx, c, ev, time.Unix(103, 0), true)
 		return err
 	})
 	if e != nil || p.State != "approved" || p.Reason != "managed" {
@@ -247,7 +247,7 @@ func TestDeploymentStageLeavesApprovalQueueAfterBaselineRefresh(t *testing.T) {
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_run_history`)
 	execQueue(t, q, `UPDATE tasks SET state='cancelled',approval_pending=1 WHERE id=100`)
 	e = q.transaction(t.Context(), func(tx *sql.Tx) error {
-		_, err := stageDeployment(t.Context(), tx, c, ev, time.Unix(104, 0), true)
+		_, err := q.stageDeployment(t.Context(), tx, c, ev, time.Unix(104, 0), true)
 		return err
 	})
 	if e == nil || e.Error() != "task_lease_lost" {

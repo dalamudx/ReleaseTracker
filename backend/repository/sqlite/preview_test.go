@@ -15,6 +15,10 @@ import (
 
 // Build a synthetic database from the actual released up migrations without needing dbmate in CI.
 func fixture(t *testing.T) (string, *fernet.Key) {
+	return schemaFixture(t, false)
+}
+
+func schemaFixture(t *testing.T, current bool) (string, *fernet.Key) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "copy #1?")
 	if err := os.Mkdir(dir, 0700); err != nil {
@@ -43,6 +47,9 @@ func fixture(t *testing.T) (string, *fernet.Key) {
 	}
 	if err = json.Unmarshal(raw, &release); err != nil {
 		t.Fatal(err)
+	}
+	if current {
+		release.Migrations = append(release.Migrations, "20261020000001_task_and_admission_indexes.sql", "20261021000001_task_run_now.sql")
 	}
 	for _, name := range release.Migrations {
 		raw, err := os.ReadFile(filepath.Join("../../dbmate/migrations", name))

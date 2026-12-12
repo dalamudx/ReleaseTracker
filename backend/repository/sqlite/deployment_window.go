@@ -9,38 +9,16 @@ import (
 )
 
 // An already-current target needs no adoption or approval, even outside a maintenance window.
-func settleBeforeAdmission(ctx context.Context, tx *sql.Tx, c Claim, executor int64, p fields, ev deployplan.Evidence, clock time.Time) (bool, error) {
-	manual := p["manual"] == true
-	var delay time.Duration
-	if !manual {
-		var mode string
-		if err := tx.QueryRowContext(ctx, `SELECT update_mode FROM executors WHERE id=?`, executor).Scan(&mode); err != nil {
-			return false, err
-		}
-		if mode == "maintenance_window" {
-			var err error
-			delay, err = deploymentWindowDelay(ctx, tx, executor, clock)
-			if err != nil {
-				return false, err
-			}
-		}
+func (q *Queue) settleBeforeAdmission(ctx context.Context, tx *sql.Tx, c Claim, executor int64, p fields, ev deployplan.Evidence, clock time.Time) (bool, error) {
+	delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
+	if err != nil {
+		return false, err
 	}
 	current := deployplan.AlreadyCurrent(p, ev)
 	if delay == 0 && !current {
 		return false, nil
 	}
-	s, err := readExecutorSnapshot(ctx, tx, executor, manual, true)
-	if err != nil {
-		return false, err
-	}
-	if s.Identity != p["config_identity"] || s.ResourceKey != c.ResourceKey {
-		return false, errPayloadChanged
-	}
-	if manual {
-		err = verifyLegacyManual(ctx, tx, p, c.ResourceKey)
-	} else {
-		err = verifyAutomaticTargets(ctx, tx, p)
-	}
+	s, err := verifyQueuedTarget(ctx, tx, executor, p, c.ResourceKey)
 	if err != nil {
 		return false, err
 	}

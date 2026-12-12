@@ -29,6 +29,10 @@ type Item struct {
 	ClearedAt       *float64                   `json:"cleared_at"`
 	ApprovalPending bool                       `json:"approval_pending"`
 	Target          map[string]json.RawMessage `json:"target"`
+
+	CanRunNow         bool     `json:"can_run_now,omitempty"`
+	RunNowRequestedAt *float64 `json:"run_now_requested_at,omitempty"`
+	RunNowRequestedBy *string  `json:"run_now_requested_by,omitempty"`
 }
 type Detail struct {
 	Item

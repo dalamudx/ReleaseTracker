@@ -19,6 +19,7 @@ type Store interface {
 	RecoverExpired(context.Context, bool) (int64, error)
 	Claim(context.Context, string, time.Duration, int) (*task.Claim, error)
 	Heartbeat(context.Context, task.Claim, time.Duration) (bool, error)
+	Wakeups() <-chan struct{}
 }
 type Handler func(context.Context, task.Claim) error
 
@@ -49,6 +50,7 @@ func Run(stop context.Context, store Store, handlers map[string]Handler) error {
 		case <-stop.Done():
 			return nil
 		case <-timer.C:
+		case <-store.Wakeups():
 		}
 		if stop.Err() != nil {
 			return nil

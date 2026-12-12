@@ -17,6 +17,7 @@ type fakeStore struct {
 	claims                 atomic.Int64
 	startups, ticks, beats atomic.Int64
 	lose, stall            bool
+	wake                   chan struct{}
 }
 
 func (s *fakeStore) WorkerPolicy(context.Context) (schedule.Policy, error) {
@@ -30,6 +31,7 @@ func (s *fakeStore) RecoverExpired(_ context.Context, start bool) (int64, error)
 	}
 	return 0, nil
 }
+func (s *fakeStore) Wakeups() <-chan struct{} { return s.wake }
 func (s *fakeStore) Claim(_ context.Context, k string, _ time.Duration, cap int) (*task.Claim, error) {
 	if cap != s.policy.Load().Mutations {
 		return nil, errors.New("stale capacity")
@@ -45,6 +47,26 @@ func (s *fakeStore) Heartbeat(ctx context.Context, _ task.Claim, _ time.Duration
 	}
 	return !s.lose, nil
 }
+func TestWakeBeforePoll(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &fakeStore{wake: make(chan struct{}, 1)}
+		p := schedule.Settings("5", "1", "")
+		s.policy.Store(&p)
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		s.wake <- struct{}{}
+		go func() {
+			if err := Run(ctx, s, map[string]Handler{"deploy": func(context.Context, task.Claim) error { return nil }}); err != nil {
+				t.Error(err)
+			}
+		}()
+		synctest.Wait()
+		if s.claims.Load() != 1 {
+			t.Fatal("wake did not dispatch before poll")
+		}
+	})
+}
+
 func TestDrainAndDynamicPoll(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &fakeStore{}

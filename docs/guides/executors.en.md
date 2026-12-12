@@ -85,6 +85,7 @@ Interrupted writes and unknown outcomes block conflicting deployments and recove
 
 Before running, check the target version, image policy and service bindings. Afterwards inspect status, target versions and per-service diagnostics in execution history and the **Task queue**, then check application availability.
 
+- In the **Task queue**, expand an unstarted deployment that is queued or waiting for a maintenance window. Select **Run now** and confirm to prioritize that task and skip the window once. The target and executor settings stay unchanged. Approvals, concurrency limits and resource locks still apply. If the target has changed, refresh and review the new task.
 - Tune task queue concurrency and polling in [global settings](../reference/settings.md#global): deployment and recovery share one limit, a reduction only limits new claims and never interrupts running work, and a saved poll interval applies immediately.
 - Enable Immediate or Maintenance Window only after a successful manual run.
 - If a task shows that its execution state needs confirmation, verify the actual runtime state before unblocking it.

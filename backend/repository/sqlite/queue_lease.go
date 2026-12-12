@@ -48,7 +48,9 @@ AND (t.kind='fetch' OR NOT EXISTS (
   WHERE (o.state IN ('waiting','finalizing') OR (o.state='blocked' AND observed.state='needs_attention'
     AND (t.kind='deploy' OR o.executor_id!=json_extract(t.payload,'$.executor_id'))))
   AND (o.executor_id=json_extract(t.payload,'$.executor_id') OR ` + mutationScopesConflict("'deployment-mutations:'||o.resource_scope", "t.resource_key") + `)))
-ORDER BY t.due_at,t.id LIMIT 1`
+ORDER BY `
+
+const normalOrder = `t.due_at,t.id LIMIT 1`
 
 func (q *Queue) Claim(ctx context.Context, kind string, lease time.Duration, mutationCapacity int) (*Claim, error) {
 	if lease <= 0 || mutationCapacity < 1 || mutationCapacity > 3 || (kind != "fetch" && kind != "deploy" && kind != "recover") {
@@ -60,7 +62,11 @@ func (q *Queue) Claim(ctx context.Context, kind string, lease time.Duration, mut
 		c := Claim{Kind: kind}
 		var p string
 		var r sql.NullString
-		e := tx.QueryRowContext(ctx, claimSQL, kind, epoch(now), mutationCapacity, mutationCapacity).Scan(&c.ID, &c.ResourceKey, &p, &r, &c.Attempts, &c.MaxRetries)
+		query := claimSQL + normalOrder
+		if kind == "deploy" && !q.legacy {
+			query = claimSQL + `t.run_now_requested_at IS NULL,t.run_now_requested_at,` + normalOrder
+		}
+		e := tx.QueryRowContext(ctx, query, kind, epoch(now), mutationCapacity, mutationCapacity).Scan(&c.ID, &c.ResourceKey, &p, &r, &c.Attempts, &c.MaxRetries)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
@@ -238,6 +244,20 @@ func (q *Queue) RecoverExpired(ctx context.Context, all bool) (int64, error) {
 		now := q.now()
 		stamp := epoch(now)
 		if all { // Only exclusive startup may retire runs left by the previous process.
+			// A lease alone is not a write. Never replay an attempt or an observation.
+			r, err := tx.ExecContext(ctx, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,updated_at=?
+				WHERE kind='deploy' AND state='running' AND owner IS NOT NULL AND attempts=0 AND NOT approval_pending
+				AND (result IS NULL OR json_type(result,'$.mutation_started')='false' OR json_type(result,'$.admission_evidence_failures')='integer' AND json_type(result,'$.mutation_started') IS NULL)
+				AND json_extract(result,'$.run_id') IS NULL
+				AND NOT EXISTS (SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id)
+				AND NOT EXISTS (SELECT 1 FROM deployment_observations o WHERE o.task_id=tasks.id)`, stamp)
+			if err != nil {
+				return err
+			}
+			n, err = r.RowsAffected()
+			if err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE source_fetch_runs SET status='failed',error_message='Source fetch interrupted by application restart',finished_at=? WHERE status='running'`, fetchStamp(now)); err != nil {
 				return err
 			}
@@ -259,7 +279,8 @@ func (q *Queue) RecoverExpired(ctx context.Context, all bool) (int64, error) {
 		if e != nil {
 			return e
 		}
-		n, e = r.RowsAffected()
+		settled, e := r.RowsAffected()
+		n += settled
 		return e
 	})
 	if e != nil {

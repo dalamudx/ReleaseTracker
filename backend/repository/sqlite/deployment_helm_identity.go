@@ -79,7 +79,7 @@ func helmAdmissionIdentity(ctx context.Context, tx *sql.Tx, target *admissionTar
 	if target.LastTask != nil && *target.LastTask != 0 {
 		var executorRaw, resultRaw, state, payload string
 		var code *string
-		e := tx.QueryRowContext(ctx, `SELECT o.executor_config,t.result,t.state,t.error_code,t.payload FROM deployment_observations o JOIN tasks t ON t.id=o.task_id JOIN deployment_plans p ON p.task_id=t.id WHERE t.id=? AND o.executor_id=? AND p.executor_id=? AND p.target_id=? AND p.identity_key=? AND p.state='applied' AND p.approved_at IS NOT NULL AND t.kind='deploy' AND t.id=(SELECT max(id) FROM tasks WHERE kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1) ORDER BY p.id DESC LIMIT 1`, *target.LastTask, target.Executor, target.Executor, target.ID, target.Identity, target.Executor).Scan(&executorRaw, &resultRaw, &state, &code, &payload)
+		e := tx.QueryRowContext(ctx, `SELECT o.executor_config,t.result,t.state,t.error_code,t.payload FROM deployment_observations o JOIN tasks t ON t.id=o.task_id JOIN deployment_plans p ON p.task_id=t.id WHERE t.id=? AND o.executor_id=? AND p.executor_id=? AND p.target_id=? AND p.identity_key=? AND p.state='applied' AND p.approved_at IS NOT NULL AND t.kind='deploy' AND t.id=(`+latestMutation+`) ORDER BY p.id DESC LIMIT 1`, *target.LastTask, target.Executor, target.Executor, target.ID, target.Identity, target.Executor).Scan(&executorRaw, &resultRaw, &state, &code, &payload)
 		if e != nil && !errors.Is(e, sql.ErrNoRows) {
 			return nil, e
 		}
@@ -135,7 +135,7 @@ func reconciledHelmAdmission(ctx context.Context, tx *sql.Tx, target admissionTa
 	}
 	var id int64
 	var resultRaw, summary string
-	e := tx.QueryRowContext(ctx, `SELECT t.id,t.result,p.summary FROM tasks t JOIN deployment_plans p ON p.task_id=t.id WHERE t.id=(SELECT max(id) FROM tasks WHERE kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1) AND t.state='failed' AND t.error_code='operator_reconciled' AND p.executor_id=? AND p.target_id=? AND p.identity_key=? AND p.state='approved' AND p.approved_at IS NOT NULL AND p.approved_by IS NOT NULL AND p.approved_by!='managed_baseline' ORDER BY p.id DESC LIMIT 1`, target.Executor, target.Executor, target.ID, target.Identity).Scan(&id, &resultRaw, &summary)
+	e := tx.QueryRowContext(ctx, `SELECT t.id,t.result,p.summary FROM tasks t JOIN deployment_plans p ON p.task_id=t.id WHERE t.id=(`+latestMutation+`) AND t.state='failed' AND t.error_code='operator_reconciled' AND p.executor_id=? AND p.target_id=? AND p.identity_key=? AND p.state='approved' AND p.approved_at IS NOT NULL AND p.approved_by IS NOT NULL AND p.approved_by!='managed_baseline' ORDER BY p.id DESC LIMIT 1`, target.Executor, target.Executor, target.ID, target.Identity).Scan(&id, &resultRaw, &summary)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, nil
 	}

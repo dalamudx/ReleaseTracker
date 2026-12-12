@@ -17,6 +17,8 @@ import (
 // Queue is a writer for an existing, paired instance. The read-only service never constructs it.
 type Queue struct {
 	db           *sql.DB
+	legacy       bool
+	wake         chan struct{}
 	now          func() time.Time
 	dbPath       string
 	secretsPath  string

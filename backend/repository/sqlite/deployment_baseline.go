@@ -68,6 +68,12 @@ func (q *Queue) RefreshBaseline(ctx context.Context, read taskmgmt.PlanEvidenceR
 	return err == nil, err
 }
 
+// Deployment and recovery attempts serialize under the same executor fence. Only
+// attempts that crossed the write checkpoint count; old receipts may lack an attempt.
+const latestMutation = `SELECT m.id FROM tasks m WHERE m.kind IN ('deploy','recover')
+	AND json_extract(m.payload,'$.executor_id')=? AND json_extract(m.result,'$.mutation_started')=1
+	ORDER BY (SELECT max(a.id) FROM task_attempts a WHERE a.task_id=m.id) DESC,m.id DESC LIMIT 1`
+
 func applyBaseline(ctx context.Context, tx *sql.Tx, executor, id int64, payload string, ev deployplan.Evidence, readErr error, now float64) (string, string, error) {
 	plan, err := admissionPlan(tx.QueryRowContext(ctx, `SELECT `+admissionColumns+` FROM deployment_plans WHERE task_id=? AND executor_id=? ORDER BY id DESC LIMIT 1`, id, executor))
 	if err != nil {
@@ -81,11 +87,11 @@ func applyBaseline(ctx context.Context, tx *sql.Tx, executor, id int64, payload 
 		return "", "", err
 	}
 	var latest int64
-	err = tx.QueryRowContext(ctx, `SELECT coalesce(max(id),0) FROM tasks WHERE kind IN ('deploy','recover') AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1`, executor).Scan(&latest)
+	err = tx.QueryRowContext(ctx, `SELECT coalesce((`+latestMutation+`),0)`, executor).Scan(&latest)
 	if err != nil {
 		return "", "", err
 	}
-	if latest > id || target != nil && target.LastTask != nil && *target.LastTask > id || plan.State == "superseded" || plan.State == "cancelled" {
+	if latest != 0 && latest != id || plan.State == "superseded" || plan.State == "cancelled" {
 		return "superseded", "newer_deployment", nil
 	}
 	if plan.State != "approved" && plan.State != "applied" || plan.ApprovedAt == nil || latest != id {
@@ -137,7 +143,7 @@ func applyBaseline(ctx context.Context, tx *sql.Tx, executor, id int64, payload 
 	if reason, err := deploymentOwnershipReason(ctx, tx, ev, installation, target.ID, review.IdentityKey); err != nil || reason != "" {
 		return "review_required", reason, err
 	}
-	r, err := tx.ExecContext(ctx, `UPDATE managed_targets SET baseline=?,last_task_id=?,updated_at=? WHERE target_id=? AND executor_id=? AND identity_key=? AND (last_task_id IS NULL OR last_task_id<=?)`, review.EvidenceHash, id, now, target.ID, executor, review.IdentityKey, id)
+	r, err := tx.ExecContext(ctx, `UPDATE managed_targets SET baseline=?,last_task_id=?,updated_at=? WHERE target_id=? AND executor_id=? AND identity_key=? AND last_task_id IS ?`, review.EvidenceHash, id, now, target.ID, executor, review.IdentityKey, target.LastTask)
 	if err != nil {
 		return "", "", err
 	}

@@ -13,11 +13,19 @@ import (
 )
 
 // Read the current system timezone in the same transaction as the scheduling decision.
-func deploymentWindowDelay(ctx context.Context, tx *sql.Tx, executor int64, clock time.Time) (time.Duration, error) {
+func (q *Queue) deploymentWindowDelay(ctx context.Context, tx *sql.Tx, taskID int64, clock time.Time) (time.Duration, error) {
 	var zone string
 	var window *string
-	if err := tx.QueryRowContext(ctx, `SELECT maintenance_window,coalesce((SELECT value FROM settings WHERE key='system.timezone'),'') FROM executors WHERE id=?`, executor).Scan(&window, &zone); err != nil {
+	var scheduled bool
+	waiting := `e.update_mode='maintenance_window' AND json_extract(t.payload,'$.manual') IS NOT 1`
+	if !q.legacy {
+		waiting += ` AND t.run_now_requested_at IS NULL`
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT `+waiting+`,e.maintenance_window,coalesce((SELECT value FROM settings WHERE key='system.timezone'),'') FROM tasks t JOIN executors e ON e.id=json_extract(t.payload,'$.executor_id') WHERE t.id=?`, taskID).Scan(&scheduled, &window, &zone); err != nil {
 		return 0, err
+	}
+	if !scheduled {
+		return 0, nil
 	}
 	var w *struct {
 		Start string `json:"start_time"`
@@ -48,11 +56,11 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 	if e != nil {
 		return e
 	}
-	var payload, state, planState, reason, target, identityKey, stored, summary, mode string
+	var payload, state, planState, reason, target, identityKey, stored, summary string
 	var executor int64
 	var pending bool
 	var expires float64
-	e = tx.QueryRowContext(ctx, `SELECT t.payload,t.state,t.approval_pending,p.executor_id,p.target_id,p.identity_key,p.fingerprint,p.state,p.reason,p.summary,p.expires_at,e.update_mode FROM tasks t JOIN deployment_plans p ON p.task_id=t.id JOIN executors e ON e.id=p.executor_id WHERE t.id=? AND t.kind='deploy' AND p.id=? AND e.enabled AND p.id=(SELECT max(id) FROM deployment_plans WHERE task_id=t.id)`, id, plan).Scan(&payload, &state, &pending, &executor, &target, &identityKey, &stored, &planState, &reason, &summary, &expires, &mode)
+	e = tx.QueryRowContext(ctx, `SELECT t.payload,t.state,t.approval_pending,p.executor_id,p.target_id,p.identity_key,p.fingerprint,p.state,p.reason,p.summary,p.expires_at FROM tasks t JOIN deployment_plans p ON p.task_id=t.id JOIN executors e ON e.id=p.executor_id WHERE t.id=? AND t.kind='deploy' AND p.id=? AND e.enabled AND p.id=(SELECT max(id) FROM deployment_plans WHERE task_id=t.id)`, id, plan).Scan(&payload, &state, &pending, &executor, &target, &identityKey, &stored, &planState, &reason, &summary, &expires)
 	if errors.Is(e, sql.ErrNoRows) {
 		return errPlanChanged
 	}
@@ -87,16 +95,13 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 	if planState != "pending" || state != "queued" || !pending || !approvableReason(reason) {
 		return errPlanChanged
 	}
-	due := now
-	if p["manual"] != true && mode == "maintenance_window" {
-		delay, err := deploymentWindowDelay(ctx, tx, executor, clock)
-		if err != nil {
-			return err
-		}
-		if delay > 0 {
-			due = epoch(clock.Add(delay))
-			expires = max(expires, due+1800)
-		}
+	delay, e := q.deploymentWindowDelay(ctx, tx, id, clock)
+	if e != nil {
+		return e
+	}
+	due := epoch(clock.Add(delay))
+	if delay > 0 {
+		expires = max(expires, due+1800)
 	}
 	var previous any
 	identityReview, hasReview := s["helm_identity_review"].(map[string]any)
@@ -129,7 +134,7 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 				return errPlanChanged
 			}
 		}
-		result, err := tx.ExecContext(ctx, `UPDATE managed_targets SET identity_key=?,updated_at=? WHERE target_id=? AND executor_id=? AND identity_key IN (?,?) AND last_task_id=? AND baseline IS ? AND COALESCE((SELECT MAX(id) FROM tasks WHERE kind='deploy' AND json_extract(payload,'$.executor_id')=? AND json_extract(result,'$.mutation_started')=1),0)=?`, identityKey, now, target, executor, previous, identityKey, last, identityReview["baseline"], executor, write)
+		result, err := tx.ExecContext(ctx, `UPDATE managed_targets SET identity_key=?,updated_at=? WHERE target_id=? AND executor_id=? AND identity_key IN (?,?) AND last_task_id=? AND baseline IS ? AND COALESCE((`+latestMutation+`),0)=?`, identityKey, now, target, executor, previous, identityKey, last, identityReview["baseline"], executor, write)
 		if err != nil {
 			return err
 		}
@@ -140,6 +145,6 @@ func (q *Queue) approveReviewedDeployment(ctx context.Context, tx *sql.Tx, token
 	if _, e = tx.ExecContext(ctx, `UPDATE deployment_plans SET state='approved',approved_at=?,approved_by=?,expires_at=? WHERE id=?`, now, admin.Username, expires, plan); e != nil {
 		return e
 	}
-	_, e = tx.ExecContext(ctx, `UPDATE tasks SET approval_pending=0,due_at=?,updated_at=?,error_code=NULL WHERE id=?`, due, now, id)
+	_, e = tx.ExecContext(ctx, resumeApprovedTask, due, now, due > now, id)
 	return e
 }

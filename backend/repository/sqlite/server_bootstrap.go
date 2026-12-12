@@ -223,7 +223,7 @@ func (q *Queue) EnsureAdminUser(ctx context.Context) (string, error) {
 
 // PreviewReader exposes read-only query methods backed by the live Queue database handle.
 func (q *Queue) PreviewReader() *Preview {
-	return &Preview{db: q.db, jwtSecret: string(q.JWTKey())}
+	return &Preview{db: q.db, jwtSecret: string(q.JWTKey()), legacy: q.legacy, now: q.now}
 }
 
 // SessionReader returns an identity.Reader backed by this Queue.

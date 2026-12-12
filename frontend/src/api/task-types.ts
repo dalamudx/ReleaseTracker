@@ -18,6 +18,9 @@ export interface QueueTask {
     target_label: string
     state: TaskState
     approval_pending?: boolean
+    can_run_now?: boolean
+    run_now_requested_at?: number
+    run_now_requested_by?: string
     attempts: number
     max_retries: number
     due_at: number

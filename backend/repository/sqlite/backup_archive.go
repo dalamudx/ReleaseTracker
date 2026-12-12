@@ -687,7 +687,7 @@ func ValidateArchive(ctx context.Context, archivePath, stagingDir string, allowO
 	supported := SupportedMigrations()
 	baseline := strings.Fields(baselineVersions)
 	sort.Strings(baseline)
-	compatible := slices.Equal(versions, supported) || slices.Equal(versions, baseline) || (allowOlderSchema && len(versions) > 0 && len(versions) <= len(supported) && slices.Equal(versions, supported[:len(versions)]))
+	compatible := slices.Equal(versions, supported) || slices.Equal(versions, strings.Fields(indexedVersions)) || slices.Equal(versions, baseline) || (allowOlderSchema && len(versions) > 0 && len(versions) <= len(supported) && slices.Equal(versions, supported[:len(versions)]))
 	if !slices.Equal(versions, manifest.Migrations) || !compatible {
 		return backup.Manifest{}, errors.New("Backup schema does not match this application; restore using the matching image")
 	}

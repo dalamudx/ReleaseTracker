@@ -12,7 +12,7 @@ import (
 
 // RegisterTaskCommands is explicitly mounted only with a live authenticated writer.
 func RegisterTaskCommands(r gin.IRoutes, store taskmgmt.Commands) {
-	for _, action := range []string{"cancel", "retry", "recheck", "baseline/recheck"} {
+	for _, action := range []string{"cancel", "run-now", "retry", "recheck", "baseline/recheck"} {
 		r.POST("/api/tasks/:id/"+action, func(c *gin.Context) {
 			token, ok := sessionToken(c, true)
 			if !ok {
@@ -41,6 +41,10 @@ func RegisterTaskCommands(r gin.IRoutes, store taskmgmt.Commands) {
 					e = taskmgmt.ErrNotCancellable
 				}
 				body = gin.H{"status": "cancelled"}
+			} else if action == "run-now" {
+				code = 202
+				e = store.RunTaskNow(c.Request.Context(), token, int64(id))
+				body = taskmgmt.Receipt{ID: int64(id), State: "queued"}
 			} else if action == "recheck" {
 				code = 202
 				body, e = store.RecheckReadiness(c.Request.Context(), token, int64(id))
@@ -63,7 +67,7 @@ func RegisterTaskCommands(r gin.IRoutes, store taskmgmt.Commands) {
 				c.JSON(404, gin.H{"detail": e.Error()})
 			case errors.Is(e, taskmgmt.ErrBaselineRecheck), errors.Is(e, taskmgmt.ErrReadinessUnavailable), errors.Is(e, taskmgmt.ErrReadinessRecheck), errors.Is(e, taskmgmt.ErrReadinessExecutor):
 				c.JSON(409, gin.H{"detail": e.Error()})
-			case errors.Is(e, taskmgmt.ErrNotCancellable), errors.Is(e, taskmgmt.ErrNotRetryable), errors.Is(e, trackermgmt.ErrMissing), errors.Is(e, trackermgmt.ErrDisabled), errors.Is(e, trackermgmt.ErrSources):
+			case errors.Is(e, taskmgmt.ErrRunNow), errors.Is(e, taskmgmt.ErrRunNowStale), errors.Is(e, taskmgmt.ErrNotCancellable), errors.Is(e, taskmgmt.ErrNotRetryable), errors.Is(e, trackermgmt.ErrMissing), errors.Is(e, trackermgmt.ErrDisabled), errors.Is(e, trackermgmt.ErrSources):
 				c.JSON(409, gin.H{"detail": e.Error()})
 			case e != nil:
 				c.JSON(500, gin.H{"detail": "Task operation failed"})
