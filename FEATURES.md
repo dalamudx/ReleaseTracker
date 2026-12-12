@@ -1,5 +1,7 @@
 # 功能截图 / Feature Screenshots
 
+[返回首页](README.md) · [English README](README.en.md) · [任务队列 / Task queue](#任务队列--task-queue)
+
 ## 登录 / Login
 
 ![Login](docs/images/login.png)
@@ -32,16 +34,24 @@ Define release sources. Supports GitHub, GitLab, Gitea, Helm charts, and OCI reg
 ![Executors](docs/images/executors.png)
 ![Executors](docs/images/executors-snapshot.png)
 
-将追踪器的目标版本绑定到实际运行时目标：Docker 容器、Compose Project、Portainer Stack、Kubernetes Workload、Helm Release 或远程主机上的 SSH Compose 项目。支持手动执行、维护窗口、部署计划确认、快照回滚和执行历史。
+将 OCI 镜像或 Helm Chart 的发布渠道绑定到实际服务。可手动更新，也可选择立即自动更新或等待维护窗口。快照和恢复方式因目标而异。
 
-Bind tracker target versions to runtime targets: Docker containers, Compose projects, Portainer stacks, Kubernetes workloads, Helm releases, or SSH Compose projects on remote hosts. Supports manual execution, maintenance windows, deployment plan approval, snapshot rollback, and run history.
+Bind an OCI image or Helm chart channel to a service. Update manually, automatically on release, or during a maintenance window. Snapshot and recovery options depend on the target.
 
 ### 编辑/添加执行器 / Edit & Add Executor
 
-![Executors-add](docs/images/executors-add.png)
-![Executors-add](docs/images/executors-binding.png)
-![Executors-add](docs/images/executors-policy.png)
-![Executors-add](docs/images/executors-confirm.png)
+![Select a runtime target](docs/images/executors-add.png)
+![Bind services to release channels](docs/images/executors-binding.png)
+![Choose an update policy](docs/images/executors-policy.png)
+![Review executor settings before saving](docs/images/executors-confirm.png)
+
+## 任务队列 / Task queue
+
+![部署计划与镜像变更对比](docs/images/task-approval.png)
+
+展开待审批任务，核对目标、恢复范围和配置差异。对符合条件的排队任务选择 **立即执行**，仅本次跳过维护窗口，仍需通过必要的审批和部署检查。
+
+[View the plan in English](docs/images/task-approval.en.png). Expand a pending task to review the target, recovery scope and configuration diff. **Run now** prioritizes an eligible queued deployment and skips its maintenance window once. Required approvals and deployment checks still apply.
 
 ## 运行时连接 / Runtime Connections
 
@@ -55,9 +65,9 @@ Connect Docker, Podman, Portainer, Kubernetes environments and SSH hosts. Connec
 
 ![Release History](docs/images/history.png)
 
-记录追踪器发现过的版本变化（来源、发布渠道、发布时间、版本标识），用于回溯演进和作为执行器的更新依据。
+按追踪器、渠道和版本类型查看上游发布记录。执行器使用当前渠道选中的目标，不会从历史记录中自动挑选版本。
 
-History of discovered versions (source, channel, published time, identity) — used for auditing and as executor update candidates.
+Browse past releases by tracker, channel and release type. Executors use the current channel selection, not a version picked from history.
 
 
 ## 凭证管理 / Credentials

@@ -1,48 +1,169 @@
+<div align="center">
+
+<img src="docs/assets/logo.svg" alt="" width="80" height="80">
+
 # ReleaseTracker
 
-[中文](README.md) | [English](README.en.md) · [Wiki](https://dalamudx.github.io/ReleaseTracker/)
+**集中追踪软件版本，按策略更新自托管服务。**
 
-轻量级版本追踪与更新编排工具：追踪 GitHub、GitLab、Gitea、Helm Chart 和 OCI 镜像版本，并将选定版本应用到受支持的 Docker、Podman、Portainer、Kubernetes、Helm 和 SSH Compose 目标。
+在一个界面查看 Git 发行版、容器镜像和 Helm Chart 的变化。只接收通知，或让服务在你指定的时间更新。
 
-![Go](https://img.shields.io/badge/Go-1.26+-00ADD8)
-![React](https://img.shields.io/badge/React-19-61dafb)
-![License](https://img.shields.io/badge/License-GPL%20v3-blue)
+[![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
+[![CI](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)
+![React](https://img.shields.io/badge/React-19-20232A?logo=react)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+
+[快速开始](#快速开始) · [在线文档](https://dalamudx.github.io/ReleaseTracker/) · [功能截图](FEATURES.md) · [版本发布](https://github.com/dalamudx/ReleaseTracker/releases) · [English](README.en.md)
+
+</div>
+
+![仪表盘：过去七天的发布趋势、各渠道版本统计和最近发布](docs/images/dashboard.png)
+
+## 为什么使用 ReleaseTracker？
+
+| 你想做什么 | 如何设置 |
+| --- | --- |
+| 只在项目发布稳定版时收到提醒 | 配置追踪器和通知器即可，无需提供服务器访问权限。 |
+| 确认 `latest` 指向的镜像有没有变 | 比较镜像摘要，即使标签不变也能识别新的构建。 |
+| 补丁自动更新，其他版本先审核 | 将自动更新限制设为「仅补丁」，超出范围时在任务队列核对变更。 |
+| 平时夜间更新，紧急修复提前执行 | 设置维护窗口。需要提前更新时，对符合条件的排队任务选择「立即执行」。 |
 
 ## 功能特性
 
-- 聚合多个版本来源，通过发布渠道和规则筛选版本，保留版本历史与发布说明；支持仓库 Webhook 即时触发拉取。
-- 绑定运行时目标，按手动、立即或维护窗口策略更新；配置漂移、初次纳管和超出版本限制时需人工确认部署计划。
-- 更新前配置快照、持久化就绪观察和手动回滚。
-- 通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram 通知，支持自定义 Jinja 消息模板。
-- 实例在线备份与页面恢复、Prometheus 指标、单一管理员与 OIDC、加密凭证和密钥轮换。
-- React Web UI，支持中英文、深色模式和浏览器内配置。
-
-各运行时能力不同，详见 [Wiki 支持矩阵](https://dalamudx.github.io/ReleaseTracker/reference/support/)。更新失败不会自动回滚，执行器快照不是应用数据备份。
+- 🔍 **版本追踪**：一个项目聚合多个来源，定时检查或用仓库 Webhook 触发检查，保留版本历史和发布说明。
+- 🎯 **版本筛选**：用发布渠道和标签正则区分稳定版、预发布版、Beta 和 Canary。
+- 🚀 **更新编排**：手动更新、发现新目标后立即更新或按维护窗口更新。持久化队列管理并发和资源互斥。
+- 🛡️ **部署保护**：首次纳管、配置漂移或超出版本限制时先确认部署计划。更新后通过运行时状态、HTTP 或 TCP 探针验证服务是否就绪。
+- 🔔 **消息通知**：订阅版本和执行事件，用 Jinja 模板定制消息。
+- ⚙️ **实例管理**：中英文界面、深色模式、OIDC、凭证加密与密钥轮换、在线备份与恢复、Prometheus 指标。
 
 ## 功能截图
 
-![追踪器与版本列表](docs/images/trackers.png)
+| 追踪器与当前版本 | 执行器与更新策略 |
+| :---: | :---: |
+| ![查看镜像来源、版本和摘要](docs/images/trackers.png) | ![查看服务绑定、更新模式和最近运行状态](docs/images/executors.png) |
+| **部署计划与审批** | **上游版本历史** |
+| ![审批前对比 nginx 镜像变更](docs/images/task-approval.png) | ![按项目、渠道和版本类型筛选历史记录](docs/images/history.png) |
 
-更多界面见 [FEATURES.md](FEATURES.md)。截图册展示界面，操作说明统一维护在 Wiki。
+截图使用示例数据。[查看完整截图册](FEATURES.md) · [了解部署审批](https://dalamudx.github.io/ReleaseTracker/guides/executors/#approval)
+
+## 工作原理
+
+```mermaid
+flowchart TD
+    A[Git 发行版] --> C[追踪器按渠道筛选版本]
+    B[OCI 镜像和 Helm Chart] --> C
+    C --> D[版本历史与通知]
+    C -->|仅镜像和 Chart| E[按更新策略加入部署队列]
+    E --> F[部署检查与必要审批]
+    F --> G[更新服务并检查就绪状态]
+    G --> H[执行记录与结果通知]
+```
+
+**立即执行**只会优先调度原任务，跳过本次维护窗口。它不改变部署目标或执行器配置，也不绕过审批、并发限制和资源锁。目标已变化时，请刷新队列并核对新任务。
+
+## 支持范围
+
+| 版本来源 | 追踪与通知 | 可绑定的部署目标 |
+| --- | :---: | --- |
+| GitHub、GitLab、Gitea 发行版 | ✓ | 不直接用于部署 |
+| OCI 容器镜像 | ✓ | 容器、Compose 服务、Portainer Stack、Kubernetes 工作负载 |
+| Helm Chart | ✓ | Helm Release |
+
+| 平台 | 支持的目标 |
+| --- | --- |
+| Docker / Podman | 单容器、Compose 分组服务 |
+| Portainer | Standalone Stack 中绑定的服务 |
+| Kubernetes | Deployment、StatefulSet、DaemonSet |
+| Helm | 已有的 Helm Release |
+| SSH | 远程主机上的 Docker / Podman Compose 项目 |
+
+**通知渠道**：通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram。
+
+> [!NOTE]
+> 更新或健康检查失败时不会自动回滚。可用的快照和手动恢复方式[因平台而异](https://dalamudx.github.io/ReleaseTracker/reference/support/#runtimes)，不能代替业务数据备份。
 
 ## 快速开始
 
-生产环境推荐 Docker / Docker Compose。安装命令、持久化要求和首次登录步骤见 [安装与首次运行](https://dalamudx.github.io/ReleaseTracker/getting-started/installation/)。
+以下示例适用于在 `linux/amd64` 上**全新安装**，仅监听本机。已有实例请先阅读[备份与升级](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/#upgrade)或[从 1.1.19 切换到 Go](https://dalamudx.github.io/ReleaseTracker/operations/go-cutover-and-rollback/)。
 
-| 任务 | 文档 |
-| --- | --- |
-| 配置来源、版本规则与 Changelog | [追踪器](https://dalamudx.github.io/ReleaseTracker/guides/trackers/) |
-| 接入容器平台并更新服务 | [运行时连接](https://dalamudx.github.io/ReleaseTracker/guides/runtime-connections/) · [执行器](https://dalamudx.github.io/ReleaseTracker/guides/executors/) |
-| 配置代理或 SSO | [反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/) · [管理员与 OIDC](https://dalamudx.github.io/ReleaseTracker/operations/accounts-and-oidc/) |
-| 备份、升级或恢复 | [运维指南](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/) · [故障排查](https://dalamudx.github.io/ReleaseTracker/reference/troubleshooting/) |
+### 1. 启动服务
+
+在空目录中运行以下命令，或改用下面的 Compose 示例。
+
+`latest` 是发布版，可能不含当前分支的新功能。要试用本分支，请先在源码根目录执行 `docker build -t releasetracker:local .`，再将示例中的镜像名替换为 `releasetracker:local`。
+
+```bash
+mkdir -p ./data
+docker run -d \
+  --name releasetracker \
+  -p 127.0.0.1:8000:8000 \
+  -v "$(pwd)/data:/app/backend/data" \
+  --restart unless-stopped \
+  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+```
+
+<details>
+<summary>改用 Docker Compose</summary>
+
+保存为 `compose.yml`，然后在同一目录启动服务：
+
+```yaml
+services:
+  releasetracker:
+    image: ghcr.io/dalamudx/releasetracker:latest
+    container_name: releasetracker
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/backend/data
+    restart: unless-stopped
+    command: migrate-and-serve
+```
+
+```bash
+mkdir -p ./data
+docker compose up -d
+```
+
+</details>
+
+> [!IMPORTANT]
+> 只运行一个实例，保留 `migrate-and-serve`。重建容器时复用 `/app/backend/data` 的挂载目录，数据库和 `system-secrets.json` 必须一起备份。生产环境请固定镜像版本，远程访问请配置 [HTTPS 反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/)。
+
+### 2. 首次登录
+
+从首次启动日志获取 `admin` 的一次性密码：
+
+```bash
+docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+```
+
+打开 <http://localhost:8000>，登录后在 **用户设置 → 安全设置** 中立即修改密码。引导密码只在首次初始化时记录，请限制日志访问。
+
+### 3. 检查第一个项目
+
+在 **追踪器** 中新建项目，添加 GitHub 来源 `cli/cli`，启用 `stable` 渠道并选择 Release。保存后手动检查，即可查看版本和发布说明。
+
+接下来可以[订阅通知](https://dalamudx.github.io/ReleaseTracker/guides/notifications/)。如果还要更新服务，请添加 OCI 镜像或 Helm Chart 来源，[连接运行环境](https://dalamudx.github.io/ReleaseTracker/guides/runtime-connections/)后[绑定执行器](https://dalamudx.github.io/ReleaseTracker/guides/executors/)。
+
+## 文档导航
+
+| 入门 | 使用指南 | 运维管理 |
+| --- | --- | --- |
+| [安装与首次运行](https://dalamudx.github.io/ReleaseTracker/getting-started/installation/) | [追踪器与版本规则](https://dalamudx.github.io/ReleaseTracker/guides/trackers/) | [备份、升级与恢复](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/) |
+| [运行时连接](https://dalamudx.github.io/ReleaseTracker/guides/runtime-connections/) | [执行器与更新策略](https://dalamudx.github.io/ReleaseTracker/guides/executors/) | [反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/) |
+| [支持矩阵](https://dalamudx.github.io/ReleaseTracker/reference/support/) | [健康检查与回滚](https://dalamudx.github.io/ReleaseTracker/guides/health-and-rollback/) | [管理员与 OIDC](https://dalamudx.github.io/ReleaseTracker/operations/accounts-and-oidc/) |
+| [功能截图](FEATURES.md) | [消息通知](https://dalamudx.github.io/ReleaseTracker/guides/notifications/) | [故障排查](https://dalamudx.github.io/ReleaseTracker/reference/troubleshooting/) |
 
 ## 架构概览
 
-单个 Go 进程提供前端静态资源、API 和后台调度。SQLite 保存配置和运行记录，`system-secrets.json` 保存系统密钥。请按单实例部署。
+单个 Go 进程提供 React / TypeScript 前端、API 和后台调度。SQLite 保存配置与运行记录，dbmate 管理数据库迁移。支持单一管理员，不需要额外的数据库或消息队列服务。
 
 ## 开发命令
 
-开发环境需要 Go 1.26+、Node.js 24+、npm、Make 和 `dbmate`（需在 `PATH` 中）。使用 Helm 执行器还需安装 `helm`。
+需要 Go 1.26+、Node.js 24、npm、Make 和 `PATH` 中的 `dbmate`。使用 Helm 执行器还需安装 `helm`。
 
 ```bash
 git clone https://github.com/dalamudx/ReleaseTracker.git
@@ -51,19 +172,30 @@ make install
 make dev
 ```
 
-前端地址为 `http://localhost:5173`，API 地址为 `http://localhost:8000`。前端默认等待后端就绪 60 秒，可通过 `DEV_BACKEND_WAIT_TIMEOUT_SECONDS` 调整。只开发界面时可运行 `npm --prefix frontend run dev:ui`。
+前端：<http://localhost:5173> · API：<http://localhost:8000>
+
+<details>
+<summary>本地调试、测试、构建与数据库迁移</summary>
+
+前端默认等待后端就绪 60 秒，可通过 `DEV_BACKEND_WAIT_TIMEOUT_SECONDS` 调整。只开发界面可运行 `npm --prefix frontend run dev:ui`。开发数据库和 `backups` 目录默认位于 `backend/data`。
 
 ```bash
 make test
 make lint
 make build
+make dbmate-migrate
 ```
 
-开发数据默认位于 `backend/data`（含数据库与 `backups`），无需额外配置。迁移使用 `make dbmate-migrate`；`make version VERSION=x.y.z` 同步版本元数据；完整命令见 `make help`。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
+`make version VERSION=x.y.z` 同步版本元数据，`make help` 列出完整命令。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
+
+</details>
+
+<details>
+<summary>文档维护与发布检查</summary>
 
 ### 文档维护
 
-每个主题同时维护中文 `.md` 与英文 `.en.md`，新增页面同步加入 `mkdocs.yml`。一个事实只维护一个主要位置；保留旧页锚点，截图只解释难以用文字表达的操作。
+同步维护中文 `.md` 和英文 `.en.md`，新增页面同步加入 `mkdocs.yml`。每项事实以一处为准，保留旧页锚点。操作指南只在文字难以说明时配图。
 
 ```bash
 python -m pip install -r docs-requirements.txt
@@ -72,11 +204,11 @@ mkdocs build --strict --site-dir site
 python scripts/check_docs.py --site-dir site
 ```
 
-文档检查覆盖双语配对、导航、内部链接、图片和旧锚点。产品行为变更还需核对支持矩阵和操作示例，不能只依赖构建通过。依赖审计、SBOM 与发布步骤以 [CI](.github/workflows/ci.yml) 和 [发布工作流](.github/workflows/release.yml) 为准。
+检查覆盖双语配对、导航、内部链接、图片和旧锚点。产品行为变化时还需核对支持矩阵和操作示例。依赖审计、SBOM 与发布流程见 [CI](.github/workflows/ci.yml) 和 [发布工作流](.github/workflows/release.yml)。
 
-## 路线图
+</details>
 
-后续能力以 release notes 和 Wiki 支持范围为准。
+[版本发布](https://github.com/dalamudx/ReleaseTracker/releases) · [反馈问题](https://github.com/dalamudx/ReleaseTracker/issues)
 
 ## 特别感谢
 
@@ -84,4 +216,4 @@ python scripts/check_docs.py --site-dir site
 
 ## 许可证
 
-GPL-3.0 License
+[GPL-3.0](LICENSE)
