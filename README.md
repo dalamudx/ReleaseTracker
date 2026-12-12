@@ -55,14 +55,13 @@
 flowchart TD
     A[Git / OCI 镜像 / Helm Chart] --> B[追踪器筛选与摘要校验]
     B --> C[版本历史与通知]
-    B -->|镜像与 Chart| D[按策略与维护窗口入队]
+    B --> D[镜像与 Chart：按策略与窗口入队]
     D --> E[写前复核与必要审批]
     E --> F[留存快照并执行更新]
     F --> G[就绪探针 / 巡检与人工回滚]
 ```
 
-- **「立即执行」** 仅跳过本次维护窗口，不改目标，也不绕过审批、并发限制和资源锁。
-- **不自动回滚**：失败按策略标为失败或降级，回滚须由操作员预检后手动触发。
+**立即执行**仅跳过本次维护窗口，不改目标，也不绕过审批、并发限制和资源锁。
 
 ## 支持范围
 
@@ -83,7 +82,7 @@ flowchart TD
 - **通知渠道**：通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram。
 
 > [!NOTE]
-> 完整限制与各平台恢复边界见[支持范围](https://dalamudx.github.io/ReleaseTracker/reference/support/#runtimes)；快照不代替业务数据备份。
+> 更新或健康检查失败不会自动回滚，恢复须由操作员预检后手动触发。快照与恢复边界因平台而异（见[支持范围](https://dalamudx.github.io/ReleaseTracker/reference/support/#runtimes)），不能代替业务数据备份。
 
 ## 快速开始
 

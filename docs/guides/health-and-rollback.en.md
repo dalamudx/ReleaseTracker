@@ -34,38 +34,32 @@ Neither reverts a completed update; a changed or unobservable target goes to man
 
 ## Kubernetes image pull grace {#image-pull}
 
-When new Deployment Pods encounter recoverable image pull errors such as timeouts, transient disconnects or registry 5xx responses, a read-only grace period starts at the readiness deadline. Rechecks run every 30–120 seconds without redeploying or consuming attempts. Restarts preserve the deadline. Readiness during grace completes the original task and records the delay. Timeouts follow the [failure policy](#failure-policy). Missing images, authentication failures, CrashLoopBackOff and OOM do not qualify.
+When new Deployment Pods hit recoverable pull errors (timeouts, transient disconnects, registry 5xx), readiness expiry enters a read-only grace period: rechecks run every 30–120 seconds without redeploying or consuming attempts (restarts keep the original deadline). Missing images, auth errors, CrashLoopBackOff, and OOM do not qualify.
 
-- Tune the grace period with "Image pull grace period" in [global settings](../reference/settings.md#global): default 1800, range 0–3600, 0 disables. A save applies to new readiness observations, while tasks already recorded keep the deadline saved with them.
-- Deployments only; not StatefulSets, DaemonSets, Helm or other runtimes.
-- Failed tasks are not replayed automatically; trigger a read-only readiness recheck from the task page.
-- With the `Recreate` strategy an unavailable image causes an outage; the grace period is not an availability guarantee, so keep cluster alerting.
+- **Setting**: Configure **Image pull grace period** in [global settings](../reference/settings.md#global) (default 1800s, range 0–3600, 0 disables); applies only to new readiness checks.
+- **Scope**: Applies only to Deployments (not StatefulSets, DaemonSets, Helm, or other runtimes). Failed runs never auto-replay; use read-only recheck on the task page. With `Recreate`, grace does not prevent downtime — keep cluster alerts in place.
 
-## Read-only post-deployment monitoring {#runtime-watch}
+## Post-deploy read-only health watch {#runtime-watch}
 
-With "Deployment health inspections" set in [global settings](../reference/settings.md#global) (300–86400 s; default `0` disables), targets whose latest successful deployment passed readiness verification are checked periodically and read-only, including configured HTTP/TCP probes. A save starts or stops the watch at the new interval and a restart keeps the saved value. Three consecutive unhealthy results, drift, unreadable targets or repeated Pod restarts send one deduplicated alert to notifiers subscribed to "Task processing error".
+Set **Post-deploy readiness watch** in [global settings](../reference/settings.md#global) (300–86400s, default `0` disabled) to periodically check the latest verified deployments (including configured HTTP/TCP probes). Three consecutive unhealthy checks, target drift, read failures, or repeated Pod restarts send a deduplicated alert to channels subscribed to task exceptions.
 
-Each pass checks up to 16 due targets, skipping those being updated, awaiting readiness or needing attention. The configured interval is a minimum. Monitoring never deploys, rolls back or rewrites history. Keep cluster and application monitoring in place.
+Checks up to 16 due targets per cycle, skipping active, pending-readiness, or needs-attention targets. Applies immediately and never deploys, rolls back, or alters history.
 
 ## Snapshots and retention {#snapshots}
 
-[Snapshot and recovery coverage](../reference/support.md#runtimes) varies by target. Snapshots exclude persistent volumes, application databases and migration results. Container and Pod IDs may change.
+[Snapshot coverage](../reference/support.md#runtimes) varies by platform and excludes persistent volumes, databases, migrations, and container/Pod IDs. Locked or in-use snapshots are protected (actual count may exceed the [system limit](../reference/settings.md#global)).
 
-Review time and image in the executor's snapshot history. Locked snapshots are excluded from pruning and cannot be deleted directly; snapshots in use by a rollback are protected. Retention is set in [System settings](../reference/settings.md#global); protected snapshots can make the actual count exceed it.
-
-The snapshot API reports integrity status:
-
-| Status | Meaning |
+| Integrity status | Meaning |
 | --- | --- |
-| `verified` | Content matches the stored SHA-256 and size |
-| `legacy_unverified` | Integrity metadata is missing. The snapshot cannot be restored directly |
-| `invalid` | Verification failed; cannot be used for recovery |
+| `verified` | Matches stored SHA-256 and size |
+| `legacy_unverified` | Missing integrity metadata; cannot restore directly |
+| `invalid` | Verification failed; unusable |
 
-A snapshot is limited to 2 MiB. SHA-256 is a consistency check, not a signature, and cannot defend against a database writer changing both content and digest.
+Max snapshot size is 2 MiB. SHA-256 checks consistency only and is not a tamper-proof signature.
 
 ## Preview a rollback {#preview}
 
-Select **Rollback** in the executor's snapshot history. The dialog automatically checks the snapshot and shows the configuration diff. To preview through the API, use an administrator token and include any deployment subpath in `RT_BASE`.
+Click **Rollback** in snapshot history to preview and view the config diff automatically, or call the API with an admin token (`RT_BASE` must include any deployment subpath):
 
 ```bash
 curl --fail-with-body -X POST \
@@ -75,17 +69,15 @@ curl --fail-with-body -X POST \
   -d '{"snapshot_id": 42, "include_diff": true}'
 ```
 
-Omitting `snapshot_id` selects the latest snapshot for preview only. Check that `snapshot_valid` is `true`, `integrity_status` is `verified`, and `configuration_diff` is untruncated and contains `review_fingerprint`. For failures, read `validation_error`. Preview creates no task, changes no runtime state and cannot guarantee image availability.
+Omitting `snapshot_id` previews the latest snapshot only. Verify `snapshot_valid: true`, `integrity_status: verified`, and an untruncated `configuration_diff` with `review_fingerprint` (check `validation_error` on failure). Previews are read-only and do not guarantee image availability.
 
-For `POST /api/executors/{id}/rollback`, submit the explicit `snapshot_id` and the `review_fingerprint` from that snapshot's latest preview. Checks run at submission and execution. If the live state changes, preview and review the diff again.
+Submit the explicit `snapshot_id` and latest `review_fingerprint` to `POST /api/executors/{id}/rollback`. Checks re-run at submission and execution; re-preview if live state changes.
 
 ## Recover a target {#rollback}
 
-1. Pause automatic policies that may trigger new updates and check the actual runtime state.
-2. Confirm the application supports downgrade and back up affected application data.
-3. Review the recovery scope and diff, then enter the executor name to confirm rollback.
-4. Check the task queue and run history for the result. Verify application health independently.
+1. Pause automatic policies that could start new updates and check live state.
+2. Confirm the application supports downgrade and back up affected data.
+3. Review the preview scope and diff, then enter the executor name to confirm.
+4. Check task results and verify application health independently.
 
-Portainer replica snapshots restore only the bound service. Whole-stack recovery requires both the live and saved service sets to match the bindings. Kubernetes workload snapshots may restore the full `spec`. Verify the workload UID is unchanged and image digests can be confirmed. If no usable snapshot exists, check the cluster's revision history. For Helm releases, check the revision with `helm history` before running `helm rollback`.
-
-Remote Compose targets managed over SSH use the project recovery flow; see [Remote Compose targets (via SSH)](executors.md#ssh-compose). Restoring the instance database is different from executor rollback; see [Backup recovery](../operations/backup-and-upgrade.md#restore).
+Platform notes: Portainer replica snapshots restore only the bound service while whole-stack recovery requires matching live and saved bindings; Kubernetes snapshots may restore the full `spec` (verify UID and digests, or use cluster revisions when no snapshot exists); Helm uses `helm history` and `helm rollback`; remote Compose over SSH follows the [project recovery flow](executors.md#ssh-compose). Instance database recovery is covered in [Backup recovery](../operations/backup-and-upgrade.md#restore).

@@ -62,15 +62,14 @@ Keep the trailing `/` on `proxy_pass` so Nginx replaces the matched prefix with 
 | `/releasetracker/api/...` | `/api/...` |
 | `/releasetracker/auth/oidc/provider/callback` | `/auth/oidc/provider/callback` |
 
-The public base URL sets the frontend base path and OIDC callback URL. Backend routes stay unchanged, so the proxy must strip the prefix.
+Public Base URL sets the frontend base path and OIDC callback URL.
 
 ## Verify {#verify}
 
-Run `nginx -t`. If it passes, reload the proxy and verify the following.
+Run `nginx -t`, reload Nginx, and check:
 
-1. Both the homepage and direct navigation to `/trackers` work, including the prefix for sub-path deployments.
-2. Open `/api/health/ready` at the external address (`/releasetracker/api/health/ready` in the sub-path example). Confirm it returns JSON and check the browser network panel for asset 404s.
-3. Notification links use the external address. With OIDC, the registered callback exactly matches [OIDC configuration](accounts-and-oidc.md#oidc).
-4. For [repository webhooks](../guides/trackers.md#repository-webhooks), verify the Git platform can reach the full receiver URL, including any subpath.
+1. The homepage and direct `/trackers` loads work (with any sub-path prefix).
+2. External requests to `/api/health/ready` return JSON with no 404s on static assets.
+3. Notification links use the external URL, and OIDC callbacks or [repository webhook](../guides/trackers.md#repository-webhooks) endpoints match Public Base URL and are reachable.
 
-Leave the public base URL blank for local access. For external access, enter the full HTTPS URL including any sub-path. Forwarded headers cannot correct a wrong URL. See [Proxy troubleshooting](../reference/troubleshooting.md#proxy).
+Leave Public Base URL blank for local-only access; external deployments require the full HTTPS URL (including sub-path), as forwarded headers cannot fix a wrong URL. See [Proxy troubleshooting](../reference/troubleshooting.md#proxy).

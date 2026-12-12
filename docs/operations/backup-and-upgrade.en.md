@@ -26,14 +26,13 @@ Under **Instance backups**, choose a trusted ZIP and select **Online import**. T
 
 ## Online restore {#managed-restore-assessment}
 
-Online restore is enabled by default. Restart after changing `system.online_restore`. Use one instance on a local file system with file locking. The database and keys cannot be symlinks. If the service cannot start, use [offline restore](#restore).
+Enabled by default (restart after changing `system.online_restore`). Requires a single instance on a local filesystem with file locking, and neither the database nor keys may be symlinks. Use [offline restore](#restore) if the service cannot start.
 
-1. Under **Instance backups**, choose an archive and select **Restore online**. Check the timestamp, version and fingerprint. Enter the full filename within 10 minutes to confirm.
-2. Resolve active deployments, restores, downloads or tasks requiring attention before retrying. Writes may return `503` during maintenance.
-3. The service waits for active work to finish, saves a safety copy and replaces the database and keys. The separate safety copy lasts until the next restore. Startup handles interrupted restores first, even if online restore is disabled.
-4. Sign in with the account from the backup. Check remote versions, executor settings and pending targets, then select **Review restored state**. Scheduling and notifications remain paused until then. Old sessions, pending tasks, approvals and queued notifications stay revoked.
+1. Under **Instance backups**, select an archive and click **Restore online**. Verify timestamp, version, and fingerprint, then enter the full filename within 10 minutes (finish active deployments, restores, downloads, or needs-attention tasks first; writes may return `503` during maintenance).
+2. The service drains in-flight work, saves a safety copy (kept until the next restore), and swaps the database and keys; interrupted restores finish automatically on next startup.
+3. Sign in with the backup account, verify remote versions and executor config, and click **Review restored state** to resume scheduling and notifications (old sessions, pending tasks, approvals, and queued notifications are not restored).
 
-Restoring an instance does not roll back applications. See [Health checks and rollback](../guides/health-and-rollback.md) to undo a deployment.
+Restoring the instance does not roll back applications; see [Health checks and rollback](../guides/health-and-rollback.md) to undo a deployment.
 
 ## Migrating from a custom data path {#custom-path}
 

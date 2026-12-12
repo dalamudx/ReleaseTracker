@@ -62,15 +62,14 @@ server {
 | `/releasetracker/api/...` | `/api/...` |
 | `/releasetracker/auth/oidc/provider/callback` | `/auth/oidc/provider/callback` |
 
-公开基础 URL 决定前端基础路径和 OIDC 回调地址。后端路由保持不变，仍需代理剥离前缀。
+公开基础 URL 决定前端基础路径和 OIDC 回调地址。
 
 ## 验证 {#verify}
 
-运行 `nginx -t`，通过后重载代理并逐项验证。
+执行 `nginx -t` 并重载代理，依次确认：
 
-1. 首页和直接打开的 `/trackers` 路由均正常（子路径部署加上对应前缀）。
-2. 通过外部地址访问 `/api/health/ready`（子路径示例为 `/releasetracker/api/health/ready`），确认返回 JSON。浏览器网络面板中静态资源无 404。
-3. 通知链接指向外部地址；启用 OIDC 时，注册的 callback 与 [OIDC 配置](accounts-and-oidc.md#oidc)完全一致。
-4. 使用[仓库 Webhook](../guides/trackers.md#repository-webhooks) 时，确认 Git 平台能访问包含子路径的完整接收地址。
+1. 首页及直接打开 `/trackers`（子路径部署带对应前缀）均正常。
+2. 外部地址访问 `/api/health/ready` 返回 JSON，静态资源无 404。
+3. 通知链接指向外部地址；使用 OIDC 或[仓库 Webhook](../guides/trackers.md#repository-webhooks) 时，回调 / 接收地址与公开基础 URL 一致且外网可达。
 
-本地访问可留空公开基础 URL。对外部署请填写完整的 HTTPS 地址，包含子路径。修改转发头无法纠正地址错误。见[代理排障](../reference/troubleshooting.md#proxy)。
+本地访问可留空公开基础 URL；对外部署须填完整 HTTPS 地址（含子路径），转发头不能纠正地址配置错误。排障见[代理排障](../reference/troubleshooting.md#proxy)。

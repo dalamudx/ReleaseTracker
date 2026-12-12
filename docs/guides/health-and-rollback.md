@@ -34,38 +34,32 @@ HTTP 探针默认只允许公网地址，端口限 HTTP `80/8080`、HTTPS `443/8
 
 ## Kubernetes 镜像拉取宽限 {#image-pull}
 
-Deployment 的新 Pod 遇到超时、临时断连或仓库 5xx 等可恢复的拉取错误时，就绪期限到达后进入只读宽限期。每 30–120 秒复检，不重新部署或增加尝试次数，重启不重置期限。期间就绪则原任务成功并保留延迟记录，超时按[失败策略](#failure-policy)处理。镜像不存在、鉴权失败、CrashLoopBackOff 或 OOM 等故障不进入宽限期。
+Deployment 新 Pod 遇到超时、临时断连或仓库 5xx 等可恢复拉取错误时，就绪超时后进入只读宽限期：每 30–120 秒复检，不重新部署或增加尝试次数（重启不重置期限）。期间就绪则任务成功并记录延迟；镜像不存在、鉴权失败、CrashLoopBackOff 或 OOM 不进入宽限期。
 
-- 宽限期在[全局配置](../reference/settings.md#global)的“镜像拉取宽限期”中调整：默认 1800 秒，范围 0–3600，0 为禁用。保存后新的就绪观察使用新值，已记录的任务沿用其保存时的期限。
-- 仅适用于 Deployment，不适用于 StatefulSet、DaemonSet、Helm 或其他运行时。
-- 已失败的任务不会自动重放，可在任务页发起只读就绪复检。
-- 采用 `Recreate` 策略时镜像不可用会导致服务中断，宽限期不是可用性保证，请配合集群告警。
+- **配置**：在[全局配置](../reference/settings.md#global)调整“镜像拉取宽限期”（默认 1800 秒，范围 0–3600，0 为禁用），仅对新建观察生效。
+- **范围与限制**：仅适用于 Deployment（不含 StatefulSet、DaemonSet、Helm 或其他平台）；失败任务不会自动重放，可在任务页只读复检。使用 `Recreate` 策略时宽限期不能避免中断，请配合集群告警。
 
 ## 部署后只读巡检 {#runtime-watch}
 
-在[全局配置](../reference/settings.md#global)的“部署后就绪巡检”中设置巡检间隔（300–86400 秒，默认 `0` 关闭）后，系统定期只读检查最近一次成功部署且经过就绪验证的目标，包括已配置的 HTTP/TCP 探针。保存后立即按新间隔启动或停止巡检，重启后沿用保存值。连续三次不健康、目标漂移、无法读取或 Pod 反复重启时，向订阅“任务处理异常”的通知渠道发送一条去重提醒。
+在[全局配置](../reference/settings.md#global)设置“部署后就绪巡检”（300–86400 秒，默认 `0` 关闭）后，系统定期只读复检最近一次成功部署且通过就绪验证的目标（含已配置的 HTTP/TCP 探针）。连续三次不健康、目标漂移、无法读取或 Pod 反复重启时，向“任务处理异常”通知渠道发送去重告警。
 
-每轮最多检查 16 个到期目标，正在更新、等待就绪或需要人工处理的目标会跳过。配置值是最小间隔。巡检不会部署、回滚或改写历史，仍需保留集群和业务监控。
+每轮最多检查 16 个到期目标，跳过正在更新、等待就绪或待人工处理的目标；保存后立即生效，不部署、不回滚也不改写历史。
 
 ## 快照与保留 {#snapshots}
 
-各目标的[快照和恢复范围](../reference/support.md#runtimes)不同。快照不包含持久卷、业务数据库或数据迁移结果，也不保证还原容器或 Pod ID。
+快照范围[因平台而异](../reference/support.md#runtimes)，不包含持久卷、业务数据库或迁移结果，也不保证还原容器 / Pod ID。锁定的快照和回滚中的快照受保护（实际保留数可能超过[系统设置](../reference/settings.md#global)上限）。
 
-在执行器快照历史中核对时间和镜像。锁定的快照不参与自动清理、不能直接删除；正在用于回滚的快照受保护。保留数量见[系统设置](../reference/settings.md#global)，受保护的快照会使实际数量超过设定值。
-
-快照 API 返回完整性状态：
-
-| 状态 | 含义 |
+| 完整性状态 | 含义 |
 | --- | --- |
 | `verified` | 内容与保存的 SHA-256 和大小一致 |
-| `legacy_unverified` | 缺少校验信息，无法确认完整性，不能直接恢复 |
-| `invalid` | 校验失败，不能用于恢复 |
+| `legacy_unverified` | 缺少校验信息，不能直接恢复 |
+| `invalid` | 校验失败，不可用于恢复 |
 
-单个快照上限 2 MiB。SHA-256 是一致性校验而非签名，不能防御同时修改内容和摘要的数据库写入者。
+单个快照上限 2 MiB；SHA-256 仅用于一致性校验，不是防篡改签名。
 
 ## 回滚前预检 {#preview}
 
-在执行器的快照历史中选择 **回滚**，对话框会自动预检并显示配置差异。也可用管理员令牌调用 API，`RT_BASE` 需包含部署子路径。
+在执行器快照历史中点 **回滚** 会自动预检并展示配置差异；也可携带管理员令牌调用 API（`RT_BASE` 须含部署子路径）：
 
 ```bash
 curl --fail-with-body -X POST \
@@ -75,17 +69,15 @@ curl --fail-with-body -X POST \
   -d '{"snapshot_id": 42, "include_diff": true}'
 ```
 
-省略 `snapshot_id` 仅在预览时选取最新快照。确认 `snapshot_valid` 为 `true`、`integrity_status` 为 `verified`，且 `configuration_diff` 未截断并含 `review_fingerprint`。失败时查看 `validation_error`。预检不创建任务、不修改运行时，也不保证镜像仍可用。
+省略 `snapshot_id` 仅在预览时取最新快照。确认 `snapshot_valid: true`、`integrity_status: verified` 且 `configuration_diff` 未截断并含 `review_fingerprint`（失败看 `validation_error`）。预检只读，不保证镜像仍可用。
 
-调用 `POST /api/executors/{id}/rollback` 时，提交明确的 `snapshot_id` 和该快照最新预览返回的 `review_fingerprint`。提交和执行时都会复核。现场变化后，重新预检并确认差异。
+调用 `POST /api/executors/{id}/rollback` 时必须提交明确的 `snapshot_id` 和最新预览返回的 `review_fingerprint`；提交和执行时均复核，现场变化须重新预检。
 
 ## 执行恢复 {#rollback}
 
-1. 暂停可能触发新更新的自动策略，核对实际运行状态。
-2. 确认应用支持降级，并备份受影响的应用数据。
-3. 核对预检中的恢复范围和差异，输入执行器名称确认回滚。
-4. 在任务队列和运行记录中查看结果，独立验证应用健康。
+1. 暂停可能触发新更新的自动策略，核对现场状态。
+2. 确认应用支持降级，并备份业务数据。
+3. 核对预检范围与差异，输入执行器名称确认。
+4. 查看任务队列结果，并独立验证业务可用性。
 
-Portainer 副本快照只恢复绑定服务，整栈快照要求当前和快照中的服务均与绑定一致。Kubernetes 工作负载快照可能恢复完整 `spec`，需确认目标 UID 未变、镜像摘要可核验。没有可用快照时，检查集群保留的修订历史。Helm Release 使用 `helm history` 核对修订，再用 `helm rollback` 恢复。
-
-通过 SSH 管理的远程 Compose 目标使用项目恢复流程，见[远程 Compose 目标（SSH）](executors.md#ssh-compose)。实例数据库恢复与执行器回滚不同，见[备份恢复](../operations/backup-and-upgrade.md#restore)。
+各平台差异：Portainer 副本快照仅恢复绑定服务，整栈快照要求现场与快照服务集均匹配绑定；Kubernetes 工作负载快照可能恢复完整 `spec`（须核对 UID 与镜像摘要，无快照时查集群修订历史）；Helm 先用 `helm history` 核对修订再用 `helm rollback`；远程 Compose（SSH）按[项目恢复流程](executors.md#ssh-compose)处理。实例数据库恢复见[备份恢复](../operations/backup-and-upgrade.md#restore)。

@@ -47,7 +47,7 @@ See [Image selection](executors.md#images) for workload pull policies when a tag
 
 Enter the instance URL (prefer HTTPS), select a Portainer credential, then discover the endpoint and standalone stack. Check the [service bindings](executors.md#bindings). Individual containers cannot be selected directly.
 
-For Podman behind Portainer, deployment and recovery bind the compatibility endpoint identity to its route, host, storage directory and rootless state rather than the per-request Docker-compatible ID. Allow reads of the Endpoint, `/docker/info` and `/docker/version`; missing or changed identity fields still block operations. This does not identify a daemon generation: complete container ownership, replica and immutable-image evidence is still required. Podman snapshots containing only the old random ID are not automatically trusted; capture a new snapshot.
+For Podman behind Portainer, endpoint identity binds to the route, host, storage directory, and rootless state rather than the changing Docker-compatible ID; allow reading the Endpoint, `/docker/info`, and `/docker/version`. Missing or changed fields block operations, full ownership/replica/immutable-image evidence is still required, and old random-ID Podman snapshots must be recaptured.
 
 ## SSH hosts {#ssh}
 

@@ -46,41 +46,40 @@ If any source in a check fails, ReleaseTracker saves observations without publis
 
 ### General tag ordering
 
-- Standard versions follow version order. Integers sort numerically but do not compete with dotted versions. Tags with a common pattern, such as `build-99` and `build-100`, sort by their numbers.
-- Pin floating tags such as `latest` or `nightly` with an exact include pattern such as `^nightly$`. Hexadecimal image tags of 7–64 characters containing a letter, such as `361952a`, may be commit hashes. They need an exact pin or explicit numeric fields to enter selection.
-- Incomparable tags can remain in history. Dates never rank versions. Changes that cannot be classified under the deployment policy still require review.
+- Standard versions sort by version order; integers sort numerically (and do not compete with dotted versions); patterned tags like `build-99` and `build-100` sort numerically.
+- Pin floating tags like `latest` or `nightly` with an exact include pattern (e.g. `^nightly$`). Hexadecimal tags of 7–64 characters containing a letter (e.g. `361952a`) are skipped as commit hashes unless pinned or parsed explicitly.
+- Incomparable tags stay in history; dates never rank versions, and unclassifiable changes still require review.
 
-For complex tags, capture `version` (an integer or dotted numbers) and optionally `revision` (an integer) in the include pattern. Both `(?<version>...)` and `(?P<version>...)` work. This example compares build numbers first, then revisions, ignoring the hash.
+For complex tags, capture `version` (integer or dotted numbers) and optional `revision` (integer) with `(?<version>...)` or `(?P<version>...)`. Example comparing build then revision while ignoring the hash:
 
 ```regex
 ^(?<version>\d+)\.v[\w_]+-(?<revision>\d+)$
 ```
 
-Use **Ordering rules and preview** on an image source to compare sample tags without saving or fetching. The detail page flags channels whose patterns exclude every available tag.
+Test sample tags in **Ordering rules and preview** without saving or fetching. The detail page flags patterns that exclude every available tag.
 
 ### Image tags and digests
 
-A tag follows the digest confirmed by the latest valid check. A change from A to B and back to A counts as two target changes. If the highest candidate lacks a confirmed digest or equivalent versions in a channel identify different artifacts, the channel shows a pending or conflict state. It never deploys a lower version as a fallback.
+Each tag tracks the digest confirmed by the latest valid check; `A → B → A` counts as two target changes. Unconfirmed digests or conflicting artifacts for equivalent versions mark the channel pending or conflicted rather than falling back to a lower version.
 
 ### Image dates
 
-The detail page prefers push time, then registration time, then registry modification time. If all three are missing, it shows **Unknown**. Hover or focus for the full timestamp and its meaning. ReleaseTracker skips image Config blobs, build times and OCI labels. Discovery time never fills a missing date.
+The detail page displays **push time → registration time → registry modification time**, or **Unknown** if none exist (hover/focus for full timestamp and source). Config blobs, build timestamps, OCI labels, and discovery time are never used.
 
 | Registry | Date source |
 | --- | --- |
-| Docker Hub | Public tag API `tag_last_pushed` records the push. No registry credentials are sent. |
-| GHCR | GitHub Packages `created_at` records package version registration. |
-| Quay / self-hosted Quay | `start_ts` records tag registration and `last_modified` records modification. |
-| Harbor | Artifact `push_time` records the push. |
-| JFrog / other OCI registries | `Last-Modified` on the manifest HEAD/GET response supplying the digest records registry modification at no extra request cost. |
+| Docker Hub | Public tag API `tag_last_pushed` (push time; no credentials sent) |
+| GHCR | GitHub Packages `created_at` (registration time) |
+| Quay / self-hosted Quay | `start_ts` (registration) and `last_modified` (modification) |
+| Harbor | Artifact `push_time` (push time) |
+| JFrog / other OCI registries | `Last-Modified` on the digest manifest response (modification time; no extra request) |
 
-Provider dates must match the tag and top-level manifest digest. Each scan allows up to 10 extra requests within 5 seconds. Lookup failures leave tags and digests available, and the manifest modification date can still appear. Known dates persist only for the same digest.
-
-Date lookups reuse the source's pull credential and reject cross-origin redirects. GHCR sends only recognizable GitHub tokens (requiring `read:packages`) to `api.github.com`, never exchanged OCI bearer tokens. Self-hosted Quay and Harbor use same-origin `/v2/auth` and `/service/token` challenges respectively. Their credentials stay on the registry origin.
+- **Limits**: Provider dates must match the tag and top-level manifest digest; each scan budgets up to 10 extra requests within 5 seconds. Failures never block tag/digest resolution, and known dates persist only for the same digest.
+- **Credentials**: Reuses pull credentials and blocks cross-origin redirects. GHCR sends only GitHub tokens (requiring `read:packages`) to `api.github.com`, never OCI bearer tokens; self-hosted Quay and Harbor keep credentials on the same origin.
 
 ### History retention
 
-Each source retains history per release channel. With a limit of 20, shared records count toward each channel’s 20 and cleanup keeps the union. History follows custom ordering rules. Records needed by current targets and unfinished deployments or restores have separate protection. Pagination and pruning leave current tag mappings and channel selections intact.
+History limits apply per source channel (e.g. 20 each); shared records count per channel and pruning keeps the union. Custom ordering also applies to history. Records referenced by current targets or active deployments/restores are protected, and pruning never alters current selections.
 
 ## Custom changelog {#changelog}
 

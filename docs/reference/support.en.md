@@ -52,4 +52,5 @@ Public-address limits for notifications and HTTP probes are described in [Notifi
 
 ## Data and API {#data}
 
-After a migration, older application versions are not guaranteed to read the new schema; downgrade using the [backup recovery process](../operations/backup-and-upgrade.md#restore). Execution history is for diagnostics, not a complete audit log. API compatibility across versions is not guaranteed. The instance does not serve interactive API documentation at `/docs`.
+- **Schema compatibility**: Older app versions are not guaranteed to read a migrated schema; downgrade via [backup recovery](../operations/backup-and-upgrade.md#restore).
+- **Diagnostics & API**: Execution history is for diagnostics rather than full audit logging; API compatibility across versions is not guaranteed, and `/docs` does not serve interactive API docs.

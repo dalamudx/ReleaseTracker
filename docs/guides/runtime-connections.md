@@ -47,7 +47,7 @@ title: 凭证与运行时连接
 
 填写实例地址（建议 HTTPS），选择 Portainer 凭证，再发现 Endpoint 和 standalone Stack。逐项核对[服务绑定范围](executors.md#bindings)，不能直接选择任意容器。
 
-Portainer 后接 Podman 时，部署与恢复按端点路由、主机、存储目录及 rootless 状态校验兼容端点身份，不使用每次请求都会变化的 Docker 兼容 ID。需允许读取 Endpoint、`/docker/info` 和 `/docker/version`；身份字段缺失或变化仍会阻断。此身份不代表守护进程代次，容器归属、副本和不可变镜像证据仍需完整；仅含旧随机 ID 的 Podman 快照不会自动转换信任，需重新捕获。
+Portainer 后接 Podman 时，兼容端点身份按端点路由、主机、存储目录及 rootless 状态校验（而非每次请求变化的兼容 ID），需允许读取 Endpoint、`/docker/info` 与 `/docker/version`。身份字段缺失或变化会阻断操作；容器归属、副本和不可变镜像证据仍须完整，仅含旧随机 ID 的 Podman 快照需重新捕获。
 
 ## SSH 主机 {#ssh}
 

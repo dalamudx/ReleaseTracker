@@ -57,10 +57,8 @@ Saving validates every event in both languages. The system adds applicable verif
 
 ## Delivery behavior {#delivery}
 
-The durable queue resumes after restarts. It makes up to four delivery attempts, waiting 30 seconds, 2 minutes and 10 minutes between attempts. Manual replay is unavailable. Delivery discards pending messages if the channel is disabled or no longer subscribes to the event.
+- **Durable retries**: Persisted across restarts with up to 4 attempts (30s, 2m, 10m backoff) and no manual replay; messages are discarded if the channel is disabled or unsubscribed before delivery.
+- **Rendering & idempotency**: Release alerts render with the current template at delivery, while deployment/approval messages keep their original text. Crashes between send and ack may resend; make receivers idempotent.
+- **Backup alerts**: Scheduled backup failures alert once per streak (reset on success) and omit paths or keys.
 
-Release messages use the current template at delivery. Already rendered deployment and approval messages keep their original content. Local deduplication cannot prevent resends after a crash between delivery and acknowledgment. Make receivers idempotent.
-
-Scheduled backups alert once per failure streak. Success resets the count. Alerts omit paths and keys.
-
-Links depend on [BASE URL](../reference/settings.md#global). If messages do not arrive, see [Notification troubleshooting](../reference/troubleshooting.md#notifications).
+Links depend on [BASE URL](../reference/settings.md#global). See [Notification troubleshooting](../reference/troubleshooting.md#notifications) if delivery fails.

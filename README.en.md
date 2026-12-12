@@ -55,14 +55,13 @@ Screenshots use sample data. [Full screenshot gallery](FEATURES.md) · [Deployme
 flowchart TD
     A[Git / OCI images / Helm charts] --> B[Trackers: filter & verify digests]
     B --> C[Release history & alerts]
-    B -->|Images & charts| D[Queue by policy & window]
+    B --> D[Images & charts: queue by policy & window]
     D --> E[Pre-write checks & approval]
     E --> F[Snapshot & update target]
     F --> G[Readiness probes / watch & manual rollback]
 ```
 
-- **Run now** skips the current maintenance window once without changing the target or bypassing approvals, concurrency limits, or resource locks.
-- **No automatic rollback**: Failed runs are marked failed or degraded per policy; rollback always requires operator review.
+**Run now** skips the current maintenance window once without changing the target or bypassing approvals, concurrency limits, or resource locks.
 
 ## Supported sources and targets
 
@@ -83,7 +82,7 @@ flowchart TD
 - **Notifications**: Generic webhooks, WeCom, Feishu, DingTalk, Discord, Slack, Telegram.
 
 > [!NOTE]
-> See the [support matrix](https://dalamudx.github.io/ReleaseTracker/en/reference/support/#runtimes) for full platform and recovery boundaries. Snapshots do not replace application data backups.
+> Failed updates and health checks never trigger automatic rollback; recovery always requires operator review. Snapshot and recovery boundaries vary by platform (see the [support matrix](https://dalamudx.github.io/ReleaseTracker/en/reference/support/#runtimes)) and do not replace application data backups.
 
 ## Quick start
 
