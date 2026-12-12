@@ -4,9 +4,9 @@
 
 # ReleaseTracker
 
-**Track releases in one place. Choose when your self-hosted services update.**
+**Release tracking and controlled updates for container services across platforms.**
 
-Follow Git releases, container images and Helm charts. Get notified when a version changes, or schedule updates for the services you manage.
+Track Git releases, OCI images, and Helm charts in one place. Stop at release alerts, or update Docker, Podman, Portainer, Kubernetes, Helm, and SSH Compose services with policies, approvals, and maintenance windows.
 
 [![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
 [![CI](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
@@ -22,21 +22,23 @@ Follow Git releases, container images and Helm charts. Get notified when a versi
 
 ## Why ReleaseTracker?
 
-| What you want | How to set it up |
+| What you want | How ReleaseTracker handles it |
 | --- | --- |
-| Get an alert when a stable release ships | Configure a tracker and a notifier. No access to your servers is required. |
-| Know when `latest` points to a different build | Compare image digests to detect changes even when the tag stays the same. |
-| Apply patches automatically but review larger upgrades | Choose a patch-only policy. Review changes outside that range in the task queue. |
-| Schedule overnight updates but apply an urgent fix sooner | Set a maintenance window, then choose **Run now** on an eligible queued deployment. |
+| Get notified when new versions ship | Set up trackers and notifiers only — no server or cluster access required. |
+| Know when floating tags like `latest` point to a new build | Compare image digests to detect upstream rebuilds even when the tag stays unchanged. |
+| Auto-apply patches, review larger or risky upgrades | Set a patch-only or minor-and-patch policy; out-of-range upgrades, downgrades, and config drift pause for diff review. |
+| Schedule overnight updates, expedite urgent fixes | Configure timezone-aware maintenance windows, and use **Run now** on an eligible queued deployment when needed. |
+| Manage mixed container platforms without exposing Docker TCP | Connect local/TLS Docker and Podman, Portainer, Kubernetes/Helm, or remote Compose hosts over SSH (with optional jump host). |
+| Verify services come up healthy and keep a recovery path | Run persistent post-update readiness probes and periodic read-only health watches; keep checksummed snapshots for previewed manual recovery. |
 
 ## Features
 
-- 🔍 **Release tracking**: Group sources by project, check on a schedule or via repository webhooks, and keep release history and notes.
-- 🎯 **Version selection**: Use release channels and tag patterns to separate stable, prerelease, beta and canary builds.
-- 🚀 **Update scheduling**: Deploy manually, on discovery or during a maintenance window. A persistent queue enforces concurrency limits and resource locks.
-- 🛡️ **Deployment safeguards**: Review the plan before adopting a target, applying changes after configuration drift or exceeding a version policy. Verify readiness with runtime checks, HTTP or TCP probes.
-- 🔔 **Notifications**: Subscribe to release and deployment events and customize messages with Jinja templates.
-- ⚙️ **Instance management**: English and Chinese UI, dark mode, OIDC, encrypted credentials, key rotation, online backups, restore and Prometheus metrics.
+- 🔍 **Multi-source tracking and rules**: Group GitHub, GitLab, Gitea (with webhook triggers), OCI registries, and Helm charts per project; filter by release channel, regex rules, and custom version ordering, with digest-level tracking and provider-native timestamps.
+- 🚀 **Cross-platform orchestration**: Update Docker / Podman (single containers and Compose groups), Portainer standalone stacks, Kubernetes workloads, Helm releases, and remote SSH Compose projects manually, on discovery, in maintenance windows, or via queued **Run now** with persistent concurrency and lock controls.
+- 🛡️ **Version policies and pre-write guardrails**: Limit automatic updates to patch or minor ranges and require review for downgrades or indeterminate changes; inspect configuration fingerprints and diffs on first adoption, drift, or ownership checks before writing.
+- 🩺 **Readiness checks, health watch, and recovery**: Verify updates with runtime checks, Helm status, or HTTP/TCP probes (plus Kubernetes image-pull grace periods) and optional post-deploy read-only watches; retain SHA-256-verified snapshots for pre-flight diffing and manual rollback.
+- 🔔 **Flexible notifications**: Deliver to generic webhooks, WeCom, Feishu, DingTalk, Discord, Slack, and Telegram with customizable Jinja templates, phrase dictionaries, live redacted previews, SSRF protection, and persistent retries.
+- ⚙️ **Self-hosted operations**: Single Go binary with SQLite; bilingual UI (English/Chinese), dark mode, single-admin OIDC binding, encrypted credentials with key rotation, pre-migration and scheduled online backups, and Prometheus metrics.
 
 ## Feature screenshots
 
@@ -52,37 +54,41 @@ Screenshots use sample data. [Full screenshot gallery](FEATURES.md) · [Deployme
 
 ```mermaid
 flowchart TD
-    A[Git releases] --> C[Trackers select versions by channel]
-    B[OCI images and Helm charts] --> C
+    A[Git releases] --> C[Trackers: channels, regex, and digest checks]
+    B[OCI images & Helm charts] --> C
     C --> D[Release history and alerts]
-    C -->|Images and charts only| E[Queue updates by policy]
-    E --> F[Run checks and obtain required approvals]
-    F --> G[Deploy and check readiness]
-    G --> H[Run history and notifications]
+    C -->|Images & charts only| E[Queue by policy & maintenance window]
+    E --> F[Pre-write checks, drift guard, and approval]
+    F --> G[Capture snapshot & update target]
+    G --> H[Persistent readiness probes & health watch]
+    H --> I[Result alerts / previewed manual recovery]
 ```
 
-**Run now** prioritizes the original task and skips its maintenance window once. It preserves the target and executor settings. Approvals, concurrency limits and resource locks still apply. If the target changes, refresh the queue and review the new task.
+- **Tracking works standalone**: Use trackers and notifiers without executors or runtime credentials.
+- **Run now keeps all guardrails**: Prioritizes the queued task and skips its maintenance window once without changing the target or executor config, and never bypasses approvals, concurrency limits, or resource locks.
+- **No blind automatic rollback**: Failed updates or probes mark the run as failed or degraded per policy; rollbacks always require operator pre-flight review.
 
 ## Supported sources and targets
 
 | Source | Tracking and alerts | Deployment targets |
 | --- | :---: | --- |
-| GitHub, GitLab and Gitea releases | ✓ | Tracking only |
-| OCI container images | ✓ | Containers, Compose services, Portainer stacks and Kubernetes workloads |
+| GitHub, GitLab, and Gitea releases | ✓ | Tracking and alerts only |
+| OCI container images | ✓ | Docker/Podman containers & Compose, Portainer stacks, Kubernetes workloads, SSH Compose |
 | Helm charts | ✓ | Helm releases |
 
-| Platform | Supported targets |
-| --- | --- |
-| Docker / Podman | Individual containers and groups of Compose services |
-| Portainer | Bound services in standalone stacks |
-| Kubernetes | Deployments, StatefulSets and DaemonSets |
-| Helm | Existing Helm releases |
-| SSH | Docker or Podman Compose projects on remote hosts |
+| Platform | Supported targets | Update & recovery |
+| --- | --- | --- |
+| Docker / Podman | Single containers and Compose service groups | Recreate from inspected config; snapshot-based manual rollback |
+| Portainer | Bound services in standalone stacks | Update bound service via Portainer API; scoped snapshot recovery |
+| Kubernetes | Deployments, StatefulSets, and DaemonSets | Patch container image & pull policy when needed; snapshot or revision rollback |
+| Helm | Existing Helm releases | Verify chart digest and run `helm upgrade --reuse-values`; `helm rollback` recovery |
+| SSH | Docker or Podman Compose projects on remote hosts | In-place update or dedicated override file; config file restore |
 
-**Notifications**: Generic webhooks, WeCom, Feishu, DingTalk, Discord, Slack and Telegram.
+- **Repository webhooks**: GitHub, GitLab, Gitea, and Forgejo (release events and successful Actions runs, fetch-trigger only).
+- **Notifications**: Generic webhooks, WeCom, Feishu, DingTalk, Discord, Slack, and Telegram.
 
 > [!NOTE]
-> Failed updates and health checks never trigger automatic rollback. Snapshot and manual recovery options [vary by platform](https://dalamudx.github.io/ReleaseTracker/en/reference/support/#runtimes). They do not replace application data backups.
+> Failed updates and health checks never trigger automatic rollback. Snapshot and recovery boundaries [vary by platform](https://dalamudx.github.io/ReleaseTracker/en/reference/support/#runtimes) and do not replace volume or application data backups.
 
 ## Quick start
 

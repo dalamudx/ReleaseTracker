@@ -1,5 +1,5 @@
 site_name: ReleaseTracker
-site_description: 轻量级、可配置的版本追踪与更新编排工具
+site_description: 跨平台容器服务的版本追踪与受控更新
 site_author: dalamudx
 site_url: https://dalamudx.github.io/ReleaseTracker/
 repo_name: dalamudx/ReleaseTracker

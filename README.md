@@ -4,9 +4,9 @@
 
 # ReleaseTracker
 
-**集中追踪软件版本，按策略更新自托管服务。**
+**跨平台容器服务的版本追踪与受控更新。**
 
-在一个界面查看 Git 发行版、容器镜像和 Helm Chart 的变化。只接收通知，或让服务在你指定的时间更新。
+统一追踪 Git 发行版、OCI 镜像和 Helm Chart。可只收新版本提醒，也可按策略、审批与维护窗口安全更新 Docker、Podman、Portainer、Kubernetes、Helm 和 SSH Compose 服务。
 
 [![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
 [![CI](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
@@ -22,21 +22,23 @@
 
 ## 为什么使用 ReleaseTracker？
 
-| 你想做什么 | 如何设置 |
+| 你想做什么 | ReleaseTracker 的做法 |
 | --- | --- |
-| 只在项目发布稳定版时收到提醒 | 配置追踪器和通知器即可，无需提供服务器访问权限。 |
-| 确认 `latest` 指向的镜像有没有变 | 比较镜像摘要，即使标签不变也能识别新的构建。 |
-| 补丁自动更新，其他版本先审核 | 将自动更新限制设为「仅补丁」，超出范围时在任务队列核对变更。 |
-| 平时夜间更新，紧急修复提前执行 | 设置维护窗口。需要提前更新时，对符合条件的排队任务选择「立即执行」。 |
+| 只在新版本发布时收到提醒 | 只配追踪器和通知器即可，无需提供任何服务器或集群访问权限。 |
+| 确认 `latest` 等浮动标签有没有新构建 | 对比镜像摘要，标签不变也能识别上游重新推送的镜像。 |
+| 补丁自动更新，大版本或异常变更先审核 | 按「仅补丁 / 次版本与补丁 / 不限」控范围；超范围、降级或配置漂移先在任务队列审差异。 |
+| 平时按夜间窗口更新，紧急修复提前生效 | 设置按时区生效的维护窗口；急需提前时，对排队任务选择「立即执行」。 |
+| 一台面板管多种容器环境，不想暴露 Docker 端口 | 统一支持本地 / TLS Docker 与 Podman、Portainer、K8s / Helm 及远程 SSH Compose（可选跳板机）。 |
+| 更新完确认真的可用，出问题能有据恢复 | 后台持久化探针验证就绪并支持部署后巡检；保留带校验的更新前快照，预检差异后人工恢复。 |
 
 ## 功能特性
 
-- 🔍 **版本追踪**：一个项目聚合多个来源，定时检查或用仓库 Webhook 触发检查，保留版本历史和发布说明。
-- 🎯 **版本筛选**：用发布渠道和标签正则区分稳定版、预发布版、Beta 和 Canary。
-- 🚀 **更新编排**：手动更新、发现新目标后立即更新或按维护窗口更新。持久化队列管理并发和资源互斥。
-- 🛡️ **部署保护**：首次纳管、配置漂移或超出版本限制时先确认部署计划。更新后通过运行时状态、HTTP 或 TCP 探针验证服务是否就绪。
-- 🔔 **消息通知**：订阅版本和执行事件，用 Jinja 模板定制消息。
-- ⚙️ **实例管理**：中英文界面、深色模式、OIDC、凭证加密与密钥轮换、在线备份与恢复、Prometheus 指标。
+- 🔍 **多源追踪与精准筛选**：聚合 GitHub / GitLab / Gitea（含 Webhook 触发）、OCI 镜像与 Helm Chart；按发布渠道、包含 / 排除正则与自定义排序规则筛选，支持同标签换摘要识别和仓库真实时间戳。
+- 🚀 **跨平台编排与调度队列**：覆盖 Docker / Podman（单容器与 Compose 分组）、Portainer Stack、Kubernetes 工作负载、Helm Release 和 SSH Compose；支持手动、立即、维护窗口及队列「立即执行」，持久化队列控制并发与资源互斥。
+- 🛡️ **版本策略与写前护栏**：支持按补丁或次版本范围自动更新，降级与无法判断方向的升级一律人工确认；首次纳管、配置漂移或归属冲突时展示配置指纹与差异，批准后再写入。
+- 🩺 **就绪核验、巡检与快照恢复**：更新后通过原生状态、Helm 状态、HTTP / TCP 探针持久化观察就绪（含 K8s 拉取宽限期），支持部署后定期只读巡检；保留带 SHA-256 校验的快照用于预检与人工恢复。
+- 🔔 **灵活通知与模板定制**：支持通用 Webhook、企业微信、飞书、钉钉、Discord、Slack 和 Telegram；内置 Jinja 模板、文案字典、脱敏预览、SSRF 地址校验与持久化重试。
+- ⚙️ **单实例自托管运维**：单 Go 进程 + SQLite 开箱即用；提供中英文界面、深色模式、单管理员 OIDC 绑定、凭证加密与密钥轮换、迁移前 / 定时在线备份与 Prometheus 指标。
 
 ## 功能截图
 
@@ -52,37 +54,41 @@
 
 ```mermaid
 flowchart TD
-    A[Git 发行版] --> C[追踪器按渠道筛选版本]
-    B[OCI 镜像和 Helm Chart] --> C
-    C --> D[版本历史与通知]
-    C -->|仅镜像和 Chart| E[按更新策略加入部署队列]
-    E --> F[部署检查与必要审批]
-    F --> G[更新服务并检查就绪状态]
-    G --> H[执行记录与结果通知]
+    A[Git 发行版] --> C[追踪器：渠道、正则与摘要筛选]
+    B[OCI 镜像与 Helm Chart] --> C
+    C --> D[版本历史与新版本通知]
+    C -->|仅镜像与 Chart| E[按策略与维护窗口入队]
+    E --> F[写前复核、防漂移与必要审批]
+    F --> G[留存快照并执行跨平台更新]
+    G --> H[持久化就绪观察与部署后巡检]
+    H --> I[结果通知 / 预检后人工恢复]
 ```
 
-**立即执行**只会优先调度原任务，跳过本次维护窗口。它不改变部署目标或执行器配置，也不绕过审批、并发限制和资源锁。目标已变化时，请刷新队列并核对新任务。
+- **追踪与部署解耦**：只追踪版本或收通知时无需创建执行器，也不用交出运行时权限。
+- **队列「立即执行」不破护栏**：仅让原排队任务优先调度并跳过本次维护窗口，不改变部署目标或执行器配置，也不绕过审批、并发限制与资源锁。
+- **不自动盲目回滚**：更新或探针失败按执行器策略标记为失败或降级，回滚均由操作员预检差异后手动触发。
 
 ## 支持范围
 
 | 版本来源 | 追踪与通知 | 可绑定的部署目标 |
 | --- | :---: | --- |
-| GitHub、GitLab、Gitea 发行版 | ✓ | 不直接用于部署 |
-| OCI 容器镜像 | ✓ | 容器、Compose 服务、Portainer Stack、Kubernetes 工作负载 |
+| GitHub、GitLab、Gitea 发行版 | ✓ | 仅追踪与通知，不直接部署 |
+| OCI 容器镜像 | ✓ | Docker / Podman 容器与 Compose、Portainer Stack、Kubernetes 工作负载、SSH Compose |
 | Helm Chart | ✓ | Helm Release |
 
-| 平台 | 支持的目标 |
-| --- | --- |
-| Docker / Podman | 单容器、Compose 分组服务 |
-| Portainer | Standalone Stack 中绑定的服务 |
-| Kubernetes | Deployment、StatefulSet、DaemonSet |
-| Helm | 已有的 Helm Release |
-| SSH | 远程主机上的 Docker / Podman Compose 项目 |
+| 平台 | 支持的目标 | 更新与恢复方式 |
+| --- | --- | --- |
+| Docker / Podman | 单容器、Compose 分组服务 | 按检查配置重建；支持快照与手动回滚 |
+| Portainer | Standalone Stack 中绑定的服务 | 通过 Portainer API 更新绑定服务；按快照范围恢复 |
+| Kubernetes | Deployment、StatefulSet、DaemonSet | 更新容器镜像与必要拉取策略；支持快照或集群修订恢复 |
+| Helm | 已有的 Helm Release | 校验 Chart 摘要后执行 `helm upgrade --reuse-values`；`helm rollback` 恢复 |
+| SSH | 远程主机上的 Docker / Podman Compose 项目 | 原地更新或独立覆盖文件；支持恢复配置文件 |
 
-**通知渠道**：通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram。
+- **仓库 Webhook**：GitHub、GitLab、Gitea、Forgejo（版本发布与 Actions 成功事件，仅触发拉取检查）。
+- **通知渠道**：通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram。
 
 > [!NOTE]
-> 更新或健康检查失败时不会自动回滚。可用的快照和手动恢复方式[因平台而异](https://dalamudx.github.io/ReleaseTracker/reference/support/#runtimes)，不能代替业务数据备份。
+> 更新或健康检查失败时不会自动回滚。各平台的快照与恢复边界详见[支持范围](https://dalamudx.github.io/ReleaseTracker/reference/support/#runtimes)，不能代替持久卷与业务数据备份。
 
 ## 快速开始
 
