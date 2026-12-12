@@ -17,7 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
+func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
 	bootstrap.InitTestDB(t, dir)
@@ -120,7 +120,7 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 
 	// 1. Runtime Connection CRUD
 	code, rc := doJSON("POST", "/api/runtime-connections", map[string]any{
-		"name":    "local-docker-w2",
+		"name":    "local-docker",
 		"type":    "docker",
 		"enabled": true,
 		"config":  map[string]any{"socket": "/var/run/docker.sock"},
@@ -131,17 +131,17 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 	rcID := int64(rc["id"].(float64))
 
 	code, gotRC := doJSON("GET", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
-	if code != 200 || gotRC["name"] != "local-docker-w2" {
+	if code != 200 || gotRC["name"] != "local-docker" {
 		t.Fatalf("get runtime connection: %d %v", code, gotRC)
 	}
-	code, _ = doJSON("PUT", fmt.Sprintf("/api/runtime-connections/%d", rcID), map[string]any{"name": "local-docker-w2-upd"})
+	code, _ = doJSON("PUT", fmt.Sprintf("/api/runtime-connections/%d", rcID), map[string]any{"name": "local-docker-updated"})
 	if code != 200 {
 		t.Fatalf("update runtime connection: %d", code)
 	}
 
 	// 2. Create tracker with one container source and one github source
 	code, trkCreate := doJSON("POST", "/api/trackers", map[string]any{
-		"name":                         "w2-app",
+		"name":                         "test-app",
 		"enabled":                      true,
 		"primary_changelog_source_key": "gh",
 		"channels":                     []map[string]any{{"name": "stable", "type": "release"}},
@@ -165,7 +165,7 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 	if code != 200 && code != 201 {
 		t.Fatalf("create tracker failed: %d %v", code, trkCreate)
 	}
-	code, trk := doJSON("GET", "/api/trackers/w2-app/config", nil)
+	code, trk := doJSON("GET", "/api/trackers/test-app/config", nil)
 	if code != 200 {
 		t.Fatalf("get tracker config: %d %v", code, trk)
 	}
@@ -224,7 +224,7 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 		t.Fatalf("delete webhook: %d", code)
 	}
 
-	// 4. Executor CRUD + #1271 GitHub source rejection + preview + referenced RC 409
+	// 4. Executor CRUD, GitHub source rejection, preview and connection deletion guard
 	code, badExec := doJSON("POST", "/api/executors", map[string]any{
 		"name":                  "bad-git-exec",
 		"runtime_type":          "docker",
@@ -234,7 +234,7 @@ func TestWave2And3ManagementCRUDAndWorkerLifecycle(t *testing.T) {
 		"target_ref":            map[string]any{"mode": "container", "container": "web"},
 	})
 	if code != 400 {
-		t.Fatalf("expected 400 when binding github source (#1271), got %d %v", code, badExec)
+		t.Fatalf("expected 400 when binding a GitHub source, got %d %v", code, badExec)
 	}
 	code, prev := doJSON("POST", "/api/executors/configuration-preview", map[string]any{
 		"configuration": map[string]any{

@@ -79,7 +79,7 @@ func InitTestDB(t *testing.T, dir string) {
 	}
 }
 
-func TestWave3SchedulerHostPauseResumeDrainAndStop(t *testing.T) {
+func TestSchedulerHostPauseResumeDrainAndStop(t *testing.T) {
 	dir := t.TempDir()
 	InitTestDB(t, dir)
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
