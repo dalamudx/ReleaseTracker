@@ -1,41 +1,18 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createAuthMock, REFRESH_ENDPOINT } from "./api-mock"
 import { AxiosError } from "axios"
-import { api, apiClient } from "@/api/client"
-
-function createMockLocation(url: string): Location {
-  let currentUrl = new URL(url)
-
-  return {
-    get href() {
-      return currentUrl.href
-    },
-    set href(value: string) {
-      currentUrl = new URL(value, currentUrl.origin)
-    },
-    get pathname() {
-      return currentUrl.pathname
-    },
-    set pathname(value: string) {
-      currentUrl = new URL(value, currentUrl.origin)
-    },
-    get origin() {
-      return currentUrl.origin
-    },
-  } as Location
-}
-
+import { api, apiClient, SESSION_EXPIRED } from "@/api/client"
+import { retryQuery } from "@/lib/query-policy"
 describe("auth refresh-on-401 contract", () => {
   const originalAdapter = apiClient.defaults.adapter
   let state: ReturnType<typeof createAuthMock>
-  let originalLocation: Location
+  const expired = vi.fn()
 
   beforeEach(() => {
     localStorage.clear()
     document.cookie = "releasetracker-csrf=; max-age=0; path=/"
-    originalLocation = window.location
-    delete (window as { location?: Location }).location
-    ;(window as { location: Location }).location = createMockLocation(originalLocation.href)
+    expired.mockClear()
+    window.addEventListener(SESSION_EXPIRED, expired)
     state = createAuthMock()
     apiClient.defaults.adapter = state.adapter
   })
@@ -44,8 +21,7 @@ describe("auth refresh-on-401 contract", () => {
     apiClient.defaults.adapter = originalAdapter
     localStorage.clear()
     document.cookie = "releasetracker-csrf=; max-age=0; path=/"
-    delete (window as { location?: Location }).location
-    ;(window as { location: Location }).location = originalLocation
+    window.removeEventListener(SESSION_EXPIRED, expired)
   })
 
   it("replays the original request after a single refresh", async () => {
@@ -69,12 +45,11 @@ describe("auth refresh-on-401 contract", () => {
   it.each([
     { failure: "refresh", protectedCalls: 1 },
     { failure: "replay", protectedCalls: 2 },
-  ])("clears auth state and redirects when $failure fails", async ({ failure, protectedCalls }) => {
+  ])("clears auth state and notifies the route guard when $failure fails", async ({ failure, protectedCalls }) => {
     state.refreshTokenValid = failure !== "refresh"
     state.protectedRequestStillUnauthorizedAfterRefresh = failure === "replay"
     document.cookie = "releasetracker-csrf=csrf-old; path=/"
     localStorage.setItem("user", "{}")
-    window.location.pathname = "/trackers"
 
     await expect(apiClient.get("/api/protected")).rejects.toBeInstanceOf(AxiosError)
 
@@ -83,7 +58,39 @@ describe("auth refresh-on-401 contract", () => {
     expect(localStorage.getItem("token")).toBeNull()
     expect(localStorage.getItem("refresh_token")).toBeNull()
     expect(localStorage.getItem("user")).toBeNull()
-    expect(window.location.pathname).toBe("/login")
+    expect(expired).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([true, false])("handles a delayed 401 without refreshing twice (success: %s)", async success => {
+    document.cookie = "releasetracker-csrf=csrf-old; path=/"
+    state.refreshTokenValid = success
+    let release!: () => void
+    const delay = new Promise<void>(resolve => { release = resolve })
+    const late = apiClient.get("/api/protected", {
+      adapter: async config => {
+        try {
+          return await state.adapter(config)
+        } catch (error) {
+          await delay
+          throw error
+        }
+      },
+    })
+    await Promise.allSettled([apiClient.get("/api/protected")])
+    release()
+    if (success) await expect(late).resolves.toMatchObject({ data: { ok: true } })
+    else await expect(late).rejects.toMatchObject({ response: { status: 401 } })
+    expect(state.calls[REFRESH_ENDPOINT]).toBe(1)
+    expect(state.calls["/api/protected"]).toBe(success ? 4 : 2)
+    expect(expired).toHaveBeenCalledTimes(success ? 0 : 1)
+  })
+
+  it("does not retry authentication or permission errors, but retries other failures once", () => {
+    for (const status of [401, 403, 503]) {
+      const error = Object.assign(new AxiosError(), { response: { status } })
+      expect(retryQuery(0, error)).toBe(status === 503)
+      expect(retryQuery(1, error)).toBe(false)
+    }
   })
 
   it("single-flights concurrent 401 refresh attempts", async () => {

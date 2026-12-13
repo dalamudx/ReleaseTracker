@@ -92,8 +92,13 @@ const AUTH_REFRESH_EXCLUDED_PATHS = new Set([
 
 type RetryableRequestConfig = InternalAxiosRequestConfig & {
     __isRetry?: boolean
+    __sessionVersion?: number
+    __refreshVersion?: number
 }
 
+export const SESSION_EXPIRED = 'releasetracker:session-expired'
+let sessionVersion = 0
+let refreshVersion = 0
 let refreshPromise: Promise<void> | null = null
 let migrationPromise: Promise<void> | null = null
 
@@ -154,25 +159,17 @@ function shouldAttemptTokenRefresh(error: AxiosError): boolean {
 }
 
 export function clearAuthStorage(): void {
+    sessionVersion++
     localStorage.removeItem('token')
     localStorage.removeItem('refresh_token')
     localStorage.removeItem('user')
 }
 
-function redirectToLogin(): void {
-    const loginPath = appPath('/login')
-    if (window.location.pathname !== loginPath) {
-        window.location.href = loginPath
-    }
-}
 
 function handleTerminalUnauthorized(error: AxiosError): void {
-    if (!shouldRedirectOnUnauthorized(error)) {
-        return
-    }
-
+    if (!shouldRedirectOnUnauthorized(error)) return
     clearAuthStorage()
-    redirectToLogin()
+    window.dispatchEvent(new Event(SESSION_EXPIRED))
 }
 
 async function refreshAccessToken(): Promise<void> {
@@ -187,16 +184,17 @@ async function refreshAccessToken(): Promise<void> {
                 })
             } catch (error) {
                 if (getCsrfToken() && getCsrfToken() !== previousCsrf) return
-                clearAuthStorage()
                 throw error
             }
-        }).finally(() => { refreshPromise = null })
+        }).then(() => { refreshVersion++ }).finally(() => { refreshPromise = null })
     }
     await refreshPromise
 }
 
 // HttpOnly session credentials are sent by the browser, never read by JS.
-apiClient.interceptors.request.use((config) => {
+apiClient.interceptors.request.use((config: RetryableRequestConfig) => {
+    config.__sessionVersion = sessionVersion
+    config.__refreshVersion = refreshVersion
     if (!['get', 'head', 'options'].includes(config.method?.toLowerCase() ?? 'get')) {
         const csrf = getCsrfToken()
         if (csrf) config.headers['X-CSRF-Token'] = csrf
@@ -208,32 +206,25 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
     (response) => response,
     async (error: AxiosError) => {
-        if (!shouldAttemptTokenRefresh(error)) {
-            if (error.response?.status === 401) {
-                handleTerminalUnauthorized(error)
-            }
-            return Promise.reject(error)
+        const config = error.config as RetryableRequestConfig | undefined
+        if (error.response?.status !== 401 || !config || config.__sessionVersion !== sessionVersion) throw error
+        if (config.__isRetry || !shouldAttemptTokenRefresh(error)) {
+            handleTerminalUnauthorized(error)
+            throw error
         }
 
-        const originalConfig = error.config as RetryableRequestConfig | undefined
-        if (!originalConfig || originalConfig.__isRetry) {
-            if (error.response?.status === 401) {
-                handleTerminalUnauthorized(error)
+        // A late 401 may belong to a request sent before another request refreshed.
+        if (config.__refreshVersion === refreshVersion) {
+            try {
+                await refreshAccessToken()
+            } catch {
+                if (config.__sessionVersion === sessionVersion) handleTerminalUnauthorized(error)
+                throw error
             }
-            return Promise.reject(error)
         }
-
-        originalConfig.__isRetry = true
-
-        try {
-            await refreshAccessToken()
-            return apiClient.request(originalConfig)
-        } catch (refreshError) {
-            if (error.response?.status === 401) {
-                handleTerminalUnauthorized(error)
-            }
-            return Promise.reject(refreshError)
-        }
+        if (config.__sessionVersion !== sessionVersion) throw error
+        config.__isRetry = true
+        return apiClient.request(config)
     }
 )
 
@@ -254,7 +245,7 @@ function normalizeLatestCurrentReleaseSummary(item: LatestCurrentReleaseSummary)
 export const api = {
     getTasks: (params?: { before?: number; state?: string; limit?: number }) => apiClient.get<QueueTask[]>("/api/tasks", { params }).then(res => res.data),
     // Same list endpoint with offset paging; the total arrives in X-Total-Count so the body stays a plain array.
-    getTaskPage: (params: { category?: string; kind?: string; offset: number; limit: number; search?: string }) => apiClient.get<QueueTask[]>("/api/tasks", { params: { ...params, include_total: true } }).then(res => {
+    getTaskPage: (params: { category?: string; kind?: string; offset: number; limit: number; search?: string }, signal?: AbortSignal) => apiClient.get<QueueTask[]>("/api/tasks", { params: { ...params, include_total: true }, signal }).then(res => {
         const total = Number.parseInt(String(res.headers["x-total-count"] ?? ""), 10)
         return { items: res.data, total: Number.isFinite(total) ? total : params.offset + res.data.length }
     }),
@@ -269,8 +260,8 @@ export const api = {
     recheckBaseline: (id: number) => apiClient.post(`/api/tasks/${id}/baseline/recheck`).then(res => res.data),
     resolveTask: (id: number) => apiClient.post(`/api/tasks/${id}/resolve`, { remote_stopped: true, state_verified: true }).then(res => res.data),
     getStats: () => apiClient.get<ReleaseStats>('/api/stats').then(res => res.data),
-    getTrackers: (params?: { skip?: number, limit?: number, search?: string }) =>
-        apiClient.get<{ items: AggregateTracker[], total: number }>('/api/trackers', { params }).then(res => res.data),
+    getTrackers: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+        apiClient.get<{ items: AggregateTracker[], total: number }>('/api/trackers', { params, signal }).then(res => res.data),
     getLatestCurrentReleases: (limit?: number) => {
         const config = limit !== undefined ? { params: { limit } } : undefined
         const args: [string, ...unknown[]] = ['/api/releases/latest']
@@ -281,8 +272,8 @@ export const api = {
             res.data.map(normalizeLatestCurrentReleaseSummary),
         )
     },
-    getReleaseHistory: (params?: ReleaseHistoryParams) =>
-        apiClient.get<PaginatedResponse<ReleaseHistoryItem>>('/api/releases', { params }).then(res => ({
+    getReleaseHistory: (params?: ReleaseHistoryParams, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<ReleaseHistoryItem>>('/api/releases', { params, signal }).then(res => ({
             ...res.data,
             items: res.data.items.map(normalizeReleaseHistoryItem),
         })),
@@ -307,16 +298,16 @@ export const api = {
     })),
 
     // Credentials
-    getCredentials: (params?: { skip?: number, limit?: number }) =>
-        apiClient.get<{ items: ApiCredential[], total: number }>('/api/credentials', { params }).then(res => res.data),
+    getCredentials: (params?: { skip?: number, limit?: number }, signal?: AbortSignal) =>
+        apiClient.get<{ items: ApiCredential[], total: number }>('/api/credentials', { params, signal }).then(res => res.data),
     getCredentialReferences: (id: number) => apiClient.get<CredentialReferencesResponse>(`/api/credentials/${id}/references`).then(res => res.data),
     createCredential: (data: CreateCredentialRequest) => apiClient.post('/api/credentials', data).then(res => res.data),
     updateCredential: (id: number, data: UpdateCredentialRequest) => apiClient.put(`/api/credentials/${id}`, data).then(res => res.data),
     deleteCredential: (id: number) => apiClient.delete(`/api/credentials/${id}`).then(res => res.data),
 
     // Notifiers
-    getNotifiers: (params?: { skip?: number, limit?: number, search?: string }) =>
-        apiClient.get<PaginatedResponse<Notifier>>('/api/notifiers', { params }).then(res => res.data),
+    getNotifiers: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<Notifier>>('/api/notifiers', { params, signal }).then(res => res.data),
     getNotifier: (id: number) => apiClient.get<Notifier>(`/api/notifiers/${id}`).then(res => res.data),
     createNotifier: (data: Partial<Notifier>) => apiClient.post<Notifier>('/api/notifiers', data).then(res => res.data),
     updateNotifier: (id: number, data: Partial<Notifier>) => apiClient.put<Notifier>(`/api/notifiers/${id}`, data).then(res => res.data),
@@ -374,8 +365,8 @@ export const api = {
         apiClient.post<{ host_key: string; fingerprint: string; verified: boolean }>('/api/runtime-connections/ssh/host-key', data).then(res => res.data),
     testSSHConnection: (data: Partial<RuntimeConnection>) =>
         apiClient.post<{ success: boolean }>('/api/runtime-connections/ssh/test', data).then(res => res.data),
-    getRuntimeConnections: (params?: { skip?: number, limit?: number, search?: string }) =>
-        apiClient.get<PaginatedResponse<RuntimeConnection>>('/api/runtime-connections', { params }).then(res => res.data),
+    getRuntimeConnections: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<RuntimeConnection>>('/api/runtime-connections', { params, signal }).then(res => res.data),
     getRuntimeConnection: (id: number) => apiClient.get<RuntimeConnection>(`/api/runtime-connections/${id}`).then(res => res.data),
     discoverKubernetesNamespaces: (data: Partial<RuntimeConnection>) =>
         apiClient.post<{ items: string[] }>('/api/runtime-connections/discover-kubernetes-namespaces', data).then(res => res.data),
@@ -385,14 +376,14 @@ export const api = {
     updateRuntimeConnection: (id: number, data: UpdateRuntimeConnectionRequest) => apiClient.put<{ message: string, updated_at: string }>(`/api/runtime-connections/${id}`, data).then(res => res.data),
     deleteRuntimeConnection: (id: number) => apiClient.delete<{ message: string }>(`/api/runtime-connections/${id}`).then(res => res.data),
 
-    getExecutors: (params?: { skip?: number, limit?: number, search?: string }) =>
-        apiClient.get<PaginatedResponse<ExecutorListItem>>('/api/executors', { params }).then(res => res.data),
+    getExecutors: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<ExecutorListItem>>('/api/executors', { params, signal }).then(res => res.data),
     getExecutor: (id: number) => apiClient.get<ExecutorDetail>(`/api/executors/${id}`).then(res => res.data),
     getExecutorConfig: (id: number) => apiClient.get<ExecutorConfig>(`/api/executors/${id}/config`).then(res => res.data),
     previewExecutorConfiguration: (configuration: Record<string, unknown>, executorId: number | null, signal?: AbortSignal) =>
         apiClient.post<import("./types").ExecutorConfigurationPreview>("/api/executors/configuration-preview", { executor_id: executorId, configuration }, { signal }).then(res => res.data),
-    getExecutorHistory: (id: number, params?: { skip?: number, limit?: number, status?: 'success' | 'failed' | 'skipped', search?: string }) =>
-        apiClient.get<PaginatedResponse<ExecutorRunHistory>>(`/api/executors/${id}/history`, { params }).then(res => res.data),
+    getExecutorHistory: (id: number, params?: { skip?: number, limit?: number, status?: 'success' | 'failed' | 'skipped', search?: string }, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<ExecutorRunHistory>>(`/api/executors/${id}/history`, { params, signal }).then(res => res.data),
     clearExecutorHistory: (id: number) => apiClient.delete<{ message: string, deleted: number }>(`/api/executors/${id}/history`).then(res => res.data),
     discoverExecutorTargets: (runtimeConnectionId: number, params?: { namespace?: string }) =>
         apiClient.get<PaginatedResponse<RuntimeTargetDiscoveryItem>>(`/api/executors/runtime-connections/${runtimeConnectionId}/targets`, { params }).then(res => res.data),

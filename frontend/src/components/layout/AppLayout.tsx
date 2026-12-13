@@ -1,6 +1,7 @@
-import { useState } from "react"
+import { Suspense, useState } from "react"
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { useTranslation } from "react-i18next"
-import { Outlet } from "react-router"
+import { Outlet, useLocation } from "react-router"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/layout/AppSidebar"
 import { Header } from "@/components/layout/Header"
@@ -16,6 +17,7 @@ function getSidebarStateFromCookie(): boolean {
 
 export default function AppLayout() {
     const { t } = useTranslation()
+    const { pathname } = useLocation()
     const [defaultOpen] = useState(getSidebarStateFromCookie)
 
     return (
@@ -37,7 +39,9 @@ export default function AppLayout() {
                     tabIndex={-1}
                     className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto p-4 focus:outline-none"
                 >
-                    <Outlet />
+                    <Suspense key={pathname} fallback={<ListSkeleton />}>
+                        <Outlet />
+                    </Suspense>
                 </main>
             </SidebarInset>
         </SidebarProvider>

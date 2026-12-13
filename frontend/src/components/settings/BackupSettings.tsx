@@ -7,6 +7,7 @@ import i18nInstance from "@/i18n/config"
 import backupEnglish from "@/i18n/locales/backups.en.json"
 import backupChinese from "@/i18n/locales/backups.zh.json"
 import { backupApi } from "@/api/backups"
+import { pollWhileAllowed } from "@/lib/query-policy"
 import { BackupRestoreDialog, OnlineRestoreProgress } from "./OnlineRestoreControls"
 import { useRestoreReceipt } from "@/hooks/restore-receipt"
 import { Button } from "@/components/ui/button"
@@ -32,7 +33,7 @@ export function BackupSettings() {
     const [uploadPercent, setUploadPercent] = useState(0)
     const [deleting, setDeleting] = useState<string | null>(null)
     const [deleteError, setDeleteError] = useState<string | null>(null)
-    const query = useQuery({ queryKey: ["instance-backups"], queryFn: backupApi.list, refetchInterval: 30000, enabled: !receipt })
+    const query = useQuery({ queryKey: ["instance-backups"], queryFn: backupApi.list, refetchInterval: pollWhileAllowed(30_000), enabled: !receipt })
     const upload = useMutation({
         mutationFn: (file: File) => backupApi.import(file, setUploadPercent),
         onSuccess: () => {

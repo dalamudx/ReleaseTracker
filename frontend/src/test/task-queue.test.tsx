@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query"
+import { AxiosError } from "axios"
+import { taskPageOptions } from "@/hooks/task-queries"
 import { api } from "@/api/client"
 import i18n from "@/i18n/config"
 import TasksPage from "@/pages/Tasks"
+import { TaskNotificationPopover } from "@/components/layout/TaskNotificationPopover"
 import { SHARED_PAGE_SIZE_KEY } from "@/hooks/use-page-size"
 import type { QueueTask } from "@/api/task-types"
 
@@ -32,6 +35,47 @@ beforeEach(async () => {
 })
 
 describe("persistent task queue", () => {
+    it("shares one poll, slows down when idle, pauses when hidden and stops on permission denial", async () => {
+        vi.useFakeTimers()
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        vi.mocked(api.getTasks).mockResolvedValueOnce([]).mockResolvedValueOnce([task("running")])
+            .mockRejectedValueOnce(Object.assign(new AxiosError(), { response: { status: 403 } }))
+        const unsubscribers = [1, 2].map(() => new QueryObserver(client, taskPageOptions()).subscribe(() => {}))
+        try {
+            await vi.advanceTimersByTimeAsync(29_999)
+            expect(api.getTaskPage).toHaveBeenCalledTimes(1)
+            await vi.advanceTimersByTimeAsync(1)
+            expect(api.getTaskPage).toHaveBeenCalledTimes(2)
+            focusManager.setFocused(false)
+            await vi.advanceTimersByTimeAsync(10_000)
+            expect(api.getTaskPage).toHaveBeenCalledTimes(2)
+            focusManager.setFocused(true)
+            await vi.advanceTimersByTimeAsync(5_000)
+            expect(api.getTaskPage).toHaveBeenCalledTimes(3)
+            await vi.advanceTimersByTimeAsync(60_000)
+            expect(api.getTaskPage).toHaveBeenCalledTimes(3)
+        } finally {
+            unsubscribers.forEach(unsubscribe => unsubscribe())
+            client.clear()
+            focusManager.setFocused(undefined)
+            vi.useRealTimers()
+        }
+    })
+    it.each([[50, 1], [10, 2]])("shares notification data only with the matching first page (limit %i)", async (limit, calls) => {
+        localStorage.setItem(SHARED_PAGE_SIZE_KEY, String(limit))
+        vi.mocked(api.getTasks).mockResolvedValue([task("succeeded")])
+        const cache = new QueryClient()
+        const view = (showQueue: boolean) => (
+            <QueryClientProvider client={cache}>
+                <MemoryRouter><TaskNotificationPopover />{showQueue && <TasksPage />}</MemoryRouter>
+            </QueryClientProvider>
+        )
+        const { rerender } = render(view(false))
+        await waitFor(() => expect(cache.isFetching()).toBe(0))
+        rerender(view(true))
+        expect(await screen.findByText("nginx-test")).toBeVisible()
+        expect(api.getTaskPage).toHaveBeenCalledTimes(calls)
+    })
     it.each(["zh", "en"])("confirms the original deployment, refreshes priority and records the requester (%s)", async language => {
         await i18n.changeLanguage(language)
         const queued = { ...task("queued", "deploy"), attempts: 0, can_run_now: true, error_code: "maintenance_window" }
@@ -65,7 +109,7 @@ describe("persistent task queue", () => {
         expect(screen.getByRole("button", { name: i18n.t("pagination.nextPage") })).toBeDisabled()
         fireEvent.click(screen.getByRole("button", { name: i18n.t("pagination.previousPage") }))
         expect(await screen.findByText("page-15")).toBeInTheDocument()
-        expect(api.getTaskPage).toHaveBeenLastCalledWith(expect.objectContaining({ category: undefined, kind: undefined, offset: 10, limit: 10 }))
+        expect(api.getTaskPage).toHaveBeenLastCalledWith(expect.objectContaining({ category: undefined, kind: undefined, offset: 10, limit: 10 }), expect.any(AbortSignal))
         expect(api.clearFinishedTasks).not.toHaveBeenCalled()
     })
 
@@ -317,7 +361,7 @@ describe("persistent task queue", () => {
 
         await waitFor(() => expect(screen.queryByText("backend-api")).not.toBeInTheDocument())
         expect(screen.getByText("frontend-app")).toBeInTheDocument()
-        expect(api.getTaskPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: "frontend", offset: 0 }))
+        expect(api.getTaskPage).toHaveBeenLastCalledWith(expect.objectContaining({ search: "frontend", offset: 0 }), expect.any(AbortSignal))
 
         fireEvent.change(searchInput, { target: { value: "nonexistent" } })
         expect(await screen.findByText(i18n.t("tasks.noMatching"))).toBeInTheDocument()

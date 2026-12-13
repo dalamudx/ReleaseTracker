@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { StrictMode } from "react"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { createAuthMock, REFRESH_ENDPOINT } from "./api-mock"
 
@@ -56,11 +57,13 @@ function renderAppAt(pathname: string, hash?: string) {
     window.location.hash = hash
   }
 
-  return render(
-    <AuthProvider>
-      <App />
-    </AuthProvider>,
+  const cache = new QueryClient()
+  render(
+    <QueryClientProvider client={cache}>
+      <AuthProvider><App /></AuthProvider>
+    </QueryClientProvider>,
   )
+  return cache
 }
 
 describe("protected app auth continuity", () => {
@@ -131,11 +134,25 @@ describe("protected app auth continuity", () => {
     localStorage.setItem("token", "legacy-access")
     localStorage.setItem("refresh_token", "legacy-refresh")
     window.history.pushState({}, "", "/trackers")
-    render(<StrictMode><AuthProvider><App /></AuthProvider></StrictMode>)
+    render(<StrictMode><QueryClientProvider client={new QueryClient()}><AuthProvider><App /></AuthProvider></QueryClientProvider></StrictMode>)
     expect(await screen.findByText("Trackers Page")).toBeInTheDocument()
     expect(state.calls["/api/auth/browser/migrate"]).toBe(1)
     expect(localStorage.getItem("token")).toBeNull()
     expect(localStorage.getItem("refresh_token")).toBeNull()
+  })
+
+  it("unmounts protected pages and clears their queries after session expiry without another bootstrap", async () => {
+    state.accessTokenValid = true
+    document.cookie = "releasetracker-csrf=csrf-old; path=/"
+    const cache = renderAppAt("/trackers")
+    expect(await screen.findByText("Trackers Page")).toBeInTheDocument()
+    cache.setQueryData(["tasks"], [1])
+    state.accessTokenValid = state.refreshTokenValid = false
+    await expect(apiClient.get("/api/protected")).rejects.toMatchObject({ response: { status: 401 } })
+    expect(await screen.findByText("Login Page")).toBeInTheDocument()
+    expect(cache.getQueryData(["tasks"])).toBeUndefined()
+    expect(state.calls["/api/auth/me"]).toBe(1)
+    expect(state.calls[REFRESH_ENDPOINT]).toBe(1)
   })
 
   it("redirects to login after refresh failure leaves the session unauthenticated", async () => {

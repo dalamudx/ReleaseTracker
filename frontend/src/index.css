@@ -319,6 +319,60 @@
   }
 }
 
+/* Keep moving surfaces on the same easing curve without animating unrelated layout. */
+:root {
+  --motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-expand: 200ms;
+}
+
+[data-slot="sheet-content"],
+[data-slot="dialog-content"],
+[data-slot="alert-dialog-content"],
+[data-slot="popover-content"] {
+  animation-timing-function: var(--motion-ease);
+}
+
+[data-slot="popover-content"] {
+  animation-duration: 150ms;
+}
+
+main [inert][aria-busy] {
+  opacity: 0.65;
+  transition: opacity 150ms;
+}
+
+.height-transition {
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  transition: height var(--motion-expand) var(--motion-ease);
+}
+
+@keyframes expand-content {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height); opacity: 1; }
+}
+
+@keyframes collapse-content {
+  from { height: var(--radix-collapsible-content-height); opacity: 1; }
+  to { height: 0; opacity: 0; }
+}
+
+[data-slot="collapsible-content"]:not([hidden]) {
+  animation: expand-content var(--motion-expand) var(--motion-ease);
+}
+
+[data-slot="collapsible-content"][data-state="closed"]:not([hidden]) {
+  animation-name: collapse-content;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="collapsible-content"]:not([hidden]) {
+    overflow: clip;
+    overflow-clip-margin: 4px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

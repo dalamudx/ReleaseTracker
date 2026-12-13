@@ -121,7 +121,7 @@ export default function CredentialsPage() {
     const [pageSize, setPageSize] = usePageSize()
 
     const skip = (page - 1) * pageSize
-    const { data, isLoading: loading, isFetching, isError, refetch } = useCredentials({ skip, limit: pageSize })
+    const { data, isLoading: loading, isFetching, isPlaceholderData, isError, refetch } = useCredentials({ skip, limit: pageSize })
     const rawCredentials = data?.items ?? EMPTY_CREDENTIALS
     const total = data?.total ?? 0
 
@@ -336,7 +336,7 @@ export default function CredentialsPage() {
                 </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
                 {isError ? (
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (

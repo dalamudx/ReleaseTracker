@@ -2,7 +2,10 @@ import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
-import { useEffect, useState } from "react"
+import { usePagedSearch } from "@/hooks/use-paged-search"
+import { taskDetailOptions, taskPageOptions } from "@/hooks/task-queries"
+import { ListSkeleton } from "@/components/common/ListSkeleton"
+import { memo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { useTranslation } from "react-i18next"
@@ -25,7 +28,7 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/api/client"
-import type { QueueTask, TaskState } from "@/api/task-types"
+import { isActiveTask, type QueueTask, type TaskState } from "@/api/task-types"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
@@ -158,18 +161,13 @@ function formatApprovalReason(t: (key: string, options?: Record<string, unknown>
     return reasonMap[reason] ?? reason
 }
 
-function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyOpen?: boolean }) {
+const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyOpen?: boolean }) {
     const { t, i18n } = useTranslation()
     const [open, setOpen] = useState(initiallyOpen)
     const [approvalError, setApprovalError] = useState<string | null>(null)
     const [refreshingPlan, setRefreshingPlan] = useState(false)
     const cache = useQueryClient()
-    const detail = useQuery({
-        queryKey: ["tasks", task.id],
-        queryFn: () => api.getTask(task.id),
-        enabled: open,
-        refetchInterval: open ? 5000 : false,
-    })
+    const detail = useQuery({ ...taskDetailOptions(task.id), enabled: open })
     const plan = useQuery({
         queryKey: ["tasks", task.id, "deployment-plan"],
         queryFn: () => api.getDeploymentPlan(task.id),
@@ -397,7 +395,7 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                             )}
                                             {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
                                             {diff && diff.lines.length > 0 && (
-                                                <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono" data-testid="deployment-configuration-diff">
+                                                <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" data-testid="deployment-configuration-diff">
                                                     {diff.lines.map((line, index) => (
                                                         <li key={`${line.path}:${line.operation}:${index}`} className={cn("flex gap-2 px-3 py-1.5", line.operation === "-" ? "bg-destructive/10 text-destructive" : "bg-success/10 text-success")}>
                                                             <span className="shrink-0" aria-label={t(line.operation === "-" ? "executors.rollback.dialog.removed" : "executors.rollback.dialog.added")}>{line.operation}</span>
@@ -597,32 +595,20 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
             </div>
         </div>
     )
-}
+})
 
 export default function TasksPage() {
     const { t } = useTranslation()
     const [params] = useSearchParams()
     const taskParam = params.get("task") ?? ""
     const linkedTaskId = /^[1-9]\d*$/.test(taskParam) && Number.isSafeInteger(Number(taskParam)) ? Number(taskParam) : null
-    const linkedTask = useQuery({
-        queryKey: ["tasks", linkedTaskId],
-        queryFn: () => api.getTask(linkedTaskId!),
-        enabled: linkedTaskId !== null,
-        refetchInterval: 5000,
-    })
+    const linkedTask = useQuery(taskDetailOptions(linkedTaskId))
     const [state, setState] = useState("all")
     const [kind, setKind] = useState("all")
-    const [search, setSearch] = useState("")
-    const [debouncedSearch, setDebouncedSearch] = useState("")
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize(undefined, 50)
     const [clearOpen, setClearOpen] = useState(false)
     const cache = useQueryClient()
-
-    useEffect(() => {
-        const timer = setTimeout(() => setDebouncedSearch(search.trim()), 300)
-        return () => clearTimeout(timer)
-    }, [search])
 
     const clearTasks = useMutation({
         mutationFn: () => api.clearFinishedTasks(),
@@ -636,15 +622,7 @@ export default function TasksPage() {
     })
     const skip = (page - 1) * pageSize
     const tasks = useQuery({
-        queryKey: ["tasks", "page", { state, kind, skip, limit: pageSize, search: debouncedSearch }],
-        queryFn: () => api.getTaskPage({
-            category: state === "all" ? undefined : state,
-            kind: kind === "all" ? undefined : kind,
-            offset: skip,
-            limit: pageSize,
-            search: debouncedSearch || undefined,
-        }),
-        refetchInterval: 5000,
+        ...taskPageOptions({ state, kind, skip, limit: pageSize, search: debouncedSearch }),
         // Keep the current rows while the next page loads instead of flashing a spinner.
         placeholderData: (previous, query) => {
             const filters = query?.queryKey[2] as { state?: string; kind?: string } | undefined
@@ -654,7 +632,7 @@ export default function TasksPage() {
 
     const pageTasks = tasks.data?.items ?? []
     const total = tasks.data?.total ?? 0
-    const activeCount = pageTasks.filter((t) => ["queued", "running", "retry_wait"].includes(t.state)).length
+    const activeCount = pageTasks.filter(task => isActiveTask(task.state)).length
 
     const handlePageSizeChange = (newSize: number) => {
         setPageSize(newSize)
@@ -678,10 +656,7 @@ export default function TasksPage() {
                             <InputGroupInput
                                 placeholder={t("tasks.searchPlaceholder")}
                                 value={search}
-                                onChange={(e) => {
-                                    setSearch(e.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(e) => setSearch(e.target.value)}
                             />
                             {search ? (
                                 <InputGroupAddon align="inline-end">
@@ -689,10 +664,7 @@ export default function TasksPage() {
                                         variant="ghost"
                                         size="icon"
                                         className="size-6"
-                                        onClick={() => {
-                                            setSearch("")
-                                            setPage(1)
-                                        }}
+                                        onClick={() => setSearch("")}
                                         aria-label={t("common.clear")}
                                         title={t("common.clear")}
                                     >
@@ -784,9 +756,9 @@ export default function TasksPage() {
                 </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div className="flex min-h-0 flex-1 flex-col gap-3" inert={searchPending || tasks.isPlaceholderData} aria-busy={tasks.isFetching}>
                 <div className="glass-card flex min-h-0 flex-1 flex-col rounded-xl overflow-hidden">
-                    <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto overscroll-contain" aria-busy={tasks.isFetching}>
+                    <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto overscroll-contain">
                         {linkedTaskId !== null && (
                             <div>
                                 <Button asChild variant="link" size="sm"><Link to="/tasks">{t("common.close")}</Link></Button>
@@ -795,12 +767,7 @@ export default function TasksPage() {
                                 {linkedTask.data && <TaskItem key={linkedTaskId} task={linkedTask.data} initiallyOpen />}
                             </div>
                         )}
-                        {tasks.isLoading && (
-                            <div className="flex flex-col items-center justify-center gap-2 py-12 text-muted-foreground">
-                                <Spinner className="size-6" />
-                                <span className="text-sm">{t("common.loading")}</span>
-                            </div>
-                        )}
+                        {tasks.isLoading && <ListSkeleton />}
                         {tasks.isError && <QueryErrorState onRetry={() => void tasks.refetch()} />}
                         {!tasks.isLoading && !tasks.isError && pageTasks.length === 0 && (
                             <div className="flex flex-col items-center justify-center gap-3 p-12 text-center">

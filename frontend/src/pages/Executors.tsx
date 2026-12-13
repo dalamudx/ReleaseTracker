@@ -4,7 +4,8 @@ import { useTranslation } from "react-i18next"
 import { Link } from "react-router"
 
 import { api } from "@/api/client"
-import type { ExecutorListItem, RuntimeConnection, TrackerStatus } from "@/api/types"
+import { isAccessDenied } from "@/lib/query-policy"
+import type { ExecutorListItem } from "@/api/types"
 import { ExecutorExecutionHistoryPanel } from "@/components/executors/ExecutorExecutionHistoryPanel"
 import { ExecutorList } from "@/components/executors/ExecutorList"
 import { ExecutorSheet } from "@/components/executors/ExecutorSheet"
@@ -39,7 +40,8 @@ import {
 import { DataPagination } from "@/components/common/DataPagination"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { usePageSize } from "@/hooks/use-page-size"
-import { queryKeys } from "@/hooks/queries"
+import { queryKeys, useExecutors, useRuntimeConnections, useSettings, useTrackers } from "@/hooks/queries"
+import { usePagedSearch } from "@/hooks/use-paged-search"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
@@ -64,21 +66,17 @@ function getBrowserTimezone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
 }
 
-interface LoadExecutorsOptions {
-    showLoading?: boolean
-    showErrorToast?: boolean
-    refreshAuxiliary?: boolean
-}
-
 export default function ExecutorsPage() {
     const { t } = useTranslation()
-    const [executors, setExecutors] = useState<ExecutorListItem[]>([])
-    const [runtimeConnections, setRuntimeConnections] = useState<RuntimeConnection[]>([])
-    const [trackers, setTrackers] = useState<TrackerStatus[]>([])
-    const [systemTimezone, setSystemTimezone] = useState(getBrowserTimezone())
-    const [loading, setLoading] = useState(true)
-    const [loadError, setLoadError] = useState(false)
-    const [prerequisitesLoading, setPrerequisitesLoading] = useState(true)
+    const connections = useRuntimeConnections(EXECUTOR_PREREQUISITE_PAGE)
+    const sources = useTrackers(EXECUTOR_PREREQUISITE_PAGE)
+    const settings = useSettings()
+    const runtimeConnections = connections.data?.items ?? []
+    const trackers = sources.data?.items ?? []
+    const timezone = settings.data?.find(item => item.key === SYSTEM_TIMEZONE_SETTING_KEY)?.value
+    const systemTimezone = typeof timezone === "string" && timezone.trim() ? timezone.trim() : getBrowserTimezone()
+    const prerequisitesLoading = connections.isPending || sources.isPending || settings.isPending
+    const prerequisiteError = connections.isError || sources.isError || settings.isError
     const [sheetOpen, setSheetOpen] = useState(false)
     const [executionHistorySheetOpen, setExecutionHistorySheetOpen] = useState(false)
     const [editingExecutorId, setEditingExecutorId] = useState<number | null>(null)
@@ -87,135 +85,32 @@ export default function ExecutorsPage() {
     const [selectedExecutorSnapshot, setSelectedExecutorSnapshot] = useState<ExecutorListItem | null>(null)
     const [executionHistoryRefreshKey, setExecutionHistoryRefreshKey] = useState(0)
 
-    const [total, setTotal] = useState(0)
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
     const queryClient = useQueryClient()
-    const [search, setSearch] = useState("")
+    const { data, isLoading: loading, isError: loadError, isFetching, isPlaceholderData, refetch } = useExecutors({
+        skip: (page - 1) * pageSize,
+        limit: pageSize,
+        search: debouncedSearch || undefined,
+    })
+    const executors = data?.items ?? []
+    const total = data?.total ?? 0
     const [submittingExecutorIds, setSubmittingExecutorIds] = useState<ReadonlySet<number>>(new Set())
     const submittingExecutorIdsRef = useRef(new Set<number>())
-    const executionHistorySheetOpenRef = useRef(executionHistorySheetOpen)
-    const selectedExecutorIdRef = useRef(selectedExecutorId)
-    const auxiliaryLoadedRef = useRef(false)
     const runPollTimeoutsRef = useRef(new Map<number, number>())
     const mountedRef = useRef(true)
-
-    useEffect(() => {
-        executionHistorySheetOpenRef.current = executionHistorySheetOpen
-    }, [executionHistorySheetOpen])
-
-    useEffect(() => {
-        selectedExecutorIdRef.current = selectedExecutorId
-    }, [selectedExecutorId])
 
     const closeExecutionHistorySheet = useCallback(() => {
         setExecutionHistorySheetOpen(false)
         setSelectedExecutorSnapshot(null)
     }, [])
 
-    const loadExecutors = useCallback(async (options: LoadExecutorsOptions = {}) => {
-        await Promise.resolve()
-        const showLoading = options.showLoading ?? true
-        const showErrorToast = options.showErrorToast ?? true
-        const refreshAuxiliary = options.refreshAuxiliary ?? !auxiliaryLoadedRef.current
-
-        if (showLoading) {
-            setLoading(true)
-            setLoadError(false)
-        }
-        if (refreshAuxiliary) {
-            setPrerequisitesLoading(true)
-        }
-
-        const skip = (page - 1) * pageSize
-        const executorRequest = api.getExecutors({
-            skip,
-            limit: pageSize,
-            search: search.trim() || undefined,
-        })
-        const auxiliaryRequest = refreshAuxiliary
-            ? Promise.all([
-                // Shared cache keys: revisiting the page reuses fresh data, and tracker/connection/settings mutations invalidate it.
-                queryClient.fetchQuery({
-                    queryKey: queryKeys.runtimeConnections(EXECUTOR_PREREQUISITE_PAGE),
-                    queryFn: () => api.getRuntimeConnections(EXECUTOR_PREREQUISITE_PAGE),
-                    staleTime: 60_000,
-                }),
-                queryClient.fetchQuery({
-                    queryKey: queryKeys.trackers(EXECUTOR_PREREQUISITE_PAGE),
-                    queryFn: () => api.getTrackers(EXECUTOR_PREREQUISITE_PAGE),
-                    staleTime: 30_000,
-                }),
-                queryClient.fetchQuery({ queryKey: queryKeys.settings, queryFn: () => api.getSettings(), staleTime: 120_000 }),
-            ]).then((data) => ({ data })).catch((error: unknown) => ({ error }))
-            : null
-
-        try {
-            const executorData = await executorRequest
-            setExecutors(executorData.items)
-            setTotal(executorData.total)
-            const currentSelectedExecutorId = selectedExecutorIdRef.current
-            const matchedSelectedExecutor = currentSelectedExecutorId
-                ? executorData.items.find((item) => item.id === currentSelectedExecutorId) ?? null
-                : null
-
-            if (matchedSelectedExecutor) {
-                setSelectedExecutorSnapshot(matchedSelectedExecutor)
-            } else if (!executionHistorySheetOpenRef.current) {
-                setSelectedExecutorSnapshot(null)
-            }
-
-            setSelectedExecutorId((current) => {
-                if (current && executorData.items.some((item) => item.id === current)) {
-                    return current
-                }
-                if (executionHistorySheetOpenRef.current && current) {
-                    return current
-                }
-                return null
-            })
-        } catch (error) {
-            console.error('Failed to load executors', error)
-            setLoadError(true)
-            if (showErrorToast) {
-                toast.error(t('executors.toasts.loadFailed'))
-            }
-        } finally {
-            if (showLoading) {
-                setLoading(false)
-            }
-        }
-
-        if (!auxiliaryRequest) {
-            return
-        }
-
-        try {
-            const auxiliaryResult = await auxiliaryRequest
-            if ("error" in auxiliaryResult) {
-                throw auxiliaryResult.error
-            }
-
-            const [runtimeData, trackerData, settingsData] = auxiliaryResult.data
-            setRuntimeConnections(runtimeData.items)
-            setTrackers(trackerData.items)
-            const timezoneValue = settingsData.find((item) => item.key === SYSTEM_TIMEZONE_SETTING_KEY)?.value
-            setSystemTimezone(typeof timezoneValue === "string" && timezoneValue.trim() ? timezoneValue.trim() : getBrowserTimezone())
-            auxiliaryLoadedRef.current = true
-        } catch (error) {
-            console.error('Failed to load executor prerequisites', error)
-            if (showErrorToast) {
-                toast.error(t('executors.toasts.loadFailed'))
-            }
-        } finally {
-            setPrerequisitesLoading(false)
-        }
-    }, [page, pageSize, queryClient, search, t])
+    // Poll callbacks may outlive the filter that started them. Refresh the active page, not the captured one.
+    const refreshExecutors = useCallback(() => queryClient.invalidateQueries({ queryKey: queryKeys.executors({}) }), [queryClient])
 
     useEffect(() => {
-        void Promise.resolve().then(() => loadExecutors())
-    }, [loadExecutors])
-
+        if (prerequisiteError || loadError) toast.error(t('executors.toasts.loadFailed'))
+    }, [prerequisiteError, loadError, t])
     const handleAdd = () => {
         closeExecutionHistorySheet()
         setEditingExecutorId(null)
@@ -236,9 +131,6 @@ export default function ExecutorsPage() {
         setExecutionHistorySheetOpen(true)
     }
 
-    const silentlyRefreshExecutors = useCallback(() => {
-        void loadExecutors({ showLoading: false, showErrorToast: false })
-    }, [loadExecutors])
 
     const pollExecutorRun = useCallback((executorId: number, run: Awaited<ReturnType<typeof api.runExecutor>>) => {
         if (!mountedRef.current) return
@@ -257,6 +149,10 @@ export default function ExecutorsPage() {
                     finished = latest_run?.id === run.run_id && TERMINAL_EXECUTOR_RUN_STATUSES.has(latest_run.status)
                 }
             } catch (error) {
+                if (isAccessDenied(error)) {
+                    if (timers.get(executorId) === timeout) timers.delete(executorId)
+                    return
+                }
                 console.error("Failed to poll executor run", error)
             }
             // A newer submission or unmount can retire this poll while the request is in flight.
@@ -264,7 +160,7 @@ export default function ExecutorsPage() {
             if (finished || Date.now() - startedAt >= EXECUTOR_RUN_POLL_TIMEOUT_MS) {
                 timers.delete(executorId)
                 if (finished) {
-                    silentlyRefreshExecutors()
+                    void refreshExecutors()
                     setExecutionHistoryRefreshKey((value) => value + 1)
                 }
                 return
@@ -275,7 +171,7 @@ export default function ExecutorsPage() {
 
         let timeout = window.setTimeout(poll, EXECUTOR_RUN_POLL_INTERVAL_MS)
         timers.set(executorId, timeout)
-    }, [silentlyRefreshExecutors])
+    }, [refreshExecutors])
 
     useEffect(() => {
         mountedRef.current = true
@@ -290,13 +186,14 @@ export default function ExecutorsPage() {
     }, [])
 
     const handleRollbackQueued = useCallback(() => {
-        silentlyRefreshExecutors()
+        void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
+        void refreshExecutors()
         setExecutionHistoryRefreshKey((value) => value + 1)
         setTimeout(() => {
-            silentlyRefreshExecutors()
+            void refreshExecutors()
             setExecutionHistoryRefreshKey((value) => value + 1)
         }, 2000)
-    }, [silentlyRefreshExecutors])
+    }, [queryClient, refreshExecutors])
 
     const handleRun = (executorId: number) => {
         if (submittingExecutorIdsRef.current.has(executorId)) return
@@ -311,6 +208,7 @@ export default function ExecutorsPage() {
         const toastId = toast.loading(t('executors.toasts.runSubmitting'))
         void api.runExecutor(executorId).then((response) => {
             if ("task_id" in response) {
+                void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
                 toast.info(t("tasks.submitted", { name: executor?.name ?? t("tasks.executorTarget", { id: executorId }), operation: t("tasks.kind.deploy") }), { id: toastId })
                 setSelectedExecutorId(executorId)
                 pollExecutorRun(executorId, response)
@@ -325,7 +223,7 @@ export default function ExecutorsPage() {
                 setSelectedExecutorSnapshot(executor)
             }
             setExecutionHistoryRefreshKey((value) => value + 1)
-            silentlyRefreshExecutors()
+            void refreshExecutors()
             pollExecutorRun(executorId, response)
         }).catch((error: unknown) => {
             console.error('Failed to run executor', error)
@@ -353,7 +251,7 @@ export default function ExecutorsPage() {
                 setSelectedExecutorId(null)
             }
             await api.deleteExecutor(deleteExecutorId)
-            await loadExecutors()
+            await refreshExecutors()
             toast.success(t('common.deleted'))
         } catch (error) {
             console.error('Failed to delete executor', error)
@@ -366,11 +264,10 @@ export default function ExecutorsPage() {
     const selectedExecutor = executors.find((executor) => executor.id === selectedExecutorId) ?? selectedExecutorSnapshot
     const canViewSnapshots = supportsFullConfigSnapshots(selectedExecutor)
 
-
     const hasRuntimeConnections = runtimeConnections.length > 0
     const hasTrackers = trackers.length > 0
     const addDisabled = prerequisitesLoading || !hasRuntimeConnections || !hasTrackers
-    const prerequisiteState = loading || prerequisitesLoading
+    const prerequisiteState = loading || prerequisitesLoading || prerequisiteError
         ? null
         : !hasRuntimeConnections && !hasTrackers
             ? 'both'
@@ -397,10 +294,7 @@ export default function ExecutorsPage() {
                                 placeholder={t("executors.searchPlaceholder")}
                                 aria-label={t("executors.searchPlaceholder")}
                                 value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(event) => setSearch(event.target.value)}
                             />
                             {search ? (
                                 <InputGroupAddon align="inline-end">
@@ -408,10 +302,7 @@ export default function ExecutorsPage() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6"
-                                        onClick={() => {
-                                            setSearch("")
-                                            setPage(1)
-                                        }}
+                                        onClick={() => setSearch("")}
                                         aria-label={t("common.clear")}
                                         title={t("common.clear")}
                                     >
@@ -426,8 +317,14 @@ export default function ExecutorsPage() {
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">
                         {t("executors.totalCount", { count: total })}
                     </span>
-                    <Button variant="outline" size="icon" className="h-9 w-9" disabled={loading} aria-label={t('executors.refresh')} onClick={() => { void loadExecutors(); setExecutionHistoryRefreshKey(value => value + 1) }}>
-                        {loading ? <Spinner className="size-4" /> : <RefreshCw className="size-4" />}
+                    <Button variant="outline" size="icon" className="h-9 w-9" disabled={isFetching} aria-label={t('executors.refresh')} onClick={() => {
+                        void refetch()
+                        if (connections.isError) void connections.refetch()
+                        if (sources.isError) void sources.refetch()
+                        if (settings.isError) void settings.refetch()
+                        setExecutionHistoryRefreshKey(value => value + 1)
+                    }}>
+                        {isFetching ? <Spinner className="size-4" /> : <RefreshCw className="size-4" />}
                     </Button>
                     <Button className="h-9 shadow-xs" onClick={handleAdd} disabled={addDisabled}>
                         <Plus className="h-4 w-4" /> {t('executors.addNew')}
@@ -467,31 +364,31 @@ export default function ExecutorsPage() {
                 </div>
             ) : null}
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
-                {loadError ? (
-                    <QueryErrorState onRetry={() => void loadExecutors()} />
+            <div className="flex min-h-0 flex-1 flex-col gap-3" inert={searchPending || isPlaceholderData} aria-busy={isFetching}>
+                {loadError && !data ? (
+                    <QueryErrorState onRetry={() => void refetch()} />
                 ) : (
                     <>
-                <ExecutorList
-                    executors={executors}
-                    loading={loading}
-                    onEdit={handleEdit}
-                    onDelete={setDeleteExecutorId}
-                    onRun={handleRun}
-                    onViewExecutionHistory={handleOpenExecutionHistory}
-                    selectedExecutorId={selectedExecutorId}
-                    onSelect={handleOpenExecutionHistory}
-                    submittingExecutorIds={submittingExecutorIds}
-                />
+                        <ExecutorList
+                            executors={executors}
+                            loading={loading}
+                            onEdit={handleEdit}
+                            onDelete={setDeleteExecutorId}
+                            onRun={handleRun}
+                            onViewExecutionHistory={handleOpenExecutionHistory}
+                            selectedExecutorId={selectedExecutorId}
+                            onSelect={handleOpenExecutionHistory}
+                            submittingExecutorIds={submittingExecutorIds}
+                        />
 
-                <DataPagination
-                    page={page}
-                    pageSize={pageSize}
-                    total={total}
-                    onPageChange={setPage}
-                    onPageSizeChange={setPageSize}
-                    onBeforeChange={closeExecutionHistorySheet}
-                />
+                        <DataPagination
+                            page={page}
+                            pageSize={pageSize}
+                            total={total}
+                            onPageChange={setPage}
+                            onPageSizeChange={setPageSize}
+                            onBeforeChange={closeExecutionHistorySheet}
+                        />
                     </>
                 )}
             </div>
@@ -503,7 +400,7 @@ export default function ExecutorsPage() {
                 runtimeConnections={runtimeConnections}
                 trackers={trackers}
                 systemTimezone={systemTimezone}
-                onSuccess={loadExecutors}
+                onSuccess={refreshExecutors}
             />
 
             <Sheet

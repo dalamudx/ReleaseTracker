@@ -5,14 +5,14 @@ import { i18nReady } from './i18n/config'
 import App from './App.tsx'
 
 import { AuthProvider } from '@/providers/AuthProvider'
+import { retryQuery } from '@/lib/query-policy'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 // Create the global QueryClient instance and configure default behavior
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      // Retry failed requests at most once to avoid extra backend load
-      retry: 1,
+      retry: retryQuery,
       // When components remount, refetch only if data exceeds staleTime
       refetchOnMount: true,
       // When the window regains focus, refresh in the background only if data exceeds staleTime

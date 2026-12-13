@@ -67,6 +67,8 @@ import {
 } from "@/components/ui/input-group"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
+import { usePagedSearch } from "@/hooks/use-paged-search"
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import {
     useCreateNotifier,
     useDeleteNotifier,
@@ -84,15 +86,14 @@ export function NotifierSettings() {
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editingNotifier, setEditingNotifier] = useState<Notifier | null>(null)
     const [pendingDeleteNotifierId, setPendingDeleteNotifierId] = useState<number | null>(null)
-    const [search, setSearch] = useState("")
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
 
     const skip = (page - 1) * pageSize
-    const { data, isLoading: loading, isFetching, refetch } = useNotifiers({
+    const { data, isLoading: loading, isFetching, isPlaceholderData, refetch } = useNotifiers({
         skip,
         limit: pageSize,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
     })
     const notifiers = data?.items ?? []
     const total = data?.total ?? 0
@@ -143,10 +144,7 @@ export function NotifierSettings() {
                             <InputGroupInput
                                 placeholder={t("settings.notifications.searchPlaceholder")}
                                 value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(event) => setSearch(event.target.value)}
                             />
                             {search ? (
                                 <InputGroupAddon align="inline-end">
@@ -154,10 +152,7 @@ export function NotifierSettings() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6"
-                                        onClick={() => {
-                                            setSearch("")
-                                            setPage(1)
-                                        }}
+                                        onClick={() => setSearch("")}
                                         aria-label={t("common.clear")}
                                         title={t("common.clear")}
                                     >
@@ -196,7 +191,7 @@ export function NotifierSettings() {
                 </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
                 <div className="min-h-0 flex-1 overflow-auto rounded-md border">
                     <Table className="table-fixed md:table-auto" containerClassName="overflow-visible">
                         <TableHeader className="sticky top-0 z-10 bg-background">
@@ -219,8 +214,8 @@ export function NotifierSettings() {
                         <TableBody>
                             {loading ? (
                                 <TableRow>
-                                    <TableCell colSpan={5} className="h-24 text-center text-sm text-muted-foreground">
-                                        {t("common.loading")}
+                                    <TableCell colSpan={5} className="p-0">
+                                        <ListSkeleton />
                                     </TableCell>
                                 </TableRow>
                             ) : notifiers.length === 0 ? (

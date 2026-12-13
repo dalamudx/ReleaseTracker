@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react"
 import type { ReactNode } from "react"
-import { api as client, clearAuthStorage } from "@/api/client"
+import { api as client, clearAuthStorage, SESSION_EXPIRED } from "@/api/client"
+import { useQueryClient } from "@tanstack/react-query"
 import { getCsrfToken } from "@/lib/browser-session"
 import { toast } from "sonner"
 import { useTranslation } from "react-i18next"
@@ -8,6 +9,7 @@ import { AuthContext } from "@/context/auth-context"
 import type { AuthUser, LoginData, SetupData } from "@/types/auth"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+    const queryClient = useQueryClient()
     const { t } = useTranslation()
     const [user, setUser] = useState<AuthUser | null>(null)
     const [isLoading, setIsLoading] = useState(true)
@@ -16,15 +18,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
             await client.logout() // Revoke server-side session before updating UI.
             clearAuthStorage()
+            queryClient.clear()
             setUser(null)
             toast.info(t('auth.logout.success'), { id: 'auth-logout' })
         } catch {
             toast.error(t('common.error'))
         }
-    }, [t])
+    }, [queryClient, t])
 
     useEffect(() => {
         let active = true
+        const expire = () => {
+            queryClient.clear()
+            setUser(null)
+        }
+        window.addEventListener(SESSION_EXPIRED, expire)
         const checkAuth = async () => {
             const params = new URLSearchParams(window.location.hash.slice(1))
             const oidc = params.get('oidc') === 'success'
@@ -33,7 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if (oidc || legacyHash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
             try {
                 await client.migrateSession()
-                if (getCsrfToken()) {
+                if (active && getCsrfToken()) {
                     const currentUser = await client.getCurrentUser({ suppressAuthRedirect: true })
                     if (active) setUser(currentUser)
                     if (active && oidc) toast.success(t('auth.oidc.loginSuccess'))
@@ -47,7 +55,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
         }
         void checkAuth()
-        return () => { active = false }
+        return () => {
+            active = false
+            window.removeEventListener(SESSION_EXPIRED, expire)
+        }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 

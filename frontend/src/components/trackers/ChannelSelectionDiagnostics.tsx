@@ -1,3 +1,4 @@
+import { usePagedSearch } from "@/hooks/use-paged-search"
 import { useEffect, useId, useRef, useState } from "react"
 import { keepPreviousData, useQuery } from "@tanstack/react-query"
 import { useTranslation } from "react-i18next"
@@ -38,14 +39,8 @@ function DiagnosticResults({ trackerName, sourceId, channelKey, revision }: Prop
     const { t } = useTranslation()
     const searchId = useId()
     const listRef = useRef<HTMLDivElement>(null)
-    const [search, setSearch] = useState("")
-    const [query, setQuery] = useState("")
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch: query, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
-    useEffect(() => {
-        const timer = setTimeout(() => setQuery(search.trim()), 300)
-        return () => clearTimeout(timer)
-    }, [search])
     useEffect(() => {
         if (listRef.current) listRef.current.scrollTop = 0
     }, [page, pageSize, query])
@@ -70,7 +65,7 @@ function DiagnosticResults({ trackerName, sourceId, channelKey, revision }: Prop
             <p className="text-xs text-muted-foreground">{t(`${prefix}.basis`)} <span className="font-medium text-foreground">{t(`${prefix}.basisLabels.${basisKind}`)}{basisKind === "variant" && basis ? ` · ${familyLabel(basis)}` : ""}</span></p>
             {data.affected_count > 0 && <div className="space-y-1.5">
                 <label htmlFor={searchId} className="text-xs font-medium">{t(`${prefix}.search`)}</label>
-                <Input id={searchId} placeholder={t(`${prefix}.searchPlaceholder`)} value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} className="min-w-0" />
+                <Input id={searchId} placeholder={t(`${prefix}.searchPlaceholder`)} value={search} onChange={event => setSearch(event.target.value)} className="min-w-0" />
             </div>}
         </div>}
         <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3 sm:px-6" tabIndex={0} role="region" aria-label={t(`${prefix}.problemTags`)}>
@@ -110,7 +105,7 @@ function DiagnosticResults({ trackerName, sourceId, channelKey, revision }: Prop
                 </>}
             </>}
         </div>
-        {data && data.affected_count > 0 && <div className="shrink-0 border-t px-4 py-3 sm:px-6" inert={result.isPlaceholderData || undefined}>
+        {data && data.affected_count > 0 && <div className="shrink-0 border-t px-4 py-3 sm:px-6" inert={searchPending || result.isPlaceholderData}>
             <DataPagination page={page} pageSize={pageSize} total={data.total} onPageChange={setPage} onPageSizeChange={size => { setPageSize(size); setPage(1) }} className="mt-0" />
         </div>}
     </div>

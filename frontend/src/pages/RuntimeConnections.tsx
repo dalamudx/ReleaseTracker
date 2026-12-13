@@ -26,6 +26,7 @@ import {
 import { DataPagination } from "@/components/common/DataPagination"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { usePageSize } from "@/hooks/use-page-size"
+import { usePagedSearch } from "@/hooks/use-paged-search"
 import {
     useDeleteRuntimeConnection,
     useRuntimeConnections,
@@ -39,15 +40,14 @@ export default function RuntimeConnectionsPage() {
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editingRuntimeConnection, setEditingRuntimeConnection] = useState<RuntimeConnection | null>(null)
     const [deleteId, setDeleteId] = useState<number | null>(null)
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
-    const [search, setSearch] = useState("")
 
     const skip = (page - 1) * pageSize
-    const { data, isLoading: loading, isError, refetch } = useRuntimeConnections({
+    const { data, isLoading: loading, isError, isFetching, isPlaceholderData, refetch } = useRuntimeConnections({
         skip,
         limit: pageSize,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
     })
     const runtimeConnections = data?.items ?? []
     const total = data?.total ?? 0
@@ -93,10 +93,7 @@ export default function RuntimeConnectionsPage() {
                             <InputGroupInput
                                 placeholder={t("runtimeConnections.searchPlaceholder")}
                                 value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(event) => setSearch(event.target.value)}
                             />
                             {search ? (
                                 <InputGroupAddon align="inline-end">
@@ -104,10 +101,7 @@ export default function RuntimeConnectionsPage() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6"
-                                        onClick={() => {
-                                            setSearch("")
-                                            setPage(1)
-                                        }}
+                                        onClick={() => setSearch("")}
                                         aria-label={t("common.clear")}
                                         title={t("common.clear")}
                                     >
@@ -127,10 +121,10 @@ export default function RuntimeConnectionsPage() {
                         size="icon"
                         className="h-9 w-9"
                         onClick={() => void refetch()}
-                        disabled={loading}
+                        disabled={isFetching}
                         title={t("common.refresh")}
                     >
-                        <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+                        <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? "animate-spin" : ""}`} />
                         <span className="sr-only">{t("common.refresh")}</span>
                     </Button>
                     <Button onClick={handleAdd} className="h-9 shadow-xs">
@@ -139,7 +133,7 @@ export default function RuntimeConnectionsPage() {
                 </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
                 {isError ? (
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (

@@ -157,6 +157,33 @@ describe("ExecutorsPage run flow", () => {
     toastInfoMock.mockClear()
     toastSuccessMock.mockReset()
   })
+  it("debounces search, keeps rows inert and ignores late responses", async () => {
+    const stale = deferred<{ items: ExecutorListItem[]; total: number }>()
+    getExecutorsMock.mockResolvedValueOnce({ items: [createExecutor()], total: 1 })
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValueOnce({ items: [createExecutor({ id: 3 })], total: 1 })
+    renderExecutorsPage()
+    const previous = await screen.findByText("run executor 1")
+    const input = screen.getByPlaceholderText("executors.searchPlaceholder")
+    fireEvent.change(input, { target: { value: "n" } })
+    fireEvent.change(input, { target: { value: "ng" } })
+    expect(previous.closest("[inert]")).not.toBeNull()
+    await waitFor(() => expect(getExecutorsMock).toHaveBeenCalledTimes(2))
+    const [params, signal] = getExecutorsMock.mock.calls[1]
+    expect(params).toMatchObject({ search: "ng", skip: 0 })
+    expect(previous.closest("[inert]")).not.toBeNull()
+    fireEvent.change(input, { target: { value: "nginx" } })
+    const latest = await screen.findByText("run executor 3")
+    expect(signal.aborted).toBe(true)
+    await act(async () => {
+      stale.resolve({ items: [createExecutor({ id: 2 })], total: 1 })
+      await stale.promise
+    })
+    expect(latest).toBeInTheDocument()
+    expect(latest.closest("[inert]")).toBeNull()
+    expect(screen.queryByText("run executor 2")).not.toBeInTheDocument()
+  })
+
   it("opens the execution history sheet when an executor entry is selected", async () => {
     renderExecutorsPage()
     fireEvent.click(await screen.findByRole("button",{name:"select executor 1"}))
@@ -219,7 +246,7 @@ describe("ExecutorsPage run flow", () => {
       await executorsRequest.promise
     })
 
-    expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false")
+    await waitFor(() => expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false"))
     expect(screen.queryByText("executors.prerequisites.both.title")).not.toBeInTheDocument()
 
     await act(async () => {
@@ -229,7 +256,7 @@ describe("ExecutorsPage run flow", () => {
       await Promise.all([runtimeConnectionsRequest.promise, trackersRequest.promise, settingsRequest.promise])
     })
 
-    expect(screen.getByText("executors.prerequisites.both.title")).toBeInTheDocument()
+    expect(await screen.findByText("executors.prerequisites.both.title")).toBeInTheDocument()
   })
 
   it("submits manual runs without switching the executor list into loading", async () => {

@@ -8,6 +8,10 @@ import { api } from "@/api/client"
 import i18n from "@/i18n/config"
 import { TaskNotificationPopover } from "@/components/layout/TaskNotificationPopover"
 import type { QueueTask } from "@/api/task-types"
+import { taskPageOptions } from "@/hooks/task-queries"
+
+const recentKey = taskPageOptions().queryKey
+const page = (items: QueueTask[]) => ({ items, total: items.length })
 
 vi.mock("@/api/client", async () => {
     const { createTaskApiMock } = await import("./api-mock")
@@ -115,7 +119,7 @@ describe("notification read and clear behavior", () => {
         expect(indicator()).toHaveAttribute("data-indicator", "attention")
         expect(screen.getByRole("button", { name: "隐藏已结束动态" })).toBeDisabled()
         const approval = { ...task, state: "queued" as const, approval_pending: true }
-        act(() => client.setQueryData(["tasks", "recent-popover"], [approval]))
+        act(() => client.setQueryData(recentKey, page([approval])))
         await waitFor(() => expect(indicator()).toHaveAttribute("data-indicator", "warning"))
         expect(screen.getByRole("button", { name: "隐藏已结束动态" })).toBeDisabled()
     })
@@ -132,7 +136,7 @@ describe("notification read and clear behavior", () => {
         expect(await screen.findByText("暂无最近任务")).toBeVisible()
         const hidden = JSON.parse(localStorage.getItem(TASK_NOTIFICATION_DISMISSED_KEY)!).tasks
         expect(hidden.map(([id]: [number, number]) => id).sort()).toEqual([1, 2, 3, 4, 5, 6])
-        expect(client.getQueryData(["tasks", "recent-popover"])).toEqual(tasks)
+        expect(client.getQueryData(recentKey)).toEqual(page(tasks))
         expect(client.getQueryData(["tasks", "list", {}])).toEqual(tasks)
         expect(api.getTasks).toHaveBeenCalledTimes(2)
         expect(api.clearFinishedTasks).not.toHaveBeenCalled()
@@ -176,7 +180,7 @@ describe("notification read and clear behavior", () => {
         expect(screen.queryByText("bulk-1105")).not.toBeInTheDocument()
         expect(screen.getByText("bulk-205")).toBeVisible()
         expect(screen.queryByRole("button", { name: "加载更多任务" })).not.toBeInTheDocument()
-        expect(client.getQueryData(["tasks", "recent-popover"])).toEqual(tasks.slice(0, 50))
+        expect(client.getQueryData(recentKey)).toEqual(page(tasks.slice(0, 50)))
         expect(api.clearFinishedTasks).not.toHaveBeenCalled()
         act(() => window.dispatchEvent(new StorageEvent("storage", { key: TASK_NOTIFICATION_DISMISSED_KEY })))
         expect(screen.queryByText("bulk-1105")).not.toBeInTheDocument()
@@ -202,10 +206,10 @@ describe("notification read and clear behavior", () => {
         localStorage.setItem(TASK_NOTIFICATION_READ_KEY, JSON.stringify({ version: 1, tasks: [[1, task.updated_at]] }))
         vi.mocked(api.getTasks).mockResolvedValue([task])
         const { client } = renderPopover()
-        await waitFor(() => expect(client.getQueryData(["tasks", "recent-popover"])).toEqual([task]))
+        await waitFor(() => expect(client.getQueryData(recentKey)).toEqual(page([task])))
         expect(indicator()).toBeNull()
         const newer = { ...task, updated_at: task.updated_at + 1 }
-        act(() => client.setQueryData(["tasks", "recent-popover"], [newer]))
+        act(() => client.setQueryData(recentKey, page([newer])))
         await waitFor(() => expect(indicator()).toHaveAttribute("data-indicator", "attention"))
         await openPopover()
         await waitFor(() => expect(indicator()).toBeNull())
@@ -243,14 +247,14 @@ describe("notification read and clear behavior", () => {
         fireEvent.click(screen.getByRole("button", { name: "隐藏已结束动态" }))
         expect(await screen.findByText("暂无最近任务")).toBeVisible()
         fireEvent.click(screen.getByRole("button", { name: "任务动态" }))
-        act(() => client.setQueryData(["tasks", "recent-popover"], [{ ...task, state: "failed", updated_at: task.updated_at + 1 }]))
+        act(() => client.setQueryData(recentKey, page([{ ...task, state: "failed", updated_at: task.updated_at + 1 }])))
         await waitFor(() => expect(indicator()).toHaveAttribute("data-indicator", "attention"))
         await openPopover()
         expect(await screen.findByText("updated-task")).toBeVisible()
-        act(() => client.setQueryData(["tasks", "recent-popover"], [{ ...task, state: "needs_attention" }]))
+        act(() => client.setQueryData(recentKey, page([{ ...task, state: "needs_attention" }])))
         await waitFor(() => expect(screen.getByRole("button", { name: "隐藏已结束动态" })).toBeDisabled())
         expect(screen.getByText("updated-task")).toBeVisible()
-        act(() => client.setQueryData(["tasks", "recent-popover"], [{ ...task, approval_pending: true }]))
+        act(() => client.setQueryData(recentKey, page([{ ...task, approval_pending: true }])))
         expect(screen.getByText("updated-task")).toBeVisible()
         expect(screen.getByRole("button", { name: "隐藏已结束动态" })).toBeDisabled()
     })
