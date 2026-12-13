@@ -596,12 +596,14 @@ func ValidateArchive(ctx context.Context, archivePath, stagingDir string, allowO
 	}
 	seen := map[string]bool{}
 	for _, entry := range zr.File {
-		if !slices.Contains(backupMembers, entry.Name) || seen[entry.Name] {
+		i := slices.Index(backupMembers, entry.Name)
+		if i < 0 || seen[entry.Name] {
 			return backup.Manifest{}, errors.New("Invalid backup members")
 		}
-		seen[entry.Name] = true
+		member := backupMembers[i]
+		seen[member] = true
 		limit := int64(backup.MaxKeyBytes)
-		if entry.Name == "releases.db" {
+		if member == "releases.db" {
 			limit = backup.MaxDatabaseBytes
 		}
 		unixMode := entry.ExternalAttrs >> 16
@@ -613,7 +615,7 @@ func ValidateArchive(ctx context.Context, archivePath, stagingDir string, allowO
 		if err != nil {
 			return backup.Manifest{}, err
 		}
-		outPath := filepath.Join(stagingDir, entry.Name)
+		outPath := filepath.Join(stagingDir, member)
 		out, err := os.OpenFile(outPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			_ = rc.Close()

@@ -9,6 +9,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -205,7 +206,7 @@ func planSourceImages(files []envInput, rendered map[string]any, targets map[str
 		if !strings.HasPrefix(raw[start:], old) {
 			return bad, errImagePlan
 		}
-		edits = append(edits, edit{start, start + len(old), `"` + image + `"`})
+		edits = append(edits, edit{start, start + len(old), strconv.Quote(image)})
 	}
 	raw := stageRaw
 	slices.SortFunc(edits, func(a, b edit) int { return a.at - b.at })

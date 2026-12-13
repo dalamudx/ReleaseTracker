@@ -339,6 +339,15 @@ func TestBackupTamperRejectionAndImportValidation(t *testing.T) {
 		build func(dst string)
 	}{
 		{
+			name: "unexpected-member-name",
+			build: func(dst string) {
+				m := cloneMap()
+				m["other.json"] = m["manifest.json"]
+				delete(m, "manifest.json")
+				buildCustomZip(t, dst, m, nil)
+			},
+		},
+		{
 			name: "extra-member",
 			build: func(dst string) {
 				m := cloneMap()

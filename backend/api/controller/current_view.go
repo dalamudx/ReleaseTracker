@@ -59,11 +59,11 @@ func LatestCurrent(reader currentview.Reader) gin.HandlerFunc {
 			if groupedDecimal.MatchString(s) {
 				s = strings.ReplaceAll(s, "_", "")
 			}
-			n, e := strconv.ParseInt(s, 10, 64)
+			n, e := strconv.Atoi(s)
 			if e != nil && !errors.Is(e, strconv.ErrRange) {
 				invalid("limit", *v, "int_parsing", "Input should be a valid integer, unable to parse string as an integer")
 			} else {
-				f.Limit = int(max(1, min(100, n)))
+				f.Limit = max(1, min(100, n))
 			}
 		}
 		if v := lastQuery(q, "prerelease"); v != nil {

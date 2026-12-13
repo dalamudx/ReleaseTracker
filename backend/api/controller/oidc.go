@@ -2,14 +2,11 @@ package controller
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 
 	domain "github.com/dalamudx/ReleaseTracker/backend/domain/identity"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
@@ -301,14 +298,8 @@ func RegisterOIDC(r gin.IRoutes, store oidcStore, access identity.Access, client
 			writeOIDCError(c, err)
 			return
 		}
-		secure := c.Request.TLS != nil || strings.HasPrefix(base, "https://")
-		var buf [32]byte
-		_, _ = rand.Read(buf[:])
-		nonce := base64.RawURLEncoding.EncodeToString(buf[:])
-		clearBrowserCookies(c)
-		browserCookie(c, "access", result.Token.Access, secure, 7*86400)
-		browserCookie(c, "refresh", result.Token.Refresh, secure, 7*86400)
-		browserCookie(c, "csrf", nonce+"."+csrfSignature(result.Token.Refresh, nonce), secure, 7*86400)
+		// publicBase already requires HTTPS for OIDC callbacks.
+		setBrowserSessionCookies(c, result, true)
 		clearOIDCBrowserCookie(c)
 		c.Redirect(http.StatusTemporaryRedirect, base+"/#oidc=success")
 	})

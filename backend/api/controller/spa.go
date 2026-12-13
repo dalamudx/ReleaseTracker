@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"html"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -37,25 +38,21 @@ func generateCSPNonce() string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-func resolveStaticFile(resolvedRoot, requestPath string) string {
-	trimmed := strings.TrimLeft(requestPath, "/")
-	if trimmed == "" {
-		return ""
+func openStaticFile(root, name string) (*os.File, os.FileInfo) {
+	local, err := filepath.Localize(name)
+	if err != nil || local == "." {
+		return nil, nil
 	}
-	candidate := filepath.Join(resolvedRoot, filepath.FromSlash(trimmed))
-	resolved, err := filepath.EvalSymlinks(candidate)
+	f, err := os.OpenInRoot(root, local)
 	if err != nil {
-		return ""
+		return nil, nil
 	}
-	rel, err := filepath.Rel(resolvedRoot, resolved)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return ""
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, nil
 	}
-	info, err := os.Stat(resolved)
-	if err != nil || info.IsDir() {
-		return ""
-	}
-	return resolved
+	return f, info
 }
 
 func isAPIOrSystemPath(p string) bool {
@@ -66,39 +63,21 @@ func isAPIOrSystemPath(p string) bool {
 
 // RegisterStaticFrontend mounts production static assets and the SPA fallback.
 func RegisterStaticFrontend(r *gin.Engine, staticDir string, baseURLFunc func(context.Context) string) {
-	if strings.TrimSpace(staticDir) == "" {
-		r.GET("/", func(c *gin.Context) {
-			c.JSON(http.StatusOK, gin.H{"message": "ReleaseTracker API", "docs": "/docs"})
-		})
-		return
-	}
-	resolvedRoot, err := filepath.EvalSymlinks(staticDir)
-	if err != nil {
-		r.GET("/", func(c *gin.Context) {
-			c.JSON(http.StatusOK, gin.H{"message": "ReleaseTracker API", "docs": "/docs"})
-		})
-		return
-	}
+	resolvedRoot, resolveErr := filepath.EvalSymlinks(staticDir)
 	info, err := os.Stat(resolvedRoot)
-	if err != nil || !info.IsDir() {
+	if strings.TrimSpace(staticDir) == "" || resolveErr != nil || err != nil || !info.IsDir() {
 		r.GET("/", func(c *gin.Context) {
 			c.JSON(http.StatusOK, gin.H{"message": "ReleaseTracker API", "docs": "/docs"})
 		})
 		return
 	}
 
-	assetsDir := filepath.Join(resolvedRoot, "assets")
-	if ai, err := os.Stat(assetsDir); err == nil && ai.IsDir() {
-		r.Static("/assets", assetsDir)
-	}
-
-	indexPath := filepath.Join(resolvedRoot, "index.html")
 	var indexTemplate string
-	var resolvedIndex string
-	if raw, err := os.ReadFile(indexPath); err == nil {
-		indexTemplate = string(raw)
-		if ri, err := filepath.EvalSymlinks(indexPath); err == nil {
-			resolvedIndex = ri
+	index, indexInfo := openStaticFile(resolvedRoot, "index.html")
+	if index != nil {
+		defer index.Close()
+		if raw, err := io.ReadAll(index); err == nil {
+			indexTemplate = string(raw)
 		}
 	}
 
@@ -135,8 +114,18 @@ func RegisterStaticFrontend(r *gin.Engine, staticDir string, baseURLFunc func(co
 			c.JSON(http.StatusNotFound, gin.H{"detail": "Not found"})
 			return
 		}
-		if f := resolveStaticFile(resolvedRoot, reqPath); f != "" && f != resolvedIndex {
-			c.File(f)
+		name := strings.TrimPrefix(reqPath, "/")
+		if name != "index.html" && (c.Request.Method == http.MethodGet || c.Request.Method == http.MethodHead) {
+			if f, info := openStaticFile(resolvedRoot, name); f != nil {
+				defer f.Close()
+				if !os.SameFile(info, indexInfo) {
+					http.ServeContent(c.Writer, c.Request, info.Name(), info.ModTime(), f)
+					return
+				}
+			}
+		}
+		if strings.HasPrefix(reqPath, "/assets/") {
+			c.Status(http.StatusNotFound)
 			return
 		}
 		renderIndex(c)

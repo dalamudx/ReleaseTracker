@@ -68,34 +68,42 @@ func browserRequest(c *gin.Context, store browserStore) (bool, bool) {
 		c.JSON(403, gin.H{"detail": "Browser origin not allowed"})
 		return false, false
 	}
-	return scheme == "https" || strings.HasPrefix(public, "https://"), true
+	return c.Request.TLS != nil || scheme == "https" || strings.HasPrefix(public, "https://"), true
 }
 
-func browserCookie(c *gin.Context, field, value string, secure bool, age int) {
+func browserCookie(field, value string, secure bool, age int) *http.Cookie {
 	name := "releasetracker-" + field
 	if secure {
 		name = "__Host-" + name
 	}
-	http.SetCookie(c.Writer, &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: field != "csrf", Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: age})
+	return &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: field != "csrf", Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: age}
 }
-func clearBrowserCookies(c *gin.Context) {
-	for _, secure := range []bool{true, false} {
+
+func clearBrowserCookies(c *gin.Context, secure bool) {
+	for _, hostPrefix := range []bool{true, false} {
 		for _, field := range []string{"access", "refresh", "csrf"} {
-			browserCookie(c, field, "", secure, -1)
+			cookie := browserCookie(field, "", hostPrefix, -1)
+			// On HTTPS, expire the legacy unprefixed cookies securely too.
+			cookie.Secure = secure || hostPrefix
+			http.SetCookie(c.Writer, cookie)
 		}
 	}
 	c.Header("Cache-Control", "no-store")
 }
 
-// Only mount on a writable instance. Browser endpoints do not accept bearer fallback.
-func writeBrowserSession(c *gin.Context, result identity.LoginResult, secure bool) {
+func setBrowserSessionCookies(c *gin.Context, result identity.LoginResult, secure bool) {
 	var buf [32]byte
 	rand.Read(buf[:])
 	nonce := base64.RawURLEncoding.EncodeToString(buf[:])
-	clearBrowserCookies(c)
-	browserCookie(c, "access", result.Token.Access, secure, 7*86400)
-	browserCookie(c, "refresh", result.Token.Refresh, secure, 7*86400)
-	browserCookie(c, "csrf", nonce+"."+csrfSignature(result.Token.Refresh, nonce), secure, 7*86400)
+	clearBrowserCookies(c, secure)
+	http.SetCookie(c.Writer, browserCookie("access", result.Token.Access, secure, 7*86400))
+	http.SetCookie(c.Writer, browserCookie("refresh", result.Token.Refresh, secure, 7*86400))
+	http.SetCookie(c.Writer, browserCookie("csrf", nonce+"."+csrfSignature(result.Token.Refresh, nonce), secure, 7*86400))
+}
+
+// Only mount on a writable instance. Browser endpoints do not accept bearer fallback.
+func writeBrowserSession(c *gin.Context, result identity.LoginResult, secure bool) {
+	setBrowserSessionCookies(c, result, secure)
 	c.JSON(200, gin.H{"user": result.User})
 }
 func RegisterBrowserSessions(r gin.IRoutes, store browserStore, access identity.Access) {
@@ -134,7 +142,7 @@ func RegisterBrowserSessions(r gin.IRoutes, store browserStore, access identity.
 						return
 					}
 				}
-				clearBrowserCookies(c)
+				clearBrowserCookies(c, secure)
 				c.JSON(200, gin.H{"message": "Logged out successfully"})
 				return
 			}
