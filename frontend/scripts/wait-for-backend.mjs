@@ -2,7 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { performance } from 'node:perf_hooks'
 
-const DEFAULT_URL = 'http://127.0.0.1:8000/api/auth/oidc/providers'
+const DEFAULT_URL = 'http://127.0.0.1:8000/api/health/ready'
 
 export async function waitForBackend({ url = DEFAULT_URL, timeoutMs = 60_000, intervalMs = 250, signal, log = console.log } = {}) {
     const endpoint = new URL(url)
@@ -12,7 +12,7 @@ export async function waitForBackend({ url = DEFAULT_URL, timeoutMs = 60_000, in
     if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(intervalMs) || intervalMs <= 0) {
         throw new Error('Backend readiness timeout and interval must be positive numbers')
     }
-    log(`[dev] Waiting for backend initialization at ${endpoint.origin} (up to ${timeoutMs / 1000}s)…`)
+    log(`[dev] Waiting for backend readiness at ${endpoint.origin} (up to ${timeoutMs / 1000}s)…`)
     const deadline = performance.now() + timeoutMs
     while (performance.now() < deadline) {
         signal?.throwIfAborted()
@@ -21,11 +21,9 @@ export async function waitForBackend({ url = DEFAULT_URL, timeoutMs = 60_000, in
         const requestSignal = signal ? AbortSignal.any([signal, attemptSignal]) : attemptSignal
         let response
         try {
-            // This existing endpoint is public and reads initialized storage.
-            // TCP listening, a reloader banner, 401, redirects or SPA HTML are
-            // not readiness. Never log the returned provider/configuration data.
+            // The frontend must start before the administrator can complete setup.
             response = await fetch(endpoint, { redirect: 'manual', signal: requestSignal, headers: { Accept: 'application/json' } })
-            if (response.status === 200 && response.headers.get('content-type')?.includes('application/json') && Array.isArray(await response.json())) {
+            if (response.status === 200 && response.headers.get('content-type')?.includes('application/json') && (await response.json())?.status === 'ok') {
                 signal?.throwIfAborted()
                 log('[dev] Backend API ready. Starting frontend.')
                 return
