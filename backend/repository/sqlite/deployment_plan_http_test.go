@@ -15,6 +15,7 @@ import (
 )
 
 func TestDeploymentPlanHTTP(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"stored", "refresh", "expired", "changed", "unavailable", "missing-reader", "missing-plan", "deleted", "deleted-during-read", "revoked", "revoked-during-read", "non-admin", "cancelled-during-read", "payload-changed", "config-changed", "binding-changed", "credential-changed", "late-write-failure", "approved", "unauthenticated", "cookie", "bad-id", "bad-refresh", "repeated-refresh"} {
 		t.Run(label, func(t *testing.T) {
 			q, c, ev := stageFixture(t)

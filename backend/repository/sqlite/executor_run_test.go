@@ -67,6 +67,7 @@ func TestExecutorUpdateModes(t *testing.T) {
 }
 
 func TestManualExecutorHTTP(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"enqueue", "repeat", "unbound", "git-only", "missing", "disabled", "revoked", "non-admin", "bad-id", "cookie-csrf", "unconfirmed", "late-failure"} {
 		t.Run(label, func(t *testing.T) {
 			q, token, router := runExecutorFixture(t)

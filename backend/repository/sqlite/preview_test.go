@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/fernet/fernet-go"
@@ -25,6 +26,43 @@ func schemaFixture(t *testing.T, current bool) (string, *fernet.Key) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "releases.db")
+	if err := os.WriteFile(path, schemaImage(t, current), 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	key := new(fernet.Key)
+	if err := key.Generate(); err != nil {
+		t.Fatal(err)
+	}
+	writeKeys(t, dir, key)
+	tok, err := fernet.EncryptAndSign([]byte("synthetic credential"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO credentials(name,type,token,created_at,updated_at) VALUES('synthetic','docker',?,'now','now')`, string(tok)); err != nil {
+		t.Fatal(err)
+	}
+	return dir, key
+}
+
+// Only cache closed, unseeded databases. Each test gets its own file and key.
+var (
+	schemaMu     sync.Mutex
+	schemaImages = make(map[bool][]byte)
+)
+
+func schemaImage(t *testing.T, current bool) []byte {
+	t.Helper()
+	schemaMu.Lock()
+	defer schemaMu.Unlock()
+	if image := schemaImages[current]; image != nil {
+		return image
+	}
+	path := filepath.Join(t.TempDir(), "schema.db")
 	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path}).String())
 	if err != nil {
 		t.Fatal(err)
@@ -64,17 +102,15 @@ func schemaFixture(t *testing.T, current bool) (string, *fernet.Key) {
 		version, _, _ := strings.Cut(name, "_")
 		exec(`INSERT INTO schema_migrations VALUES(?)`, version)
 	}
-	key := new(fernet.Key)
-	if err := key.Generate(); err != nil {
+	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
-	writeKeys(t, dir, key)
-	tok, err := fernet.EncryptAndSign([]byte("synthetic credential"), key)
+	image, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO credentials(name,type,token,created_at,updated_at) VALUES('synthetic','docker',?,'now','now')`, string(tok))
-	return dir, key
+	schemaImages[current] = image
+	return image
 }
 
 func writeKeys(t *testing.T, dir string, k *fernet.Key) {
@@ -82,6 +118,30 @@ func writeKeys(t *testing.T, dir string, k *fernet.Key) {
 	raw, _ := json.Marshal(map[string]string{"jwt_secret": strings.Repeat("x", 32), "encryption_key": k.Encode()})
 	if err := os.WriteFile(filepath.Join(dir, "system-secrets.json"), raw, 0600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSchemaFixtureIsolation(t *testing.T) {
+	for name, current := range map[string]bool{"baseline": false, "current": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			first, key := schemaFixture(t, current)
+			second, other := schemaFixture(t, current)
+			if *key == *other {
+				t.Fatal("fixtures share an encryption key")
+			}
+			if err := os.Truncate(filepath.Join(first, "releases.db"), 0); err != nil {
+				t.Fatal(err)
+			}
+			p, err := OpenPreview(t.Context(), second)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.Close()
+			if p.legacy == current {
+				t.Fatal("wrong fixture schema")
+			}
+		})
 	}
 }
 

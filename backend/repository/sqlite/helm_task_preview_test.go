@@ -56,6 +56,7 @@ INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tr
 }
 
 func TestHelmTaskPreview(t *testing.T) {
+	t.Parallel()
 	for _, manual := range []bool{false, true} {
 		mode := "automatic"
 		if manual {

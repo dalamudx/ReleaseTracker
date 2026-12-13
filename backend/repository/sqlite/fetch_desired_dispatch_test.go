@@ -36,6 +36,7 @@ func TestScheduledTrackerIntervals(t *testing.T) {
 }
 
 func TestFetchToDesiredQueue(t *testing.T) {
+	t.Parallel()
 	q, dir := newTestQueue(t)
 	ctx := t.Context()
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'edge','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'edge',10,'stable',1,'immediate','{"mode":"container","container_name":"nginx"}','2026-01-01T00:00:00','2026-01-01T00:00:00')`)

@@ -410,7 +410,10 @@ func measureQuery(t *testing.T, db *sql.DB, iters int, query string, args ...any
 		rows.Close()
 	}
 	start := time.Now()
-	for i := 0; i < iters; i++ {
+	// Bound diagnostic timing under -race; the assertions use plans and VM steps.
+	samples := 0
+	for samples < iters && (samples < 5 || time.Since(start) < time.Second) {
+		samples++
 		rows, err := db.Query(query, args...)
 		if err != nil {
 			t.Fatal(err)
@@ -419,7 +422,7 @@ func measureQuery(t *testing.T, db *sql.DB, iters int, query string, args ...any
 		}
 		rows.Close()
 	}
-	return time.Since(start) / time.Duration(iters)
+	return time.Since(start) / time.Duration(samples)
 }
 
 func parseDbmateSections(t *testing.T, path string) (string, string) {

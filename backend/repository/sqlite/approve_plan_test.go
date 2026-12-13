@@ -12,6 +12,7 @@ import (
 )
 
 func TestApproveDeploymentPlan(t *testing.T) {
+	t.Parallel()
 	for _, label := range []string{"fresh", "legacy", "expired", "repeat", "wrong-fingerprint", "wrong-plan", "changed", "unavailable", "missing-reader", "missing-task", "missing-plan", "deleted", "revoked", "revoked-during-read", "deleted-during-read", "config-changed", "plan-changed", "cancelled", "late-failure", "foreign-owner"} {
 		t.Run(label, func(t *testing.T) {
 			q, c, ev := stageFixture(t)
