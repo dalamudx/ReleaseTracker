@@ -189,6 +189,10 @@ docker build -t releasetracker:local .
 
 Run `make version VERSION=x.y.z` to synchronize version metadata or `make help` to list commands. When overriding `DBMATE_VERSION` or `HELM_VERSION` in an image build, supply the matching `*_SHA256_AMD64` or `*_SHA256_ARM64`.
 
+Release notes are generated from commit titles since the previous version tag. Use prefixes such as `feat:`, `fix:` and `perf:`. Mark breaking changes with `!`, for example `feat(api)!:`. Merge commits are omitted. When squash merging, check the final commit title.
+
+After fetching tags, run `node .github/scripts/release-notes.ts vX.Y.Z` from the repository root to preview the target release.
+
 </details>
 
 <details>

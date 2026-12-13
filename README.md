@@ -189,6 +189,10 @@ docker build -t releasetracker:local .
 
 `make version VERSION=x.y.z` 同步版本元数据，`make help` 列出完整命令。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
 
+发布说明根据上一个版本标签之后的提交标题自动生成。建议使用 `feat:`、`fix:`、`perf:` 等前缀，破坏性变更用 `!` 标记，例如 `feat(api)!:`。合并提交本身不重复列出；Squash 合并时请确认最终提交标题。
+
+拉取标签后，在仓库根目录运行 `node .github/scripts/release-notes.ts vX.Y.Z` 预览目标版本的发布说明。
+
 </details>
 
 <details>
