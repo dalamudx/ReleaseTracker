@@ -130,7 +130,7 @@
     },
     "login": {
       "title": "Release Tracker",
-      "subtitle": "Track software releases",
+      "subtitle": "Release tracking and controlled updates for container services across platforms",
       "username": "Username",
       "usernamePlaceholder": "Enter username",
       "password": "Password",
