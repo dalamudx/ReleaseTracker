@@ -5,7 +5,7 @@ import { getCsrfToken } from "@/lib/browser-session"
 import { toast } from "sonner"
 import { useTranslation } from "react-i18next"
 import { AuthContext } from "@/context/auth-context"
-import type { AuthUser, LoginData } from "@/types/auth"
+import type { AuthUser, LoginData, SetupData } from "@/types/auth"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
     const { t } = useTranslation()
@@ -64,5 +64,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
     }, [t])
 
-    return <AuthContext.Provider value={{user, isLoading, login, logout, isAuthenticated: !!user}}>{children}</AuthContext.Provider>
+    const setup = useCallback(async (data: SetupData) => {
+        const { user } = await client.setup(data)
+        clearAuthStorage()
+        setUser(user)
+        toast.success(t('auth.setup.success'))
+    }, [t])
+
+    return <AuthContext.Provider value={{user, isLoading, login, setup, logout, isAuthenticated: !!user}}>{children}</AuthContext.Provider>
 }

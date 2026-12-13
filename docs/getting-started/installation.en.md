@@ -60,16 +60,18 @@ Keep `migrate-and-serve` for installs and upgrades. The default [entry command](
 
 ## First login {#3-first-login}
 
-1. Open <http://localhost:8000>.
-2. Read the one-time `admin` password from the first startup log:
+1. Copy the latest setup code from the startup log:
 
     ```bash
-    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+    docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
     ```
 
-3. Open **User Settings → Security** and update the password immediately.
+2. Open <http://localhost:8000>, enter the code and set a password for `admin` (at least 8 characters, up to 72 bytes).
+3. Select **Complete setup** to go straight to the dashboard.
 
-The bootstrap password is logged only on first initialization; restrict log access. If you forget the password, use the [local recovery command](../operations/accounts-and-oidc.md#password-recovery).
+![Set the administrator password on first run](../images/admin-setup-en.png)
+
+The code is only for initial setup and expires after 30 minutes. Restarting before setup generates a new code and invalidates the old one. Restrict access to logs. Existing installations keep their accounts on upgrade. For a forgotten password, use the [local recovery command](../operations/accounts-and-oidc.md#password-recovery).
 
 ## First version check {#4-quick-start}
 
@@ -99,7 +101,7 @@ Start with the defaults. For public access or OIDC, set the public base URL (inc
 
 ## Sign-in and session security {#security}
 
-- Failed sign-ins are limited to 10 per client address and 100 globally per minute. Wait before trying again if you reach the limit.
+- Setup and sign-in share a limit of 20 failed attempts per client address and 100 globally per minute. Wait before trying again if you reach the limit.
 - Browser sessions use HttpOnly cookies and CSRF protection. HTTPS enables `Secure` and the `__Host-` prefix.
 
 ## Next steps {#10-next-steps}

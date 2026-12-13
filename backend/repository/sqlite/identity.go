@@ -28,7 +28,7 @@ type sessionQueries struct {
 
 func (p sessionQueries) PasswordResetRequired(ctx context.Context) (bool, error) {
 	var reset bool
-	err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings WHERE key='system.admin_password_reset_required')`).Scan(&reset)
+	err := p.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings WHERE key IN (?,?))`, adminPasswordResetReqKey, adminSetupPendingKey).Scan(&reset)
 	return reset, err
 }
 

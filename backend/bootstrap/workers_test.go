@@ -79,12 +79,29 @@ func InitTestDB(t *testing.T, dir string) {
 	}
 }
 
-func TestSchedulerHostPauseResumeDrainAndStop(t *testing.T) {
-	dir := t.TempDir()
-	InitTestDB(t, dir)
+func seedRuntimeAdmin(t *testing.T, dir string) {
+	t.Helper()
 	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
 		t.Fatal(err)
 	}
+	q, err := sqlite.OpenQueue(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	if err := q.EnsureAdminUser(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	const password = "runtime-test-password"
+	if _, err := sqlite.ResetAdminPassword(t.Context(), dir, password); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedulerHostPauseResumeDrainAndStop(t *testing.T) {
+	dir := t.TempDir()
+	InitTestDB(t, dir)
+	seedRuntimeAdmin(t, dir)
 	harness := &liveRuntimeHarness{dir: dir, now: time.Now}
 	if err := harness.StartRuntime(t.Context()); err != nil {
 		t.Fatalf("StartRuntime: %v", err)
@@ -109,9 +126,7 @@ func TestSchedulerHostPauseResumeDrainAndStop(t *testing.T) {
 func TestWorkerHostResumeRestartsDrainedWorkers(t *testing.T) {
 	dir := t.TempDir()
 	InitTestDB(t, dir)
-	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
-		t.Fatal(err)
-	}
+	seedRuntimeAdmin(t, dir)
 	harness := &liveRuntimeHarness{dir: dir, now: time.Now}
 	if err := harness.StartRuntime(t.Context()); err != nil {
 		t.Fatalf("StartRuntime: %v", err)
@@ -497,9 +512,9 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 	if err := chkDB.QueryRow(`SELECT id, fingerprint FROM deployment_plans WHERE task_id=? ORDER BY id DESC LIMIT 1`, cl.ID).Scan(&planID, &fp); err != nil || planID <= 0 {
 		t.Fatalf("expected pending deployment plan, got id=%d err=%v", planID, err)
 	}
-	bootPw, err := q.EnsureAdminUser(t.Context())
-	if err != nil || bootPw == "" {
-		t.Fatalf("EnsureAdminUser: %v", err)
+	const bootPw = "approval-test-password"
+	if _, err := sqlite.ResetAdminPassword(t.Context(), dir, bootPw); err != nil {
+		t.Fatal(err)
 	}
 	loginRes, err := q.Login(t.Context(), "admin", bootPw, nil, nil)
 	if err != nil {

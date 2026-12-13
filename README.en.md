@@ -132,13 +132,13 @@ docker compose up -d
 
 ### 2. Sign in
 
-Read the one-time password for `admin` from the first startup log:
+Get the latest setup code from the startup log:
 
 ```bash
-docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
 ```
 
-Open <http://localhost:8000>, sign in and change the password immediately under **User Settings → Security**. The bootstrap password appears only on first initialization. Restrict access to the logs.
+Open <http://localhost:8000>, enter the code and set a password for `admin`. You’re signed in automatically. The code expires after 30 minutes. Restart the container to get a new one if needed. Restrict access to logs.
 
 ### 3. Check your first project
 
@@ -172,6 +172,8 @@ make dev
 
 Frontend: <http://localhost:5173> · API: <http://localhost:8000>
 
+On first startup, copy the code that follows `Setup code:` in the terminal running `make dev`. Enter it in the frontend to set the password for `admin`.
+
 <details>
 <summary>Local development, tests, builds and migrations</summary>
 
@@ -186,6 +188,10 @@ docker build -t releasetracker:local .
 ```
 
 Run `make version VERSION=x.y.z` to synchronize version metadata or `make help` to list commands. When overriding `DBMATE_VERSION` or `HELM_VERSION` in an image build, supply the matching `*_SHA256_AMD64` or `*_SHA256_ARM64`.
+
+Release notes are generated from commit titles since the previous version tag. Use prefixes such as `feat:`, `fix:` and `perf:`. Mark breaking changes with `!`, for example `feat(api)!:`. Merge commits are omitted. When squash merging, check the final commit title.
+
+After fetching tags, run `node .github/scripts/release-notes.ts vX.Y.Z` from the repository root to preview the target release.
 
 </details>
 

@@ -132,13 +132,13 @@ docker compose up -d
 
 ### 2. 首次登录
 
-从首次启动日志获取 `admin` 的一次性密码：
+从启动日志获取最新的初始化码：
 
 ```bash
-docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
 ```
 
-打开 <http://localhost:8000>，登录后在 **用户设置 → 安全设置** 中立即修改密码。引导密码只在首次初始化时记录，请限制日志访问。
+打开 <http://localhost:8000>，输入初始化码并为 `admin` 设置密码，完成后自动登录。初始化码 30 分钟内有效，过期后重启容器获取新码。请限制日志访问。
 
 ### 3. 检查第一个项目
 
@@ -172,6 +172,8 @@ make dev
 
 前端：<http://localhost:5173> · API：<http://localhost:8000>
 
+首次启动时，在运行 `make dev` 的终端中找到 `Setup code:`，复制其后的初始化码，在前端页面为 `admin` 设置密码。
+
 <details>
 <summary>本地调试、测试、构建与数据库迁移</summary>
 
@@ -186,6 +188,10 @@ docker build -t releasetracker:local .
 ```
 
 `make version VERSION=x.y.z` 同步版本元数据，`make help` 列出完整命令。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
+
+发布说明根据上一个版本标签之后的提交标题自动生成。建议使用 `feat:`、`fix:`、`perf:` 等前缀，破坏性变更用 `!` 标记，例如 `feat(api)!:`。合并提交本身不重复列出；Squash 合并时请确认最终提交标题。
+
+拉取标签后，在仓库根目录运行 `node .github/scripts/release-notes.ts vX.Y.Z` 预览目标版本的发布说明。
 
 </details>
 

@@ -13,7 +13,7 @@ const e2eUser = {
     is_admin: true,
 }
 
-async function installApiFixture(page: Page, latestReleases: unknown[] = []) {
+async function installApiFixture(page: Page, latestReleases: unknown[] = [], setupRequired = false) {
     const requests: ApiRequest[] = []
 
     await page.route(requestUrl => new URL(requestUrl).pathname.startsWith("/api/"), async route => {
@@ -32,7 +32,10 @@ async function installApiFixture(page: Page, latestReleases: unknown[] = []) {
             body: JSON.stringify(json),
         })
 
-        if (path === "/api/auth/browser/login") {
+        if (path === "/api/auth/setup/status") {
+            return fulfill({ required: setupRequired, expired: false })
+        }
+        if (path === "/api/auth/browser/login" || path === "/api/auth/setup") {
             return route.fulfill({
                 status: 200,
                 contentType: "application/json",
@@ -101,6 +104,24 @@ test("renders lazy release notes from the production bundle", async ({ page }) =
     await expect(page.getByRole("heading", { name: "Production Markdown" })).toBeVisible()
     await expect(page.getByText("rendered successfully")).toBeVisible()
     expect(pageErrors).toEqual([])
+})
+
+test("sets up admin without registration, provider discovery or a second login", async ({ page }) => {
+    const requests = await installApiFixture(page, [], true)
+    await page.goto("/login")
+    await page.locator("#setup_code").fill("RT-ABCD-EFGH-JKLM-NPQR")
+    await expect(page.locator("#username")).toHaveCount(0)
+    await page.locator("#password").fill("new-admin-password")
+    await page.locator("#confirm").fill("wrong-password")
+    await page.locator('button[type="submit"]').click()
+    await expect(page.getByRole("alert")).toBeVisible()
+    expect(requests.some(r => r.method === "POST")).toBe(false)
+    await page.locator("#confirm").fill("new-admin-password")
+    await page.locator('button[type="submit"]').click()
+    await expect(page).toHaveURL(/\/$/)
+    await expect(page.getByRole("main").last()).toBeVisible()
+    expect(requests.filter(r => r.path === "/api/auth/setup")).toHaveLength(1)
+    expect(requests.some(r => r.path === "/api/auth/browser/login" || r.path.startsWith("/api/auth/oidc/"))).toBe(false)
 })
 
 test("redirects anonymous tracker visits to the login form", async ({ page }) => {

@@ -21,20 +21,6 @@ func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	dir := t.TempDir()
 	bootstrap.InitTestDB(t, dir)
-	if err := sqlite.EnsureFreshSystemSecrets(t.Context(), dir); err != nil {
-		t.Fatal(err)
-	}
-
-	// Seed an admin user with known credentials for authenticated HTTP checks
-	qSeed, err := sqlite.OpenQueue(t.Context(), dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bootPw, err := qSeed.EnsureAdminUser(t.Context())
-	if err != nil || bootPw == "" {
-		t.Fatalf("seed admin: %v", err)
-	}
-	_ = qSeed.Close()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -73,6 +59,22 @@ func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 	}
 	if !ready {
 		t.Fatal("server never became ready")
+	}
+
+	// Exercise the fresh server before completing setup through the recovery CLI.
+	status, err := http.Get(base + "/api/auth/setup/status")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var setup struct{ Required bool }
+	err = json.NewDecoder(status.Body).Decode(&setup)
+	status.Body.Close()
+	if err != nil || !setup.Required {
+		t.Fatal("fresh server must require setup")
+	}
+	const bootPw = "management-test-password"
+	if _, err := sqlite.ResetAdminPassword(t.Context(), dir, bootPw); err != nil {
+		t.Fatal(err)
 	}
 
 	// Login as admin via /api/auth/login

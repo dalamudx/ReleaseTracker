@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -22,6 +21,7 @@ import (
 )
 
 const bootstrapAdminInitializedKey = "system.bootstrap_admin_initialized"
+const adminSetupPendingKey = "system.admin_setup_pending"
 
 // EnsureFreshSystemSecrets generates system-secrets.json only for a brand-new installation
 // with zero existing encrypted records. Missing keys next to an already-populated database fail closed.
@@ -127,10 +127,8 @@ func EnsureFreshSystemSecrets(ctx context.Context, dir string) error {
 }
 
 // EnsureAdminUser bootstraps or validates the single persisted administrator identity.
-// On a fresh install it returns the one-time generated plaintext password for startup logging.
-func (q *Queue) EnsureAdminUser(ctx context.Context) (string, error) {
-	var bootstrapPassword string
-	err := q.transaction(ctx, func(tx *sql.Tx) error {
+func (q *Queue) EnsureAdminUser(ctx context.Context) error {
+	return q.transaction(ctx, func(tx *sql.Tx) error {
 		nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 		readSetting := func(key string) (string, bool, error) {
 			var val string
@@ -199,12 +197,15 @@ func (q *Queue) EnsureAdminUser(ctx context.Context) (string, error) {
 			return errors.New("Bootstrap admin initialization has already completed, but the admin user is missing; refusing to create a new credential")
 		}
 
-		var rawPw [32]byte
-		if _, err := rand.Read(rawPw[:]); err != nil {
+		var users int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users); err != nil {
 			return err
 		}
-		bootstrapPassword = base64.RawURLEncoding.EncodeToString(rawPw[:])
-		hashed, err := bcrypt.GenerateFromPassword([]byte(bootstrapPassword), bcrypt.DefaultCost)
+		if users != 0 {
+			return errors.New("cannot identify the existing administrator")
+		}
+		// Only the setup transaction or the recovery CLI can set a usable password.
+		hashed, err := bcrypt.GenerateFromPassword([]byte(rand.Text()), bcrypt.DefaultCost)
 		if err != nil {
 			return err
 		}
@@ -216,9 +217,17 @@ func (q *Queue) EnsureAdminUser(ctx context.Context) (string, error) {
 		if err != nil {
 			return err
 		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES(?,'true',?)`, adminSetupPendingKey, nowISO); err != nil {
+			return err
+		}
 		return persistIdentity(uid)
 	})
-	return bootstrapPassword, err
+}
+
+func (q *Queue) AdminSetupPending(ctx context.Context) (bool, error) {
+	var pending bool
+	err := q.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM settings WHERE key=?)`, adminSetupPendingKey).Scan(&pending)
+	return pending, err
 }
 
 // PreviewReader exposes read-only query methods backed by the live Queue database handle.

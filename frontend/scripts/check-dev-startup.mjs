@@ -15,18 +15,34 @@ const quiet = { log: () => {}, timeoutMs: 2000, intervalMs: 20 }
 async function fixture(handler) {
     const server = httpServer(handler)
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-    return { server, url: `http://127.0.0.1:${server.address().port}/api/auth/oidc/providers` }
+    return { server, url: `http://127.0.0.1:${server.address().port}/api/health/ready` }
 }
 async function close(server) {
     const finished = once(server, 'close')
     server.close(); server.closeAllConnections()
     await finished
 }
-function ready(res) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('[]') }
+function ready(res) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"status":"ok"}') }
 
-test('waits through non-ready responses, not just an open port, without logging provider data', async () => {
+test('the default probe works before administrator setup without OIDC discovery', async t => {
+    const probe = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'ok' }))
+    await waitForBackend(quiet)
+    assert.equal(probe.mock.calls[0].arguments[0].pathname, '/api/health/ready')
+})
+
+test('waits through non-ready responses without logging response data', async () => {
     let requests = 0
-    const responses = [[503,'application/json','{"detail":"starting"}'], [401,'application/json','{}'], [200,'text/html','<html>not backend</html>'], [200,'application/json','{}'], [200,'application/json','broken-json'], [302,'application/json','[]'], [200,'application/json','[{"name":"not-for-logs"}]']]
+    const responses = [
+        [503, 'application/json', '{"status":"unavailable"}'],
+        [401, 'application/json', '{}'],
+        [200, 'text/html', '<html>not backend</html>'],
+        [200, 'application/json', '{}'],
+        [200, 'application/json', '[]'],
+        [200, 'application/json', '{"status":"starting"}'],
+        [200, 'application/json', 'broken-json'],
+        [302, 'application/json', '{"status":"ok"}'],
+        [200, 'application/json', '{"status":"ok","detail":"not-for-logs"}'],
+    ]
     const { server, url } = await fixture((_req, res) => { const [status, type, body] = responses[Math.min(requests++, responses.length - 1)]; res.writeHead(status, {'content-type':type}); res.end(body) })
     const logs = []
     try {
@@ -54,7 +70,7 @@ for (const mode of ['503', 'hung-response', 'hung-body']) {
     test(`bounded timeout when backend stays ${mode}`, async () => {
         const { server, url } = await fixture((_req,res) => {
             if (mode === '503') { res.writeHead(503); res.end('Unavailable') }
-            if (mode === 'hung-body') { res.writeHead(200, {'content-type':'application/json'}); res.write('[') }
+            if (mode === 'hung-body') { res.writeHead(200, {'content-type':'application/json'}); res.write('{') }
         })
         const started = Date.now()
         try {
@@ -89,7 +105,7 @@ test('real Vite proxy starts only after delayed API readiness and keeps browser 
     let readyNow = false
     const {server,url} = await fixture((req,res) => {
         if (!readyNow) {res.writeHead(503);res.end();return}
-        if (req.url === '/api/auth/oidc/providers') {ready(res);return}
+        if (req.url === '/api/health/ready') {ready(res);return}
         res.writeHead(401,{'content-type':'application/json'});res.end(JSON.stringify({host:req.headers.host}))
     })
     const timer = setTimeout(() => {readyNow=true},100)

@@ -256,7 +256,7 @@ func LoginRateLimitMiddleware(limiter *LoginRateLimiter) gin.HandlerFunc {
 	}
 	return func(c *gin.Context) {
 		path := strings.TrimRight(c.Request.URL.Path, "/")
-		if c.Request.Method == http.MethodPost && (path == "/api/auth/login" || path == "/api/auth/token" || path == "/api/auth/browser/login") {
+		if c.Request.Method == http.MethodPost && (path == "/api/auth/login" || path == "/api/auth/token" || path == "/api/auth/browser/login" || path == "/api/auth/setup") {
 			peer := effectivePeer(c)
 			if retry := limiter.RetryAfter(peer); retry > 0 {
 				c.Header("Retry-After", strconv.Itoa(retry))

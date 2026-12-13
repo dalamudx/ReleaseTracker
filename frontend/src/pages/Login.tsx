@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react"
+import { useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { useLocation, useNavigate, type Location } from "react-router"
 import { useAuth } from "@/context/auth-context"
 import { Button } from "@/components/ui/button"
@@ -11,7 +12,9 @@ import { assetPath } from "@/lib/base-path"
 import { OnlineRestoreProgress } from "@/components/settings/OnlineRestoreControls"
 import { saveReceipt } from "@/hooks/restore-receipt"
 import { OIDCLoginButton } from "@/components/auth/OIDCLoginButton"
-import { getOIDCProviders, initiateOIDCLogin, type OIDCProvider } from "@/api/oidc"
+import { getOIDCProviders, initiateOIDCLogin } from "@/api/oidc"
+import { api } from "@/api/client"
+import { AdminSetupForm } from "@/components/auth/AdminSetupForm"
 
 export function LoginPage() {
     const { t } = useTranslation()
@@ -20,25 +23,12 @@ export function LoginPage() {
     const { login, isLoading } = useAuth()
     const [formData, setFormData] = useState({ username: "", password: "" })
     const [isSubmitting, setIsSubmitting] = useState(false)
-    const [oidcProviders, setOidcProviders] = useState<OIDCProvider[]>([])
-    const [isLoadingProviders, setIsLoadingProviders] = useState(false)
     const [oidcLoginInProgress, setOidcLoginInProgress] = useState<string | null>(null)
-
-    // Load OIDC provider list
-    useEffect(() => {
-        const loadProviders = async () => {
-            setIsLoadingProviders(true)
-            try {
-                const providers = await getOIDCProviders()
-                setOidcProviders(providers)
-            } catch {
-                // Fail silently so unavailable OIDC does not affect normal login
-            } finally {
-                setIsLoadingProviders(false)
-            }
-        }
-        loadProviders()
-    }, [])
+    const status = useQuery({ queryKey: ['admin-setup'], queryFn: api.setupStatus, gcTime: 0 })
+    const showLogin = status.isSuccess && !status.data.required
+    const { data: oidcProviders = [] } = useQuery({
+        queryKey: ['login-providers'], queryFn: getOIDCProviders, enabled: showLogin, retry: false,
+    })
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
@@ -79,7 +69,7 @@ export function LoginPage() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: 0.5 }}
-                className="relative z-10 w-full max-w-md px-4"
+                className="relative z-10 w-full max-w-md px-4 py-6"
             >
                 <div className="bg-card/50 backdrop-blur-xl border border-border/50 rounded-2xl shadow-xl overflow-hidden">
                     <div className="p-8 sm:p-10">
@@ -93,11 +83,23 @@ export function LoginPage() {
                                 <img src={assetPath("logo.svg")} alt="App Logo" className="h-10 w-10" />
                             </motion.div>
                             <h1 className="text-3xl font-bold tracking-tight text-foreground">{t('auth.login.title')}</h1>
-                            <p className="text-sm text-muted-foreground">{t('auth.login.subtitle')}</p>
+                            <p className="text-sm text-muted-foreground text-center">
+                                {t(status.data?.required ? 'auth.setup.subtitle' : 'auth.login.subtitle')}
+                            </p>
                         </div>
 
                         <OnlineRestoreProgress />
-                        <form onSubmit={handleSubmit} className="space-y-6">
+                        {status.isPending && <Loader2 className="mx-auto size-5 animate-spin" role="status" aria-label={t('common.loading')} />}
+                        {status.isError && (
+                            <div className="text-center space-y-3">
+                                <p role="alert">{t('auth.setup.loadFailed')}</p>
+                                <Button onClick={() => status.refetch()}>{t('common.retry')}</Button>
+                            </div>
+                        )}
+                        {status.data?.required && (
+                            <AdminSetupForm expired={status.data.expired} refresh={() => status.refetch()} />
+                        )}
+                        {showLogin && <form onSubmit={handleSubmit} className="space-y-6">
                             <div className="space-y-2">
                                 <Label htmlFor="username">{t('auth.login.username')}</Label>
                                 <Input
@@ -144,10 +146,10 @@ export function LoginPage() {
                                     )}
                                 </Button>
                             </div>
-                        </form>
+                        </form>}
 
                         {/* OIDC provider login area */}
-                        {!isLoadingProviders && oidcProviders.length > 0 && (
+                        {showLogin && oidcProviders.length > 0 && (
                             <div className="mt-6">
                                 <div className="relative my-4">
                                     <div className="absolute inset-0 flex items-center">

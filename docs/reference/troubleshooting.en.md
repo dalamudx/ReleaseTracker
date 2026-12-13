@@ -8,7 +8,7 @@ Record the time, executor / tracker name, run ID, and error category first. Remo
 
 ## Login or password unavailable {#login}
 
-- Sign in as `admin` with the bootstrap password from the first startup log. Change it under **User Settings → Security**. Restarting does not generate another password.
+- The setup code is not a login password. If it expires, restart the service. Use the latest code from the [startup log](../getting-started/installation.md#3-first-login).
 - For a forgotten or blocked legacy default password, follow [Administrator recovery](../operations/accounts-and-oidc.md#password-recovery) and run `releasetracker reset-admin-password`. Enter the password at the prompts. The reset revokes existing sessions. Never delete user tables or key files.
 - If sign-in attempts are limited, wait before trying again. If several clients hit the limit together, check [trusted reverse proxies](../operations/reverse-proxy.md).
 
