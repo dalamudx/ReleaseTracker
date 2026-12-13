@@ -1,5 +1,6 @@
 import type { UseFormReturn } from "react-hook-form"
 import { useTranslation } from "react-i18next"
+import { HeightTransition } from "@/components/ui/height-transition"
 
 import type { ExecutorTargetRef } from "@/api/types"
 import {
@@ -49,7 +50,7 @@ export function ExecutorSheetHealthCheckFields({
     const isTcpProbe = strategy === "manual_tcp"
 
     return (
-        <div className="space-y-4 border-t border-border/60 pt-4">
+        <HeightTransition className="space-y-4 border-t border-border/60 pt-4">
             <FormField
                 control={form.control}
                 name="health_check_readiness_enabled"
@@ -412,7 +413,7 @@ export function ExecutorSheetHealthCheckFields({
                     </div>
                 </div>
             ) : null}
-        </div>
+        </HeightTransition>
     )
 }
 

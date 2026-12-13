@@ -5,18 +5,11 @@ import { Toaster } from "@/components/ui/sonner"
 import { useAuth } from "@/context/auth-context"
 import { Spinner } from "@/components/ui/spinner"
 import { appBasePath } from "@/lib/base-path"
+import { pageLoaders } from "@/lib/page-loaders"
 
 // Lazy load layout and pages
 const AppLayout = lazy(() => import("@/components/layout/AppLayout"))
-const DashboardPage = lazy(() => import("@/pages/Dashboard"))
-const TrackersPage = lazy(() => import("@/pages/Trackers"))
-const TasksPage = lazy(() => import("@/pages/Tasks"))
-const ExecutorsPage = lazy(() => import("@/pages/Executors"))
-const RuntimeConnectionsPage = lazy(() => import("@/pages/RuntimeConnections"))
-const HistoryPage = lazy(() => import("@/pages/History"))
-const CredentialsPage = lazy(() => import("@/pages/Credentials"))
-const WebhooksPage = lazy(() => import("@/pages/Webhooks"))
-const SystemSettingsPage = lazy(() => import("@/pages/SystemSettings").then(m => ({ default: m.SystemSettingsPage })))
+const pages = Object.entries(pageLoaders).map(([path, load]) => ({ path, Page: lazy(load) }))
 const LoginPage = lazy(() => import("@/pages/Login").then(module => ({ default: module.LoginPage })))
 const NotFoundPage = lazy(() => import("@/pages/NotFound"))
 
@@ -55,16 +48,8 @@ function App() {
 
           <Route element={<RequireAuth />}>
             <Route element={<AppLayout />}>
-              <Route path="/" element={<DashboardPage />} />
-              <Route path="/trackers" element={<TrackersPage />} />
-              <Route path="/tasks" element={<TasksPage />} />
-              <Route path="/executors" element={<ExecutorsPage />} />
-              <Route path="/runtime-connections" element={<RuntimeConnectionsPage />} />
-              <Route path="/history" element={<HistoryPage />} />
-              <Route path="/credentials" element={<CredentialsPage />} />
-              <Route path="/webhooks" element={<WebhooksPage />} />
+              {pages.map(({ path, Page }) => <Route key={path} path={path} element={<Page />} />)}
               <Route path="/notifications" element={<Navigate to="/webhooks" replace />} />
-              <Route path="/settings" element={<SystemSettingsPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Route>

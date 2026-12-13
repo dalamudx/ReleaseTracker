@@ -46,6 +46,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
+import { usePagedSearch } from "@/hooks/use-paged-search"
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
 import { cn } from "@/lib/utils"
 import { buildExecutorTargetDisplay, isHelmReleaseTarget } from "./executorSheetHelpers"
@@ -278,39 +280,26 @@ function formatDuration(
     return remainder ? `${minutes}m ${remainder}s` : `${minutes}m`
 }
 
-export function ExecutorExecutionHistoryPanel({ executor, refreshKey }: ExecutorExecutionHistoryPanelProps) {
+export function ExecutorExecutionHistoryPanel(props: ExecutorExecutionHistoryPanelProps) {
+    return <ExecutionHistory key={props.executor?.id} {...props} />
+}
+
+function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPanelProps) {
     const { t, i18n } = useTranslation()
     const formatDate = useDateFormatter()
     const dateLocale = i18n?.language === "zh" ? zhCN : enUS
     const [executionHistory, setExecutionHistory] = useState<ExecutorRunHistory[]>([])
     const [loading, setLoading] = useState(false)
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize("settings.executors.historyPageSize", 10)
     const [total, setTotal] = useState(0)
-    const [search, setSearch] = useState("")
     const [status, setStatus] = useState<"all" | "success" | "failed" | "skipped">("all")
     const [clearDialogOpen, setClearDialogOpen] = useState(false)
     const [clearing, setClearing] = useState(false)
 
-    // Reset filters when switching to a different executor.
     useEffect(() => {
         if (!executor?.id) return
-        void Promise.resolve().then(() => {
-            setPage(1)
-            setSearch("")
-            setStatus("all")
-        })
-    }, [executor?.id])
-
-    useEffect(() => {
-        if (!executor?.id) {
-            void Promise.resolve().then(() => {
-                setExecutionHistory([])
-                setTotal(0)
-            })
-            return
-        }
-
+        const controller = new AbortController()
         const executorId = executor.id
         const loadExecutionHistory = async () => {
             setLoading(true)
@@ -319,18 +308,24 @@ export function ExecutorExecutionHistoryPanel({ executor, refreshKey }: Executor
                     skip: (page - 1) * pageSize,
                     limit: pageSize,
                     status: status === "all" ? undefined : status,
-                    search: search.trim() || undefined,
-                })
+                    search: debouncedSearch || undefined,
+                }, controller.signal)
+                if (controller.signal.aborted) return
                 setExecutionHistory(response.items)
                 setTotal(response.total)
             } catch (error) {
+                if (controller.signal.aborted) return
+                setExecutionHistory([])
+                setTotal(0)
+                toast.error(t("common.unexpectedError"))
                 console.error("Failed to load executor history", error)
             } finally {
-                setLoading(false)
+                if (!controller.signal.aborted) setLoading(false)
             }
         }
         void loadExecutionHistory()
-    }, [executor?.id, page, pageSize, refreshKey, search, status])
+        return () => controller.abort()
+    }, [executor?.id, page, pageSize, refreshKey, debouncedSearch, status, t])
 
     const targetLabel = useMemo(
         () => (executor ? buildExecutorTargetDisplay(executor.runtime_type, executor.target_ref, t) : null),
@@ -515,10 +510,7 @@ export function ExecutorExecutionHistoryPanel({ executor, refreshKey }: Executor
                             </InputGroupAddon>
                             <InputGroupInput
                                 value={search}
-                                onChange={(event) => {
-                                    setSearch(event.target.value)
-                                    setPage(1)
-                                }}
+                                onChange={(event) => setSearch(event.target.value)}
                                 placeholder={t("executors.history.searchPlaceholder")}
                             />
                             {search ? (
@@ -561,7 +553,7 @@ export function ExecutorExecutionHistoryPanel({ executor, refreshKey }: Executor
                         size="icon"
                         className="h-9 w-9 text-destructive hover:text-destructive"
                         onClick={() => setClearDialogOpen(true)}
-                        disabled={loading || clearing}
+                        disabled={loading || clearing || searchPending}
                         title={t("executors.history.clearRecords")}
                         aria-label={t("executors.history.clearRecords")}
                     >
@@ -573,13 +565,12 @@ export function ExecutorExecutionHistoryPanel({ executor, refreshKey }: Executor
             {/* History list — scrolls inside the panel. */}
             <section
                 aria-label={t("executors.history.title")}
+                aria-busy={loading || searchPending}
                 className="flex min-h-0 flex-1 flex-col"
             >
                 <div className="min-h-0 flex-1 overflow-y-auto pr-1">
-                    {loading ? (
-                        <div className="flex h-24 items-center justify-center text-sm text-muted-foreground">
-                            {t("common.loading")}
-                        </div>
+                    {loading && executionHistory.length === 0 ? (
+                        <ListSkeleton />
                     ) : executionHistory.length === 0 ? (
                         <div className="flex h-24 items-center justify-center rounded-lg border border-dashed border-border/60 bg-muted/10 px-4 text-sm text-muted-foreground">
                             {t("executors.history.noResults")}

@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { CircleCheck, CircleSlash, Edit, MoreHorizontal, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -57,8 +58,8 @@ export function RuntimeConnectionList({
                 <TableBody>
                     {loading ? (
                         <TableRow>
-                            <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
-                                {t("common.loading")}
+                            <TableCell colSpan={6} className="p-0">
+                                <ListSkeleton />
                             </TableCell>
                         </TableRow>
                     ) : runtimeConnections.length === 0 ? (

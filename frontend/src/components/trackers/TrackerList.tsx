@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { CircleCheck, CircleX, Edit, MoreHorizontal, Play, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -56,21 +57,21 @@ export function TrackerList({
     const stopRowClick = (event: React.MouseEvent) => event.stopPropagation()
 
     return (
-        <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border/60 bg-card/40 shadow-xs">
-            <Table className="table-fixed lg:table-auto" containerClassName="overflow-visible">
+        <div className="@container min-h-0 flex-1 overflow-auto rounded-lg border border-border/60 bg-card/40 shadow-xs">
+            <Table className="table-fixed" containerClassName="overflow-visible">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                     <TableRow className="hover:bg-transparent">
-                        <TableHead className="lg:min-w-[10rem]">{t("trackers.table.name")}</TableHead>
+                        <TableHead>{t("trackers.table.name")}</TableHead>
                         <TableHead className="w-16 lg:w-20">{t("trackers.table.status")}</TableHead>
-                        <TableHead className="hidden sm:table-cell">{t("trackers.table.lastVersion")}</TableHead>
-                        <TableHead className="w-28 text-right lg:w-[1%]">{t("trackers.table.actions")}</TableHead>
+                        <TableHead className="hidden w-1/4 whitespace-normal @min-[340px]:sm:table-cell">{t("trackers.table.lastVersion")}</TableHead>
+                        <TableHead className="w-28 text-right lg:w-20">{t("trackers.table.actions")}</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
                     {loading ? (
                         <TableRow>
-                            <TableCell colSpan={4} className="h-24 text-center text-sm text-muted-foreground">
-                                {t("common.loading")}
+                            <TableCell colSpan={4} className="p-0">
+                                <ListSkeleton />
                             </TableCell>
                         </TableRow>
                     ) : trackers.length === 0 ? (
@@ -107,10 +108,10 @@ export function TrackerList({
                                     <TableCell className="relative py-2.5 align-middle">
                                         <ActiveRowMarker active={isSelected} />
                                         <div className="space-y-0.5 pl-1.5 min-w-0">
-                                            <div className="flex flex-wrap items-center gap-1.5 lg:flex-nowrap">
+                                            <div className="flex flex-wrap items-center gap-1.5">
                                                 <span className="min-w-0 max-w-full break-all whitespace-normal font-semibold text-sm text-foreground lg:truncate">{tracker.name}</span>
                                                 {channelTypes.length > 0 && (
-                                                    <div className="flex max-w-full flex-wrap items-center gap-1 lg:shrink-0">
+                                                    <div className="flex max-w-full flex-wrap items-center gap-1">
                                                         {channelTypes.map((channelType) => (
                                                             <Badge
                                                                 key={channelType}
@@ -159,9 +160,9 @@ export function TrackerList({
                                         )}
                                     </TableCell>
 
-                                    <TableCell className="hidden py-2.5 align-middle font-mono text-xs sm:table-cell">
+                                    <TableCell className="hidden py-2.5 align-middle font-mono text-xs @min-[340px]:sm:table-cell">
                                         {trackerLastVersion ? (
-                                            <span className="max-w-full truncate text-foreground/90 font-medium inline-block rounded bg-muted/40 px-1.5 py-0.5 border border-border/50 lg:max-w-[12rem]" title={trackerLastVersion}>
+                                            <span className="max-w-full truncate text-foreground/90 font-medium inline-block rounded bg-muted/40 px-1.5 py-0.5 border border-border/50" title={trackerLastVersion}>
                                                 {trackerLastVersion}
                                             </span>
                                         ) : (

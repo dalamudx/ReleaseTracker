@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
+import { usePagedSearch } from "@/hooks/use-paged-search"
 import {
     useCheckTracker,
     useDeleteTracker,
@@ -72,7 +73,6 @@ export default function TrackersPage() {
     const [mobileDetailOpen, setMobileDetailOpen] = useState(Boolean(initialTrackerParam))
     const [detailRefreshKey, setDetailRefreshKey] = useState(0)
     const [deleteName, setDeleteName] = useState<string | null>(null)
-    const [search, setSearch] = useState("")
     const [trackerListWidth, setTrackerListWidth] = useState(getInitialTrackerListWidth)
     const [resizingPanels, setResizingPanels] = useState(false)
 
@@ -91,16 +91,16 @@ export default function TrackersPage() {
     const trackerListWidthRef = useRef(trackerListWidth)
 
     // Pagination state
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
 
     const skip = (page - 1) * pageSize
 
     // Use React Query to fetch the Trackers list with 30-second cache.
-    const { data, isLoading: loading, isFetching, refetch } = useTrackers({
+    const { data, isLoading: loading, isFetching, isPlaceholderData, refetch } = useTrackers({
         skip,
         limit: pageSize,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
     })
     const trackers = data?.items ?? []
     const total = data?.total ?? 0
@@ -241,7 +241,6 @@ export default function TrackersPage() {
                                 value={search}
                                 onChange={(event) => {
                                     setSearch(event.target.value)
-                                    setPage(1)
                                     setMobileDetailOpen(false)
                                 }}
                             />
@@ -253,7 +252,6 @@ export default function TrackersPage() {
                                         className="h-6 w-6"
                                         onClick={() => {
                                             setSearch("")
-                                            setPage(1)
                                             setMobileDetailOpen(false)
                                         }}
                                         aria-label={t("common.clear")}
@@ -302,6 +300,8 @@ export default function TrackersPage() {
                 smaller screens retain the stacked layout. */}
             <div
                 ref={splitPaneRef}
+                inert={searchPending || isPlaceholderData}
+                aria-busy={isFetching}
                 className={`flex min-h-0 flex-1 flex-col gap-3.5 lg:flex-row lg:gap-0 ${resizingPanels ? "select-none" : ""}`}
                 style={splitPaneStyle}
             >

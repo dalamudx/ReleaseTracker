@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
 import {
     BookOpen,
     ExternalLink,
@@ -51,6 +51,8 @@ import { getReleaseTypeLabel } from "@/lib/channel"
 import { useReleaseHistory, useTrackers } from "@/hooks/queries"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
+import { usePagedSearch } from "@/hooks/use-paged-search"
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 
 // Source-type label resolution matches the other list pages.
 function getSourceTypeLabel(
@@ -67,10 +69,8 @@ export default function HistoryPage() {
     const formatDate = useDateFormatter()
     const dateLocale = i18n?.language === "zh" ? zhCN : enUS
 
-    const [page, setPage] = useState(1)
+    const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
-    const [search, setSearch] = useState("")
-    const [debouncedSearch, setDebouncedSearch] = useState("")
     const [selectedTracker, setSelectedTracker] = useState<string>("all")
     const [selectedChannelType, setSelectedChannelType] = useState<TrackerSourceType | "all">("all")
     const [selectedChannel, setSelectedChannel] = useState<string>("all")
@@ -109,17 +109,8 @@ export default function HistoryPage() {
         setPage(1)
     }
 
-    useEffect(() => {
-        if (search === debouncedSearch) return
-        const timer = setTimeout(() => {
-            setDebouncedSearch(search)
-            setPage(1)
-        }, 300)
-        return () => clearTimeout(timer)
-    }, [search, debouncedSearch])
-
     const skip = (page - 1) * pageSize
-    const { data, isLoading, isFetching, isError, refetch } = useReleaseHistory({
+    const { data, isLoading, isFetching, isPlaceholderData, isError, refetch } = useReleaseHistory({
         limit: pageSize,
         skip,
         search: debouncedSearch || undefined,
@@ -141,7 +132,6 @@ export default function HistoryPage() {
 
     const handleResetFilters = () => {
         setSearch("")
-        setDebouncedSearch("")
         setSelectedTracker("all")
         setSelectedChannelType("all")
         setSelectedChannel("all")
@@ -190,11 +180,7 @@ export default function HistoryPage() {
                                         variant="ghost"
                                         size="icon"
                                         className="h-6 w-6"
-                                        onClick={() => {
-                                            setSearch("")
-                                            setDebouncedSearch("")
-                                            setPage(1)
-                                        }}
+                                        onClick={() => setSearch("")}
                                         aria-label={t("common.clear")}
                                         title={t("common.clear")}
                                     >
@@ -317,7 +303,7 @@ export default function HistoryPage() {
             </div>
 
             {/* 数据表格 */}
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
                 {isError ? (
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (
@@ -343,8 +329,8 @@ export default function HistoryPage() {
                         <TableBody>
                             {isLoading ? (
                                 <TableRow>
-                                    <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
-                                        {t("common.loading")}
+                                    <TableCell colSpan={6} className="p-0">
+                                        <ListSkeleton />
                                     </TableCell>
                                 </TableRow>
                             ) : releases.length === 0 ? (

@@ -130,7 +130,7 @@
     },
     "login": {
       "title": "Release Tracker",
-      "subtitle": "追踪软件发布版本",
+      "subtitle": "跨平台容器服务的版本追踪与受控更新",
       "username": "用户名",
       "usernamePlaceholder": "输入用户名",
       "password": "密码",

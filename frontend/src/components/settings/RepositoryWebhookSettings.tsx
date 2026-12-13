@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { useMemo, useState } from "react"
 import {
     Activity,
@@ -302,12 +303,7 @@ export function RepositoryWebhookSettings() {
                     <TableBody>
                         {isLoading ? (
                             <TableRow>
-                                <TableCell colSpan={5} className="h-28 text-center text-sm text-muted-foreground">
-                                    <div className="flex items-center justify-center gap-2">
-                                        <RefreshCw className="size-4 animate-spin" />
-                                        <span>{t("common.loading")}</span>
-                                    </div>
-                                </TableCell>
+                                <TableCell colSpan={5} className="p-0"><ListSkeleton /></TableCell>
                             </TableRow>
                         ) : filteredHooks.length === 0 ? (
                             <TableRow>

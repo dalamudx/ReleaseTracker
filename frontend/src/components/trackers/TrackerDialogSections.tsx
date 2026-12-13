@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react"
 import type { UseFieldArrayReturn, UseFormReturn } from "react-hook-form"
 import { useTranslation } from "react-i18next"
+import { HeightTransition } from "@/components/ui/height-transition"
 
 import type { ApiCredential, ReleaseChannelInput, TrackerChannelType } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
@@ -281,10 +282,10 @@ export function TrackerDialogTrackerChannelsSection({
                                     />
                                 </div>
 
-                                <div className={channelType === "container" ? "grid items-start gap-4 md:grid-cols-3" : "grid items-start gap-4 md:grid-cols-2"}>
+                                <HeightTransition className={channelType === "container" ? "grid items-start gap-4 md:grid-cols-3" : "grid items-start gap-4 md:grid-cols-2"}>
                                     <TrackerDialogSourceConfigFields form={form} index={index} channelType={channelType} group="primary" />
                                     <TrackerDialogSourceConfigFields form={form} index={index} channelType={channelType} group="secondary" />
-                                </div>
+                                </HeightTransition>
                             </div>
 
                             <div className="mx-4 mb-4 space-y-3 border-t border-border/50 pt-4">

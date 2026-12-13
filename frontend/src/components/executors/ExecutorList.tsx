@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import {
     CircleAlert,
     CircleCheck,
@@ -132,8 +133,8 @@ export function ExecutorList({
                 <TableBody>
                     {loading ? (
                         <TableRow>
-                            <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
-                                {t("common.loading")}
+                            <TableCell colSpan={6} className="p-0">
+                                <ListSkeleton />
                             </TableCell>
                         </TableRow>
                     ) : executors.length === 0 ? (

@@ -97,7 +97,7 @@ describe("ExecutorExecutionHistoryPanel image rendering", () => {
         limit: 10,
         status: undefined,
         search: undefined,
-      })
+      }, expect.any(AbortSignal))
     })
 
     const historyItems = await screen.findAllByTestId("executor-history-item")

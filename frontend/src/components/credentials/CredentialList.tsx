@@ -1,3 +1,4 @@
+import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { Boxes, Edit, KeyRound, MoreHorizontal, Plug2, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatDistanceToNow } from "date-fns"
@@ -70,8 +71,8 @@ export function CredentialList({ credentials, loading, onEdit, onDelete }: Crede
                 <TableBody>
                     {loading ? (
                         <TableRow>
-                            <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
-                                {t("common.loading")}
+                            <TableCell colSpan={6} className="p-0">
+                                <ListSkeleton />
                             </TableCell>
                         </TableRow>
                     ) : credentials.length === 0 ? (

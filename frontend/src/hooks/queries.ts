@@ -8,12 +8,14 @@
  */
 
 import {
+  keepPreviousData,
   useQuery,
   useMutation,
   useQueryClient,
   type UseQueryOptions,
 } from "@tanstack/react-query"
 import { api } from "@/api/client"
+import { pollWhileAllowed } from "@/lib/query-policy"
 import type {
   CreateTrackerRequest,
   UpdateTrackerRequest,
@@ -117,7 +119,8 @@ export function useLatestCurrentReleases(limit: number = 6) {
 export function useTrackers(params?: { skip?: number; limit?: number; search?: string }) {
   return useQuery({
     queryKey: queryKeys.trackers(params),
-    queryFn: () => api.getTrackers(params),
+    queryFn: ({ signal }) => api.getTrackers(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   })
 }
@@ -206,7 +209,10 @@ export function useCheckTracker() {
     mutationFn: (name: string) => api.checkTracker(name),
     onSuccess: (result) => {
       // Queued checks refresh through useCompletedFetchInvalidation when the task settles.
-      if ("task_id" in result) return
+      if ("task_id" in result) {
+        void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
+        return
+      }
       queryClient.invalidateQueries({ queryKey: ["trackers"] })
       queryClient.invalidateQueries({ queryKey: ["releases", "history"] })
       queryClient.invalidateQueries({ queryKey: queryKeys.latestCurrentReleases })
@@ -220,7 +226,8 @@ export function useCheckTracker() {
 export function useReleaseHistory(params?: ReleaseHistoryParams) {
   return useQuery({
     queryKey: queryKeys.releaseHistory(params),
-    queryFn: () => api.getReleaseHistory(params),
+    queryFn: ({ signal }) => api.getReleaseHistory(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   })
 }
@@ -230,7 +237,8 @@ export function useReleaseHistory(params?: ReleaseHistoryParams) {
 export function useCredentials(params?: { skip?: number; limit?: number }) {
   return useQuery({
     queryKey: queryKeys.credentials(params),
-    queryFn: () => api.getCredentials(params),
+    queryFn: ({ signal }) => api.getCredentials(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
 }
@@ -271,7 +279,8 @@ export function useDeleteCredential() {
 export function useNotifiers(params?: { skip?: number; limit?: number; search?: string }) {
   return useQuery({
     queryKey: queryKeys.notifiers(params),
-    queryFn: () => api.getNotifiers(params),
+    queryFn: ({ signal }) => api.getNotifiers(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
 }
@@ -333,7 +342,7 @@ export function useRepositoryWebhooks() {
   return useQuery({
     queryKey: queryKeys.repositoryWebhooks,
     queryFn: api.getRepositoryWebhooks,
-    refetchInterval: 15_000,
+    refetchInterval: pollWhileAllowed(15_000),
   })
 }
 
@@ -342,7 +351,7 @@ export function useRepositoryWebhookDeliveries(id: string | null) {
     queryKey: queryKeys.repositoryWebhookDeliveries(id ?? ""),
     queryFn: () => api.getRepositoryWebhookDeliveries(id!),
     enabled: Boolean(id),
-    refetchInterval: 5_000,
+    refetchInterval: pollWhileAllowed(5_000),
   })
 }
 
@@ -471,7 +480,8 @@ export function useRuntimeConnections(params?: {
 }) {
   return useQuery({
     queryKey: queryKeys.runtimeConnections(params),
-    queryFn: () => api.getRuntimeConnections(params),
+    queryFn: ({ signal }) => api.getRuntimeConnections(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
 }
@@ -527,7 +537,8 @@ export function useDeleteRuntimeConnection() {
 export function useExecutors(params?: { skip?: number; limit?: number; search?: string }) {
   return useQuery({
     queryKey: queryKeys.executors(params),
-    queryFn: () => api.getExecutors(params),
+    queryFn: ({ signal }) => api.getExecutors(params, signal),
+    placeholderData: keepPreviousData,
     staleTime: 30_000,
   })
 }
@@ -539,7 +550,7 @@ export function useExecutor(id: number | null) {
     enabled: id !== null,
     staleTime: 15_000,
     // Executors are stateful, so refresh every 5 seconds to track live status
-    refetchInterval: 5_000,
+    refetchInterval: pollWhileAllowed(5_000),
   })
 }
 
@@ -557,7 +568,7 @@ export function useExecutorHistory(
     queryFn: () => api.getExecutorHistory(id!, params),
     enabled: id !== null,
     staleTime: 15_000,
-    refetchInterval: 8_000, // Refresh history status periodically while execution is in progress
+    refetchInterval: pollWhileAllowed(8_000),
   } as UseQueryOptions<Awaited<ReturnType<typeof api.getExecutorHistory>>>)
 }
 

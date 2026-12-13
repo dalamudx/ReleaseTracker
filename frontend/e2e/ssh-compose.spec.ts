@@ -23,7 +23,7 @@ test(`creates an SSH Compose executor from analyzed services (${width}px)`, asyn
             return send({id: 1, ...saved})
         }
         if (path === "/api/executors") return send({items: [], total: 0})
-        if (path === "/api/tasks") return send([])
+        if (path === "/api/tasks" || path === "/api/settings") return send([])
         if (path === "/api/executors/ssh/compose/discover") return send({items: [{id: "0123456789abcdefabcd", engine: "docker", project: "app", working_dir: "/app", config_files: ["/app/compose.yml"], env_files: [], profiles: [], tool: "docker_compose", tool_choices: ["docker_compose"], write_strategy: "source", services: ["web"], warnings: []}], tools: [], warnings: [], truncated: false, read_only: true})
         if (path === "/api/executors/ssh/compose/analyze") return send({read_only: true, selected_tool: "docker_compose", tools: [], requires_tool_selection: false, services: [{service: "web", image: "app:1", expression: "app:1", source: "compose_file", write_file: "/app/compose.yml", safe_to_edit: true, warnings: []}]})
         return send({})

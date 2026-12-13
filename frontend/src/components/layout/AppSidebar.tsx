@@ -1,6 +1,7 @@
 import { Link, useLocation } from "react-router"
 import { navigationItems, isNavigationActive } from "@/lib/navigation"
 import { useTranslation } from "react-i18next"
+import { preloadPage } from "@/lib/page-loaders"
 
 import { Badge } from "@/components/ui/badge"
 import {
@@ -60,9 +61,15 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                                         asChild
                                         isActive={isNavigationActive(location.pathname, item.url)}
                                         tooltip={item.title}
-                                        className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-medium transition-all duration-200"
+                                        className="data-[active=true]:bg-primary/10 data-[active=true]:text-primary data-[active=true]:font-medium transition-colors duration-150"
                                     >
-                                        <Link to={item.url} aria-current={isNavigationActive(location.pathname, item.url) ? "page" : undefined} onClick={() => { if (isMobile) setOpenMobile(false) }}>
+                                        <Link
+                                            to={item.url}
+                                            aria-current={isNavigationActive(location.pathname, item.url) ? "page" : undefined}
+                                            onMouseEnter={() => preloadPage(item.url)}
+                                            onFocus={() => preloadPage(item.url)}
+                                            onClick={() => { if (isMobile) setOpenMobile(false) }}
+                                        >
                                             <item.icon />
                                             <span>{item.title}</span>
                                         </Link>

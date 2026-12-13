@@ -1,6 +1,7 @@
 import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
 import { useEffect, useId, useMemo, useState } from "react"
 import { useCompletedFetchInvalidation } from "@/hooks/use-completed-fetch-invalidation"
+import { taskPageOptions } from "@/hooks/task-queries"
 import { Link } from "react-router"
 import { useMutation, useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -97,9 +98,8 @@ export function TaskNotificationPopover() {
     const [olderExhausted, setOlderExhausted] = useState(false)
 
     const tasksQuery = useQuery({
-        queryKey: ["tasks", "recent-popover"],
-        queryFn: () => api.getTasks(),
-        refetchInterval: 5000,
+        ...taskPageOptions(),
+        select: page => page.items,
     })
     useCompletedFetchInvalidation(tasksQuery.data)
 
@@ -175,7 +175,10 @@ export function TaskNotificationPopover() {
     }
 
     return (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={next => {
+            setOpen(next)
+            if (next && tasksQuery.isStale) void tasksQuery.refetch({ cancelRefetch: false })
+        }}>
             <PopoverTrigger asChild>
                 <Button
                     variant="ghost"
