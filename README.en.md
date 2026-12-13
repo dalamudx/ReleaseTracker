@@ -172,6 +172,8 @@ make dev
 
 Frontend: <http://localhost:5173> · API: <http://localhost:8000>
 
+On first startup, copy the code that follows `Setup code:` in the terminal running `make dev`. Enter it in the frontend to set the password for `admin`.
+
 <details>
 <summary>Local development, tests, builds and migrations</summary>
 

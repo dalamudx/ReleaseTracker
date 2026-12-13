@@ -172,6 +172,8 @@ make dev
 
 前端：<http://localhost:5173> · API：<http://localhost:8000>
 
+首次启动时，在运行 `make dev` 的终端中找到 `Setup code:`，复制其后的初始化码，在前端页面为 `admin` 设置密码。
+
 <details>
 <summary>本地调试、测试、构建与数据库迁移</summary>
 
