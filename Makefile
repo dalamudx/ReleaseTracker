@@ -1,4 +1,4 @@
-.PHONY: help install dev run-backend run-frontend lint test test-backend test-frontend format clean build dbmate-migrate version
+.PHONY: help install dev run-backend run-frontend lint test test-backend test-frontend format clean build migrate version
 
 # Default target
 .DEFAULT_GOAL := help
@@ -59,7 +59,7 @@ version: ## Synchronize the version number. Usage: make version VERSION=1.0.1
 	@test -n "$(VERSION)" || (echo "VERSION is required, for example: make version VERSION=1.0.1" && exit 1)
 	node scripts/sync-version.mjs "$(VERSION)"
 
-dbmate-migrate: ## Run dbmate migrations against the current releases.db
+migrate: ## Run dbmate migrations against the current releases.db
 	@echo "🛫 Running dbmate migrations..."
 	cd backend && RELEASETRACKER_DATA_DIR="$(DATA_DIR)" DBMATE_MIGRATIONS_DIR="$(MIGRATIONS_DIR)" $(GO) run -mod=readonly ./cmd/releasetracker migrate
 

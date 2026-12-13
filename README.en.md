@@ -181,7 +181,7 @@ The frontend waits up to 60 seconds for the API by default. Set `DEV_BACKEND_WAI
 make test
 make lint
 make build
-make dbmate-migrate
+make migrate
 docker build -t releasetracker:local .
 ```
 

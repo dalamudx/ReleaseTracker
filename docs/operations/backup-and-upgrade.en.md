@@ -130,7 +130,7 @@ Use **System Settings → Security Keys** and take a backup before and after. If
 | `healthcheck` | Check whether the running service is ready |
 | `import-legacy-settings` | Import unset policies from legacy environment variables once |
 
-`make dbmate-migrate` also respects the [pre-migration backup](#upgrade) setting. Disable `system.pre_migration_backup` only if you have another verified backup. The change applies to the next migration.
+`make migrate` also respects the [pre-migration backup](#upgrade) setting. Disable `system.pre_migration_backup` only if you have another verified backup. The change applies to the next migration.
 
 **Import legacy settings:** stop the old instance. Give the new image access to the existing database, keys and all legacy policy variables, then run `docker compose run --rm releasetracker import-legacy-settings`. Saved values win. After a successful import, rerunning the command will not pick up missed variables. Verify settings before removing the old variables.
 

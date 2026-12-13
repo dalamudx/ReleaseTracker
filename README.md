@@ -181,7 +181,7 @@ make dev
 make test
 make lint
 make build
-make dbmate-migrate
+make migrate
 docker build -t releasetracker:local .
 ```
 

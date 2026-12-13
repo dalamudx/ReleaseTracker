@@ -130,7 +130,7 @@ docker compose run --rm -v "$PWD/backups:/backups:ro" -v "$PWD/restore:/restore"
 | `healthcheck` | 检查运行中的服务是否就绪 |
 | `import-legacy-settings` | 从旧环境变量一次性导入未保存的策略 |
 
-`make dbmate-migrate` 也遵循[迁移前备份](#upgrade)设置。仅在另有可靠备份时才关闭 `system.pre_migration_backup`，下次迁移生效。
+`make migrate` 也遵循[迁移前备份](#upgrade)设置。仅在另有可靠备份时才关闭 `system.pre_migration_backup`，下次迁移生效。
 
 **旧策略导入**：停止旧实例，确保新镜像能读取原数据库、密钥和全部旧策略变量，再执行 `docker compose run --rm releasetracker import-legacy-settings`。已保存的值优先。成功后再次执行不会补导遗漏项；核对配置后移除旧变量。
 
