@@ -159,10 +159,10 @@ export default function HistoryPage() {
     return (
         <div className="flex h-full min-h-0 flex-col gap-4">
             {/* 顶部丰富筛选工具栏 */}
-            <div className="flex flex-none flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="grid flex-none grid-cols-2 items-center gap-2 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex sm:flex-wrap sm:justify-between">
+                <div className="contents flex-1 flex-wrap items-center gap-2 sm:flex">
                     {/* 搜索框 */}
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="col-span-2 w-full sm:w-64 sm:min-w-[14rem]">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>
@@ -193,7 +193,7 @@ export default function HistoryPage() {
 
                     {/* 追踪器过滤 */}
                     <Select value={selectedTracker} onValueChange={handleTrackerChange}>
-                        <SelectTrigger className="h-9 w-full sm:w-[11rem]" aria-label={t("history.filters.trackerLabel")}>
+                        <SelectTrigger className="h-9 w-full max-sm:gap-1 max-sm:px-2 sm:w-[11rem]" aria-label={t("history.filters.trackerLabel")}>
                             <SelectValue placeholder={t("history.filters.allTrackers")} />
                         </SelectTrigger>
                         <SelectContent>
@@ -214,7 +214,7 @@ export default function HistoryPage() {
                             setPage(1)
                         }}
                     >
-                        <SelectTrigger className="h-9 w-full sm:w-[9.5rem]" aria-label={t("history.filters.channelTypeLabel")}>
+                        <SelectTrigger className="h-9 w-full max-sm:gap-1 max-sm:px-2 sm:w-[9.5rem]" aria-label={t("history.filters.channelTypeLabel")}>
                             <SelectValue placeholder={t("history.filters.allChannelTypes")} />
                         </SelectTrigger>
                         <SelectContent>
@@ -236,7 +236,7 @@ export default function HistoryPage() {
                                 setPage(1)
                             }}
                         >
-                            <SelectTrigger className="h-9 w-full sm:w-[9.5rem]" aria-label={t("history.filters.channelLabel")}>
+                            <SelectTrigger className="h-9 w-full max-sm:gap-1 max-sm:px-2 sm:w-[9.5rem]" aria-label={t("history.filters.channelLabel")}>
                                 <SelectValue placeholder={t("history.filters.allChannels")} />
                             </SelectTrigger>
                             <SelectContent>
@@ -258,7 +258,7 @@ export default function HistoryPage() {
                             setPage(1)
                         }}
                     >
-                        <SelectTrigger className="h-9 w-full sm:w-[9.5rem]" aria-label={t("history.filters.typeLabel")}>
+                        <SelectTrigger className="h-9 w-full max-sm:gap-1 max-sm:px-2 sm:w-[9.5rem]" aria-label={t("history.filters.typeLabel")}>
                             <SelectValue placeholder={t("history.filters.allTypes")} />
                         </SelectTrigger>
                         <SelectContent>
@@ -284,7 +284,7 @@ export default function HistoryPage() {
                 </div>
 
                 {/* 右侧操作：即时刷新与统计标签 */}
-                <div className="flex items-center gap-2 self-end sm:self-center">
+                <div className="flex items-center justify-end gap-2">
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">
                         {t("history.filters.totalCount", { count: total })}
                     </span>
@@ -303,12 +303,12 @@ export default function HistoryPage() {
             </div>
 
             {/* 数据表格 */}
-            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-52 flex-1 flex-col gap-3">
                 {isError ? (
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (
                     <>
-                <div className="min-h-0 overflow-auto rounded-md border sm:flex-1">
+                <div className="@container min-h-0 overflow-auto rounded-md border sm:flex-1">
                     <Table className="table-fixed sm:table-auto" containerClassName="overflow-visible">
                         <TableHeader className="sticky top-0 z-10 bg-background">
                             <TableRow>
@@ -317,7 +317,7 @@ export default function HistoryPage() {
                                 <TableHead className="hidden md:table-cell">
                                     {t("history.table.releaseChannelType")}
                                 </TableHead>
-                                <TableHead className="hidden lg:table-cell">
+                                <TableHead className="hidden @4xl:table-cell">
                                     {t("history.table.identity")}
                                 </TableHead>
                                 <TableHead className="hidden sm:table-cell">{t("history.table.published")}</TableHead>
@@ -405,7 +405,7 @@ export default function HistoryPage() {
                                             </TableCell>
 
                                             {/* Commit / digest prefix (hidden on narrow screens). */}
-                                            <TableCell className="hidden py-3 align-middle lg:table-cell">
+                                            <TableCell className="hidden py-3 align-middle @4xl:table-cell">
                                                 {identityPrefix ? (
                                                     <CopyableCode
                                                         value={release.digest || release.commit_sha || identityPrefix}

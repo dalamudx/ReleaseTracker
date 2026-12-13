@@ -218,18 +218,18 @@ export function OIDCProvidersManagement() {
 
             {providers.length > 0 && bindingStatus && (
                 <div className="rounded-lg border border-border/50 bg-card p-4 space-y-3">
-                    <div className="flex items-start justify-between gap-4">
-                        <div>
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex-1 basis-48">
                             <h4 className="font-medium text-sm">{t('systemSettings.oidc.bindingTitle')}</h4>
                             <p className="text-xs text-muted-foreground mt-1">{t('systemSettings.oidc.bindingDescription')}</p>
                         </div>
-                        <span className="text-xs font-medium flex items-center gap-1">
+                        <span className="text-xs font-medium flex shrink-0 items-center gap-1">
                             {bindingStatus.bound ? <Check className="h-3.5 w-3.5 text-success" /> : <X className="h-3.5 w-3.5 text-muted-foreground" />}
                             {bindingStatus.bound ? t('systemSettings.oidc.bindingBound') : t('systemSettings.oidc.bindingUnbound')}
                         </span>
                     </div>
                     {bindingStatus.bound && bindingStatus.subject && (
-                        <p className="text-xs text-muted-foreground font-mono">
+                        <p className="text-xs text-muted-foreground font-mono wrap-anywhere">
                             {t('systemSettings.oidc.bindingSubject', { subject: bindingStatus.subject })}
                         </p>
                     )}
@@ -261,18 +261,18 @@ export function OIDCProvidersManagement() {
                     {providers.map((p) => (
                         <div
                             key={p.id}
-                            className="flex items-center justify-between rounded-lg border border-border/50 bg-card p-4"
+                            className="flex flex-wrap items-center justify-end gap-3 rounded-lg border border-border/50 bg-card p-4"
                         >
-                            <div className="flex items-center gap-3">
+                            <div className="flex min-w-0 flex-1 basis-60 items-center gap-3">
                                 {p.icon_url ? (
-                                    <img src={p.icon_url} alt={p.name} className="h-8 w-8 rounded object-contain" />
+                                    <img src={p.icon_url} alt={p.name} className="h-8 w-8 shrink-0 rounded object-contain" />
                                 ) : (
-                                    <div className="h-8 w-8 rounded bg-primary/10 flex items-center justify-center font-bold text-primary text-sm">
+                                    <div className="h-8 w-8 shrink-0 rounded bg-primary/10 flex items-center justify-center font-bold text-primary text-sm">
                                         {p.name.charAt(0)}
                                     </div>
                                 )}
-                                <div>
-                                    <div className="flex items-center gap-2">
+                                <div className="min-w-0 wrap-anywhere">
+                                    <div className="flex flex-wrap items-center gap-2">
                                         <span className="font-medium text-sm">{p.name}</span>
                                         <code className="text-xs text-muted-foreground bg-muted rounded px-1.5 py-0.5">{p.slug}</code>
                                         {p.enabled
@@ -286,10 +286,10 @@ export function OIDCProvidersManagement() {
                                 </div>
                             </div>
                             <div className="flex gap-1">
-                                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(p)}>
+                                <Button aria-label={t('common.edit')} variant="ghost" size="icon" className="h-8 w-8" onClick={() => openEdit(p)}>
                                     <Pencil className="h-3.5 w-3.5" />
                                 </Button>
-                                <Button variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeleteTarget(p)}>
+                                <Button aria-label={t('common.delete')} variant="ghost" size="icon" className="h-8 w-8 text-destructive hover:text-destructive" onClick={() => setDeleteTarget(p)}>
                                     <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
                             </div>

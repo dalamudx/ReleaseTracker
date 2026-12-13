@@ -180,6 +180,8 @@ function getSupportedTimezones() {
     return intlWithSupportedValues.supportedValuesOf?.("timeZone") ?? FALLBACK_TIMEZONES
 }
 
+const settingRowClass = "grid grid-cols-1 items-start gap-4 py-5 @2xl:grid-cols-[minmax(0,1fr)_22rem] @5xl:grid-cols-[minmax(0,1fr)_28rem]"
+
 function BaseUrlSettingItem({
     baseUrl,
     invalid,
@@ -192,7 +194,7 @@ function BaseUrlSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Link2 className="h-4 w-4" />
@@ -239,7 +241,7 @@ function LogLevelSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Settings2 className="h-4 w-4" />
@@ -288,7 +290,7 @@ function ReleaseHistoryCountSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Tag className="h-4 w-4" />
@@ -346,7 +348,7 @@ function SnapshotHistoryCountSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Layers className="h-4 w-4" />
@@ -402,7 +404,7 @@ function BackupRetentionSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Archive className="h-4 w-4" />
@@ -451,7 +453,7 @@ function BackupIntervalSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Clock3 className="h-4 w-4" />
@@ -501,7 +503,7 @@ function FetchRetryCountSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <RotateCcw className="h-4 w-4" />
@@ -547,7 +549,7 @@ function ReadinessDefaultsSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Activity className="h-4 w-4" />
@@ -603,7 +605,7 @@ function TimezoneSettingItem({
     const { t } = useTranslation()
 
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Clock3 className="h-4 w-4" />
@@ -657,7 +659,7 @@ function SecurityKeyRow({
 }) {
     return (
         <div className="space-y-4 py-5">
-            <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-start">
+            <div className="grid gap-4 @xl:grid-cols-[minmax(0,1fr)_auto] @xl:items-start">
                 <div className="flex min-w-0 gap-3">
                     <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <KeyRound className="h-4 w-4" />
@@ -678,9 +680,9 @@ function SecurityKeyRow({
                 </Button>
             </div>
             {details.length > 0 ? (
-                <div className="grid gap-3 pl-12 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-3 @xl:grid-cols-2 @xl:pl-12 @4xl:grid-cols-4">
                     {details.map((detail) => (
-                        <div key={detail.label} className="rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
+                        <div key={detail.label} className="wrap-anywhere rounded-lg border border-border/60 bg-muted/30 px-3 py-2">
                             <div className="text-xs text-muted-foreground">{detail.label}</div>
                             <div className="mt-1 text-sm font-medium text-foreground">{detail.value}</div>
                         </div>
@@ -791,7 +793,7 @@ function PolicySettingRow({
     children: ReactNode
 }) {
     return (
-        <div className="grid gap-4 py-5 md:grid-cols-[minmax(0,1fr)_minmax(18rem,22rem)] 2xl:grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] md:items-start">
+        <div className={settingRowClass}>
             <div className="flex min-w-0 gap-3">
                 <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                     <Icon className="h-4 w-4" />
@@ -1104,9 +1106,9 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
     }, [sections, scrollRootRef, unlockScrollSpy])
 
     return (
-        <aside className="w-full shrink-0 self-start lg:w-60 xl:w-64">
-            <div className="rounded-xl border border-border/60 bg-card/80 p-1.5 shadow-xs lg:p-4">
-                <div className="mb-4 hidden items-center justify-between border-b border-border/40 pb-3 lg:flex">
+        <aside className="min-w-0 self-center xl:row-span-2 xl:max-h-full xl:self-start xl:overflow-y-auto">
+            <div className="rounded-xl border border-border/60 bg-card/80 p-1.5 shadow-xs xl:p-4">
+                <div className="mb-4 hidden items-center justify-between border-b border-border/40 pb-3 xl:flex">
                     <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                         <Settings2 className="size-4 text-primary" />
                         <span>{t("systemSettings.tabs.navigator", { defaultValue: "设置导航" })}</span>
@@ -1116,8 +1118,8 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
                     </span>
                 </div>
 
-                {/* Below lg the navigator collapses into one horizontally scrolling row so the cards keep the viewport. */}
-                <nav className="flex gap-1 overflow-x-auto lg:flex-col lg:overflow-visible">
+                {/* Below xl the navigator collapses into one horizontally scrolling row so the cards keep the viewport. */}
+                <nav className="flex gap-1 overflow-x-auto xl:flex-col xl:overflow-visible">
                     {sections.map((section) => {
                         const isActive = activeSection === section.id
                         const Icon = section.icon
@@ -1144,7 +1146,7 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
                                 >
                                     <Icon className="size-3" />
                                 </span>
-                                <span className="min-w-0 truncate lg:flex-1">{section.label}</span>
+                                <span className="min-w-0 truncate xl:flex-1">{section.label}</span>
                             </button>
                         )
                     })}
@@ -1403,17 +1405,23 @@ export function SystemSettingsPage() {
     )
 
     return (
-        <div className="flex h-full min-h-0 w-full flex-col gap-4 lg:flex-row lg:gap-6">
+        <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-x-2 gap-y-3 xl:grid-cols-[16rem_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)_auto] xl:gap-x-6">
             <SettingsSectionNav sections={timelineSections} scrollRootRef={scrollContainerRef} />
+            <div className="mr-1 self-center justify-self-end rounded-xl border border-border/60 bg-card p-1 shadow-sm xl:col-start-2 xl:row-start-2 xl:p-2">
+                <Button type="button" onClick={handleSaveGlobalSettings} disabled={formDisabled}>
+                    <Save aria-hidden="true" />
+                    {t("common.save")}
+                </Button>
+            </div>
 
             {/* 右侧：锚定配置内容区域 */}
             <div
                 ref={scrollContainerRef}
-                className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 pb-10"
+                className="@container relative col-span-2 flex min-h-0 min-w-0 flex-col gap-6 overflow-y-auto pr-1 pb-10 xl:col-span-1 xl:col-start-2 xl:row-start-1"
             >
                 {isError && <QueryErrorState compact onRetry={() => void refetch()} />}
                 {/* Section 1: 基础运行环境 */}
-                <fieldset disabled={formDisabled} id="section-basic" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-basic" className="min-w-0 scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1443,7 +1451,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 2: 并发与调度 */}
-                <fieldset disabled={formDisabled} id="section-queue" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-queue" className="min-w-0 scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1475,7 +1483,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 3: 版本抓取与就绪策略 */}
-                <fieldset disabled={formDisabled} id="section-fetch-readiness" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-fetch-readiness" className="min-w-0 scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1525,7 +1533,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 4: 网络配置 */}
-                <fieldset disabled={formDisabled} id="section-inbound" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-inbound" className="min-w-0 scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1574,7 +1582,7 @@ export function SystemSettingsPage() {
                 </fieldset>
 
                 {/* Section 5: 存储与历史保留 */}
-                <fieldset disabled={formDisabled} id="section-storage-retention" className="scroll-mt-6">
+                <fieldset disabled={formDisabled} id="section-storage-retention" className="min-w-0 scroll-mt-6">
                     <Card className="border-border/60 bg-card/80 shadow-xs">
                         <CardHeader className="border-b border-border/40 pb-4">
                             <CardTitle className="flex items-center gap-2 text-base font-semibold">
@@ -1646,12 +1654,6 @@ export function SystemSettingsPage() {
                     </Card>
                 </fieldset>
 
-                <div className="sticky bottom-3 z-10 ml-auto w-fit rounded-xl border border-border/60 bg-card p-2 shadow-sm">
-                    <Button type="button" onClick={handleSaveGlobalSettings} disabled={formDisabled}>
-                        <Save aria-hidden="true" />
-                        {t("common.save")}
-                    </Button>
-                </div>
 
                 {/* Section 6: 安全密钥 */}
                 <div id="section-security" className="scroll-mt-6">

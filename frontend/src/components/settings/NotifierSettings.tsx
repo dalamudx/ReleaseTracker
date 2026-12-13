@@ -191,7 +191,7 @@ export function NotifierSettings() {
                 </div>
             </div>
 
-            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={searchPending || isPlaceholderData} aria-busy={isFetching} className="flex min-h-52 flex-1 flex-col gap-3">
                 <div className="min-h-0 flex-1 overflow-auto rounded-md border">
                     <Table className="table-fixed md:table-auto" containerClassName="overflow-visible">
                         <TableHeader className="sticky top-0 z-10 bg-background">
