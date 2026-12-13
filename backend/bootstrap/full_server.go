@@ -283,6 +283,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 	// every OnlineRestore swap atomically rebinds all ~134 routes without stale DB handles.
 	harness.buildRouter = func(q *sqlite.Queue, rc *runtimeClients, setupPending bool) http.Handler {
 		r := gin.New()
+		r.Use(middleware.RecordRoute)
 		controller.ConfigureHTTPSecurity(r, q, limiter)
 		preview := q.PreviewReader()
 

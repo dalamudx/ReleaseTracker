@@ -19,6 +19,10 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 	log := diagnostic.New(&out, &level)
 	r := gin.New()
 	r.Use(Requests(log))
+	inner := gin.New()
+	inner.Use(RecordRoute)
+	inner.GET("/private/:id", func(c *gin.Context) { c.AbortWithStatus(401) })
+	r.NoRoute(func(c *gin.Context) { inner.ServeHTTP(c.Writer, c.Request) })
 	const secret = "private-fixture-token"
 	r.GET("/items/:id", func(c *gin.Context) {
 		ctx := c.Request.Context()
@@ -30,7 +34,12 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 	for _, tc := range []struct {
 		path, route string
 		status      int
-	}{{"/items/" + secret, "/items/:id", 200}, {"/" + secret, "", 404}, {"/failure", "/failure", 500}} {
+	}{
+		{"/items/" + secret, "/items/:id", 200},
+		{"/private/" + secret, "/private/:id", 401},
+		{"/" + secret, "", 404},
+		{"/failure", "/failure", 500},
+	} {
 		out.Reset()
 		req := httptest.NewRequest("GET", tc.path+"?code="+secret, strings.NewReader(secret))
 		for _, name := range []string{"Authorization", "Cookie", "X-Request-ID", "User-Agent"} {
@@ -45,11 +54,13 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 		ids[id] = true
 		dec := json.NewDecoder(&out)
 		var event struct {
-			Message string `json:"msg"`
-			ID      string `json:"request_id"`
-			Route   string
-			Task    int `json:"task_id"`
-			Attempt int `json:"attempt_id"`
+			Message  string `json:"msg"`
+			ID       string `json:"request_id"`
+			Route    string
+			Method   string
+			Duration *float64 `json:"duration_ms"`
+			Task     int      `json:"task_id"`
+			Attempt  int      `json:"attempt_id"`
 		}
 		if tc.status == 200 {
 			if dec.Decode(&event) != nil || event.ID != id || event.Task != 23 || event.Attempt != 7 {
@@ -58,6 +69,9 @@ func TestRequestCorrelationAndRedaction(t *testing.T) {
 		}
 		if dec.Decode(&event) != nil || event.ID != id || event.Route != tc.route {
 			t.Fatal("request correlation lost")
+		}
+		if event.Method != "GET" || event.Duration == nil || *event.Duration < 0 || dec.More() {
+			t.Fatal("missing request metadata or duplicate event")
 		}
 	}
 }
