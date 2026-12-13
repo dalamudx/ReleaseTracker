@@ -93,17 +93,17 @@ Keep Release Notes when upstream already supplies them. Use a custom changelog o
 
 Paths support `{tag}`, `{version}`, `{major}`, `{minor}`, and `{patch}`. Read from the default branch, release tag, or a specified branch / tag / commit. Leave the heading template blank for automatic matching; specify it if matching fails. Subheading extraction needs a prefix such as `Changelog since`.
 
-![Custom changelog source, path, and extraction settings](../images/trackers-changelog.png)
+![Custom changelog source, path, and extraction settings](../images/custom-changelog-en.png)
 
 ## Repository webhooks {#repository-webhooks}
 
 Repository webhooks schedule a refresh under the existing tracker rules. Payloads never create releases or deploy directly. Subsequent updates follow executor policies.
 
 1. Under **Webhooks → Repository Webhooks**, select a Git source and protocol (GitHub, GitLab, Gitea or Forgejo).
-2. Set a verification secret of 16–512 characters. GitHub, Gitea and Forgejo use HMAC-SHA256 signatures over the request body. For GitLab, use its generated signing token (`whsec_`). Reserve secret tokens for legacy instances.
+2. Set a verification secret of 16–512 characters. For GitLab, use its generated signing token (`whsec_`). Reserve secret tokens for legacy instances.
 3. **Release published** refreshes only the Git source. **Actions run succeeded** (including a successful GitLab pipeline) can also refresh OCI images and Helm charts selected under **Linked artifact sources** on the same tracker.
 4. Branch and workflow filters apply only to workflow events. Separate patterns with commas. Events missing a field required by a filter do not match.
-5. Enter the endpoint (`{BASE URL}/api/webhooks/repository/{id}`) and secret in the Git platform. Make sure it can reach the endpoint, enable the webhook and check the delivery log for a match.
+5. Copy the webhook URL and enter it with the secret on your Git platform. Enable the webhook and check the delivery log for a matching event.
 
 Requests that fail verification are rejected. Duplicate deliveries appear in the log without scheduling another refresh.
 

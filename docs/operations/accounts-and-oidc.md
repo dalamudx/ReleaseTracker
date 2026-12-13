@@ -36,16 +36,8 @@ docker exec -it releasetracker releasetracker reset-admin-password
 
 仅配置提供商不会启用登录。系统只接受一个提供商和一个经过验证的 issuer + subject 绑定，不按邮箱自动匹配用户。修改或删除已绑定的提供商前，先用本地密码确认解绑。
 
-## API 与排障 {#api}
+## 登录排障 {#api}
 
-日常操作优先使用界面。需要自动化时，管理员 API 包括：
-
-| 操作 | 端点 |
-| --- | --- |
-| 查询绑定 | `GET /api/oidc-providers/admin-binding` |
-| 发起绑定 | `POST /api/oidc-providers/{provider_id}/admin-binding/authorize` |
-| 解除绑定 | `POST /api/oidc-providers/admin-binding/unbind` |
-
-API 使用 ReleaseTracker 管理员令牌，不接受 IdP 令牌。绑定和解绑还需提交当前本地密码 `current_password`。不要公开令牌、客户端密钥或授权回调 URL。
+不要公开令牌、客户端密钥或授权回调 URL。
 
 登录失败先检查[OIDC 排障](../reference/troubleshooting.md#oidc)，不要通过关闭签名验证或放宽身份绑定绕过错误。

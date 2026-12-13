@@ -50,7 +50,7 @@ See [Health checks and rollback](../guides/health-and-rollback.md) for operating
 
 Public-address limits for notifications and HTTP probes are described in [Notification security](../guides/notifications.md#security).
 
-## Data and API {#data}
+## Data and diagnostics {#data}
 
 - **Schema compatibility**: Older app versions are not guaranteed to read a migrated schema; downgrade via [backup recovery](../operations/backup-and-upgrade.md#restore).
-- **Diagnostics & API**: Execution history is for diagnostics rather than full audit logging; API compatibility across versions is not guaranteed, and `/docs` does not serve interactive API docs.
+- **Execution history**: Use it for diagnostics, not as a complete audit log.

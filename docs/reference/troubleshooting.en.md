@@ -10,19 +10,19 @@ Record the time, executor / tracker name, run ID, and error category first. Remo
 
 - Sign in as `admin` with the bootstrap password from the first startup log. Change it under **User Settings → Security**. Restarting does not generate another password.
 - For a forgotten or blocked legacy default password, follow [Administrator recovery](../operations/accounts-and-oidc.md#password-recovery) and run `releasetracker reset-admin-password`. Enter the password at the prompts. The reset revokes existing sessions. Never delete user tables or key files.
-- For HTTP 429, wait the number of seconds in `Retry-After`. If several clients hit the limit together, check [trusted reverse proxies](../operations/reverse-proxy.md).
+- If sign-in attempts are limited, wait before trying again. If several clients hit the limit together, check [trusted reverse proxies](../operations/reverse-proxy.md).
 
 ## OIDC failure {#oidc}
 
-- For `redirect_uri_mismatch`, match the IdP callback exactly to `{BASE URL}/auth/oidc/{slug}/callback`, including HTTPS, sub-path and slug.
+- For `redirect_uri_mismatch`, check the HTTPS scheme, sub-path and slug in the IdP callback URL.
 - If the provider is configured but login fails, verify the administrator binding.
 - For binding or callback failures, check HTTPS, cookies, system time and IdP signing settings. Share only the error category. Keep the authorization URL private.
 
 Start a fresh login flow after fixing configuration; do not replay old callbacks. See [Administrator and OIDC](../operations/accounts-and-oidc.md#oidc).
 
-## UI works but API / assets return 404 {#proxy}
+## Home page opens but data or assets fail to load {#proxy}
 
-Check the [proxy examples](../operations/reverse-proxy.md). Preserve paths at the root or strip the sub-path prefix exactly once. Set **Public Base URL** to the full external address and reload. Verify that `/api/health/ready` with the deployment prefix returns JSON and that assets load without 404s.
+Check the [reverse proxy configuration](../operations/reverse-proxy.md). Preserve paths at the root or strip the sub-path prefix exactly once. Set **Public Base URL** to the full external address. Reload and verify that the tracker list, styles and images load correctly.
 
 ## Missing or unexpected versions {#versions}
 
@@ -56,13 +56,13 @@ Checks never roll back automatically; use [Health checks and rollback](../guides
 
 ## Update timeout {#update-timeout}
 
-Identify which step timed out. Fetches, runtime requests and probes have separate timeouts. [Runtime operation policy](settings.md#operation-policy) applies per operation.
+Identify which step timed out: version fetching, a [runtime operation](settings.md#operation-policy) or a health probe.
 
 A timed-out write may already have succeeded. Pause automatic updates. Compare live images, service state and platform events with execution history before retrying.
 
 ## Missing or invalid snapshot {#snapshots}
 
-Check the [support matrix](support.md#runtimes), whether a snapshot-producing update ran, and whether retention removed it. `legacy_unverified` does not mean corrupted; `invalid` must not be used for recovery. Inspect the [preview API](../guides/health-and-rollback.md#preview) result rather than editing digests to bypass checks.
+Check the [support matrix](support.md#runtimes), whether a snapshot-producing update ran, and whether retention removed it. `legacy_unverified` does not mean corrupted; `invalid` must not be used for recovery. Review the [rollback preview](../guides/health-and-rollback.md#preview) in snapshot history. Never edit digests to bypass checks.
 
 ## Notification not received {#notifications}
 
@@ -80,7 +80,7 @@ Check the task details. For first deployment, configuration drift or version lim
 
 1. Read the actual logged error. Check the mount path, write permissions, disk space, and filesystem restrictions; do not broadly loosen permissions recursively.
 2. Ensure only one instance is active and `releases.db` and `system-secrets.json` belong together.
-3. If migration fails, stop the service and back up the database and system secrets. Run `releasetracker migrate` against the same data directory to apply pending migrations. Never edit live tables manually.
+3. If migration fails, stop the service and check the logs. Fix the reported problem, then run `releasetracker migrate` against the same data directory to retry. Do not edit tables manually.
 4. For downgrades or inconsistent data, follow [Recovery with matching versions](../operations/backup-and-upgrade.md#restore).
 
 Include the version, deployment method, reproduction steps, and redacted logs in issues, not real databases, key files, or complete snapshots.

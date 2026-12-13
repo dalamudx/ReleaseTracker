@@ -29,32 +29,12 @@ title: 系统设置
 | 迁移前备份 | 开启 | 有待执行迁移时，先备份数据库和系统密钥。仅在另有备份时关闭 |
 | 允许的 CORS 来源 | 空 | 填写明确的 HTTP(S) 来源，包含协议和非默认端口，不含子路径或通配符 |
 | 可信反向代理 | `127.0.0.1` | 填写代理 IP 或 CIDR。仅当所有直连方均为可信代理时，才可单独填写 `*` |
-| 指标抓取令牌 | 未配置 | 可设置、轮换或撤销 `/metrics` 的专用 Bearer 令牌。未配置时返回 404，配置后缺少令牌或令牌无效时返回 401 |
+| 指标抓取令牌 | 未配置 | 可生成、轮换或撤销 [Prometheus 监控](../operations/backup-and-upgrade.md#metrics)专用令牌 |
 
 版本历史和快照在启动后首次调度时清理，此后每小时清理一次。版本拉取后也会清理相应历史。调低保留数前先备份，保存后可点 **立即清理**。
 
 版本抓取、镜像仓库和运行时连接无需配置 fake-IP 网段。入站请求见[反向代理与子路径](../operations/reverse-proxy.md)，密钥轮换见[备份、升级与密钥](../operations/backup-and-upgrade.md#keys)。
 
-## 运行时操作策略（API） {#operation-policy}
+## 运行时超时与重试 {#operation-policy}
 
-通过运行时连接 API 设置 `config.operation_policy`，页面暂无专用表单。以下示例仅列出相关字段，编辑时保留 `config` 中的其他键。
-
-```json
-{
-  "operation_policy": {
-    "read_timeout_seconds": 20,
-    "write_timeout_seconds": 90,
-    "read_retries": 1
-  }
-}
-```
-
-| 字段 | 默认值 | 合法范围（整数） |
-| --- | --- | --- |
-| `read_timeout_seconds` | 20 秒 | 1–600 |
-| `write_timeout_seconds` | 90 秒 | 1–600 |
-| `read_retries` | 1 次额外重试 | 0–3；0 表示不重试 |
-
-Portainer 按 `read_retries` 重试临时读取错误，写入超时后不自动重放。SSH 建连和读取使用读超时，远程写入（含 Compose 更新）使用写超时。直连 Docker、Podman、Kubernetes 和 Helm 不使用这组参数。
-
-超时按单次操作计算。写请求超时后，先[核对实际状态](troubleshooting.md#update-timeout)再重试。
+Portainer 和 SSH 默认单次读取超时为 20 秒，写入超时为 90 秒。Portainer 读取遇到临时错误时默认重试一次，写入超时不会自动重试。手动重试前请先[核对实际状态](troubleshooting.md#update-timeout)。

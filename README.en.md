@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" alt="" width="80" height="80">
+<img src="docs/assets/release-tracker.svg" alt="" width="80" height="80">
 
 # ReleaseTracker
 
@@ -8,17 +8,17 @@
 
 Track Git releases, OCI images, and Helm charts in one place. Stop at alerts, or safely update Docker, Podman, Portainer, Kubernetes, and Helm services.
 
-[![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
-[![CI](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
-![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)
-![React](https://img.shields.io/badge/React-19-20232A?logo=react)
-[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release&style=flat-square)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/dalamudx/ReleaseTracker/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white&style=flat-square)
+![React](https://img.shields.io/badge/React-19-20232A?logo=react&style=flat-square)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
 [Quick start](#quick-start) · [Documentation](https://dalamudx.github.io/ReleaseTracker/en/) · [Screenshots](FEATURES.md) · [Releases](https://github.com/dalamudx/ReleaseTracker/releases) · [简体中文](README.md)
 
 </div>
 
-![Dashboard with seven-day release trends, channel totals and recent releases](docs/images/dashboard.en.png)
+![Dashboard with seven-day release trends, channel totals and recent releases](docs/images/dashboard-overview-en.png)
 
 ## Why ReleaseTracker?
 
@@ -37,15 +37,15 @@ Track Git releases, OCI images, and Helm charts in one place. Stop at alerts, or
 - 🛡️ **Policies & approval**: Cap automatic updates by version range; require diff review before first adoption, downgrades, or config drift.
 - 🩺 **Readiness & snapshots**: Verify updates with runtime, Helm, or HTTP/TCP probes plus optional health watches; keep verified snapshots for manual rollback.
 - 🔔 **Notifications**: Send alerts to webhooks, WeCom, Feishu, DingTalk, Discord, Slack, and Telegram with Jinja templates and live preview.
-- ⚙️ **Self-hosted ops**: Single Go binary + SQLite with EN/ZH UI, dark mode, single-admin OIDC, key rotation, online backups, and Prometheus metrics.
+- ⚙️ **Self-hosting**: One process and SQLite, with an English and Chinese UI, dark mode, single-admin OIDC, key rotation, online backups, and Prometheus metrics.
 
 ## Feature screenshots
 
 | Trackers and current versions | Executors and update policies |
 | :---: | :---: |
-| ![Image source, version and digest](docs/images/trackers.en.png) | ![Service bindings, update modes and recent runs](docs/images/executors.en.png) |
+| ![Image source, version and digest](docs/images/tracker-list-en.png) | ![Service bindings, update modes and recent runs](docs/images/executor-list-en.png) |
 | **Deployment review** | **Release history** |
-| ![Review the nginx image change before approval](docs/images/task-approval.en.png) | ![Filter past releases by tracker, channel and release type](docs/images/history.en.png) |
+| ![Review the nginx image change before approval](docs/images/deployment-approval-en.png) | ![Filter past releases by tracker, channel and release type](docs/images/release-history-en.png) |
 
 Screenshots use sample data. [Full screenshot gallery](FEATURES.md) · [Deployment approval](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/#approval)
 
@@ -86,13 +86,11 @@ flowchart TD
 
 ## Quick start
 
-These instructions are for a **new installation** on `linux/amd64` and bind to localhost only. For an existing instance, see [Backup and upgrade](https://dalamudx.github.io/ReleaseTracker/en/operations/backup-and-upgrade/#upgrade) or [Switching from 1.1.19 to Go](https://dalamudx.github.io/ReleaseTracker/en/operations/go-cutover-and-rollback/).
+These examples are for a **new installation** on `linux/amd64` and bind to localhost only. For an existing instance, follow the [upgrade steps](https://dalamudx.github.io/ReleaseTracker/en/operations/backup-and-upgrade/#upgrade).
 
 ### 1. Start the service
 
 In an empty directory, run the Docker command below **or** use the Compose example.
-
-The published `latest` image may not include features from this branch. To try this checkout, run `docker build -t releasetracker:local .` at the repository root first, then replace the image name in either example with `releasetracker:local`.
 
 ```bash
 mkdir -p ./data
@@ -130,7 +128,7 @@ docker compose up -d
 </details>
 
 > [!IMPORTANT]
-> Run one instance and keep `migrate-and-serve`. Reuse the volume mounted at `/app/backend/data` when recreating the container. Back up the database and `system-secrets.json` together. In production, pin a tested image version and use an [HTTPS reverse proxy](https://dalamudx.github.io/ReleaseTracker/en/operations/reverse-proxy/) for remote access.
+> Run only one instance. Keep `migrate-and-serve` and the `/app/backend/data` mount. In production, pin a tested image version and use an [HTTPS reverse proxy](https://dalamudx.github.io/ReleaseTracker/en/operations/reverse-proxy/) for remote access.
 
 ### 2. Sign in
 
@@ -184,6 +182,7 @@ make test
 make lint
 make build
 make dbmate-migrate
+docker build -t releasetracker:local .
 ```
 
 Run `make version VERSION=x.y.z` to synchronize version metadata or `make help` to list commands. When overriding `DBMATE_VERSION` or `HELM_VERSION` in an image build, supply the matching `*_SHA256_AMD64` or `*_SHA256_ARM64`.
@@ -212,7 +211,7 @@ If you change the checker, run `npm test --prefix .github/docs`. For application
 
 ## Special thanks
 
-[![LINUX.DO](https://img.shields.io/badge/LINUX.DO-Community-blue)](https://linux.do)
+[![LINUX.DO](https://img.shields.io/badge/LINUX.DO-Community-blue?style=flat-square)](https://linux.do)
 
 ## License
 

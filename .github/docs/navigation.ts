@@ -23,7 +23,6 @@ export const groups = [
       ['operations/reverse-proxy', '反向代理与子路径', 'Reverse proxy and sub-paths'],
       ['operations/accounts-and-oidc', '管理员与 OIDC', 'Administrator and OIDC'],
       ['operations/backup-and-upgrade', '备份、升级与密钥', 'Backups, upgrades, and keys'],
-      ['operations/go-cutover-and-rollback', '从 1.1.19 升级到 Go', 'Upgrade from 1.1.19 to Go'],
     ],
   },
   {

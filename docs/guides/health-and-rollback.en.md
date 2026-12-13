@@ -59,19 +59,7 @@ Max snapshot size is 2 MiB. SHA-256 checks consistency only and is not a tamper-
 
 ## Preview a rollback {#preview}
 
-Click **Rollback** in snapshot history to preview and view the config diff automatically, or call the API with an admin token (`RT_BASE` must include any deployment subpath):
-
-```bash
-curl --fail-with-body -X POST \
-  "$RT_BASE/api/executors/$EXECUTOR_ID/rollback/preview" \
-  -H "Authorization: Bearer $RT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"snapshot_id": 42, "include_diff": true}'
-```
-
-Omitting `snapshot_id` previews the latest snapshot only. Verify `snapshot_valid: true`, `integrity_status: verified`, and an untruncated `configuration_diff` with `review_fingerprint` (check `validation_error` on failure). Previews are read-only and do not guarantee image availability.
-
-Submit the explicit `snapshot_id` and latest `review_fingerprint` to `POST /api/executors/{id}/rollback`. Checks re-run at submission and execution; re-preview if live state changes.
+In the executor’s snapshot history, select a snapshot and click **Rollback** to review the integrity check and configuration changes. The preview does not modify the service or guarantee that the image is still available. Preview again if the live configuration changes.
 
 ## Recover a target {#rollback}
 

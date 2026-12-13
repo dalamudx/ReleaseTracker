@@ -17,4 +17,4 @@ Capability boundaries now live in the [support matrix](reference/support.md). Op
 - [Notifications](guides/notifications.md){#8-notifications}
 - [Trackers](guides/trackers.md){#9-trackers}
 - [Database and migrations](operations/backup-and-upgrade.md){#10-database-and-migrations}
-- [API / UI](reference/support.md#data){#11-api-ui}
+- [Data and diagnostics](reference/support.md#data){#11-api-ui}

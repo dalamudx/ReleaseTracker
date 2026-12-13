@@ -4,7 +4,7 @@ title: 备份、升级与密钥
 
 # 备份、升级与密钥
 
-以下示例使用[安装指南](../getting-started/installation.md)中的 `releasetracker` 服务和 `./data` 挂载。升级前记录镜像摘要和部署配置。
+以下示例使用[安装指南](../getting-started/installation.md)中的 `releasetracker` 服务和 `./data` 挂载。
 
 ## 在线备份 {#online-backup}
 
@@ -29,7 +29,7 @@ ZIP 含凭证、会话和密钥。请通过 HTTPS 下载，加密后异机保存
 
 默认开启（改 `system.online_restore` 后须重启），仅支持单实例与支持文件锁的本地文件系统，数据库与密钥不可为符号链接；服务无法启动时改用[离线恢复](#restore)。
 
-1. 在 **实例备份** 选归档点 **在线恢复**，核对时间、版本和指纹，10 分钟内输入完整文件名确认（有进行中任务或下载须先处理；维护期间写请求可能返回 `503`）。
+1. 在 **实例备份** 选择归档，点击 **在线恢复**。核对时间、版本和指纹，10 分钟内输入完整文件名确认。先处理未完成的任务和下载；维护期间部分操作暂不可用。
 2. 系统等待在途操作结束、保存恢复前安全副本（保留至下次恢复）后替换数据库和密钥；若切换中断，下次启动会优先完成恢复。
 3. 用备份中的账号登录，核对远端版本与执行器配置后点击 **复核恢复状态** 以恢复自动调度和通知（旧会话、待执行任务、审批与待发通知不恢复）。
 
@@ -58,34 +58,34 @@ tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
 
 ## 升级 {#upgrade}
 
-从 1.1.19 迁移请按[专用升级步骤](go-cutover-and-rollback.md)操作。常规升级前先备份，等待部署和恢复完成。将 `latest` 换成已验证的版本，保留 `migrate-and-serve` 和原数据挂载。
+**1.1.19 可直接升级到 1.2.1**。等待部署和恢复任务结束，保留原数据挂载和 `migrate-and-serve`，用目标镜像重建容器。不要同时运行新旧实例。
 
-使用 Docker Compose 时，先修改 `compose.yml` 中的镜像版本。使用 `docker run` 时，重建容器需保留原有的 Socket 挂载、网络和安全参数。
+需要迁移时，系统默认先将数据库和 `system-secrets.json` 备份到数据目录下的 `backups/`，失败则中止迁移。
+
+使用 Compose 时，先将 `compose.yml` 中的 `image` 改为目标镜像（示例为 `ghcr.io/dalamudx/releasetracker:1.2.1`）。使用 `docker run` 时，保留原有的 Socket 挂载、网络和安全参数。
 
 ::: code-group
 
 ```bash [Docker Compose]
-docker compose pull releasetracker
-docker compose stop releasetracker
-docker compose up -d releasetracker
+docker compose up -d --pull always releasetracker
 docker compose logs --tail=100 releasetracker
 ```
 
 ```bash [Docker run]
-docker pull ghcr.io/dalamudx/releasetracker:latest
-docker stop releasetracker && docker rm releasetracker
+IMAGE=ghcr.io/dalamudx/releasetracker:1.2.1
+docker pull "$IMAGE" && docker stop releasetracker && docker rm releasetracker &&
 docker run -d \
   --name releasetracker \
   -p 127.0.0.1:8000:8000 \
   -v "$(pwd)/data:/app/backend/data" \
   --restart unless-stopped \
-  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+  "$IMAGE" migrate-and-serve
 docker logs --tail=100 releasetracker
 ```
 
 :::
 
-启动后登录检查配置、手动版本检查和运行历史。仅 `docker pull` 不会让旧容器切换到新镜像。
+启动后登录确认版本。若启动失败，查看[启动排障](../reference/troubleshooting.md#startup)。
 
 ## 恢复实例 {#restore}
 
@@ -93,7 +93,7 @@ docker logs --tail=100 releasetracker
 
 **整目录备份**：解压到空目录，检查账号、任务和远端状态后，再用匹配的镜像挂载恢复出的 `data/`。直接还原目录不会自动撤销旧任务。
 
-**ZIP 备份**：使用兼容的 Go 镜像。将可信归档放在 `./backups/BACKUP.zip`。只创建父目录 `./restore`，目标 `new-data` 必须不存在。`--confirm-stopped` 不会替你停止服务。
+**ZIP 备份**：使用与备份兼容的 ReleaseTracker 镜像。将可信归档放在 `./backups/BACKUP.zip`。只创建父目录 `./restore`，目标 `new-data` 必须不存在。`--confirm-stopped` 不会替你停止服务。
 
 ```bash
 mkdir -p ./restore
@@ -130,7 +130,7 @@ docker compose run --rm -v "$PWD/backups:/backups:ro" -v "$PWD/restore:/restore"
 | `healthcheck` | 检查运行中的服务是否就绪 |
 | `import-legacy-settings` | 从旧环境变量一次性导入未保存的策略 |
 
-已有数据库且存在待执行迁移时，默认先备份数据库和密钥，失败则中止迁移。`make dbmate-migrate` 也执行此检查。仅在已有可靠备份时关闭 `system.pre_migration_backup`，下次迁移生效。不要手工改表，详见[迁移排障](../reference/troubleshooting.md#startup)。
+`make dbmate-migrate` 也遵循[迁移前备份](#upgrade)设置。仅在另有可靠备份时才关闭 `system.pre_migration_backup`，下次迁移生效。
 
 **旧策略导入**：停止旧实例，确保新镜像能读取原数据库、密钥和全部旧策略变量，再执行 `docker compose run --rm releasetracker import-legacy-settings`。已保存的值优先。成功后再次执行不会补导遗漏项；核对配置后移除旧变量。
 
@@ -153,19 +153,7 @@ docker compose run --rm releasetracker audit-database
 
 ## 监控指标 {#metrics}
 
-在 **系统设置 → 网络配置** 生成并保存指标抓取令牌。请求 `GET /metrics` 时发送 `Authorization: Bearer <token>`。撤销令牌并保存后，接口返回 `404`。建议通过内网每 60 秒抓取一次。
-
-```yaml
-scrape_configs:
-  - job_name: releasetracker
-    scrape_interval: 60s
-    metrics_path: /metrics
-    authorization:
-      type: Bearer
-      credentials_file: /etc/prometheus/secrets/releasetracker-metrics-token
-    static_configs:
-      - targets: [releasetracker.infra.svc:8000]
-```
+在 **系统设置 → 网络配置** 生成并保存指标抓取令牌。建议仅通过内网采集，每 60 秒一次。
 
 指标均为 gauge、带 `releasetracker_` 前缀，标签不含 URL、凭证或 ID，不要对其使用 `rate()`：
 

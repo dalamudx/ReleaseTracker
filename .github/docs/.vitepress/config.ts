@@ -28,7 +28,7 @@ export default defineConfig({
     // Markdown sources live outside the workflow's node_modules tree.
     resolve: { alias: { vue: fileURLToPath(new URL('../node_modules/vue', import.meta.url)) } },
   },
-  head: [['link', { rel: 'icon', href: `${base}logo.svg` }]],
+  head: [['link', { rel: 'icon', href: `${base}release-tracker.svg` }]],
   locales: {
     root: {
       label: '简体中文', lang: 'zh-CN',
@@ -53,7 +53,7 @@ export default defineConfig({
     },
   },
   themeConfig: {
-    logo: '/logo.svg',
+    logo: '/release-tracker.svg',
     i18nRouting: true,
     socialLinks: [{ icon: 'github', link: repo }],
     search: {

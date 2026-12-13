@@ -36,16 +36,8 @@ The first `releasetracker` is the container name, the second is the executable. 
 
 Provider configuration alone does not enable login. One provider and one validated issuer + subject binding are supported, with no automatic email-based account matching. Unbind with local password confirmation before changing or deleting a bound provider.
 
-## API and troubleshooting {#api}
+## Sign-in troubleshooting {#api}
 
-Use the UI for routine operations. Administrator APIs for integrations include:
-
-| Action | Endpoint |
-| --- | --- |
-| Inspect binding | `GET /api/oidc-providers/admin-binding` |
-| Start binding | `POST /api/oidc-providers/{provider_id}/admin-binding/authorize` |
-| Remove binding | `POST /api/oidc-providers/admin-binding/unbind` |
-
-Use a ReleaseTracker administrator token, not an IdP token. Binding and unbinding also require the current local password in `current_password`. Never share tokens, client secrets or authorization callback URLs.
+Never share tokens, client secrets or authorization callback URLs.
 
 For login failures, follow [OIDC troubleshooting](../reference/troubleshooting.md#oidc), rather than disabling signature validation or weakening identity binding.

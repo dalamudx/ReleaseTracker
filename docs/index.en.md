@@ -9,7 +9,7 @@ ReleaseTracker tracks Git releases, container images and Helm charts. For releas
 ## Get started {#next-steps}
 
 - **New instance:** [Install, sign in and check your first project](getting-started/installation.md).
-- **Existing instance:** [Back up and upgrade](operations/backup-and-upgrade.md#upgrade) · [Switch from 1.1.19 to Go](operations/go-cutover-and-rollback.md).
+- **Existing instance:** [Upgrade instructions](operations/backup-and-upgrade.md#upgrade).
 
 ## Concepts {#what-it-is}
 

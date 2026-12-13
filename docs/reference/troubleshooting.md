@@ -10,19 +10,19 @@ title: 故障排查
 
 - 首次登录用 `admin` 和首次启动日志中的引导密码。登录后在 **用户设置 → 安全设置** 修改密码。重启不会重新生成引导密码。
 - 忘记密码或旧默认密码已被禁用时，按[管理员恢复步骤](../operations/accounts-and-oidc.md#password-recovery)运行 `releasetracker reset-admin-password`。按提示输入新密码，现有会话将失效。不要删除用户表或密钥文件。
-- 登录返回 429 时，按 `Retry-After` 指示的秒数等待。多人同时受限时，核对[可信反向代理](../operations/reverse-proxy.md)。
+- 登录次数受限时，请稍候再试。多人同时受限时，核对[可信反向代理](../operations/reverse-proxy.md)。
 
 ## OIDC 失败 {#oidc}
 
-- 出现 `redirect_uri_mismatch` 时，逐字核对 IdP 回调与 `{BASE URL}/auth/oidc/{slug}/callback`，包括 HTTPS、子路径和 slug。
+- 出现 `redirect_uri_mismatch` 时，核对 IdP 回调地址中的 HTTPS、子路径和 slug。
 - 已配置提供商却无法登录时，确认管理员已完成绑定。
 - 绑定或回调失败时，检查 HTTPS、浏览器 Cookie、系统时间和 IdP 签名配置。仅分享错误类别，勿公开完整授权 URL。
 
 修正配置后重新发起完整登录流程，不重放旧回调。见[管理员与 OIDC](../operations/accounts-and-oidc.md#oidc)。
 
-## UI 正常但 API / 资源 404 {#proxy}
+## 首页正常，但数据或资源加载失败 {#proxy}
 
-核对[反向代理示例](../operations/reverse-proxy.md)。根路径保留原请求路径，子路径只剥离一次前缀。将 **公开基础 URL** 设为完整外部地址，重新加载页面，确认 `/api/health/ready`（含部署前缀）返回 JSON，静态资源无 404。
+核对[反向代理配置](../operations/reverse-proxy.md)。根路径部署保留原请求路径，子路径部署只剥离一次前缀。将 **公开基础 URL** 设为完整外部地址，刷新后确认追踪器列表、样式和图片均正常加载。
 
 ## 版本缺失或不是预期版本 {#versions}
 
@@ -56,13 +56,13 @@ Git 来源检查 Release 与 Tag 回退。镜像来源用 **排序规则与预�
 
 ## 更新请求超时 {#update-timeout}
 
-先区分版本抓取、运行时请求和健康探测超时。[运行时操作策略](settings.md#operation-policy)仅限制单次操作。
+先确认超时发生在版本抓取、[运行时操作](settings.md#operation-policy)还是健康探测阶段。
 
 写请求超时后，服务端可能已接受更新。暂停自动执行，在运行平台核对实际镜像、服务状态和事件，再对照执行历史。不要立即重试。
 
 ## 没有快照或快照无效 {#snapshots}
 
-检查目标是否在[支持矩阵](support.md#runtimes)中、是否执行过可捕获快照的更新、快照是否被清理。`legacy_unverified` 不等于损坏；`invalid` 不应继续恢复。使用[预检 API](../guides/health-and-rollback.md#preview)查看原因，不手工修改摘要让快照通过校验。
+检查目标是否在[支持矩阵](support.md#runtimes)中、是否执行过可捕获快照的更新、快照是否被清理。`legacy_unverified` 不等于损坏；`invalid` 不可用于恢复。请在快照历史中查看[回滚预检](../guides/health-and-rollback.md#preview)结果，不要修改摘要来绕过校验。
 
 ## 通知未收到 {#notifications}
 
@@ -80,7 +80,7 @@ Git 来源检查 Release 与 Tag 回退。镜像来源用 **排序规则与预�
 
 1. 检查日志中的实际错误，确认挂载路径、可写权限、磁盘空间和文件系统限制；不要直接递归放宽全部权限。
 2. 确保只有一个活动实例，`releases.db` 与 `system-secrets.json` 来自同一份数据。
-3. 迁移失败时，先停服并备份数据库与系统密钥，再对同一数据目录运行 `releasetracker migrate`。该命令会执行待处理的迁移。不要在线手工改表。
+3. 迁移失败时，先停服并检查日志。解决报错后，对同一数据目录运行 `releasetracker migrate` 重试。不要手工改表。
 4. 若是降级或数据不一致，使用[匹配版本的备份恢复](../operations/backup-and-upgrade.md#restore)。
 
 提交问题时附版本、部署方式、复现步骤和脱敏日志，不附真实数据库、密钥文件或完整快照。

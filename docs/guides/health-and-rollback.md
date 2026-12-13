@@ -59,19 +59,7 @@ Deployment 新 Pod 遇到超时、临时断连或仓库 5xx 等可恢复拉取�
 
 ## 回滚前预检 {#preview}
 
-在执行器快照历史中点 **回滚** 会自动预检并展示配置差异；也可携带管理员令牌调用 API（`RT_BASE` 须含部署子路径）：
-
-```bash
-curl --fail-with-body -X POST \
-  "$RT_BASE/api/executors/$EXECUTOR_ID/rollback/preview" \
-  -H "Authorization: Bearer $RT_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"snapshot_id": 42, "include_diff": true}'
-```
-
-省略 `snapshot_id` 仅在预览时取最新快照。确认 `snapshot_valid: true`、`integrity_status: verified` 且 `configuration_diff` 未截断并含 `review_fingerprint`（失败看 `validation_error`）。预检只读，不保证镜像仍可用。
-
-调用 `POST /api/executors/{id}/rollback` 时必须提交明确的 `snapshot_id` 和最新预览返回的 `review_fingerprint`；提交和执行时均复核，现场变化须重新预检。
+在执行器的快照历史中选择目标快照，点击 **回滚**，查看完整性检查结果和配置差异。预检不会修改服务，也不能保证镜像仍可用。若现场配置发生变化，请重新预检。
 
 ## 执行恢复 {#rollback}
 

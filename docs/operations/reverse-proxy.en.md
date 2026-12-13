@@ -32,7 +32,7 @@ Set **System Settings → Basic Environment → Public Base URL** to `https://re
 
 ## Sub-path deployment {#subpath}
 
-For `https://example.com/releasetracker`, backend routes remain `/api`, `/assets`, and so on. Strip the `/releasetracker/` prefix exactly once at the proxy:
+For `https://example.com/releasetracker`, strip the `/releasetracker/` prefix exactly once at the proxy:
 
 ```nginx
 server {
@@ -59,8 +59,6 @@ Keep the trailing `/` on `proxy_pass` so Nginx replaces the matched prefix with 
 | --- | --- |
 | `/releasetracker/` | `/` |
 | `/releasetracker/assets/...` | `/assets/...` |
-| `/releasetracker/api/...` | `/api/...` |
-| `/releasetracker/auth/oidc/provider/callback` | `/auth/oidc/provider/callback` |
 
 Public Base URL sets the frontend base path and OIDC callback URL.
 
@@ -69,7 +67,7 @@ Public Base URL sets the frontend base path and OIDC callback URL.
 Run `nginx -t`, reload Nginx, and check:
 
 1. The homepage and direct `/trackers` loads work (with any sub-path prefix).
-2. External requests to `/api/health/ready` return JSON with no 404s on static assets.
+2. Sign in and verify that the tracker list, styles and images load correctly.
 3. Notification links use the external URL, and OIDC callbacks or [repository webhook](../guides/trackers.md#repository-webhooks) endpoints match Public Base URL and are reachable.
 
 Leave Public Base URL blank for local-only access; external deployments require the full HTTPS URL (including sub-path), as forwarded headers cannot fix a wrong URL. See [Proxy troubleshooting](../reference/troubleshooting.md#proxy).

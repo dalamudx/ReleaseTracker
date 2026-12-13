@@ -62,7 +62,7 @@ Portainer 后接 Podman 时，兼容端点身份按端点路由、主机、存�
 
 ## 验证连接 {#verify}
 
-创建执行器时选择连接并执行目标发现，确认目标名称、命名空间或 Endpoint 后再绑定来源。发现失败时按[连接排障](../reference/troubleshooting.md#connections)处理，不要通过关闭 TLS 验证绕过证书问题。超时与读取重试可通过 API 调整，见[运行时操作策略](../reference/settings.md#operation-policy)。
+创建执行器时选择连接并执行目标发现，确认目标名称、命名空间或 Endpoint 后再绑定来源。发现失败时按[连接排障](../reference/troubleshooting.md#connections)处理，不要关闭 TLS 验证来绕过证书问题。
 
 ## 公开镜像仓库只读探针 {#registry-probe}
 

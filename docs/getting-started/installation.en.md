@@ -8,7 +8,7 @@ For a new instance, use Docker Compose or Docker below. Already have data? Follo
 
 ## Requirements {#1-prerequisites}
 
-- Official image `linux/amd64`; the application and API share port `8000`.
+- The official image supports `linux/amd64`. The service listens on port `8000`.
 - Persist a writable data directory at `/app/backend/data`; it holds the database, key file and the `backups` directory.
 - Run one instance; do not share the data directory between active replicas.
 - Allow outbound access to the upstream services you track.
@@ -79,9 +79,9 @@ The bootstrap password is logged only on first initialization; restrict log acce
 
 Public sources work anonymously; add credentials if rate-limited. See [Trackers and version rules](../guides/trackers.md) for filtering.
 
-## Kubernetes probes and resources {#kubernetes-probes}
+## Kubernetes deployment and resources {#kubernetes-probes}
 
-Reference container settings for a single-replica Deployment (not a complete manifest). Keep `replicas: 1` with `strategy.type: Recreate` so two processes never use the data volume at once; raise the startup probe budget if migrations are slow.
+Use a single-replica Deployment (`replicas: 1`) with the `Recreate` strategy so the old and new instances never share the data volume at the same time. Example container resources:
 
 ```yaml
 resources:
@@ -91,24 +91,6 @@ resources:
   limits:
     cpu: "1"
     memory: 512Mi
-startupProbe:
-  httpGet:
-    path: /api/health/live
-    port: 8000
-  periodSeconds: 5
-  failureThreshold: 60
-readinessProbe:
-  httpGet:
-    path: /api/health/ready
-    port: 8000
-  periodSeconds: 10
-  timeoutSeconds: 3
-livenessProbe:
-  httpGet:
-    path: /api/health/live
-    port: 8000
-  periodSeconds: 30
-  timeoutSeconds: 3
 ```
 
 ## Global settings {#environment}
@@ -117,9 +99,8 @@ Start with the defaults. For public access or OIDC, set the public base URL (inc
 
 ## Sign-in and session security {#security}
 
-- Failed sign-ins are limited to 10 per client address and 100 globally per minute. On `429`, wait the number of seconds in `Retry-After`.
+- Failed sign-ins are limited to 10 per client address and 100 globally per minute. Wait before trying again if you reach the limit.
 - Browser sessions use HttpOnly cookies and CSRF protection. HTTPS enables `Secure` and the `__Host-` prefix.
-- API clients can submit `username` and `password` as form fields to `POST /api/auth/token` and use the returned Bearer token.
 
 ## Next steps {#10-next-steps}
 

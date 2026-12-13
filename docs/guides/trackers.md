@@ -93,17 +93,17 @@ title: 追踪器与版本规则
 
 路径支持 `{tag}`、`{version}`、`{major}`、`{minor}`、`{patch}`。读取引用可选默认分支、发布标签或指定分支 / tag / commit。版本标题留空时自动匹配常见格式；匹配失败再指定标题模板。子标题提取需设置前缀，例如 `Changelog since`。
 
-![自定义 Changelog 的来源、路径与提取配置](../images/trackers-changelog.png)
+![自定义 Changelog 的来源、路径与提取配置](../images/custom-changelog-zh.png)
 
 ## 仓库 Webhook {#repository-webhooks}
 
 仓库 Webhook 按现有规则安排抓取。请求内容不会直接写入版本或触发部署，抓取后的更新仍遵循执行器策略。
 
 1. 在 **Webhook → 仓库 Webhook** 中选择 Git 来源和平台协议（GitHub、GitLab、Gitea、Forgejo）。
-2. 设置 16–512 个字符的验证密钥。GitHub、Gitea 和 Forgejo 使用请求体 HMAC-SHA256 签名。GitLab 推荐使用生成的 Signing Token（`whsec_`），仅旧实例使用 Secret Token。
+2. 设置 16–512 个字符的验证密钥。GitLab 推荐使用生成的 Signing Token（`whsec_`），仅旧实例使用 Secret Token。
 3. **版本发布** 只刷新 Git 来源。**Actions 运行成功**（含 GitLab 流水线成功）还可刷新 **联动制品来源** 中选定的同一追踪器下的 OCI 镜像和 Helm Chart。
 4. 分支和工作流过滤仅用于工作流事件。多个模式用逗号分隔，事件缺少已配置过滤的字段时不匹配。
-5. 将接收地址（`{BASE URL}/api/webhooks/repository/{id}`）和密钥填入 Git 平台，确认平台能访问该地址。启用后查看投递记录，核对事件是否匹配。
+5. 复制接收地址，在 Git 平台填入该地址和密钥。启用后查看投递记录，确认事件匹配。
 
 验证失败的请求会被拒绝。重复投递记入投递记录，不会重复安排抓取。
 

@@ -50,7 +50,7 @@ title: 支持范围
 
 通知与 HTTP 探针的公网地址限制见[通知安全要求](../guides/notifications.md#security)。
 
-## 数据与接口 {#data}
+## 数据与诊断 {#data}
 
 - **Schema 兼容**：迁移后旧应用版本不一定兼容新 schema，降级须走[备份恢复流程](../operations/backup-and-upgrade.md#restore)。
-- **诊断与接口**：执行历史用于运行诊断，不是完整审计日志；API 不保证跨版本兼容，实例 `/docs` 不提供交互式 API 文档。
+- **执行历史**：用于运行诊断，不是完整的审计日志。

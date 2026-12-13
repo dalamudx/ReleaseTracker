@@ -32,7 +32,7 @@ server {
 
 ## 子路径部署 {#subpath}
 
-外部地址为 `https://example.com/releasetracker`。后端路由仍是 `/api`、`/assets` 等，因此代理需要剥离且只剥离一次 `/releasetracker/` 前缀：
+以 `https://example.com/releasetracker` 为例，代理转发时只剥离一次 `/releasetracker/` 前缀：
 
 ```nginx
 server {
@@ -59,8 +59,6 @@ server {
 | --- | --- |
 | `/releasetracker/` | `/` |
 | `/releasetracker/assets/...` | `/assets/...` |
-| `/releasetracker/api/...` | `/api/...` |
-| `/releasetracker/auth/oidc/provider/callback` | `/auth/oidc/provider/callback` |
 
 公开基础 URL 决定前端基础路径和 OIDC 回调地址。
 
@@ -69,7 +67,7 @@ server {
 执行 `nginx -t` 并重载代理，依次确认：
 
 1. 首页及直接打开 `/trackers`（子路径部署带对应前缀）均正常。
-2. 外部地址访问 `/api/health/ready` 返回 JSON，静态资源无 404。
+2. 登录后能查看追踪器列表，样式和图片正常加载。
 3. 通知链接指向外部地址；使用 OIDC 或[仓库 Webhook](../guides/trackers.md#repository-webhooks) 时，回调 / 接收地址与公开基础 URL 一致且外网可达。
 
 本地访问可留空公开基础 URL；对外部署须填完整 HTTPS 地址（含子路径），转发头不能纠正地址配置错误。排障见[代理排障](../reference/troubleshooting.md#proxy)。

@@ -8,7 +8,7 @@ title: 安装与首次运行
 
 ## 部署要求 {#1}
 
-- 官方镜像 `linux/amd64`，应用和 API 共用端口 `8000`。
+- 官方镜像支持 `linux/amd64`，服务监听端口 `8000`。
 - 持久化并保持可写的数据目录 `/app/backend/data`：其中包含数据库、密钥文件和 `backups` 备份目录。
 - 只运行一个实例，不要把同一数据目录挂载给多个活动副本。
 - 允许实例访问需要追踪的上游服务。
@@ -79,9 +79,9 @@ docker run -d \
 
 公开来源可先匿名访问，遇到限流再添加凭证。完整筛选规则见[追踪器与版本规则](../guides/trackers.md)。
 
-## Kubernetes 探针与资源 {#kubernetes-probes}
+## Kubernetes 部署与资源 {#kubernetes-probes}
 
-单副本 Deployment 的容器参考配置（非完整清单）。保持 `replicas: 1` 并使用 `strategy.type: Recreate`，避免升级时两个进程同时访问数据卷；迁移较慢时增大启动探针等待时间。
+使用单副本 Deployment（`replicas: 1`），更新策略设为 `Recreate`，避免新旧实例同时访问数据卷。以下为容器资源配置示例：
 
 ```yaml
 resources:
@@ -91,24 +91,6 @@ resources:
   limits:
     cpu: "1"
     memory: 512Mi
-startupProbe:
-  httpGet:
-    path: /api/health/live
-    port: 8000
-  periodSeconds: 5
-  failureThreshold: 60
-readinessProbe:
-  httpGet:
-    path: /api/health/ready
-    port: 8000
-  periodSeconds: 10
-  timeoutSeconds: 3
-livenessProbe:
-  httpGet:
-    path: /api/health/live
-    port: 8000
-  periodSeconds: 30
-  timeoutSeconds: 3
 ```
 
 ## 全局配置 {#environment}
@@ -117,9 +99,8 @@ livenessProbe:
 
 ## 登录与会话安全 {#security}
 
-- 每分钟最多允许每个客户端地址登录失败 10 次，全局 100 次。收到 `429` 后按 `Retry-After` 指定的秒数等待。
+- 每分钟最多允许每个客户端地址登录失败 10 次，全局 100 次。达到上限后请稍候再试。
 - 浏览器使用 HttpOnly Cookie 和 CSRF 校验；HTTPS 下启用 `Secure` 与 `__Host-` 前缀。
-- API 客户端可向 `POST /api/auth/token` 提交 `username` 和 `password` 表单，使用返回的 Bearer 令牌。
 
 ## 下一步 {#10}
 

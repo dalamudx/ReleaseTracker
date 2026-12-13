@@ -62,7 +62,7 @@ The remote host needs `docker compose`, `docker-compose`, `podman compose` or `p
 
 ## Verify the connection {#verify}
 
-Select the connection while creating an executor and run target discovery. Confirm the target name, namespace or Endpoint before binding a source. For failures follow [connection troubleshooting](../reference/troubleshooting.md#connections); never disable TLS verification to bypass certificate problems. Timeouts and read retries can be tuned via the API, see [Runtime operation policy](../reference/settings.md#operation-policy).
+Select the connection while creating an executor and run target discovery. Confirm the target name, namespace or endpoint before binding a source. For failures, follow [connection troubleshooting](../reference/troubleshooting.md#connections). Never disable TLS verification to bypass certificate problems.
 
 ## Public registry read-only probe {#registry-probe}
 

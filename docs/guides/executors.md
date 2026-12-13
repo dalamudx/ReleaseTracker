@@ -12,7 +12,7 @@ title: 执行器与更新策略
 2. 绑定已启用的来源和发布渠道：容器与分组服务绑定 OCI 镜像，Helm Release 绑定 Helm Chart；Git 发行版不能直接绑定。
 3. 首次建议使用手动模式，核对目标版本后再启用自动更新。
 
-![为执行器的服务选择版本来源和发布渠道](../images/executors-binding.png)
+![为执行器的服务选择版本来源和发布渠道](../images/executor-bindings-zh.png)
 
 - **分组目标**：逐项核对服务与来源；可用服务可先更新，其余服务不会沿用失效版本。
 - **Portainer**：经 API 更新 standalone Stack。修改 Stack 文件须覆盖全部服务；仅更新多服务 Docker Stack 中的单个服务时，须保持 Tag 引用不变且摘要可核验（按摘要替换副本，不改 Stack 文件和未选服务），无法核实时直接停止。

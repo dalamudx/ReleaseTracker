@@ -9,7 +9,7 @@ ReleaseTracker 追踪 Git 发行版、容器镜像和 Helm Chart。只想收到�
 ## 开始使用 {#_4}
 
 - **首次部署**：[安装、登录并检查第一个项目](getting-started/installation.md)。
-- **已有实例**：[备份与升级](operations/backup-and-upgrade.md#upgrade) · [从 1.1.19 切换到 Go](operations/go-cutover-and-rollback.md)。
+- **已有实例**：[升级步骤](operations/backup-and-upgrade.md#upgrade)。
 
 ## 概念关系 {#_1}
 

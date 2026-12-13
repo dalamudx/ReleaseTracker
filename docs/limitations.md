@@ -17,4 +17,4 @@ search: false
 - [通知](guides/notifications.md){#8}
 - [追踪器](guides/trackers.md){#9}
 - [数据库与迁移](operations/backup-and-upgrade.md){#10}
-- [API / UI](reference/support.md#data){#11-api-ui}
+- [数据与诊断](reference/support.md#data){#11-api-ui}

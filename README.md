@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" alt="" width="80" height="80">
+<img src="docs/assets/release-tracker.svg" alt="" width="80" height="80">
 
 # ReleaseTracker
 
@@ -8,17 +8,17 @@
 
 统一追踪 Git 发行版、OCI 镜像和 Helm Chart；可只收通知，也可按策略安全更新 Docker、Podman、Portainer、Kubernetes 和 Helm 服务。
 
-[![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
-[![CI](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
-![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)
-![React](https://img.shields.io/badge/React-19-20232A?logo=react)
-[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/dalamudx/ReleaseTracker?label=release&style=flat-square)](https://github.com/dalamudx/ReleaseTracker/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/dalamudx/ReleaseTracker/ci.yml?branch=main&label=CI&style=flat-square)](https://github.com/dalamudx/ReleaseTracker/actions/workflows/ci.yml)
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white&style=flat-square)
+![React](https://img.shields.io/badge/React-19-20232A?logo=react&style=flat-square)
+[![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
 [快速开始](#快速开始) · [在线文档](https://dalamudx.github.io/ReleaseTracker/) · [功能截图](FEATURES.md) · [版本发布](https://github.com/dalamudx/ReleaseTracker/releases) · [English](README.en.md)
 
 </div>
 
-![仪表盘：过去七天的发布趋势、各渠道版本统计和最近发布](docs/images/dashboard.png)
+![仪表盘：过去七天的发布趋势、各渠道版本统计和最近发布](docs/images/dashboard-overview-zh.png)
 
 ## 为什么使用 ReleaseTracker？
 
@@ -37,15 +37,15 @@
 - 🛡️ **策略与写前审批**：按版本范围控自动更新，降级、配置漂移或首次纳管前核对配置差异，批准后再写入。
 - 🩺 **就绪核验与快照恢复**：通过原生状态、Helm 状态、HTTP / TCP 探针核验就绪并支持部署后巡检；保留校验快照供人工预检回滚。
 - 🔔 **多渠道通知**：支持 Webhook、企业微信、飞书、钉钉、Discord、Slack 与 Telegram，内置 Jinja 模板与预览。
-- ⚙️ **轻量自托管**：单 Go 进程 + SQLite，内置中英文、深色模式、单管理员 OIDC、密钥轮换、在线备份与 Prometheus 指标。
+- ⚙️ **轻量自托管**：单进程 + SQLite，内置中英文、深色模式、单管理员 OIDC、密钥轮换、在线备份与 Prometheus 指标。
 
 ## 功能截图
 
 | 追踪器与当前版本 | 执行器与更新策略 |
 | :---: | :---: |
-| ![查看镜像来源、版本和摘要](docs/images/trackers.png) | ![查看服务绑定、更新模式和最近运行状态](docs/images/executors.png) |
+| ![查看镜像来源、版本和摘要](docs/images/tracker-list-zh.png) | ![查看服务绑定、更新模式和最近运行状态](docs/images/executor-list-zh.png) |
 | **部署计划与审批** | **上游版本历史** |
-| ![审批前对比 nginx 镜像变更](docs/images/task-approval.png) | ![按项目、渠道和版本类型筛选历史记录](docs/images/history.png) |
+| ![审批前对比 nginx 镜像变更](docs/images/deployment-approval-zh.png) | ![按项目、渠道和版本类型筛选历史记录](docs/images/release-history-zh.png) |
 
 截图使用示例数据。[查看完整截图册](FEATURES.md) · [了解部署审批](https://dalamudx.github.io/ReleaseTracker/guides/executors/#approval)
 
@@ -86,13 +86,11 @@ flowchart TD
 
 ## 快速开始
 
-以下示例适用于在 `linux/amd64` 上**全新安装**，仅监听本机。已有实例请先阅读[备份与升级](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/#upgrade)或[从 1.1.19 切换到 Go](https://dalamudx.github.io/ReleaseTracker/operations/go-cutover-and-rollback/)。
+以下示例用于在 `linux/amd64` 上**全新安装**，仅监听本机。已有实例请看[升级步骤](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/#upgrade)。
 
 ### 1. 启动服务
 
 在空目录中运行以下命令，或改用下面的 Compose 示例。
-
-`latest` 是发布版，可能不含当前分支的新功能。要试用本分支，请先在源码根目录执行 `docker build -t releasetracker:local .`，再将示例中的镜像名替换为 `releasetracker:local`。
 
 ```bash
 mkdir -p ./data
@@ -130,7 +128,7 @@ docker compose up -d
 </details>
 
 > [!IMPORTANT]
-> 只运行一个实例，保留 `migrate-and-serve`。重建容器时复用 `/app/backend/data` 的挂载目录，数据库和 `system-secrets.json` 必须一起备份。生产环境请固定镜像版本，远程访问请配置 [HTTPS 反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/)。
+> 只运行一个实例，保留 `migrate-and-serve` 和 `/app/backend/data` 挂载。生产环境请固定镜像版本，远程访问请配置 [HTTPS 反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/)。
 
 ### 2. 首次登录
 
@@ -184,6 +182,7 @@ make test
 make lint
 make build
 make dbmate-migrate
+docker build -t releasetracker:local .
 ```
 
 `make version VERSION=x.y.z` 同步版本元数据，`make help` 列出完整命令。构建镜像时覆盖 `DBMATE_VERSION` 或 `HELM_VERSION` 须同时提供对应的 `*_SHA256_AMD64` 或 `*_SHA256_ARM64`。
@@ -212,7 +211,7 @@ npm run build --prefix .github/docs
 
 ## 特别感谢
 
-[![LINUX.DO](https://img.shields.io/badge/LINUX.DO-Community-blue)](https://linux.do)
+[![LINUX.DO](https://img.shields.io/badge/LINUX.DO-Community-blue?style=flat-square)](https://linux.do)
 
 ## 许可证
 

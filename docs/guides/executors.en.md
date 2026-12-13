@@ -12,7 +12,7 @@ Executors bind a source's release channel to a running service. First verify [ve
 2. Bind enabled sources and channels: containers and Compose groups use OCI image sources, Helm releases use Helm chart sources, and Git releases cannot be bound directly.
 3. Start in manual mode and verify the target version before enabling automatic updates.
 
-![Select version sources and channels for executor services](../images/executors-binding.png)
+![Select version sources and channels for executor services](../images/executor-bindings-en.png)
 
 - **Compose groups**: Verify each service binding; services with valid targets can update without waiting for invalid ones.
 - **Portainer**: Updates standalone stacks through the Portainer API. Editing the stack file requires covering all services; updating a single service in a multi-service Docker stack requires Tag mode with an unchanged tag and verifiable digest (replaces replicas by digest without editing the stack file or unbound services) and stops if state cannot be verified.

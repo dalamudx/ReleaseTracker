@@ -4,7 +4,7 @@ title: Backup, upgrade, and keys
 
 # Backup, upgrade, and keys
 
-Examples use the `releasetracker` service and `./data` mount from the [installation guide](../getting-started/installation.md). Record the image digest and deployment configuration before upgrading.
+Examples use the `releasetracker` service and `./data` mount from the [installation guide](../getting-started/installation.md).
 
 ## Online backup {#online-backup}
 
@@ -29,7 +29,7 @@ Under **Instance backups**, choose a trusted ZIP and select **Online import**. T
 
 Enabled by default (restart after changing `system.online_restore`). Requires a single instance on a local filesystem with file locking, and neither the database nor keys may be symlinks. Use [offline restore](#restore) if the service cannot start.
 
-1. Under **Instance backups**, select an archive and click **Restore online**. Verify timestamp, version, and fingerprint, then enter the full filename within 10 minutes (finish active deployments, restores, downloads, or needs-attention tasks first; writes may return `503` during maintenance).
+1. Under **Instance backups**, select an archive and click **Restore online**. Verify the time, version and fingerprint, then enter the full filename within 10 minutes. Resolve pending tasks and downloads first. Some actions are unavailable during maintenance.
 2. The service drains in-flight work, saves a safety copy (kept until the next restore), and swaps the database and keys; interrupted restores finish automatically on next startup.
 3. Sign in with the backup account, verify remote versions and executor config, and click **Review restored state** to resume scheduling and notifications (old sessions, pending tasks, approvals, and queued notifications are not restored).
 
@@ -58,34 +58,34 @@ Verify the archive contains `data/releases.db` and `data/system-secrets.json`. R
 
 ## Upgrade {#upgrade}
 
-For 1.1.19, follow the [Go upgrade guide](go-cutover-and-rollback.md). For routine upgrades, back up first and wait for deployments and restores to finish. Replace `latest` with a tested release. Keep `migrate-and-serve` and the original data mount.
+**You can upgrade directly from 1.1.19 to 1.2.1.** Wait for deployments and restores to finish, then recreate the container with the target image. Keep the original data mount and `migrate-and-serve`. Never run both versions at once.
 
-For Docker Compose, update the image version in `compose.yml` first. With `docker run`, keep the original socket mounts, network and security options when recreating the container.
+Before a pending migration, ReleaseTracker automatically saves the database and `system-secrets.json` to `backups/` in the data directory by default. A failed backup stops the migration.
+
+For Compose, set `image` in `compose.yml` to the target image (here, `ghcr.io/dalamudx/releasetracker:1.2.1`). With `docker run`, keep your original socket mounts, network and security options.
 
 ::: code-group
 
 ```bash [Docker Compose]
-docker compose pull releasetracker
-docker compose stop releasetracker
-docker compose up -d releasetracker
+docker compose up -d --pull always releasetracker
 docker compose logs --tail=100 releasetracker
 ```
 
 ```bash [Docker run]
-docker pull ghcr.io/dalamudx/releasetracker:latest
-docker stop releasetracker && docker rm releasetracker
+IMAGE=ghcr.io/dalamudx/releasetracker:1.2.1
+docker pull "$IMAGE" && docker stop releasetracker && docker rm releasetracker &&
 docker run -d \
   --name releasetracker \
   -p 127.0.0.1:8000:8000 \
   -v "$(pwd)/data:/app/backend/data" \
   --restart unless-stopped \
-  ghcr.io/dalamudx/releasetracker:latest migrate-and-serve
+  "$IMAGE" migrate-and-serve
 docker logs --tail=100 releasetracker
 ```
 
 :::
 
-After startup, sign in and check configuration, a manual version check and run history. `docker pull` alone does not switch an existing container to the new image.
+Sign in and confirm the version. If the service fails to start, see [Startup troubleshooting](../reference/troubleshooting.md#startup).
 
 ## Restore an instance {#restore}
 
@@ -93,7 +93,7 @@ Stop all instances and keep the current data directory. To downgrade, use the pr
 
 **Directory backup:** extract into an empty directory. Check accounts, tasks and remote state before mounting the restored `data/` with the matching image. A directory restore does not automatically revoke old tasks.
 
-**ZIP backup:** use a compatible Go image. Place the trusted archive at `./backups/BACKUP.zip`. Create only the parent `./restore`; the destination `new-data` must not exist. The `--confirm-stopped` flag does not stop the service for you.
+**ZIP backup:** use a ReleaseTracker image compatible with the backup. Place the trusted archive at `./backups/BACKUP.zip`. Create only the parent `./restore`; the destination `new-data` must not exist. The `--confirm-stopped` flag does not stop the service for you.
 
 ```bash
 mkdir -p ./restore
@@ -130,7 +130,7 @@ Use **System Settings → Security Keys** and take a backup before and after. If
 | `healthcheck` | Check whether the running service is ready |
 | `import-legacy-settings` | Import unset policies from legacy environment variables once |
 
-By default, pending migrations on an existing database first back up the database and keys. A backup failure stops migration. `make dbmate-migrate` uses the same check. Disable `system.pre_migration_backup` only if you have another verified backup. The change applies to the next migration. Do not edit tables manually. See [Startup troubleshooting](../reference/troubleshooting.md#startup).
+`make dbmate-migrate` also respects the [pre-migration backup](#upgrade) setting. Disable `system.pre_migration_backup` only if you have another verified backup. The change applies to the next migration.
 
 **Import legacy settings:** stop the old instance. Give the new image access to the existing database, keys and all legacy policy variables, then run `docker compose run --rm releasetracker import-legacy-settings`. Saved values win. After a successful import, rerunning the command will not pick up missed variables. Verify settings before removing the old variables.
 
@@ -153,19 +153,7 @@ Cleanup first saves the original database and keys. Unknown corruption triggers 
 
 ## Metrics {#metrics}
 
-Generate and save a metrics scrape token under **System Settings → Network Configuration**. Send `Authorization: Bearer <token>` with `GET /metrics`. After you revoke the token and save, the endpoint returns `404`. Scrape every 60 seconds over an internal network.
-
-```yaml
-scrape_configs:
-  - job_name: releasetracker
-    scrape_interval: 60s
-    metrics_path: /metrics
-    authorization:
-      type: Bearer
-      credentials_file: /etc/prometheus/secrets/releasetracker-metrics-token
-    static_configs:
-      - targets: [releasetracker.infra.svc:8000]
-```
+Generate and save a metrics scrape token under **System Settings → Network Configuration**. Collect metrics every 60 seconds over a private network.
 
 All metrics are gauges prefixed with `releasetracker_`; labels never contain URLs, credentials or IDs. Do not apply `rate()` to them.
 

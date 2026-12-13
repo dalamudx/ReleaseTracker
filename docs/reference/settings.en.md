@@ -29,32 +29,12 @@ Database backups include the configuration under **System Settings**. See [Track
 | Pre-migration backup | Enabled | Backs up the database and system secrets before pending migrations. Disable only if another backup covers both |
 | Allowed CORS origins | Empty | Specify HTTP(S) origins with scheme and any non-default port. Omit paths and wildcards |
 | Trusted reverse proxies | `127.0.0.1` | Enter proxy IPs or CIDRs. Use `*` alone only if every direct peer is a trusted proxy |
-| Metrics scrape token | Unconfigured | Set, rotate or revoke the dedicated `/metrics` Bearer token. An unconfigured endpoint returns 404. A missing or invalid credential returns 401 once configured |
+| Metrics scrape token | Unconfigured | Generate, rotate or revoke the token for [Prometheus monitoring](../operations/backup-and-upgrade.md#metrics) |
 
 The scheduler prunes history and snapshots on its first run and hourly thereafter. Fetches also prune the affected tracker’s history. Back up before lowering limits. Save the settings before using **Clean now**.
 
 Release fetching, registries and runtime connections need no fake-IP exception. See [Reverse proxy and sub-paths](../operations/reverse-proxy.md) for inbound requests and [Backup, upgrade and keys](../operations/backup-and-upgrade.md#keys) for key rotation.
 
-## Runtime operation policy (API) {#operation-policy}
+## Runtime timeouts and retries {#operation-policy}
 
-Set `config.operation_policy` through the runtime connection API. There is no dedicated form. Keep the other `config` keys when applying this fragment.
-
-```json
-{
-  "operation_policy": {
-    "read_timeout_seconds": 20,
-    "write_timeout_seconds": 90,
-    "read_retries": 1
-  }
-}
-```
-
-| Field | Default | Valid range (integer) |
-| --- | --- | --- |
-| `read_timeout_seconds` | 20 s | 1–600 |
-| `write_timeout_seconds` | 90 s | 1–600 |
-| `read_retries` | 1 additional attempt | 0–3; 0 disables retries |
-
-Portainer uses `read_retries` for transient read failures and never automatically replays timed-out writes. SSH uses the read timeout for connections and reads, and the write timeout for remote writes including Compose updates. Direct Docker, Podman, Kubernetes and Helm operations ignore these settings.
-
-Timeouts apply per operation. After a timed-out write, [check the actual state](troubleshooting.md#update-timeout) before retrying.
+For Portainer and SSH, the default timeout is 20 seconds per read and 90 seconds per write. Portainer retries a transient read failure once by default, but never automatically retries a timed-out write. [Check the live state](troubleshooting.md#update-timeout) before retrying.
