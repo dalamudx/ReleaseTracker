@@ -56,6 +56,9 @@ func (q *Queue) RunExecutor(ctx context.Context, token string, executor int64) (
 		if e != nil {
 			return e
 		}
+		if e = q.yieldAutomaticDeployment(ctx, tx, executor, payload, q.now()); e != nil {
+			return e
+		}
 		return tx.QueryRowContext(ctx, `SELECT state FROM tasks WHERE id=?`, receipt.ID).Scan(&receipt.State)
 	})
 	if err != nil {

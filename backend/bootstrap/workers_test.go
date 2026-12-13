@@ -170,7 +170,8 @@ func TestWorkerHostDeployTaskEndToEndKubernetes(t *testing.T) {
 }
 
 func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableReadiness bool) {
-	const manifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json"}`
+	const platform = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+	const manifest = `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"mediaType":"application/vnd.oci.image.manifest.v1+json","digest":"` + platform + `","platform":{"os":"linux","architecture":"amd64"}}]}`
 	newDig := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(manifest)))
 	const nextDig = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
 	var registryUnavailable atomic.Bool
@@ -191,6 +192,9 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 	defer func() { http.DefaultTransport = previous }()
 	host := strings.TrimPrefix(registry.URL, "https://")
 	repo := host + "/library/nginx"
+	if policy != "" {
+		repo = "mirror.invalid/library/nginx"
+	}
 	newImg := repo + ":1.27"
 	oldImg := repo + ":1.26@sha256:" + strings.Repeat("0", 64)
 	sameTag := policy != ""
@@ -268,6 +272,9 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 			response = obj{"metadata": obj{"resourceVersion": "3"}, "items": []obj{rs}}
 		case "/api/v1/namespaces/default/pods":
 			digest := newDig
+			if sameTag {
+				digest = platform
+			}
 			if sameTag && gen == 1 {
 				digest = nextDig
 			}
@@ -437,7 +444,11 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 	}
 	defer chkDB.Close()
 	var deferred int64
-	if err := chkDB.QueryRow(`UPDATE tasks SET due_at=0 WHERE id=? AND state='queued' AND attempts=0 AND error_code='admission_evidence_unavailable' AND due_at>updated_at RETURNING id`, first.ID).Scan(&deferred); err != nil {
+	wantError := "admission_evidence_unavailable"
+	if sameTag {
+		wantError = "kube_manifest_unverified"
+	}
+	if err := chkDB.QueryRow(`UPDATE tasks SET due_at=0 WHERE id=? AND state='queued' AND attempts=0 AND error_code=? AND due_at>updated_at RETURNING id`, first.ID, wantError).Scan(&deferred); err != nil {
 		t.Fatalf("503 did not defer admission: %v", err)
 	}
 	registryUnavailable.Store(false)
@@ -458,7 +469,7 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 	var planID int64
 	var fp string
 	if policy == "Never" && !allowNever {
-		if err := chkDB.QueryRow(`SELECT state, error_code FROM tasks WHERE id=? AND attempts=0 AND approval_pending=0`, cl.ID).Scan(&st, &lastErr); err != nil || st != "queued" || lastErr != "admission_evidence_unavailable" || pullPolicy.Load() != "Never" {
+		if err := chkDB.QueryRow(`SELECT state, error_code FROM tasks WHERE id=? AND attempts=0 AND approval_pending=0`, cl.ID).Scan(&st, &lastErr); err != nil || st != "needs_attention" || lastErr != "kube_never_pull_blocked" || pullPolicy.Load() != "Never" {
 			t.Fatalf("Never override was not blocked: state=%q error=%q policy=%v err=%v", st, lastErr, pullPolicy.Load(), err)
 		}
 		return

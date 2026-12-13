@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
 
 func TestManualWindowWriteBoundary(t *testing.T) {
@@ -114,6 +115,33 @@ func TestAutomaticWindowWriteBoundary(t *testing.T) {
 		})
 	}
 }
+func TestKubeAdmissionFailureReasons(t *testing.T) {
+	for _, tc := range []struct {
+		cause error
+		prior int
+		state string
+	}{
+		{deployplan.ErrKubeNeverPull, 0, "needs_attention"},
+		{deployplan.ErrKubeImageRepository, 0, "needs_attention"},
+		{deployplan.ErrKubeManifest, 0, "queued"},
+		{deployplan.ErrKubeManifest, evidencePatience - 1, "needs_attention"},
+		{runtimeprobe.ErrArtifactEvidence, 0, "queued"},
+	} {
+		t.Run(tc.cause.Error()+"/"+tc.state, func(t *testing.T) {
+			q, token, _ := runExecutorFixture(t)
+			job, err := q.RunExecutor(t.Context(), token, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			execQueue(t, q, `UPDATE tasks SET result=json_object('admission_evidence_failures',?) WHERE id=?`, tc.prior, job.ID)
+			if err := q.AdmissionReadFailed(t.Context(), *take(t, q, "deploy", 1, job.ID), tc.cause); err != nil {
+				t.Fatal(err)
+			}
+			eqQuery(t, q, tc.state+":"+tc.cause.Error(), `SELECT state||':'||error_code FROM tasks WHERE id=? AND attempts=0 AND owner IS NULL`, job.ID)
+		})
+	}
+}
+
 func TestAdmissionInspectionBudget(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	now := time.Now()

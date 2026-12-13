@@ -19,7 +19,7 @@ func TestKubeAdmissionBoundary(t *testing.T) {
 	read := func(target string) (Evidence, error) {
 		return KubeAdmissionEvidence(material, ref, snapshot, map[string]string{"b": target}, []Object{}, proofs, []byte("key"))
 	}
-	if _, e := read("nginx:1"); e != ErrEvidence {
+	if _, e := read("nginx:1"); e != ErrKubeNeverPull {
 		t.Fatal("Never override admitted without opt-in", e)
 	}
 	ref["allow_never_pull_override"] = true

@@ -25,9 +25,23 @@ func TestManifestMembership(t *testing.T) {
 	for _, v := range []struct {
 		name, root, actual, want string
 		code                     int
-	}{{"match", member, platform, "confirmed", 200}, {"foreign", member, other, "mismatch", 200}, {"unavailable", member, platform, "unknown", 503}, {"nested", nested, platform, "confirmed", 200}, {"limit", tooDeep, platform, "unknown", 200}, {"attestation", attest, platform, "mismatch", 200}, {"tampered", member, platform, "unknown", 200}, {"different-repo", member, platform, "unknown", 200}} {
+	}{
+		{"match", member, platform, "confirmed", 200},
+		{"foreign", member, other, "mismatch", 200},
+		{"unavailable", member, platform, "unknown", 503},
+		{"nested", nested, platform, "confirmed", 200},
+		{"limit", tooDeep, platform, "unknown", 200},
+		{"attestation", attest, platform, "mismatch", 200},
+		{"tampered", member, platform, "unknown", 200},
+		{"mirror-match", member, platform, "confirmed", 200},
+		{"mirror-old", member, other, "mismatch", 200},
+		{"different-repo", member, platform, "unbound", 200},
+	} {
 		t.Run(v.name, func(t *testing.T) {
 			repo := "registry.test:5000/team/web:stable"
+			if strings.HasPrefix(v.name, "mirror-") {
+				repo = "mirror.test:5443/team/web:stable"
+			}
 			if v.name == "different-repo" {
 				repo = "registry.test:5000/team/other:stable"
 			}

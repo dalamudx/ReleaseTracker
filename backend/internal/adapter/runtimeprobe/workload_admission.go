@@ -79,7 +79,10 @@ func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, 
 			}
 			// A Pod's platform manifest can differ from its parent index without a tag change.
 			if current[name] == targets[name] && !strings.Contains(targets[name], "@") && proof["same_artifact"] == false && membership != "mismatch" {
-				return zero, deployplan.ErrEvidence
+				if membership == "unbound" {
+					return zero, deployplan.ErrKubeImageRepository
+				}
+				return zero, deployplan.ErrKubeManifest
 			}
 			if _, exists := byRank[subject.Rank]; exists {
 				return zero, deployplan.ErrEvidence

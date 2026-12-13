@@ -8,6 +8,76 @@ import (
 	"time"
 )
 
+func TestManualAndAutomaticAdmission(t *testing.T) {
+	for _, first := range []string{"manual", "automatic", "both queued"} {
+		t.Run(first, func(t *testing.T) {
+			q, token, _ := runExecutorFixture(t)
+			ctx := t.Context()
+			now := time.Now()
+			q.now = func() time.Time { return now }
+			execQueue(t, q, `UPDATE executors SET update_mode='immediate'`)
+			replayDesired(t, q, 1, "edge", true)
+			if first != "manual" {
+				id, err := q.DispatchDesired(ctx, now)
+				if err != nil || id == 0 {
+					t.Fatal(id, err)
+				}
+				if err = q.AdmissionReadFailed(ctx, *take(t, q, "deploy", 1, id), errors.New("offline")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			manual, err := q.RunExecutor(ctx, token, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if first == "both queued" {
+				execQueue(t, q, `UPDATE tasks SET state='queued',error_code='admission_evidence_unavailable' WHERE error_code='manual_deployment_pending'`)
+				eqQuery(t, q, "2", `SELECT count(*) FROM tasks WHERE state='queued'`)
+			}
+			now = now.Add(time.Minute)
+			if id, err := q.DispatchDesired(ctx, now); id != 0 || err != nil {
+				t.Fatal("duplicate dispatch", id, err)
+			}
+			eqQuery(t, q, "1:1", `SELECT count(*)||':'||sum(json_extract(payload,'$.manual')) FROM tasks WHERE state='queued'`)
+			eqQuery(t, q, "1", `SELECT count(*) FROM task_triggers WHERE task_id=? AND trigger_mode='manual'`, manual.ID)
+			if ok, err := q.Cancel(ctx, manual.ID, now); !ok || err != nil {
+				t.Fatal(ok, err)
+			}
+			now = now.Add(time.Minute)
+			id, err := q.DispatchDesired(ctx, now)
+			if id == 0 || id == manual.ID || err != nil {
+				t.Fatal("pending desired state lost", id, err)
+			}
+			eqQuery(t, q, "automatic", `SELECT trigger_mode FROM task_triggers WHERE task_id=?`, id)
+		})
+	}
+}
+
+func TestManualPreservesDistinctAndProtectedAutomaticTasks(t *testing.T) {
+	for _, change := range []string{
+		`payload=json_set(payload,'$.targets[0].target[1]','sha256:other')`,
+		`payload=json_set(payload,'$.policy_bindings[0].service','other')`,
+		`run_now_requested_at=1,run_now_requested_by='admin'`,
+		`approval_pending=1`,
+		`error_code='maintenance_window'`,
+	} {
+		t.Run(change, func(t *testing.T) {
+			q, token, _ := runExecutorFixture(t)
+			execQueue(t, q, `UPDATE executors SET update_mode='immediate'`)
+			replayDesired(t, q, 1, "edge", true)
+			id, err := q.DispatchDesired(t.Context(), q.now())
+			if id == 0 || err != nil {
+				t.Fatal(id, err)
+			}
+			execQueue(t, q, `UPDATE tasks SET `+change+` WHERE id=?`, id)
+			if _, err = q.RunExecutor(t.Context(), token, 1); err != nil {
+				t.Fatal(err)
+			}
+			eqQuery(t, q, "queued", `SELECT state FROM tasks WHERE id=?`, id)
+		})
+	}
+}
+
 type dispatchFixture struct {
 	Inputs struct {
 		Identity string
@@ -49,7 +119,7 @@ func checkReleasedHandoff(t *testing.T, original *Queue, path string, executor i
 			if s.Identity != wantSnapshot.Identity || s.ResourceKey != wantSnapshot.ResourceKey || !sameBindingJSON(s.Health, wantSnapshot.Health) {
 				return fmt.Errorf("snapshot mismatch for %s: identity matches=%t, scope matches=%t, health matches=%t", phase, s.Identity == wantSnapshot.Identity, s.ResourceKey == wantSnapshot.ResourceKey, sameBindingJSON(s.Health, wantSnapshot.Health))
 			}
-			id, e = enqueueDesired(ctx, tx, executor, revision, s, now)
+			id, e = q.enqueueDesired(ctx, tx, executor, revision, s, now)
 			return e
 		})
 		return

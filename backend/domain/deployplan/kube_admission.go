@@ -2,11 +2,16 @@ package deployplan
 
 import (
 	"context"
+	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"strings"
 )
+
+var ErrKubeNeverPull = errors.New("kube_never_pull_blocked")
+var ErrKubeImageRepository = errors.New("kube_image_repository_mismatch")
+var ErrKubeManifest = errors.New("kube_manifest_unverified")
 
 type ServiceAdmissionRead func(context.Context, runtimeconn.Material, Object, []byte, BoundServices) (Evidence, error)
 
@@ -84,8 +89,11 @@ func KubeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets
 			continue
 		}
 		container, ok := members[service].(Object)
-		if !ok || container["image"] != current || refresh && container["imagePullPolicy"] == "Never" && ref["allow_never_pull_override"] != true {
+		if !ok || container["image"] != current {
 			return zero, ErrEvidence
+		}
+		if refresh && container["imagePullPolicy"] == "Never" && ref["allow_never_pull_override"] != true {
+			return zero, ErrKubeNeverPull
 		}
 		container["image"] = image
 		if refresh {

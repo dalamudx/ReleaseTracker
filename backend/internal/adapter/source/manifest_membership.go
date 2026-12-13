@@ -29,19 +29,21 @@ func ManifestMembership(lookup func(context.Context, int64) (discovery.Source, e
 		if colon := strings.LastIndex(repo, ":"); colon > strings.LastIndex(repo, "/") {
 			repo = repo[:colon]
 		}
+		// A pull-through mirror can change the host, never the bound repository or credentials.
+		host, path, qualified := strings.Cut(repo, "/")
+		if qualified && (host == r.origin.Host || host == "localhost" || strings.ContainsAny(host, ".:")) {
+			repo = path
+		}
 		if r.origin.Host == hubRegistry {
-			repo = strings.TrimPrefix(strings.TrimPrefix(repo, hubRegistry+"/"), "docker.io/")
 			if !strings.Contains(repo, "/") {
 				repo = "library/" + repo
 			}
 			if !strings.Contains(r.image, "/") {
 				r.image = "library/" + r.image
 			}
-			if repo != r.image {
-				return "unknown"
-			}
-		} else if repo != r.origin.Host+"/"+r.image {
-			return "unknown"
+		}
+		if repo != r.image {
+			return "unbound"
 		}
 		return r.membership(ctx, strings.ToLower(pinned), strings.ToLower(actual))
 	}

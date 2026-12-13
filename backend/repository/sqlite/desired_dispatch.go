@@ -22,8 +22,25 @@ type deploymentSnapshot struct {
 var configDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var provenResource = regexp.MustCompile(`^deployment-mutations:(engine|cluster):[0-9a-f]{64}$`)
 
+// Compare frozen targets, not just tags. Manual and automatic requests keep separate approvals and retry budgets.
+const deploymentCoordinates = `'$.executor_id','$.config_identity','$.selection_revision','$.auto_update_policy','$.targets','$.policy_bindings'`
+const sameDeployment = `kind='deploy' AND dedupe_key=? AND json_extract(payload,` + deploymentCoordinates + `)=json_extract(?,` + deploymentCoordinates + `)`
+
+// A manual request may replace unplanned automatic work, never an approval or a run-now request.
+func (q *Queue) yieldAutomaticDeployment(ctx context.Context, tx *sql.Tx, executor int64, payload []byte, now time.Time) error {
+	if q.legacy {
+		return nil
+	}
+	_, err := retire(ctx, tx, epoch(now), "manual_deployment_pending", sameDeployment+`
+		AND json_type(payload,'$.manual')='false' AND state='queued' AND owner IS NULL AND attempts=0
+		AND approval_pending=0 AND run_now_requested_at IS NULL AND coalesce(json_extract(result,'$.mutation_started'),0)=0
+		AND (error_code IS NULL OR error_code IN ('admission_evidence_unavailable','kube_manifest_unverified','deployment_artifact_evidence_unavailable'))
+		AND NOT EXISTS (SELECT 1 FROM deployment_plans WHERE task_id=tasks.id)`, fmt.Sprintf("deploy:%d", executor), string(payload))
+	return err
+}
+
 // The caller owns an immediate transaction through snapshot construction and enqueue. No runtime I/O here.
-func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision string, s deploymentSnapshot, now time.Time) (int64, error) {
+func (q *Queue) enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision string, s deploymentSnapshot, now time.Time) (int64, error) {
 	if !configDigest.MatchString(s.Identity) || s.Health == nil || (s.ResourceKey != "deployment-mutations" && !provenResource.MatchString(s.ResourceKey)) {
 		return 0, errors.New("invalid_deployment_snapshot")
 	}
@@ -83,6 +100,18 @@ func enqueueDesired(ctx context.Context, tx *sql.Tx, executor int64, revision st
 	if e != nil {
 		return 0, e
 	}
+	var manual bool
+	e = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks WHERE `+sameDeployment+`
+		AND id>? AND json_type(payload,'$.manual')='true' AND state IN ('queued','retry_wait','running'))`, fmt.Sprintf("deploy:%d", executor), string(body), v.after).Scan(&manual)
+	if e != nil {
+		return 0, e
+	}
+	if manual {
+		if e = q.yieldAutomaticDeployment(ctx, tx, executor, body, now); e != nil {
+			return 0, e
+		}
+		return 0, &desiredRetryDue{now.Add(30 * time.Second)}
+	}
 	zero := 0
 	return enqueueTx(ctx, tx, EnqueueRequest{Kind: "deploy", Label: v.label, ResourceKey: s.ResourceKey, DedupeKey: fmt.Sprintf("deploy:%d", executor), Payload: body, TriggerMode: "automatic", TriggerKey: &key, MaxRetries: &zero, JoinRunning: true, SupersedePending: true}, now)
 }
@@ -110,7 +139,7 @@ func (q *Queue) DispatchDesired(ctx context.Context, now time.Time) (int64, erro
 		}
 		s, e := readExecutorSnapshot(ctx, tx, executor, false, true)
 		if e == nil {
-			id, e = enqueueDesired(ctx, tx, executor, revision, s, now)
+			id, e = q.enqueueDesired(ctx, tx, executor, revision, s, now)
 		}
 		next := now.Add(30 * time.Second)
 		complete := false
