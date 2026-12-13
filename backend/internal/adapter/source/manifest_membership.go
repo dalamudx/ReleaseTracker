@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/diagnostic"
 	"io"
 	"net/http"
 	"strings"
@@ -15,15 +16,15 @@ import (
 func ManifestMembership(lookup func(context.Context, int64) (discovery.Source, error), transport http.RoundTripper) func(context.Context, int64, string, string, string) string {
 	return func(ctx context.Context, id int64, image, pinned, actual string) string {
 		if lookup == nil || id <= 0 || !sha256Digest.MatchString(pinned) || !sha256Digest.MatchString(actual) {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "input", "invalid_manifest_reference")
 		}
 		s, e := lookup(ctx, id)
 		if e != nil {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "source", "source_unavailable")
 		}
 		r, e := OpenRegistry(s, transport)
 		if e != nil {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "source", registryFailure(e).Code)
 		}
 		repo, _, _ := strings.Cut(image, "@")
 		if colon := strings.LastIndex(repo, ":"); colon > strings.LastIndex(repo, "/") {
@@ -45,8 +46,13 @@ func ManifestMembership(lookup func(context.Context, int64) (discovery.Source, e
 		if repo != r.image {
 			return "unbound"
 		}
-		return r.membership(ctx, strings.ToLower(pinned), strings.ToLower(actual))
+		return r.membership(ctx, id, strings.ToLower(pinned), strings.ToLower(actual))
 	}
+}
+
+func unverifiedManifest(ctx context.Context, id int64, stage, code string) string {
+	diagnostic.Logger(ctx).Warn("registry.manifest_unverified", "source_id", id, "stage", stage, "code", code)
+	return "unknown"
 }
 
 const ociIndex = "application/vnd.oci.image.index.v1+json"
@@ -54,7 +60,7 @@ const dockerIndex = "application/vnd.docker.distribution.manifest.list.v2+json"
 const ociManifest = "application/vnd.oci.image.manifest.v1+json"
 const dockerManifest = "application/vnd.docker.distribution.manifest.v2+json"
 
-func (r *RegistryScan) membership(ctx context.Context, pinned, actual string) string {
+func (r *RegistryScan) membership(ctx context.Context, id int64, pinned, actual string) string {
 	type node struct {
 		digest string
 		depth  int
@@ -69,23 +75,30 @@ func (r *RegistryScan) membership(ctx context.Context, pinned, actual string) st
 			continue
 		}
 		if len(seen) >= 8 {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "verify", "manifest_limit")
 		}
 		seen[n.digest] = true
-		res, e := r.manifest(ctx, "GET", r.origin.String()+"/v2/"+r.image+"/manifests/"+n.digest)
+		res, e := r.pull(ctx, "GET", r.origin.String()+"/v2/"+r.image+"/manifests/"+n.digest, manifestAccept)
 		if e != nil {
-			return "unknown"
+			stage, code := "manifest", registryFailure(e).Code
+			if !r.authReady {
+				stage = "exchange"
+				if e == errRegistryPayload {
+					code = "invalid_registry_authorization"
+				}
+			}
+			return unverifiedManifest(ctx, id, stage, code)
 		}
 		if res.StatusCode != 200 {
 			res.Body.Close()
-			return "unknown"
+			return unverifiedManifest(ctx, id, "manifest", RegistryTagListFailure(res.StatusCode))
 		}
 		const max = 2_000_000
 		b, e := io.ReadAll(io.LimitReader(res.Body, max+1))
 		res.Body.Close()
 		sum := sha256.Sum256(b)
 		if e != nil || len(b) > max || "sha256:"+hex.EncodeToString(sum[:]) != n.digest {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "verify", "manifest_content_unverified")
 		}
 		var doc struct {
 			SchemaVersion int
@@ -97,17 +110,17 @@ func (r *RegistryScan) membership(ctx context.Context, pinned, actual string) st
 			}
 		}
 		if json.Unmarshal(b, &doc) != nil || doc.SchemaVersion != 2 {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "verify", "invalid_manifest")
 		}
 		switch doc.MediaType {
 		case ociManifest, dockerManifest:
 			continue
 		case ociIndex, dockerIndex:
 		default:
-			return "unknown"
+			return unverifiedManifest(ctx, id, "verify", "unsupported_media_type")
 		}
 		if doc.Manifests == nil || len(doc.Manifests) > 100 {
-			return "unknown"
+			return unverifiedManifest(ctx, id, "verify", "invalid_index")
 		}
 		for _, d := range doc.Manifests {
 			if d.Annotations["vnd.docker.reference.type"] == "attestation-manifest" {
@@ -137,7 +150,7 @@ func (r *RegistryScan) membership(ctx context.Context, pinned, actual string) st
 		}
 	}
 	if incomplete {
-		return "unknown"
+		return unverifiedManifest(ctx, id, "verify", "incomplete_index")
 	}
 	return "mismatch"
 }

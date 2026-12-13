@@ -25,17 +25,20 @@ func TestRegistryRefreshAndMovedTag(t *testing.T) {
 				t.Fatal("foreign realm received credentials or wrong scope")
 			}
 			exchanges++
-			return response(200, `{"token":"access"}`), nil
+			return response(200, `{"token":"`+strings.Repeat("a", exchanges)+`"}`), nil
 		case "/v2/demo/tags/list":
 			res.StatusCode = 307
 			res.Header.Set("Location", "/redirected/list")
 		case "/redirected/list":
-			if r.Header.Get("Authorization") != "Bearer access" {
+			if r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", exchanges) {
 				t.Fatal("lost same-origin auth")
+			}
+			if exchanges == 1 {
+				return response(401, `{}`), nil
 			}
 			return response(200, `{"tags":["stable"]}`), nil
 		case "/v2/demo/manifests/stable":
-			if r.Method != "HEAD" || r.Header.Get("Authorization") != "Bearer access" {
+			if r.Method != "HEAD" || r.Header.Get("Authorization") != "Bearer "+strings.Repeat("a", exchanges) {
 				t.Fatal("unexpected manifest request")
 			}
 			heads++
@@ -70,8 +73,29 @@ func TestRegistryRefreshAndMovedTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := []RegistryObservation{fresh}
-	if err := scan.Enrich(t.Context(), rows, map[string]RegistryObservation{tag: old}); err != nil || rows[0].Digest != b || rows[0].Modified != nil || rows[0].Pushed != nil || rows[0].Registered != nil || exchanges != 2 {
+	if err := scan.Enrich(t.Context(), rows, map[string]RegistryObservation{tag: old}); err != nil || rows[0].Digest != b || rows[0].Modified != nil || rows[0].Pushed != nil || rows[0].Registered != nil || exchanges != 3 {
 		t.Fatal(rows, exchanges, err)
+	}
+}
+
+func TestRegistryRefreshStopsAfterOneRetry(t *testing.T) {
+	exchanges, reads := 0, 0
+	scan, err := OpenRegistry(discovery.Source{Kind: "container", Registry: "ghcr.io", Image: "team/web"}, testTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/token" {
+			exchanges++
+			return response(200, `{"token":"access"}`), nil
+		}
+		reads++
+		if reads > 2 {
+			t.Fatal("unbounded refresh")
+		}
+		return response(401, `{}`), nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = scan.Tags(t.Context()); err == nil || err.Error() != "registry_authentication_failed" || exchanges != 2 || reads != 2 {
+		t.Fatal(err, exchanges, reads)
 	}
 }
 

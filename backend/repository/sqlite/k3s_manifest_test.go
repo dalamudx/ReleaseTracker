@@ -35,7 +35,10 @@ func checkMembershipOutage(t *testing.T, parent *Queue, dbDir, dir, tag, image s
 	defer q.Close()
 	down := true
 	membership := source.ManifestMembership(q.DiscoverySource, discoveryTransport(func(req *http.Request) (*http.Response, error) {
-		if req.Method != "GET" || req.URL.Host != "registry-1.docker.io" || req.URL.Path != fmt.Sprintf("/v2/library/nginx/manifests/sha256:%x", sha256.Sum256(index)) {
+		if req.Method == "GET" && req.URL.Host == "auth.docker.io" && req.URL.Path == "/token" && req.Header.Get("Authorization") == "" {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewBufferString(`{"token":"pull"}`))}, nil
+		}
+		if req.Method != "GET" || req.URL.Host != "registry-1.docker.io" || req.Header.Get("Authorization") != "Bearer pull" || req.URL.Path != fmt.Sprintf("/v2/library/nginx/manifests/sha256:%x", sha256.Sum256(index)) {
 			t.Fatal("unexpected registry request")
 		}
 		status := 200

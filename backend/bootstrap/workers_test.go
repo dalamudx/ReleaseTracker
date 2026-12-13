@@ -180,6 +180,23 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
+		switch r.URL.Path {
+		case "/v2/":
+			w.Header().Set("WWW-Authenticate", `Bearer realm="https://`+r.Host+`/token",service="test"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case "/token":
+			if r.URL.Query().Get("scope") != "repository:library/nginx:pull" {
+				t.Error("unexpected pull scope")
+			}
+			_, _ = io.WriteString(w, `{"token":"worker-pull"}`)
+			return
+		}
+		if r.Header.Get("Authorization") != "Bearer worker-pull" {
+			t.Error("worker skipped registry authorization")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
 		if r.Method != http.MethodGet || r.URL.Path != "/v2/library/nginx/manifests/"+newDig {
 			http.NotFound(w, r)
 			return

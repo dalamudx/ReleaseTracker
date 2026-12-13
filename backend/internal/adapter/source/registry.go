@@ -45,7 +45,7 @@ func registryToken(c *discovery.Credential) string {
 type RegistryScan struct {
 	origin                              *url.URL
 	image, configured, bearer, provider string
-	named, redirects                    bool
+	named, redirects, authReady         bool
 	client                              http.Client
 }
 
@@ -189,13 +189,13 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 	default:
 		res, err := r.request(ctx, r.origin, "GET", r.origin.String()+"/v2/", nil, nil)
 		if err != nil {
-			if errors.Is(err, errRegistryTransport) {
-				return nil
-			}
 			return err
 		}
 		res.Body.Close()
-		if res.StatusCode != 401 {
+		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
+			return httpFailure(res, time.Now())
+		}
+		if res.StatusCode != http.StatusUnauthorized {
 			return nil
 		}
 		scheme, params, _ := strings.Cut(res.Header.Get("WWW-Authenticate"), " ")
@@ -214,7 +214,7 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 		}
 	}
 	if realm == "" {
-		return nil
+		return errRegistryPayload
 	}
 	u, err := url.Parse(realm)
 	if err != nil || !sameRegistryOrigin(u, u) {
@@ -238,25 +238,29 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 	u.RawQuery = q.Encode()
 	res, err := r.request(ctx, u, "GET", u.String(), h, nil)
 	if err != nil {
-		if errors.Is(err, errRegistryTransport) {
-			return nil
-		}
 		return err
 	}
 	if res.StatusCode != 200 {
 		res.Body.Close()
-		return r.credentialError(res.StatusCode)
+		if err := r.credentialError(res.StatusCode); err != nil {
+			return err
+		}
+		return httpFailure(res, time.Now())
 	}
 	var token struct {
 		Token  string
 		Access string `json:"access_token"`
 	}
-	if readRegistryJSON(res, &token) == nil {
-		r.bearer = token.Token
-		if r.bearer == "" {
-			r.bearer = token.Access
-		}
+	if err := readRegistryJSON(res, &token); err != nil {
+		return err
 	}
+	if token.Token == "" {
+		token.Token = token.Access
+	}
+	if strings.TrimSpace(token.Token) == "" {
+		return errRegistryPayload
+	}
+	r.bearer = token.Token
 	return ctx.Err()
 }
 func (r *RegistryScan) credentialError(status int) error {
@@ -268,9 +272,6 @@ func (r *RegistryScan) credentialError(status int) error {
 
 // Tags returns a complete inventory or an error, never the prefix of a failed scan.
 func (r *RegistryScan) Tags(ctx context.Context) ([]string, error) {
-	if err := r.exchange(ctx); err != nil {
-		return nil, err
-	}
 	endpoint := r.origin.String() + "/v2/" + r.image + "/tags/list?n=1000"
 	visited := map[string]bool{}
 	tags := []string{}
@@ -279,7 +280,7 @@ func (r *RegistryScan) Tags(ctx context.Context) ([]string, error) {
 			return nil, errors.New("registry_pagination_limit")
 		}
 		visited[endpoint] = true
-		res, err := r.request(ctx, r.origin, "GET", endpoint, authorization(r.auth()), nil)
+		res, err := r.pull(ctx, "GET", endpoint, "")
 		if err != nil {
 			return nil, err
 		}
@@ -332,38 +333,38 @@ func registryDate(s string) *time.Time {
 	}
 	return nil
 }
-func (r *RegistryScan) manifest(ctx context.Context, method, endpoint string) (*http.Response, error) {
-	fetch := func() (*http.Response, error) {
-		h := authorization(r.auth())
-		h.Set("Accept", manifestAccept)
-		return r.request(ctx, r.origin, method, endpoint, h, nil)
-	}
-	res, err := fetch()
-	if err != nil {
-		return nil, err
-	}
-	if res.StatusCode == 401 {
-		res.Body.Close()
-		r.bearer = ""
-		if err := r.exchange(ctx); err != nil {
-			return nil, err
-		}
-		if r.bearer == "" {
-			if err := r.credentialError(401); err != nil {
+
+// Tags and manifests share one authorization per scan, including anonymous and Basic registries.
+func (r *RegistryScan) pull(ctx context.Context, method, endpoint, accept string) (*http.Response, error) {
+	for retry := false; ; retry = true {
+		if !r.authReady {
+			if err := r.exchange(ctx); err != nil {
 				return nil, err
 			}
-			return nil, errors.New("manifest_unauthorized")
+			if retry && r.bearer == "" {
+				return nil, errRegistryPayload
+			}
+			r.authReady = true
 		}
-		res, err = fetch()
+		h := authorization(r.auth())
+		if accept != "" {
+			h.Set("Accept", accept)
+		}
+		res, err := r.request(ctx, r.origin, method, endpoint, h, nil)
 		if err != nil {
 			return nil, err
 		}
+		if !retry && res.StatusCode == http.StatusUnauthorized && r.bearer != "" {
+			res.Body.Close()
+			r.bearer, r.authReady = "", false
+			continue
+		}
+		if err := r.credentialError(res.StatusCode); err != nil {
+			res.Body.Close()
+			return nil, err
+		}
+		return res, nil
 	}
-	if err := r.credentialError(res.StatusCode); err != nil {
-		res.Body.Close()
-		return nil, err
-	}
-	return res, nil
 }
 
 func (r *RegistryScan) Resolve(ctx context.Context, tag string) (RegistryObservation, error) {
@@ -374,7 +375,7 @@ func (r *RegistryScan) Resolve(ctx context.Context, tag string) (RegistryObserva
 	var failure error
 	for attempt := 0; attempt < 3; attempt++ {
 		for _, method := range []string{"HEAD", "GET"} {
-			res, err := r.manifest(ctx, method, endpoint)
+			res, err := r.pull(ctx, method, endpoint, manifestAccept)
 			if err != nil {
 				if !errors.Is(err, errRegistryTransport) {
 					return RegistryObservation{}, err
