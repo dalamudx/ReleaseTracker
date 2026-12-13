@@ -53,6 +53,7 @@ var ReservedKeys = map[string]bool{
 	"system.admin_user_id":                 true,
 	"system.bootstrap_admin_initialized":   true,
 	"system.admin_password_reset_required": true,
+	"system.admin_setup_pending":           true,
 	"system.admin_oidc_issuer":             true,
 	"system.admin_oidc_subject":            true,
 	"system.legacy_policy_imported":        true,

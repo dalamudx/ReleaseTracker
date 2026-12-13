@@ -16,7 +16,7 @@ ReleaseTracker 使用一个稳定的管理员身份，不提供注册、多租�
 docker exec -it releasetracker releasetracker reset-admin-password
 ```
 
-第一个 `releasetracker` 是容器名，第二个是镜像内的命令。按提示输入两次新密码，不要把密码写进命令行。重置后所有会话失效。若管理员记录丢失，请从可信备份恢复。
+第一个 `releasetracker` 是容器名，第二个是镜像内的命令。按提示输入两次新密码（至少 8 个字符，最多 72 字节），不要把密码写进命令行。重置会撤销所有现有会话。若尚未初始化，此命令会完成初始化并使初始化码失效。若管理员记录丢失，请从可信备份恢复。
 
 ## 绑定 OIDC {#oidc}
 

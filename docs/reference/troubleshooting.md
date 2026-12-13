@@ -8,7 +8,7 @@ title: 故障排查
 
 ## 登录或密码不可用 {#login}
 
-- 首次登录用 `admin` 和首次启动日志中的引导密码。登录后在 **用户设置 → 安全设置** 修改密码。重启不会重新生成引导密码。
+- 初始化码不能用作登录密码。过期后请重启服务，再从[启动日志](../getting-started/installation.md#3)获取最新的初始化码。
 - 忘记密码或旧默认密码已被禁用时，按[管理员恢复步骤](../operations/accounts-and-oidc.md#password-recovery)运行 `releasetracker reset-admin-password`。按提示输入新密码，现有会话将失效。不要删除用户表或密钥文件。
 - 登录次数受限时，请稍候再试。多人同时受限时，核对[可信反向代理](../operations/reverse-proxy.md)。
 

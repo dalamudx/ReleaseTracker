@@ -60,16 +60,18 @@ docker run -d \
 
 ## 首次登录 {#3}
 
-1. 访问 <http://localhost:8000>。
-2. 从首次启动日志读取 `admin` 的一次性密码：
+1. 从启动日志复制最新的初始化码：
 
     ```bash
-    docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+    docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
     ```
 
-3. 登录后打开 **用户设置 → 安全设置**，立即更新密码。
+2. 打开 <http://localhost:8000>，输入初始化码，为 `admin` 设置密码（至少 8 个字符，最多 72 字节）。
+3. 点击 **完成初始化**，自动进入仪表盘。
 
-引导密码仅在首次初始化时记录，请限制日志访问。忘记密码时使用[本地恢复命令](../operations/accounts-and-oidc.md#password-recovery)。
+![首次设置管理员密码](../images/admin-setup-zh.png)
+
+初始化码仅用于首次设置，30 分钟内有效。初始化前重启服务会生成新码，旧码立即失效。请限制日志访问。已初始化的实例升级后沿用原账户；忘记密码时使用[本地恢复命令](../operations/accounts-and-oidc.md#password-recovery)。
 
 ## 第一次版本检查 {#4}
 
@@ -99,7 +101,7 @@ resources:
 
 ## 登录与会话安全 {#security}
 
-- 每分钟最多允许每个客户端地址登录失败 10 次，全局 100 次。达到上限后请稍候再试。
+- 初始化与登录共用限流：每分钟每个客户端地址最多失败 20 次，全局 100 次。达到上限后请稍候再试。
 - 浏览器使用 HttpOnly Cookie 和 CSRF 校验；HTTPS 下启用 `Secure` 与 `__Host-` 前缀。
 
 ## 下一步 {#10}

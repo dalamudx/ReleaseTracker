@@ -451,26 +451,8 @@ func (q *Queue) CompleteOIDCCallback(ctx context.Context, st identity.OAuthState
 				return &identity.OIDCError{Kind: identity.ErrOIDCBadRequest, Detail: "OIDC identity is not bound to the administrator"}
 			}
 		}
-		now := time.Now()
-		pair, err := identity.NewPair(q.JWTKey(), strconv.FormatInt(adminID, 10), now)
-		if err != nil {
-			return err
-		}
-		key := identity.TokenHash(pair.Access)
-		_, err = tx.ExecContext(ctx, `INSERT INTO sessions(user_id,token_hash,refresh_token_hash,user_agent,ip_address,expires_at,created_at) VALUES(?,?,?,?,?,?,?)`,
-			adminID, key, identity.TokenHash(pair.Refresh), agent, peer, now.Add(time.Duration(pair.ExpiresIn)*time.Second).Local().Format("2006-01-02T15:04:05"), now.Local().Format("2006-01-02T15:04:05.000000"))
-		if err != nil {
-			return err
-		}
-		session, err := s.Session(ctx, key)
-		if err != nil {
-			return err
-		}
-		if session == nil {
-			return identity.ErrUnavailable
-		}
-		out = identity.LoginResult{User: session.User, Token: pair}
-		return nil
+		out, err = q.createLoginSession(ctx, tx, adminID, agent, peer)
+		return err
 	})
 	return out, err
 }

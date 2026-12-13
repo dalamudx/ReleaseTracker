@@ -2,6 +2,7 @@ import axios, { type AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type { QueueTask, TaskReceipt } from "./task-types"
 import { appPath } from "@/lib/base-path"
 import { getCsrfToken, withSessionLock } from "@/lib/browser-session"
+import type { SetupData } from "@/types/auth"
 import type {
     AggregateTracker,
     SelectionDiagnostics,
@@ -72,12 +73,16 @@ const AUTH_REFRESH_ENDPOINT = '/api/auth/browser/refresh'
 const AUTH_REDIRECT_EXCLUDED_PATHS = new Set([
     appPath('/api/auth/login'),
     appPath('/api/auth/browser/login'),
+    appPath('/api/auth/setup'),
+    appPath('/api/auth/setup/status'),
     appPath('/api/auth/browser/migrate'),
     appPath('/api/auth/register'),
 ])
 const AUTH_REFRESH_EXCLUDED_PATHS = new Set([
     appPath('/api/auth/login'),
     appPath('/api/auth/browser/login'),
+    appPath('/api/auth/setup'),
+    appPath('/api/auth/setup/status'),
     appPath('/api/auth/browser/migrate'),
     appPath('/api/auth/logout'),
     appPath('/api/auth/browser/logout'),
@@ -327,6 +332,8 @@ export const api = {
 
     // Auth
     login: (data: AuthLoginRequest) => apiClient.post<{user: User}>('/api/auth/browser/login', data, {headers:{'X-ReleaseTracker-Browser':'1'}}).then(res => res.data),
+    setupStatus: () => apiClient.get<{ required: boolean; expired: boolean }>('/api/auth/setup/status').then(res => res.data),
+    setup: (data: SetupData) => apiClient.post<{ user: User }>('/api/auth/setup', data, { headers: { 'X-ReleaseTracker-Browser': '1' } }).then(res => res.data),
     logout: () => apiClient.post('/api/auth/browser/logout', undefined, {headers:{'X-ReleaseTracker-Browser':'1'}}).then(res => res.data),
     migrateSession: () => {
         if (!migrationPromise) {

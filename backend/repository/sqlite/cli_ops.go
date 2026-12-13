@@ -235,6 +235,9 @@ func ResetAdminPassword(ctx context.Context, dataDir, newPassword string) (int64
 	if newPassword == LegacyAdminPassword {
 		return 0, errors.New("New administrator password must not be the legacy password 'admin'")
 	}
+	if err := identity.ValidateNewPassword(newPassword); err != nil {
+		return 0, err
+	}
 	nextHash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcryptCost)
 	if errors.Is(err, bcrypt.ErrPasswordTooLong) {
 		return 0, identity.ErrPasswordTooLong
@@ -297,7 +300,7 @@ func ResetAdminPassword(ctx context.Context, dataDir, newPassword string) (int64
 	if n != 1 {
 		return 0, errors.New("Stable administrator account is unavailable")
 	}
-	if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", adminPasswordResetReqKey); err != nil {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM settings WHERE key IN (?,?)", adminPasswordResetReqKey, adminSetupPendingKey); err != nil {
 		return 0, err
 	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM sessions WHERE user_id = ?", adminID); err != nil {

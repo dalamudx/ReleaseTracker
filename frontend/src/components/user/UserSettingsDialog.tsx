@@ -14,6 +14,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { toast } from "sonner"
 import { api } from "@/api/client"
+import { validPasswordLength } from "@/lib/password"
 import { useAuth } from "@/context/auth-context"
 import { Lock, Loader2 } from "lucide-react"
 
@@ -44,8 +45,8 @@ export function UserSettingsDialog({ open, onOpenChange }: UserSettingsDialogPro
             toast.error(t('user.messages.passwordMismatch'))
             return
         }
-        if (passwords.new.length < 6) {
-            toast.error(t('user.messages.passwordTooShort'))
+        if (!validPasswordLength(passwords.new)) {
+            toast.error(t('user.messages.passwordLength'))
             return
         }
 

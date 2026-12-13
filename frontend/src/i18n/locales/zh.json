@@ -110,6 +110,24 @@
     }
   },
   "auth": {
+    "setup": {
+      "subtitle": "初始化管理员账户 admin",
+      "code": "初始化码",
+      "codeHint": "从启动日志中复制初始化码，30 分钟内有效。",
+      "password": "管理员密码",
+      "confirm": "确认密码",
+      "show": "显示密码",
+      "hide": "隐藏密码",
+      "submit": "完成初始化",
+      "success": "初始化成功",
+      "loadFailed": "无法获取初始化状态，请检查连接。",
+      "invalid": "初始化码无效，请检查最新的启动日志。",
+      "expired": "初始化码已过期。请重启 ReleaseTracker，从启动日志获取新码后刷新页面。",
+      "complete": "管理员账户已初始化，请登录。",
+      "samePassword": "请不要将初始化码用作密码。",
+      "limited": "尝试次数过多，请稍后再试。",
+      "failed": "未能确认初始化结果，请刷新页面后重试。"
+    },
     "login": {
       "title": "Release Tracker",
       "subtitle": "追踪软件发布版本",
@@ -153,7 +171,7 @@
     },
     "messages": {
       "passwordMismatch": "新密码与确认密码不匹配",
-      "passwordTooShort": "新密码至少需要 6 个字符",
+      "passwordLength": "至少 8 个字符，最多 72 字节",
       "passwordUpdated": "密码修改成功",
       "passwordUpdateFailed": "密码修改失败，请检查当前密码"
     }

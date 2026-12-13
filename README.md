@@ -132,13 +132,13 @@ docker compose up -d
 
 ### 2. 首次登录
 
-从首次启动日志获取 `admin` 的一次性密码：
+从启动日志获取最新的初始化码：
 
 ```bash
-docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
 ```
 
-打开 <http://localhost:8000>，登录后在 **用户设置 → 安全设置** 中立即修改密码。引导密码只在首次初始化时记录，请限制日志访问。
+打开 <http://localhost:8000>，输入初始化码并为 `admin` 设置密码，完成后自动登录。初始化码 30 分钟内有效，过期后重启容器获取新码。请限制日志访问。
 
 ### 3. 检查第一个项目
 

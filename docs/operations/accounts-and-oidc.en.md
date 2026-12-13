@@ -16,7 +16,7 @@ If you forgot the password or the old default is disabled, run this on the host:
 docker exec -it releasetracker releasetracker reset-admin-password
 ```
 
-The first `releasetracker` is the container name, the second is the executable. Enter the new password twice at the prompts, not on the command line. Resetting it revokes all sessions. If the administrator record is missing, restore a trusted backup.
+The first `releasetracker` is the container name, the second is the executable. Enter the new password twice at the prompts (at least 8 characters, up to 72 bytes), not on the command line. Resetting it revokes all sessions. If setup is still pending, this command completes it and invalidates the setup code. If the administrator record is missing, restore a trusted backup.
 
 ## Bind OIDC {#oidc}
 

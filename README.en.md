@@ -132,13 +132,13 @@ docker compose up -d
 
 ### 2. Sign in
 
-Read the one-time password for `admin` from the first startup log:
+Get the latest setup code from the startup log:
 
 ```bash
-docker logs releasetracker 2>&1 | grep "one-time bootstrap admin password"
+docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
 ```
 
-Open <http://localhost:8000>, sign in and change the password immediately under **User Settings → Security**. The bootstrap password appears only on first initialization. Restrict access to the logs.
+Open <http://localhost:8000>, enter the code and set a password for `admin`. You’re signed in automatically. The code expires after 30 minutes. Restart the container to get a new one if needed. Restrict access to logs.
 
 ### 3. Check your first project
 

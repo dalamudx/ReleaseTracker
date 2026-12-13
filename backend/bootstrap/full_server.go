@@ -48,7 +48,7 @@ type liveRuntimeHarness struct {
 	now            func() time.Time
 	disableWorkers bool
 	backupCounters observability.BackupCounters
-	buildRouter    func(*sqlite.Queue, *runtimeClients) http.Handler
+	buildRouter    func(*sqlite.Queue, *runtimeClients, bool) http.Handler
 	activeRouter   atomic.Pointer[http.Handler]
 }
 
@@ -79,6 +79,15 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := q.EnsureAdminUser(ctx); err != nil {
+		_ = q.Close()
+		return err
+	}
+	setupPending, err := q.AdminSetupPending(ctx)
+	if err != nil {
+		_ = q.Close()
+		return err
+	}
 	bk := sqlite.NewInstanceBackup(q, sqlite.InstanceBackupOptions{Now: h.now, Counters: &h.backupCounters})
 	pending, err := bk.RestoreReviewRequired(ctx)
 	if err != nil {
@@ -93,7 +102,7 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	wh := newWorkerHost(q, bk, rc, deliverer, h.logger, h.now)
 	var built http.Handler
 	if h.buildRouter != nil {
-		built = h.buildRouter(q, rc)
+		built = h.buildRouter(q, rc, setupPending)
 	}
 	h.mu.Lock()
 	h.queue = q
@@ -101,14 +110,14 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	h.clients = rc
 	h.workers = wh
 	h.mu.Unlock()
-	if built != nil {
-		h.activeRouter.Store(&built)
-	}
-	// Even startup work such as outbox recovery must wait for review.
-	if pending {
+	// Even startup work such as outbox recovery must wait for setup and restore review.
+	if pending || setupPending {
 		wh.Pause()
 	} else if !h.disableWorkers {
 		wh.Start(context.Background())
+	}
+	if built != nil {
+		h.activeRouter.Store(&built)
 	}
 	return nil
 }
@@ -155,6 +164,9 @@ func (h *liveRuntimeHarness) ResumeScheduler() {
 	disabled := h.disableWorkers
 	h.mu.RUnlock()
 	if wh != nil {
+		if pending, err := wh.queue.AdminSetupPending(context.Background()); err != nil || pending {
+			return
+		}
 		if pending, err := wh.backup.RestoreReviewRequired(context.Background()); err != nil || pending {
 			return
 		}
@@ -269,7 +281,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 
 	// Build the inner router against the active *sqlite.Queue and *runtimeClients so
 	// every OnlineRestore swap atomically rebinds all ~134 routes without stale DB handles.
-	harness.buildRouter = func(q *sqlite.Queue, rc *runtimeClients) http.Handler {
+	harness.buildRouter = func(q *sqlite.Queue, rc *runtimeClients, setupPending bool) http.Handler {
 		r := gin.New()
 		controller.ConfigureHTTPSecurity(r, q, limiter)
 		preview := q.PreviewReader()
@@ -277,6 +289,14 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		// Core read & probe routes
 		r.GET("/api/health/live", health.Live)
 		r.GET("/api/health/ready", health.Ready)
+		var setup *identity.SetupCode
+		if setupPending {
+			var code string
+			setup, code = identity.NewSetupCode(nowFn)
+			// A restored instance must still show the new code if the previous log level was ERROR.
+			diagnostic.New(os.Stdout, new(slog.LevelVar)).Info("Setup code: " + code + " (valid for 30 minutes). Open the web interface to set the administrator password.")
+		}
+		controller.RegisterAdminSetup(r, q, setup, harness.ResumeScheduler)
 		r.GET("/api/auth/me", controller.ReadAccess(access, false), controller.Me)
 		admin := controller.ReadAccess(access, true)
 		r.GET("/api/tasks", admin, controller.TaskList(preview))
@@ -357,12 +377,6 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		return errors.New("storage queue failed to initialize")
 	}
 	level.Set(diagnostic.Level(q.CurrentLogLevel(ctx)))
-	if bootPw, err := q.EnsureAdminUser(ctx); err != nil {
-		logger.Error("server.startup_failed", "component", "auth", "error", err)
-		return err
-	} else if bootPw != "" {
-		logger.Info("Bootstrap admin user created; one-time bootstrap admin password: " + bootPw)
-	}
 
 	// Outer engine keeps request logging & maintenance gate across live router swaps.
 	outer := gin.New()

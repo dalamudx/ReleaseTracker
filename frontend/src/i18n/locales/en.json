@@ -110,6 +110,24 @@
     }
   },
   "auth": {
+    "setup": {
+      "subtitle": "Set up the administrator account (admin)",
+      "code": "Setup code",
+      "codeHint": "Copy the code from the startup log. It’s valid for 30 minutes.",
+      "password": "Administrator password",
+      "confirm": "Confirm password",
+      "show": "Show passwords",
+      "hide": "Hide passwords",
+      "submit": "Complete setup",
+      "success": "Setup complete",
+      "loadFailed": "Could not check setup status. Check your connection.",
+      "invalid": "Invalid setup code. Check the latest startup log.",
+      "expired": "This code has expired. Restart ReleaseTracker, get a new code from the startup log, then reload this page.",
+      "complete": "The administrator account is already set up. Please sign in.",
+      "samePassword": "Choose a password different from the setup code.",
+      "limited": "Too many attempts. Try again later.",
+      "failed": "Could not confirm setup. Reload this page and try again."
+    },
     "login": {
       "title": "Release Tracker",
       "subtitle": "Track software releases",
@@ -153,7 +171,7 @@
     },
     "messages": {
       "passwordMismatch": "New password and confirmation do not match",
-      "passwordTooShort": "New password must be at least 6 characters",
+      "passwordLength": "At least 8 characters, up to 72 bytes",
       "passwordUpdated": "Password updated successfully",
       "passwordUpdateFailed": "Failed to update password, please check current password"
     }

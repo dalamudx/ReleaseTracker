@@ -163,7 +163,7 @@ func RegisterLogin(r gin.IRoutes, store localAuthStore, access identity.Access) 
 			case err == nil:
 				c.JSON(200, gin.H{"message": "Password changed successfully"})
 				return
-			case errors.Is(err, identity.ErrOldPassword), errors.Is(err, identity.ErrPasswordTooLong), errors.Is(err, identity.ErrInvalid), errors.Is(err, identity.ErrRevoked), errors.Is(err, identity.ErrExpired), errors.Is(err, identity.ErrReset):
+			case errors.Is(err, identity.ErrPasswordTooShort), errors.Is(err, identity.ErrOldPassword), errors.Is(err, identity.ErrPasswordTooLong), errors.Is(err, identity.ErrInvalid), errors.Is(err, identity.ErrRevoked), errors.Is(err, identity.ErrExpired), errors.Is(err, identity.ErrReset):
 				c.JSON(400, gin.H{"detail": err.Error()})
 				return
 			}

@@ -8,10 +8,16 @@ export interface LoginData {
     password: string
 }
 
+export interface SetupData {
+    setup_code: string
+    password: string
+}
+
 export interface AuthContextType {
     user: AuthUser | null
     isLoading: boolean
     login: (data: LoginData) => Promise<void>
+    setup: (data: SetupData) => Promise<void>
     logout: () => void
     isAuthenticated: boolean
 }
