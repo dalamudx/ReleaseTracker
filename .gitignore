@@ -7,6 +7,10 @@ __pycache__/
 .playwright-mcp/
 .trellis/
 /openspec/
+/PRODUCT.md
+/DESIGN.md
+/DESIGN.json
+/.impeccable/
 *.pyc
 *.pyo
 *.egg-info/
