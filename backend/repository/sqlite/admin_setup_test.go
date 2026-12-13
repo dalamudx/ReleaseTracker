@@ -36,6 +36,8 @@ func TestAdminSetupAtomicSession(t *testing.T) {
 	}{
 		{"wrong", password, identity.ErrSetupCode},
 		{code, strings.ToLower(code), identity.ErrSetupPassword},
+		{" " + strings.ReplaceAll(code, "-", "") + " ", strings.ToLower(code), identity.ErrSetupPassword},
+		{"wrong-code", "wrong-code", identity.ErrSetupCode},
 		{code, "admin", identity.ErrPasswordTooShort},
 		{code, strings.Repeat("界", 7), identity.ErrPasswordTooShort},
 		{code, strings.Repeat("界", 25), identity.ErrPasswordTooLong},

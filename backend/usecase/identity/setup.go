@@ -41,11 +41,11 @@ func NewSetupCode(now func() time.Time) (*SetupCode, string) {
 	rand.Read(raw[:])
 	s := base32.NewEncoding("ABCDEFGHJKLMNPQRSTUVWXYZ23456789").EncodeToString(raw[:])
 	code := "RT-" + s[:4] + "-" + s[4:8] + "-" + s[8:12] + "-" + s[12:]
-	return &SetupCode{digest: setupDigest(code), expires: now().Add(30 * time.Minute), now: now}, code
+	return &SetupCode{digest: sha256.Sum256(normalizeSetupCode(code)), expires: now().Add(30 * time.Minute), now: now}, code
 }
 
-func setupDigest(s string) [sha256.Size]byte {
-	return sha256.Sum256([]byte(strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(s), "-", ""))))
+func normalizeSetupCode(s string) []byte {
+	return []byte(strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(s), "-", "")))
 }
 
 func (s *SetupCode) Expired() bool { return !s.now().Before(s.expires) }
@@ -57,11 +57,12 @@ func (s *SetupCode) Validate(code, password string) error {
 	if s.Expired() {
 		return ErrSetupExpired
 	}
-	provided := setupDigest(code)
-	if subtle.ConstantTimeCompare(provided[:], s.digest[:]) != 1 {
+	provided := normalizeSetupCode(code)
+	digest := sha256.Sum256(provided)
+	if subtle.ConstantTimeCompare(digest[:], s.digest[:]) != 1 {
 		return ErrSetupCode
 	}
-	if setupDigest(password) == s.digest {
+	if subtle.ConstantTimeCompare(provided, normalizeSetupCode(password)) == 1 {
 		return ErrSetupPassword
 	}
 	return ValidateNewPassword(password)
