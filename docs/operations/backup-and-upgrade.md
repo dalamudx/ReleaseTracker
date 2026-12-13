@@ -58,7 +58,7 @@ tar -czf "./backups/releasetracker-$(date +%Y%m%d-%H%M%S).tar.gz" ./data
 
 ## 升级 {#upgrade}
 
-**1.1.19 可直接升级到 1.2.1**。等待部署和恢复任务结束，保留原数据挂载和 `migrate-and-serve`，用目标镜像重建容器。不要同时运行新旧实例。
+**旧版本可直接升级到 1.2.1，无需逐版本升级。** 等待部署和恢复任务结束，保留原数据挂载和 `migrate-and-serve`，用目标镜像重建容器。不要同时运行新旧实例。
 
 需要迁移时，系统默认先将数据库和 `system-secrets.json` 备份到数据目录下的 `backups/`，失败则中止迁移。
 

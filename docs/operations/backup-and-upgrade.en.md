@@ -58,7 +58,7 @@ Verify the archive contains `data/releases.db` and `data/system-secrets.json`. R
 
 ## Upgrade {#upgrade}
 
-**You can upgrade directly from 1.1.19 to 1.2.1.** Wait for deployments and restores to finish, then recreate the container with the target image. Keep the original data mount and `migrate-and-serve`. Never run both versions at once.
+**You can upgrade directly to 1.2.1 without installing intermediate versions.** Wait for deployments and restores to finish, then recreate the container with the target image. Keep the original data mount and `migrate-and-serve`. Never run both versions at once.
 
 Before a pending migration, ReleaseTracker automatically saves the database and `system-secrets.json` to `backups/` in the data directory by default. A failed backup stops the migration.
 
