@@ -86,7 +86,7 @@ flowchart TD
 
 ## Quick start
 
-These examples are for a **new installation** on `linux/amd64` and bind to localhost only. For an existing instance, follow the [upgrade steps](https://dalamudx.github.io/ReleaseTracker/en/operations/backup-and-upgrade/#upgrade).
+These examples are for **new installations** and restrict access to localhost. For an existing instance, follow the [upgrade steps](https://dalamudx.github.io/ReleaseTracker/en/operations/backup-and-upgrade/#upgrade).
 
 ### 1. Start the service
 

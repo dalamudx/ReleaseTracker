@@ -41,6 +41,8 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
         await expect(diff.locator("li").nth(1)).toContainText("+")
         expect(await page.evaluate(()=>document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         await page.getByRole("button",{name:language === "zh" ? "刷新计划" : "Refresh plan",exact:true}).click()
+        await expect(page.getByText(/review-2/)).toBeHidden()
+        await page.getByText(language === "zh" ? "计划详情" : "Plan details", { exact: true }).click()
         await expect(page.getByText(/review-2/)).toBeVisible()
         await page.getByRole("button",{name:language === "zh" ? "确认并继续部署" : "Approve and continue",exact:true}).click()
         await expect.poll(()=>approved).toBe(true)

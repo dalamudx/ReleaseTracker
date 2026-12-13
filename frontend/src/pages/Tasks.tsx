@@ -141,14 +141,16 @@ function formatApprovalReason(t: (key: string, options?: Record<string, unknown>
     if (reason === "version_unknown_requires_approval") return t("versionPolicy:unknown")
     if (reason === "selection_rules_changed") return t("versionPolicy:rulesChanged")
     const reasonMap: Record<string, string> = {
-        unmanaged: t("tasks.reasonUnmanaged", { defaultValue: "初次纳管目标" }),
+        unmanaged: t("tasks.reasonUnmanaged"),
+        initial_management: t("tasks.reasonUnmanaged"),
         marker_missing: t("tasks.reasonMarkerMissing", { defaultValue: "缺少纳管标记" }),
-        foreign_owner: t("tasks.reasonForeignOwner", { defaultValue: "已被其他实例纳管" }),
+        foreign_owner: t("tasks.reasonForeignOwner"),
+        target_already_owned: t("tasks.approvalConflict"),
         target_marker_conflict: t("tasks.reasonConflict", { defaultValue: "纳管标记冲突" }),
         schema_unsupported: t("tasks.reasonSchemaUnsupported", { defaultValue: "纳管版本不支持" }),
         manual_update_review: t("tasks.reasonManualUpdate"),
         configuration_drift: t("tasks.reasonConfigurationDrift"),
-        baseline_review_required: t("tasks.baseline.reviewHelp"),
+        baseline_review_required: t("tasks.reasonBaseline"),
         helm_identity_review_required: t("tasks.reasonHelmIdentityReview"),
         target_identity_changed: t("tasks.reasonTargetIdentityChanged"),
         configuration_diff_incomplete: t("tasks.diffIncomplete"),
@@ -186,7 +188,6 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
         onError: (error) => {
             const messageKey = approvalErrorMessageKey(error)
             setApprovalError(messageKey)
-            toast.error(t(messageKey))
             void cache.invalidateQueries({ queryKey: ["tasks"] })
             void cache.invalidateQueries({ queryKey: ["tasks", task.id, "deployment-plan"] })
         },
@@ -236,6 +237,12 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
     const fulfilledBy = result?.fulfilled_by_task_id
     const baselineNeedsReview = baseline === "review_required" || baseline === "needs_attention"
     const planBlocked = (plan.data?.state ?? task.result?.deployment_plan_state) === "blocked" || (!plan.data && task.error_code === "target_identity_changed")
+    const summary = plan.data?.summary
+    const diff = summary?.configuration_diff
+    const policyReason = summary?.version_policy_reason
+    const externalVersion = summary?.helm_identity_review?.external_chart_version
+    const scope = summary?.recovery_scope
+    const planError = approvalError ?? (plan.isError ? "common.unexpectedError" : null)
 
     const time = (seconds: number) => new Date(seconds * 1000).toLocaleString(i18n.language)
 
@@ -369,77 +376,59 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                             {detail.isError && <p role="alert" className="text-xs text-destructive">{t("common.unexpectedError")}</p>}
 
                             {task.approval_pending && task.kind === "deploy" && (
-                                <div className="space-y-3 rounded-lg border border-warning/35 bg-warning/[0.06] p-3">
-                                    <div className="flex items-start gap-2">
-                                        <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-                                        <div className="min-w-0 space-y-1">
-                                            <p className="text-sm font-semibold text-foreground">{t(planBlocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}</p>
-                                            {planBlocked ? (
-                                                <p role="alert" className="text-xs text-destructive">{t("tasks.planBlockedHelp")}</p>
-                                            ) : (
-                                                <p className="text-xs text-muted-foreground">{t("tasks.planReviewRequired")}</p>
+                                <div className="space-y-3 text-sm">
+                                    {plan.isLoading && <p className="text-muted-foreground">{t("common.loading")}</p>}
+                                    {plan.data && summary && (
+                                        <>
+                                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                                <h3 className="flex min-w-0 items-start gap-2 font-semibold [overflow-wrap:anywhere]">
+                                                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                                                    {formatApprovalReason(t, plan.data.reason) ?? t(planBlocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}
+                                                </h3>
+                                                {!planBlocked && plan.data.expires_at > 0 && (
+                                                    <span className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.data.expires_at) })}</span>
+                                                )}
+                                            </div>
+                                            {summary.target_label && summary.target_label !== task.target_label && (
+                                                <p className="break-all font-medium">{t("tasks.planTarget", { target: summary.target_label })}</p>
                                             )}
-                                        </div>
-                                    </div>
-                                    {plan.isLoading && <p className="text-xs text-muted-foreground">{t("common.loading", { defaultValue: "Loading..." })}</p>}
-                                    {plan.data && (
-                                        <div className="grid gap-1.5 rounded-md border border-border/60 bg-background/50 p-2.5 text-xs">
-                                            {plan.data.reason === "version_policy_requires_approval" ? (
-                                                <p className="font-medium text-warning">{t("versionPolicy:approval")}</p>
-                                            ) : plan.data.reason ? (
-                                                <p className="font-medium text-warning">
-                                                    {t("tasks.approvalReason", { reason: formatApprovalReason(t, plan.data.reason) })}
-                                                </p>
-                                            ) : null}
-                                            {typeof plan.data.summary.version_policy_reason === "string" && plan.data.summary.version_policy_reason !== plan.data.reason && (
-                                                <p className="font-medium text-warning">
-                                                    {formatApprovalReason(t, plan.data.summary.version_policy_reason)}
-                                                </p>
+                                            {policyReason && policyReason !== plan.data.reason && (
+                                                <p className="font-medium text-warning">{formatApprovalReason(t, policyReason)}</p>
                                             )}
-                                            {plan.data.summary.helm_identity_review?.external_chart_version && (
-                                                <p role="alert" className="font-medium text-warning">
-                                                    {t("tasks.helmExternalChartVersion", plan.data.summary.helm_identity_review.external_chart_version)}
-                                                </p>
-                                            )}
-                                            <p>{t("tasks.planTarget", { target: plan.data.summary.target_label ?? task.target_label })}</p>
-                                            <p className="break-all">{t("tasks.planIdentity", { identity: plan.data.summary.identity_key ?? "—" })}</p>
-                                            {plan.data.fingerprint && (
-                                                <p className="break-all font-mono text-[11px] text-muted-foreground">
-                                                    <span className="font-sans text-xs font-medium text-foreground">{t("tasks.planFingerprint", { fingerprint: "" }).replace(/[:：]/g, "")}：</span>
-                                                    {plan.data.fingerprint}
-                                                </p>
-                                            )}
-                                            <p>{t("tasks.planRecovery", { scope: plan.data.summary.recovery_scope ?? "—" })}</p>
-                                            {plan.data.expires_at && (
-                                                <p className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.data.expires_at) })}</p>
-                                            )}
-                                            <p className="text-muted-foreground">{t("tasks.planNoData")}</p>
-                                        </div>
-                                    )}
-                                    {plan.data?.summary.configuration_diff && (
-                                        <section aria-label={t("tasks.diffTitle")} className="flex min-w-0 flex-col gap-2">
-                                            <h3 className="text-sm font-medium">{t("tasks.diffTitle")}</h3>
-                                            {plan.data.summary.configuration_diff.lines.length > 0 && (
-                                                <p className="text-xs text-muted-foreground">{t("tasks.diffLegend")}</p>
-                                            )}
-                                            <p className="text-xs">{t(`executors.rollback.dialog.scopes.${plan.data.summary.configuration_diff.scope}`, { defaultValue: t("tasks.diffScopeLimited") })}</p>
-                                            {plan.data.summary.configuration_diff.lines.length ? (
-                                                <ol className="max-h-80 overflow-y-auto rounded-md border border-border text-xs font-mono" data-testid="deployment-configuration-diff">
-                                                    {plan.data.summary.configuration_diff.lines.map((line, index) => (
+                                            {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
+                                            {diff && diff.lines.length > 0 && (
+                                                <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono" data-testid="deployment-configuration-diff">
+                                                    {diff.lines.map((line, index) => (
                                                         <li key={`${line.path}:${line.operation}:${index}`} className={cn("flex gap-2 px-3 py-1.5", line.operation === "-" ? "bg-destructive/10 text-destructive" : "bg-success/10 text-success")}>
                                                             <span className="shrink-0" aria-label={t(line.operation === "-" ? "executors.rollback.dialog.removed" : "executors.rollback.dialog.added")}>{line.operation}</span>
-                                                            <span className="min-w-0 whitespace-pre-wrap break-all">{line.path}: {line.redacted ? t("executors.rollback.dialog.hiddenValue") : line.value}</span>
+                                                            <span className="min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]">{line.path}: {line.redacted ? t("executors.rollback.dialog.hiddenValue") : line.value}</span>
                                                         </li>
                                                     ))}
                                                 </ol>
-                                            ) : <p className="text-xs">{t("tasks.diffNoChanges")}</p>}
-                                            <p className="text-xs text-muted-foreground">{t("tasks.diffPolicy")}</p>
-                                            {plan.data.summary.configuration_diff.truncated && <p role="alert" className="text-xs text-destructive">{t("tasks.diffIncomplete")}</p>}
-                                        </section>
+                                            )}
+                                            {diff && !diff.lines.length && !diff.truncated && <p>{t("tasks.diffNoChanges")}</p>}
+                                            {diff?.truncated && plan.data.reason !== "configuration_diff_incomplete" && <p role="alert" className="text-destructive">{t("tasks.diffIncomplete")}</p>}
+                                            {planBlocked && <p role="alert" className="text-destructive">{t("tasks.planBlockedHelp")}</p>}
+                                            <p className="flex flex-wrap gap-x-1 text-muted-foreground">
+                                                {scope && <span>{t("tasks.planRecovery", { scope: t(`tasks.recoveryScopes.${scope}`, { defaultValue: scope }) })}</span>}
+                                                <span>{t("tasks.planNoData")}</span>
+                                            </p>
+                                        </>
                                     )}
-                                    {plan.isError && <p role="alert" className="text-xs text-destructive">{t("common.unexpectedError")}</p>}
-                                    {approvalError && <p role="alert" className="text-xs text-destructive">{t(approvalError)}</p>}
-                                    <div className="flex flex-wrap justify-end gap-2 pt-1">
+                                    {planError && <p role="alert" className="text-destructive">{t(planError)}</p>}
+                                    <div className="flex flex-wrap items-center justify-end gap-2">
+                                        {plan.data && summary && (
+                                            <details className="mr-auto min-w-0 text-muted-foreground @max-[410px]:basis-full open:basis-full">
+                                                <summary className="w-fit cursor-pointer py-1 font-medium text-foreground">{t("tasks.planDetails")}</summary>
+                                                <div className="mt-1 space-y-1 [overflow-wrap:anywhere]">
+                                                    {summary.identity_key && <p>{t("tasks.planIdentity", { identity: summary.identity_key })}</p>}
+                                                    {plan.data.fingerprint && <p>{t("tasks.planFingerprint", { fingerprint: plan.data.fingerprint })}</p>}
+                                                    {diff && <p>{t(`executors.rollback.dialog.scopes.${diff.scope}`, { defaultValue: t("tasks.diffScopeLimited") })}</p>}
+                                                    {!!diff?.lines.length && <p>{t("tasks.diffLegend")}</p>}
+                                                    {diff && <p>{t("tasks.diffPolicy")}</p>}
+                                                </div>
+                                            </details>
+                                        )}
                                         <Button
                                             size="sm"
                                             variant="outline"
@@ -453,7 +442,6 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                                     toast.info(t("tasks.planRefreshed"))
                                                 } catch {
                                                     setApprovalError("tasks.planRefreshFailed")
-                                                    toast.error(t("tasks.planRefreshFailed"))
                                                 } finally {
                                                     setRefreshingPlan(false)
                                                 }
@@ -463,10 +451,10 @@ function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyO
                                             {t("tasks.refreshPlan")}
                                         </Button>
                                         {plan.data?.state !== "blocked" && (
-                                        <Button size="sm" disabled={!plan.data || approve.isPending || refreshingPlan || plan.isFetching || plan.isError || plan.data.state !== "pending" || plan.data.summary.configuration_diff?.truncated === true} onClick={() => approve.mutate()}>
-                                            {approve.isPending && <Spinner className="size-3.5" />}
-                                            {t("tasks.approvePlan")}
-                                        </Button>
+                                            <Button size="sm" disabled={!plan.data || approve.isPending || refreshingPlan || plan.isFetching || plan.isError || plan.data.state !== "pending" || diff?.truncated === true} onClick={() => approve.mutate()}>
+                                                {approve.isPending && <Spinner className="size-3.5" />}
+                                                {t("tasks.approvePlan")}
+                                            </Button>
                                         )}
                                     </div>
                                 </div>

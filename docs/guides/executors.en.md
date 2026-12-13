@@ -59,10 +59,10 @@ Version comparisons use image tags for containers (only updated services for gro
 
 ## Deployment plan approval {#approval}
 
-Tasks pause with **Deployment plan approval required** on first adoption, missing markers or approval records, config drift, or [version-limit](#version-policy) triggers (manual triggers alone do not require approval).
+Tasks pause for review on first adoption, missing markers or approval records, configuration drift, or [version limits](#version-policy). A manual trigger alone does not require approval.
 
-1. In task details, review the target, runtime identity, config fingerprint, recovery scope, and diff (secrets are hidden; truncated diffs cannot be approved).
-2. Click **Approve and continue**. If approval expires or config changes before writing, click **Refresh plan** and review again (refreshing never approves).
+1. Expand a task marked **Needs review** to check the reason, target, configuration diff, and recovery scope. Open **Plan details** for the runtime identity and plan fingerprint. Sensitive values are hidden. Incomplete diffs cannot be approved.
+2. Click **Approve and continue**. If the plan expires or the configuration changes, select **Refresh plan** and review it again. Refreshing does not approve the plan.
 
 Key safeguards:
 

@@ -86,7 +86,7 @@ flowchart TD
 
 ## 快速开始
 
-以下示例用于在 `linux/amd64` 上**全新安装**，仅监听本机。已有实例请看[升级步骤](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/#upgrade)。
+以下示例适用于**全新安装**，服务仅限本机访问。已有实例请参阅[升级步骤](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/#upgrade)。
 
 ### 1. 启动服务
 
