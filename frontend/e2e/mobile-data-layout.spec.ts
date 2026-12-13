@@ -98,6 +98,19 @@ for(const size of [{width:390,height:640},{width:320,height:568},{width:768,heig
  })
 }
 for (const width of [320, 1280]) {
+  test(`settings navigation returns the first card below the header at ${width}px`, async ({ page }) => {
+    await setup(page, width, 800)
+    await page.goto("/settings")
+    const buttons = page.getByRole("main").getByRole("navigation").getByRole("button")
+    const first = page.locator("#section-basic")
+    await expect(first).toBeInViewport()
+    const initialTop = (await first.boundingBox())!.y
+
+    await buttons.last().click()
+    await expect(page.locator("#section-backups")).toBeInViewport()
+    await buttons.first().click()
+    await expect.poll(async () => (await first.boundingBox())!.y).toBeCloseTo(initialTop, 0)
+  })
   test(`executor actions stay centered and inside their column at ${width}px`, async ({ page }) => {
     await setup(page, width, 800)
     await page.goto("/executors")

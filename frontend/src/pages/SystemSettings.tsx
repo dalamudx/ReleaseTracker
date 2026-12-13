@@ -1409,7 +1409,7 @@ export function SystemSettingsPage() {
             {/* 右侧：锚定配置内容区域 */}
             <div
                 ref={scrollContainerRef}
-                className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 pb-10"
+                className="relative flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto pr-1 pb-10"
             >
                 {isError && <QueryErrorState compact onRetry={() => void refetch()} />}
                 {/* Section 1: 基础运行环境 */}
