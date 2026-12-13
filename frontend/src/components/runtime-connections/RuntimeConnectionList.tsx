@@ -40,17 +40,17 @@ export function RuntimeConnectionList({
 
     return (
         <div className="min-h-0 overflow-auto rounded-md border sm:flex-1">
-            <Table containerClassName="overflow-visible">
+            <Table className="table-fixed md:table-auto" containerClassName="overflow-visible">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                     <TableRow>
-                        <TableHead className="min-w-[12rem]">{t("runtimeConnections.table.name")}</TableHead>
-                        <TableHead className="hidden sm:table-cell">{t("runtimeConnections.table.type")}</TableHead>
-                        <TableHead className="hidden min-w-[16rem] sm:table-cell">{t("runtimeConnections.table.endpoint")}</TableHead>
+                        <TableHead className="md:min-w-[12rem]">{t("runtimeConnections.table.name")}</TableHead>
+                        <TableHead className="hidden md:table-cell">{t("runtimeConnections.table.type")}</TableHead>
+                        <TableHead className="hidden min-w-[16rem] md:table-cell">{t("runtimeConnections.table.endpoint")}</TableHead>
                         <TableHead className="hidden md:table-cell">
                             {t("runtimeConnections.table.secrets")}
                         </TableHead>
-                        <TableHead className="hidden sm:table-cell">{t("runtimeConnections.table.status")}</TableHead>
-                        <TableHead className="w-[1%] text-right">
+                        <TableHead className="hidden md:table-cell">{t("runtimeConnections.table.status")}</TableHead>
+                        <TableHead className="w-20 text-right md:w-[1%]">
                             {t("runtimeConnections.table.actions")}
                         </TableHead>
                     </TableRow>
@@ -94,7 +94,7 @@ export function RuntimeConnectionList({
                                                     {runtimeConnection.description}
                                                 </div>
                                             ) : null}
-                                            <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:hidden">
+                                            <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:hidden">
                                                 <Badge variant="outline" className="h-4 px-1.5 text-[9px] font-medium uppercase">
                                                     {runtimeConnection.type}
                                                 </Badge>
@@ -109,7 +109,7 @@ export function RuntimeConnectionList({
                                     </TableCell>
 
                                     {/* Type — uppercase badge. */}
-                                    <TableCell className="hidden py-3 align-middle sm:table-cell">
+                                    <TableCell className="hidden py-3 align-middle md:table-cell">
                                         <Badge
                                             variant="outline"
                                             className="border-border/60 bg-muted/30 px-1.5 text-[10px] font-medium uppercase"
@@ -119,7 +119,7 @@ export function RuntimeConnectionList({
                                     </TableCell>
 
                                     {/* Endpoint summary. */}
-                                    <TableCell className="hidden py-3 align-middle sm:table-cell">
+                                    <TableCell className="hidden py-3 align-middle md:table-cell">
                                         <div className="min-w-0 space-y-0.5">
                                             <div
                                                 className="truncate text-sm text-foreground"
@@ -158,7 +158,7 @@ export function RuntimeConnectionList({
                                     </TableCell>
 
                                     {/* Enabled state. */}
-                                    <TableCell className="hidden py-3 align-middle sm:table-cell">
+                                    <TableCell className="hidden py-3 align-middle md:table-cell">
                                         <div
                                             className={cn(
                                                 "flex items-center gap-1.5 text-xs",

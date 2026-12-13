@@ -336,7 +336,7 @@ export default function CredentialsPage() {
                 </div>
             </div>
 
-            <div inert={isPlaceholderData} aria-busy={isFetching} className="flex min-h-0 flex-1 flex-col gap-3">
+            <div inert={isPlaceholderData} aria-busy={isFetching} className="flex min-h-52 flex-1 flex-col gap-3">
                 {isError ? (
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (

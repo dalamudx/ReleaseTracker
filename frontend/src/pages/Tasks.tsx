@@ -644,9 +644,9 @@ export default function TasksPage() {
 
             {/* Toolbar — 搜索 + 状态筛选与操作 */}
             <div className="flex flex-none flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <div className="flex flex-1 flex-wrap items-center gap-2">
+                <div className="grid flex-1 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
                     {/* 搜索框 */}
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="col-span-2 w-full sm:w-64 sm:min-w-[14rem]">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>
@@ -706,7 +706,7 @@ export default function TasksPage() {
                     </Select>
                 </div>
 
-                <div className="flex items-center gap-2 self-end sm:self-center">
+                <div className="flex max-w-full flex-wrap items-center justify-end gap-1 self-end sm:gap-2 sm:self-center">
                     {activeCount > 0 && (
                         <Badge variant="info" className="text-xs gap-1">
                             <span className="relative flex h-1.5 w-1.5">
@@ -720,8 +720,8 @@ export default function TasksPage() {
                     </span>
                     <AlertDialog open={clearOpen} onOpenChange={open => { if (!clearTasks.isPending) setClearOpen(open) }}>
                         <AlertDialogTrigger asChild>
-                            <Button variant="outline" size="sm" className="h-9" disabled={clearTasks.isPending}>
-                                <ListX className="size-3.5 mr-1" aria-hidden="true" />
+                            <Button variant="outline" size="sm" className="h-9 max-sm:has-[>svg]:px-2" disabled={clearTasks.isPending}>
+                                <ListX className="mr-1 hidden size-3.5 sm:block" aria-hidden="true" />
                                 {t("tasks.clearFinished")}
                             </Button>
                         </AlertDialogTrigger>
@@ -756,9 +756,9 @@ export default function TasksPage() {
                 </div>
             </div>
 
-            <div className="flex min-h-0 flex-1 flex-col gap-3" inert={searchPending || tasks.isPlaceholderData} aria-busy={tasks.isFetching}>
+            <div className="flex min-h-52 flex-1 flex-col gap-3" inert={searchPending || tasks.isPlaceholderData} aria-busy={tasks.isFetching}>
                 <div className="glass-card flex min-h-0 flex-1 flex-col rounded-xl overflow-hidden">
-                    <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto overscroll-contain">
+                    <div className="min-h-0 flex-1 divide-y divide-border/60 overflow-y-auto">
                         {linkedTaskId !== null && (
                             <div>
                                 <Button asChild variant="link" size="sm"><Link to="/tasks">{t("common.close")}</Link></Button>

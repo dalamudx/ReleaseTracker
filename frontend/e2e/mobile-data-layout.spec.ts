@@ -8,7 +8,7 @@ const releases=Array.from({length:6},(_,i)=>({tracker_release_history_id:i+1,ide
 const executors=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-executor-${i+1}`,runtime_type:"docker",runtime_connection_id:1,tracker_name:trackers[0].name,tracker_source_id:1,enabled:true,update_mode:"manual",image_selection_mode:"replace_tag_on_current_image",image_reference_mode:"tag",target_ref:{mode:"container",container_name:"isolated-nginx"},status:null}))
 const credentials=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-credential-${i+1}`,type:"github",description:"Isolated mobile layout example",created_at:published,runtime_connections_count:0}))
 const runtimes=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-runtime-${i+1}`,type:"docker",enabled:true,config:{socket:"unix:///var/run/docker.sock"},secrets:{},endpoint:"unix:///var/run/docker.sock",description:"Isolated fixture only"}))
-const tasks=Array.from({length:8},(_,i)=>({id:i+1,kind:"fetch",state:"succeeded",target_label:`mobile-task-${i+1}`,attempts:1,max_retries:3,due_at:1790000000,created_at:1790000000,updated_at:1790000000,result:{},target:{tracker_name:trackerNames[0]},error_code:null}))
+const tasks=Array.from({length:8},(_,i)=>({id:i+1,kind:"fetch",state:i===0?"running":"succeeded",target_label:`mobile-task-${i+1}`,attempts:1,max_retries:3,due_at:1790000000,created_at:1790000000,updated_at:1790000000,result:{},target:{tracker_name:trackerNames[0]},error_code:null}))
 const notifiers=Array.from({length:8},(_,i)=>({id:`mobile-notifier-${i+1}`,name:`mobile-notifier-${i+1}`,type:"webhook",enabled:true,url:"https://example.invalid/hook",events:[],config:{},channel_names:[],tracker_names:[],template_id:null}))
 
 async function setup(page:Page,width:number,height:number,language="zh"){
@@ -35,7 +35,10 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   if(path==="/api/notifiers")return send({items:notifiers,total:8})
   if(path==="/api/settings/security-keys")return send({jwt_secret:{configured:true,fingerprint:"fixture",active_sessions:1},encryption_key:{configured:true,fingerprint:"fixture",undecryptable_count:0,inventory:{credentials_token:0,credentials_secrets:0,oauth_provider_client_secret:0,runtime_connection_secrets:0}}})
   if(path==="/api/webhooks/repositories")return send([{id:"mobile-repo-hook",tracker_name:trackerNames[0],tracker_source_id:1,source_key:"image",provider:"github",enabled:true,release_published:true,workflow_success:true,endpoint_url:"https://example.invalid/hook",secret_configured:true}])
-  if(path==="/api/settings"||path.includes("/templates")||path==="/api/oidc-providers"||path==="/api/auth/oidc/providers")return send([])
+  if(path==="/api/oidc-providers")return send([{id:1,name:"Mobile SSO",slug:"mobile-sso",issuer_url:`https://identity.example.invalid/application/${"a".repeat(48)}`,enabled:true}])
+  if(path==="/api/oidc-providers/admin-binding")return send({bound:true,subject:"a".repeat(64),provider_id:1,provider_slug:"mobile-sso"})
+  if(path==="/api/settings")return send([{key:"system.backup_interval_hours",value:"8760"},{key:"system.release_history_retention_count",value:"1000"}])
+  if(path.includes("/templates")||path==="/api/auth/oidc/providers")return send([])
   return send({items:[],total:0})
  })
 }
@@ -97,6 +100,61 @@ for(const size of [{width:390,height:640},{width:320,height:568},{width:768,heig
   expect(errors).toEqual([])
  })
 }
+
+test.describe("touch layouts", () => {
+  test.use({ hasTouch: true })
+
+  test("keeps active task controls within the toolbar on a narrow phone", async ({ page }) => {
+    await setup(page, 320, 568)
+    await page.goto("/tasks")
+    const active = page.getByText(/1 个进行中/)
+    await expect(active).toBeVisible()
+    const filter = page.getByRole("main").getByRole("combobox").first()
+    expect((await active.boundingBox())!.x).toBeGreaterThanOrEqual((await filter.boundingBox())!.x)
+  })
+
+  test("keeps row actions in view when rotating between phone and tablet widths", async ({ page }) => {
+    await setup(page, 844, 390)
+    await page.goto("/history")
+    await expect(page.getByText("mobile-release-1", { exact: true })).toBeVisible()
+    await page.locator('[data-sidebar="trigger"]').click()
+    await expect(page.locator('[data-mobile="true"]')).toBeVisible()
+    await page.keyboard.press("Escape")
+    await expect(page.locator('[data-mobile="true"]')).toBeHidden()
+
+    const actions = page.locator("tbody tr").first().getByRole("button").last()
+    await expect(actions).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await expect(actions).toBeInViewport({ ratio: 1 })
+    await page.setViewportSize({ width: 640, height: 360 })
+    await page.goto("/runtime-connections")
+    await expect(page.getByText("mobile-runtime-1", { exact: true })).toBeVisible()
+    await expect(actions).toBeInViewport({ ratio: 1 })
+  })
+
+  for (const language of ["zh", "en"]) {
+    test(`settings values and actions fit their cards in ${language}`, async ({ page }) => {
+      await setup(page, 320, 720, language)
+      await page.goto("/settings")
+      await expect(page.getByText("Mobile SSO", { exact: true })).toBeVisible()
+      await expect(page.locator("#system-backup-interval")).toHaveValue("8760")
+      const sections = page.locator('main [id^="section-"]')
+      const save = page.getByRole("main").getByRole("button", { name: /^(保存|Save)$/ })
+      for (const width of [320, 390, 640, 768, 1024, 1280, 1536]) {
+        await page.setViewportSize({ width, height: 720 })
+        const button = (await save.boundingBox())!
+        const form = (await sections.first().locator("..").boundingBox())!
+        expect(button.y + button.height <= form.y || button.y >= form.y + form.height).toBe(true)
+        const overflow = await sections.evaluateAll(cards => cards.flatMap(card =>
+          Array.from(card.querySelectorAll("h3, p, label:not(.sr-only), button, input[type=number], [data-slot=card]"))
+            .filter(node => node.clientWidth > 0 && node.scrollWidth > node.clientWidth + 1)
+            .map(node => `${card.id}: ${node.id || node.tagName}`),
+        ))
+        expect.soft(overflow, `overflow at ${width}px`).toEqual([])
+      }
+    })
+  }
+})
 for (const width of [320, 1280]) {
   test(`settings navigation returns the first card below the header at ${width}px`, async ({ page }) => {
     await setup(page, width, 800)
