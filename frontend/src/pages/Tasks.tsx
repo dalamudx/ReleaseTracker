@@ -275,6 +275,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         }
         if (task.state === "running" && healthCheck?.outcome === "pending") {
             const parts = [
+                task.result?.readiness_recheck ? `${t("readiness.latestRecheck")}: ${outcomeLabel("pending")}` : "",
                 healthCheck.message === "image_pull_retrying" ? t("readiness.messages.image_pull_retrying") : serviceNames(healthCheck),
                 typeof healthCheck.elapsed_seconds === "number" && Number.isFinite(healthCheck.elapsed_seconds)
                     ? t("readiness.elapsed", { count: Math.round(healthCheck.elapsed_seconds) })
@@ -405,6 +406,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             )}
                             {baseline && baseline !== "verified" && baseline !== "superseded" && (
                                 <div className="flex flex-col items-start gap-2 text-xs">
+                                    <p className={cn("font-medium", baselineNeedsReview ? "text-warning" : "text-foreground")}>
+                                        {t(`tasks.baseline.${baseline === "needs_attention" ? "review_required" : baseline}`)}
+                                    </p>
                                     <p className="text-muted-foreground">{t(baselineNeedsReview ? "tasks.baseline.reviewHelp" : "tasks.baseline.pendingHelp")}</p>
                                     {result?.baseline_reason && <p className="break-words text-muted-foreground">{baselineReason(result.baseline_reason)}</p>}
                                     {result?.baseline_reason === "evidence_exhausted" && result.baseline_last_reason && (
