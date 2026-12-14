@@ -87,7 +87,13 @@ func schemaImage(t *testing.T, current bool) []byte {
 		t.Fatal(err)
 	}
 	if current {
-		release.Migrations = append(release.Migrations, "20261020000001_task_and_admission_indexes.sql", "20261021000001_task_run_now.sql")
+		release.Migrations, err = filepath.Glob("../../dbmate/migrations/*.sql")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, name := range release.Migrations {
+			release.Migrations[i] = filepath.Base(name)
+		}
 	}
 	for _, name := range release.Migrations {
 		raw, err := os.ReadFile(filepath.Join("../../dbmate/migrations", name))

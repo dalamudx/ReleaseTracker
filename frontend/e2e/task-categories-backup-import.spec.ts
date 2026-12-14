@@ -88,12 +88,12 @@ for (const language of ["zh", "en"]) for (const width of [320, 1280]) {
                 expect(req.headers()["content-type"]).toBe("application/zip")
                 expect(req.postDataBuffer()?.toString()).toBe("isolated-upload")
                 uploads++
-                if (uploads === 1) return send({ detail: "backup_import_invalid" }, 400)
-                const item = { name, size: 15, created_at: 1791000000 }
+                if (uploads === 1) return send({ detail: "backup_newer_version", app_version: "2.0.0" }, 400)
+                const item = { name, size: 15, created_at: 1791000000, app_version: "1.1.16", compatibility: "upgrade" }
                 items.push(item)
                 return send(item, 201)
             }
-            if (path.endsWith("/restore-plan")) return send({ id: "plan", name, fingerprint: "fixture", expires_at: Date.now() / 1000 + 600, created_at: 1791000000, app_version: "1.1.16", mutation_performed: false })
+            if (path.endsWith("/restore-plan")) return send({ id: "plan", name, fingerprint: "fixture", expires_at: Date.now() / 1000 + 600, created_at: 1791000000, app_version: "1.1.16", compatibility: "upgrade", mutation_performed: false })
             if (path.endsWith("/restore")) restores++
             return send([])
         })
@@ -112,7 +112,8 @@ for (const language of ["zh", "en"]) for (const width of [320, 1280]) {
         })
         expect(verticalGap).toBeGreaterThanOrEqual(0)
         await upload.click()
-        await expect(page.getByRole("alert")).toContainText(language === "zh" ? "归档损坏" : "damaged")
+        await expect(page.getByRole("alert")).toContainText(language === "zh" ? "请先升级" : "Upgrade ReleaseTracker")
+        await expect(page.getByRole("alert")).toContainText("2.0.0")
         await upload.click()
         await expect(page.getByText(name, { exact: true })).toBeVisible()
         await expect(upload).toBeDisabled()
@@ -120,9 +121,16 @@ for (const language of ["zh", "en"]) for (const width of [320, 1280]) {
         expect(restores).toBe(0)
         const restoreLabel = language === "zh" ? "在线恢复" : "Restore online"
         await expect(page.getByRole("button", { name: `${restoreLabel} ${name}`, exact: true })).toBeEnabled()
+        await expect(page.getByText("ReleaseTracker 1.1.16", { exact: true })).toBeVisible()
+        await expect(page.getByText(language === "zh" ? "恢复时自动迁移" : "Auto-migrate on restore")).toBeVisible()
+        await expect(page.locator("form").getByRole("status")).toContainText("1.1.16")
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
         expect(errors).toEqual([])
         await page.getByLabel(fileLabel, { exact: true }).scrollIntoViewIfNeeded()
         await page.screenshot({ path: testInfo.outputPath("backup-import.png") })
+        await page.getByRole("button", { name: `${restoreLabel} ${name}`, exact: true }).click()
+        await expect(page.getByRole("alertdialog")).toContainText("1.1.16")
+        await expect(page.getByRole("alertdialog")).toContainText(language === "zh" ? "已在副本上完成迁移" : "A copy was migrated and verified")
+        expect(restores).toBe(0)
     })
 }

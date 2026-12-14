@@ -515,7 +515,7 @@ func (o *OnlineRestore) Preview(ctx context.Context, name string, actorID int64)
 	if prepErr != nil {
 		svc.UnpinRestore(name)
 		_ = os.RemoveAll(planDir)
-		return backup.RestorePlanResponse{}, backup.NewRestoreError("restore_validation_failed", 422)
+		return backup.RestorePlanResponse{}, backup.NewRestoreError(archiveErrorCode(prepErr, "restore_validation_failed"), 422)
 	}
 
 	var idBytes [16]byte
@@ -552,14 +552,13 @@ func (o *OnlineRestore) Preview(ctx context.Context, name string, actorID int64)
 	o.mu.Unlock()
 
 	created := manifest.CreatedAt
-	ver := manifest.Version
 	return backup.RestorePlanResponse{
 		ID:                planID,
 		Name:              name,
 		Fingerprint:       fp,
 		ExpiresAt:         exp,
 		CreatedAt:         &created,
-		AppVersion:        &ver,
+		ArchiveInfo:       manifest.Info(),
 		MutationPerformed: false,
 	}, nil
 }
@@ -889,9 +888,10 @@ func (o *OnlineRestore) SafetyEntry() *backup.Entry {
 	}
 	o.mu.Unlock()
 	return &backup.Entry{
-		Name:      "before-online-restore.zip",
-		Size:      st.Size(),
-		CreatedAt: created,
+		Name:        "before-online-restore.zip",
+		Size:        st.Size(),
+		CreatedAt:   created,
+		ArchiveInfo: backup.ReadArchiveInfo(o.files.Safety),
 	}
 }
 

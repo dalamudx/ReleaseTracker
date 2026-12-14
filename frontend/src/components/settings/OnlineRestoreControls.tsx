@@ -32,7 +32,8 @@ export function BackupRestoreDialog({ name, onClose }: { name: string; onClose: 
             </AlertDialogHeader>
             <p className="break-all font-mono text-xs">{name}</p>
             {preview.isFetching ? <p role="status">{t("restorePreflight")}</p> : preview.isError ? <p role="alert" className="text-sm text-destructive">{t(restoreError(preview.error), { defaultValue: t("restoreErrors.restore_failed") })}</p> : preview.data ? <div className="flex flex-col gap-2 text-sm">
-                <p>{t("restorePoint", { time: typeof preview.data.created_at === "number" ? new Date(preview.data.created_at * 1000).toLocaleString(i18n.language) : preview.data.created_at ?? "—", version: preview.data.app_version ?? "—" })}</p>
+                <p className="[overflow-wrap:anywhere]">{t("restorePoint", { time: typeof preview.data.created_at === "number" ? new Date(preview.data.created_at * 1000).toLocaleString(i18n.language) : preview.data.created_at ?? "—", version: preview.data.app_version ?? t("versionUnknown") })}</p>
+                {preview.data.compatibility === "upgrade" && <p>{t("migrationVerified")}</p>}
                 <p className="break-all font-mono text-xs">{t("restoreFingerprint", { fingerprint: preview.data.fingerprint })}</p>
                 <p>{t("restoreSafetyExplanation")}</p>
                 <Label htmlFor="restore-name-confirmation">{t("restoreNameConfirmation")}</Label>

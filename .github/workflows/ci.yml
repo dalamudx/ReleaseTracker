@@ -58,6 +58,12 @@ jobs:
           cache-dependency-path: |
             backend/go.mod
             backend/go.sum
+      - name: Install pinned dbmate for isolated restore tests
+        run: |
+          curl -fsSL --retry 3 https://github.com/amacneil/dbmate/releases/download/v2.32.0/dbmate-linux-amd64 -o "$RUNNER_TEMP/dbmate"
+          echo "3b92413ef9b7d9b86981a39f8d0dbbaf03e0a07fc8db256480db6ab55915a787  $RUNNER_TEMP/dbmate" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/dbmate"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Integration and race suite
         shell: bash
         run: |

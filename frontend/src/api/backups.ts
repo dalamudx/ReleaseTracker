@@ -1,6 +1,7 @@
 import { apiClient } from "./client"
 
-export interface InstanceBackupEntry { name: string; size: number; created_at: number; in_use?: boolean }
+type BackupCompatibility = "current" | "upgrade" | "newer" | "incompatible"
+export interface InstanceBackupEntry { name: string; size: number; created_at: number; app_version?: string | null; compatibility?: BackupCompatibility; in_use?: boolean }
 export interface InstanceBackupList {
     directory?: string
     interval_hours: number
@@ -19,7 +20,7 @@ export interface InstanceBackupList {
     overdue?: boolean
 }
 
-export interface RestorePlan { id: string; name: string; fingerprint: string; expires_at: number; created_at: string | number | null; app_version: string | null; mutation_performed: false }
+export interface RestorePlan { id: string; name: string; fingerprint: string; expires_at: number; created_at: string | number | null; app_version: string | null; compatibility?: BackupCompatibility; mutation_performed: false }
 export interface RestoreReceipt { id: string; token: string }
 export interface RestoreStatus { id: string; state: "running" | "succeeded" | "failed" | "blocked"; phase: string; error_code: string | null; rolled_back: boolean; review_required: boolean }
 

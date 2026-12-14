@@ -14,5 +14,6 @@ for (const name of ['package.json', 'package-lock.json']) {
   if (name === 'package-lock.json') pkg.packages[''].version = version
   writeFileSync(path, JSON.stringify(pkg, null, 2) + '\n')
 }
+writeFileSync(new URL('backend/usecase/backup/VERSION', root), version + '\n')
 writeFileSync(file, version + '\n')
 console.log(`Synchronized project version to ${version}`)

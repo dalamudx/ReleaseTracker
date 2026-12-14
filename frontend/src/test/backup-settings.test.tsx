@@ -28,9 +28,9 @@ describe("instance backup controls", () => {
         const file = new File(["isolated-backup"], "local.zip", { type: "application/zip" })
         vi.mocked(backupApi.import).mockImplementationOnce(async (_file, progress) => {
             progress(100)
-            throw { response: { data: { detail: "backup_import_invalid" } } }
+            throw { response: { data: { detail: "backup_import_invalid", app_version: "2.4.0" } } }
         }).mockImplementationOnce(async () => {
-            const entry = { name, size: 15, created_at: 1791000000 }
+            const entry = { name, size: 15, created_at: 1791000000, app_version: "1.2.0-rc.3" }
             vi.mocked(backupApi.list).mockResolvedValue({ items: [entry], interval_hours: 0, retention: 7, running: false })
             return entry
         })
@@ -41,9 +41,13 @@ describe("instance backup controls", () => {
         fireEvent.change(screen.getByLabelText("备份 ZIP 文件", { exact: true }), { target: { files: [file] } })
         fireEvent.click(submit)
         expect(await screen.findByRole("alert")).toHaveTextContent("归档损坏")
+        expect(screen.getByRole("alert")).toHaveTextContent("归档标注版本：2.4.0")
         expect(submit).toBeEnabled()
         fireEvent.click(submit)
         expect(await screen.findByText(name)).toBeVisible()
+        expect(screen.getByText("ReleaseTracker 1.2.0-rc.3")).toBeVisible()
+        expect(screen.getByText("备份已导入 · 1.2.0-rc.3")).toBeVisible()
+        expect(screen.queryByText(/2\.4\.0/)).not.toBeInTheDocument()
         const uploadHeading = screen.getByRole("heading", { name: "上传恢复" })
         expect(screen.getByRole("list").compareDocumentPosition(uploadHeading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
         expect(backupApi.import).toHaveBeenCalledTimes(2)
@@ -52,12 +56,16 @@ describe("instance backup controls", () => {
         expect(submit).toBeDisabled()
     })
     it("shows storage usage and requires explicit deletion", async () => {
-        const first={name:"releasetracker-1-deadbeef.zip",size:1048576,created_at:1}
+        const first={name:"releasetracker-1-deadbeef.zip",size:1048576,created_at:1,compatibility:"newer" as const}
         const second={name:"releasetracker-2-deadbeef.zip",size:1048576,created_at:2}
-        vi.mocked(backupApi.list).mockResolvedValue({items:[first,second],interval_hours:24,retention:7,total_size:2097152,running:false})
+        vi.mocked(backupApi.list).mockResolvedValue({items:[first,second],interval_hours:24,retention:7,total_size:2097152,running:false,online_restore_available:true})
         vi.mocked(backupApi.delete).mockResolvedValue({deleted:first.name})
         view()
         expect(await screen.findByText("每 24 小时自动备份")).toBeVisible()
+        expect(screen.getAllByText("版本未确认")).toHaveLength(2)
+        expect(screen.getByText("需先升级 ReleaseTracker")).toBeVisible()
+        expect(screen.getByRole("button", { name: `在线恢复 ${first.name}` })).toBeDisabled()
+        expect(screen.getByRole("button", { name: `在线恢复 ${second.name}` })).toBeEnabled()
         expect(screen.getByText("当前 2 份归档，占用 2.0 MB")).toBeInTheDocument()
         fireEvent.click(screen.getByRole("button",{name:`删除 ${first.name}`}))
         expect(backupApi.delete).not.toHaveBeenCalled()

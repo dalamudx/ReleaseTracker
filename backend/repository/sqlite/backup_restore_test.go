@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -108,9 +109,13 @@ func TestBackupCreatePruneRetentionDeleteAndVerifyLatest(t *testing.T) {
 
 	// Verify manifest recorded pruned_orphans and archive verifies cleanly.
 	tmpVerify := t.TempDir()
-	manifest, err := ValidateArchive(ctx, p1, tmpVerify, false)
+	manifest, err := ValidateArchive(ctx, p1, tmpVerify)
 	if err != nil {
 		t.Fatalf("ValidateArchive p1 failed: %v", err)
+	}
+	version, err := os.ReadFile("../../../VERSION")
+	if err != nil || manifest.Version != strings.TrimSpace(string(version)) || manifest.ApplicationVersion() == nil {
+		t.Fatalf("backup version %q does not match VERSION; run make version: %v", manifest.Version, err)
 	}
 	if manifest.PrunedOrphans["source_fetch_runs"] != 1 {
 		t.Fatalf("expected source_fetch_runs pruned=1, got %#v", manifest.PrunedOrphans)
@@ -219,7 +224,7 @@ func TestBackupAndKeyRotationMutualExclusion(t *testing.T) {
 		t.Fatalf("concurrent rotation/backup error: %v", err)
 	}
 	for p := range archivesCh {
-		if err := VerifyArchive(ctx, p, false); err != nil {
+		if err := VerifyArchive(ctx, p); err != nil {
 			t.Fatalf("archive %s created during concurrent rotation failed verification: %v", p, err)
 		}
 	}
@@ -292,6 +297,152 @@ func extractZipMap(t *testing.T, path string) map[string][]byte {
 		out[e.Name] = b
 	}
 	return out
+}
+
+func TestBackupRestoreCompatibility(t *testing.T) {
+	ctx := t.Context()
+	q, _ := newTestQueue(t)
+	svc := NewInstanceBackup(q, InstanceBackupOptions{})
+	archive, err := svc.Create(ctx, nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := extractZipMap(t, archive)
+	var original backup.Manifest
+	if err := json.Unmarshal(members["manifest.json"], &original); err != nil {
+		t.Fatal(err)
+	}
+	ids := original.Migrations
+	for _, tc := range []struct {
+		name, version, want string
+		ledger              []string
+	}{
+		{"newer-app", "v999.0.0-rc.1+build", backup.Newer, ids},
+		{"future-schema", "1.1.19", backup.Newer, append(ids, "20990101000001")},
+		{"gap", "1.1.19", backup.Incompatible, append([]string{ids[0]}, ids[2:]...)},
+		{"missing", "", backup.Incompatible, nil},
+		{"unknown", "1.0.0", backup.Incompatible, []string{"20000101000000"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := original
+			m.Version, m.Migrations = tc.version, tc.ledger
+			members["manifest.json"], _ = json.Marshal(m)
+			path := filepath.Join(t.TempDir(), "incompatible.zip")
+			buildCustomZip(t, path, members, nil)
+			if info := backup.ReadArchiveInfo(path); info.Compatibility != tc.want {
+				t.Fatalf("archive info: %+v", info)
+			}
+			if tc.want == backup.Newer {
+				f, err := os.Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if _, err := svc.ImportArchive(ctx, f); err == nil || err.Error() != "backup_newer_version" {
+					t.Fatalf("unexpected import result: %v", err)
+				}
+			}
+			if err := VerifyArchive(ctx, path); err == nil || errors.Is(err, errNewerBackup) != (tc.want == backup.Newer) {
+				t.Fatalf("unexpected verify result: %v", err)
+			}
+		})
+	}
+}
+
+func TestBackupRestoreFromInitialSchema(t *testing.T) {
+	requireDBMate(t)
+	ctx := t.Context()
+	dir, _ := fixture(t)
+	keys, err := os.ReadFile(filepath.Join(dir, "system-secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "initial.db")
+	db, err := sql.Open("sqlite", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	up, _ := parseDbmateSections(t, "../../dbmate/migrations/20000101000001_initial_schema.sql")
+	if _, err := db.Exec(up + `
+		CREATE TABLE schema_migrations(version TEXT PRIMARY KEY);
+		INSERT INTO schema_migrations VALUES('20000101000001');
+		INSERT INTO settings(key,value,updated_at) VALUES('system.timezone','Asia/Shanghai','now');`); err != nil {
+		t.Fatal(err)
+	}
+	archive, err := CreateArchive(ctx, src, keys, t.TempDir(), CreateArchiveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	members := extractZipMap(t, archive)
+	var manifest backup.Manifest
+	if err := json.Unmarshal(members["manifest.json"], &manifest); err != nil {
+		t.Fatal(err)
+	}
+	manifest.Version = "1.1.19"
+	members["manifest.json"], _ = json.Marshal(manifest)
+	legacy := filepath.Join(t.TempDir(), "legacy.zip")
+	buildCustomZip(t, legacy, members, nil)
+	before, _ := backup.SHA256File(legacy)
+	t.Setenv("DATABASE_URL", "sqlite://"+src)
+	t.Setenv("DBMATE_MIGRATIONS_DIR", t.TempDir())
+	dest := filepath.Join(t.TempDir(), "restore #1?")
+	m, err := RestoreToNewDirectory(ctx, legacy, dest, time.Now())
+	if err != nil || m.ApplicationVersion() != nil || m.Info().Compatibility != backup.Upgrade {
+		t.Fatalf("initial restore: %v, %+v", err, m.Info())
+	}
+	q, err := OpenQueue(ctx, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer q.Close()
+	eqQuery(t, q, "Asia/Shanghai", "SELECT value FROM settings WHERE key='system.timezone'")
+	eqQuery(t, q, currentVersions, "SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)")
+	if after, err := backup.SHA256File(legacy); err != nil || after != before {
+		t.Fatal("restore changed the uploaded ZIP")
+	}
+	if versions, err := dbMigrationVersions(ctx, db); err != nil || !reflect.DeepEqual(versions, manifest.Migrations) {
+		t.Fatal("restore migrated the live source")
+	}
+}
+
+func TestBackupMigrationFailureLeavesSourceUntouched(t *testing.T) {
+	ctx := t.Context()
+	dir, _ := fixture(t)
+	keys, err := os.ReadFile(filepath.Join(dir, "system-secrets.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := CreateArchive(ctx, filepath.Join(dir, "releases.db"), keys, t.TempDir(), CreateArchiveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := backup.SHA256File(path)
+	t.Setenv("PATH", t.TempDir())
+	dest := filepath.Join(t.TempDir(), "restored")
+	if _, err := RestoreToNewDirectory(ctx, path, dest, time.Now()); !errors.Is(err, errMigration) {
+		t.Fatalf("expected migration failure: %v", err)
+	}
+	if _, err := os.Stat(dest); !os.IsNotExist(err) {
+		t.Fatal("failed migration published a destination")
+	}
+	if after, err := backup.SHA256File(path); err != nil || after != before {
+		t.Fatal("failed migration changed the archive")
+	}
+}
+
+func TestBackupVersionUnavailable(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "releasetracker-1791000000000000000-deadbeef.zip")
+	for _, raw := range []string{
+		`{`, `{"format":1}`, `{"format":1,"version":"1.1.19"}`,
+		`{"format":1,"version":"not a version"}`,
+		`{"format":1,"version":"9.9.9"}` + strings.Repeat(" ", backup.MaxKeyBytes),
+	} {
+		buildCustomZip(t, path, map[string][]byte{"manifest.json": []byte(raw)}, nil)
+		if v := backup.ReadArchiveInfo(path).AppVersion; v != nil {
+			t.Fatalf("unexpected version %q", *v)
+		}
+	}
 }
 
 func TestBackupTamperRejectionAndImportValidation(t *testing.T) {
@@ -445,7 +596,7 @@ func TestBackupTamperRejectionAndImportValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			badPath := filepath.Join(tmp, tc.name+".zip")
 			tc.build(badPath)
-			if err := VerifyArchive(ctx, badPath, false); err == nil {
+			if err := VerifyArchive(ctx, badPath); err == nil {
 				t.Fatalf("tampered archive %s unexpectedly passed VerifyArchive", tc.name)
 			}
 			f, err := os.Open(badPath)
@@ -453,14 +604,28 @@ func TestBackupTamperRejectionAndImportValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer f.Close()
-			if _, err := svc.ImportArchive(ctx, f); err == nil || err.Error() != "backup_import_invalid" {
+			_, err = svc.ImportArchive(ctx, f)
+			var invalid *backup.ManagementError
+			if tc.name == "migration-mismatch" && (!errors.As(err, &invalid) || invalid.AppVersion == nil || *invalid.AppVersion != backup.AppVersion) {
+				t.Fatal("missing declared version on incompatible import")
+			}
+			if err == nil || err.Error() != "backup_import_invalid" {
 				t.Fatalf("expected backup_import_invalid for %s, got %v", tc.name, err)
 			}
 		})
 	}
 
 	// Importing a valid old archive must preserve its original manifest.created_at timestamp.
-	f, err := os.Open(goodZip)
+	foreign := cloneMap()
+	var original backup.Manifest
+	if err := json.Unmarshal(foreign["manifest.json"], &original); err != nil {
+		t.Fatal(err)
+	}
+	original.Version = "1.2.0-rc.3"
+	foreign["manifest.json"], _ = json.Marshal(original)
+	foreignPath := filepath.Join(tmp, "renamed.zip")
+	buildCustomZip(t, foreignPath, foreign, nil)
+	f, err := os.Open(foreignPath)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,6 +637,19 @@ func TestBackupTamperRejectionAndImportValidation(t *testing.T) {
 	gotTS, err := backup.ArchiveCreatedAt(imported)
 	if err != nil {
 		t.Fatal(err)
+	}
+	list, err := svc.List(ctx, true, nil)
+	if err != nil || len(list.Items) != 2 {
+		t.Fatalf("list after import: %v, %d archives", err, len(list.Items))
+	}
+	for _, item := range list.Items {
+		want := backup.AppVersion
+		if item.Name == filepath.Base(imported) {
+			want = original.Version
+		}
+		if item.AppVersion == nil || *item.AppVersion != want {
+			t.Fatalf("%s: expected version %q", item.Name, want)
+		}
 	}
 	if int64(gotTS) != fixedTime.Unix() {
 		t.Fatalf("imported archive did not preserve original created_at: got=%v want=%v", gotTS, fixedTime.Unix())
@@ -620,8 +798,32 @@ func (h *testRuntimeHarness) StartRuntime(ctx context.Context) error {
 }
 
 func TestOnlineRestoreLifecycleMaintenanceRollbackFailClosedAndCrashRecovery(t *testing.T) {
+	t.Run("current", func(t *testing.T) { testOnlineRestore(t, true) })
+	t.Run("upgrade", func(t *testing.T) {
+		requireDBMate(t)
+		testOnlineRestore(t, false)
+	})
+}
+
+func requireDBMate(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("dbmate"); err != nil {
+		t.Skip("requires dbmate for real migration tests")
+	}
+}
+
+func testOnlineRestore(t *testing.T, current bool) {
 	ctx := t.Context()
-	q0, dir := newTestQueue(t)
+	dir, _ := schemaFixture(t, current)
+	q0, err := OpenQueue(ctx, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { q0.Close() })
+	want := backup.Current
+	if !current {
+		want = backup.Upgrade
+	}
 	adminToken := fixtureApprover(t, q0)
 	execQueue(t, q0, "INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.timezone','Asia/Shanghai',datetime('now'))")
 	seedIntentFixtures(t, q0)
@@ -691,6 +893,36 @@ func TestOnlineRestoreLifecycleMaintenanceRollbackFailClosedAndCrashRecovery(t *
 		return rec
 	}
 
+	// Upload the ZIP under a new name and restore the imported copy through the API.
+	upload, err := os.ReadFile(snapPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/backups/import", bytes.NewReader(upload))
+	req.Header.Set("Content-Type", "application/zip")
+	req.Header.Set("Authorization", "Bearer "+adminToken)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	var imported backup.Entry
+	if rec.Code != 201 || json.Unmarshal(rec.Body.Bytes(), &imported) != nil || imported.AppVersion == nil || *imported.AppVersion != backup.AppVersion || imported.Compatibility != want || imported.Name == snapName {
+		t.Fatalf("unexpected upload response: %d %s", rec.Code, rec.Body.String())
+	}
+	snapName = imported.Name
+	snapPath = filepath.Join(filepath.Dir(snapPath), snapName)
+	if !current {
+		t.Run("migration failure before maintenance", func(t *testing.T) {
+			t.Setenv("PATH", t.TempDir())
+			failed := doReq("POST", "/api/backups/"+snapName+"/restore-plan", adminToken, "", nil)
+			if failed.Code != 422 || !strings.Contains(failed.Body.String(), "backup_migration_failed") || restore.IsMaintenanceOrClosing() {
+				t.Fatalf("unexpected migration rejection: %d %s", failed.Code, failed.Body.String())
+			}
+			eqQuery(t, harness.CurrentQueue(), "UTC", "SELECT value FROM settings WHERE key='system.timezone'")
+		})
+	}
+	if stored, err := os.ReadFile(snapPath); err != nil || !bytes.Equal(stored, upload) {
+		t.Fatal("import or preflight rewrote the original archive")
+	}
+
 	// 1. Preview creates plan and pins archive (in_use=true, cannot delete).
 	recPlan := doReq("POST", "/api/backups/"+snapName+"/restore-plan", adminToken, "", nil)
 	if recPlan.Code != 200 || recPlan.Header().Get("Cache-Control") != "no-store" {
@@ -698,7 +930,7 @@ func TestOnlineRestoreLifecycleMaintenanceRollbackFailClosedAndCrashRecovery(t *
 	}
 	var planResp backup.RestorePlanResponse
 	_ = json.Unmarshal(recPlan.Body.Bytes(), &planResp)
-	if planResp.ID == "" || planResp.Fingerprint == "" || planResp.MutationPerformed {
+	if planResp.ID == "" || planResp.Fingerprint == "" || planResp.MutationPerformed || planResp.AppVersion == nil || *planResp.AppVersion != backup.AppVersion || planResp.Compatibility != want {
 		t.Fatalf("unexpected plan: %+v", planResp)
 	}
 	recDelPinned := doReq("DELETE", "/api/backups/"+snapName, adminToken, "", map[string]any{"confirm_name": snapName})
@@ -769,6 +1001,9 @@ func TestOnlineRestoreLifecycleMaintenanceRollbackFailClosedAndCrashRecovery(t *
 	}
 	if recOldSess := doReq("GET", "/api/backups", adminToken, "", nil); recOldSess.Code != 401 {
 		t.Fatalf("old session must be invalidated after restore, got %d", recOldSess.Code)
+	}
+	if harness.CurrentQueue().legacy {
+		t.Fatal("online restore installed a legacy database")
 	}
 	// Restored DB has Asia/Shanghai again, fetch task 503 was ALSO cancelled, and scheduler stays paused until review.
 	var tz string
@@ -967,7 +1202,7 @@ func TestReleasedBackupAndRestoreOracle(t *testing.T) {
 
 	// 1. Verify and offline-restore the real 1.1.19-generated ZIP.
 	legacyZip := filepath.Join(dir, meta.LegacyZip)
-	if err := VerifyArchive(ctx, legacyZip, false); err != nil {
+	if err := VerifyArchive(ctx, legacyZip); err != nil {
 		t.Fatalf("Go VerifyArchive rejected real 1.1.19 ZIP: %v", err)
 	}
 	restoredDir := filepath.Join(t.TempDir(), "from-1119")

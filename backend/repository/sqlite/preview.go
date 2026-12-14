@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/dbmate"
 	_ "modernc.org/sqlite"
 )
 
@@ -28,10 +29,11 @@ var (
 	errPair      = errors.New("preview_key_pair_unverified")
 )
 
-// Pinned to the released dbmate ledger, not to the latest checkout.
+// Only direct opens of legacy databases need the historical layout identifiers.
 const baselineVersions = "20000101000001 20260508152003 20260508153215 20260513000001 20260517000001 20260808000001 20260809000001 20260906000001 20260916000001 20260916000002 20260918000001 20260919000001 20260919000002 20260920000001 20260920000002 20260920000003 20260920000004 20260921000001 20260922000001 20260922000002 20260922000003 20261001000001 20261002000001 20261002000002 20261012000001 20261012000002"
 const indexedVersions = baselineVersions + " 20261020000001"
-const currentVersions = indexedVersions + " 20261021000001"
+
+var currentVersions = strings.Join(dbmate.Versions(), " ")
 
 //go:embed baseline_layout.sql
 var layoutSQL string
@@ -130,11 +132,15 @@ func checkSchema(ctx context.Context, db *sql.DB, legacy *bool) error {
 		return errSchema
 	}
 	*legacy = versions != currentVersions
-	if !supportedLayout(ctx, db, *legacy) {
-		return errSchema
-	}
 	if err := db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
 		return errRelations
+	}
+	return checkLayoutAndRelations(ctx, db, *legacy)
+}
+
+func checkLayoutAndRelations(ctx context.Context, db *sql.DB, legacy bool) error {
+	if !supportedLayout(ctx, db, legacy) {
+		return errSchema
 	}
 	var broken bool
 	if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_check) OR EXISTS(

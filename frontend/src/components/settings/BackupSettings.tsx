@@ -39,13 +39,13 @@ export function BackupSettings() {
         onSuccess: () => {
             setArchive(null)
             if (uploadInput.current) uploadInput.current.value = ""
-            toast.success(t("imported"))
             void client.invalidateQueries({ queryKey: ["instance-backups"] })
         },
         onError: () => toast.error(t("importFailed")),
     })
-    const importCode = (upload.error as { response?: { status?: number; data?: { detail?: string } } } | null)?.response
+    const importCode = (upload.error as { response?: { status?: number; data?: { detail?: string; app_version?: string } } } | null)?.response
     const importErrorKey = importCode?.status === 413 ? "importErrors.backup_import_too_large"
+        : importCode?.data?.detail === "backup_newer_version" || importCode?.data?.detail === "backup_migration_failed" ? `restoreErrors.${importCode.data.detail}`
         : importCode?.data?.detail && ["backup_busy", "backup_import_invalid", "backup_import_timeout", "backup_import_storage_error"].includes(importCode.data.detail)
             ? `importErrors.${importCode.data.detail}` : "importFailed"
     const create = useMutation({
@@ -155,7 +155,11 @@ export function BackupSettings() {
                         {query.data.items.map(item => (
                             <li key={item.name} className="grid min-w-0 gap-2 py-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
                                 <div className="min-w-0 space-y-1">
-                                    <p className="text-sm font-medium tabular-nums">{new Date(item.created_at * 1000).toLocaleString(i18n.language)} · {(item.size / 1024 / 1024).toFixed(1)} MB</p>
+                                    <p className="flex flex-wrap gap-x-3 gap-y-1 text-sm tabular-nums">
+                                        <span className="min-w-0 break-all font-medium">{item.app_version ? `ReleaseTracker ${item.app_version}` : t("versionUnknown")}</span>
+                                        {item.compatibility && <span className={item.compatibility === "newer" || item.compatibility === "incompatible" ? "text-destructive" : "text-muted-foreground"}>{t(`compatibility.${item.compatibility}`)}</span>}
+                                        <span className="text-muted-foreground">{new Date(item.created_at * 1000).toLocaleString(i18n.language)} · {(item.size / 1024 / 1024).toFixed(1)} MB</span>
+                                    </p>
                                     <p className="break-all font-mono text-xs text-muted-foreground">{item.name}</p>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1">
@@ -163,7 +167,7 @@ export function BackupSettings() {
                                         {download.isPending && download.variables === item.name ? <Loader2 className="size-4 motion-safe:animate-spin" aria-hidden="true" /> : <Download className="size-4" aria-hidden="true" />}
                                         {t("download")}
                                     </Button>
-                                    {query.data?.online_restore_available && <Button variant="ghost" size="sm" disabled={upload.isPending || query.data.running || create.isPending || remove.isPending || download.isPending || item.in_use} aria-label={`${t("onlineRestore")} ${item.name}`} onClick={() => setRestoring(item.name)}>{t("onlineRestore")}</Button>}
+                                    {query.data?.online_restore_available && <Button variant="ghost" size="sm" disabled={upload.isPending || query.data.running || create.isPending || remove.isPending || download.isPending || item.in_use || item.compatibility === "newer" || item.compatibility === "incompatible"} aria-label={`${t("onlineRestore")} ${item.name}`} onClick={() => setRestoring(item.name)}>{t("onlineRestore")}</Button>}
                                     <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-destructive" disabled={upload.isPending || remove.isPending || create.isPending || query.data?.running || item.in_use || query.data.items.length <= (query.data.minimum_local_archives ?? 1) || (download.isPending && download.variables === item.name)} aria-label={`${t("delete")} ${item.name}`} title={t("delete")} onClick={() => { setDeleting(item.name); setDeleteError(null) }}>
                                         <Trash2 className="size-4" aria-hidden="true" />
                                     </Button>
@@ -196,7 +200,10 @@ export function BackupSettings() {
                         </Button>
                     </div>
                     {upload.isPending && <p role="status" className="sr-only">{t(uploadPercent < 100 ? "importUploading" : "importValidating", { percent: uploadPercent })}</p>}
-                    {upload.isError && <p role="alert" className="text-sm text-destructive">{t(importErrorKey)}</p>}
+                    {upload.isSuccess && <p role="status" className="text-sm [overflow-wrap:anywhere]">{t("imported", { version: upload.data.app_version ?? t("versionUnknown") })}</p>}
+                    {upload.isError && <p role="alert" className="text-sm text-destructive [overflow-wrap:anywhere]">
+                        {importCode?.data?.app_version && t("declaredVersion", { version: importCode.data.app_version })} {t(importErrorKey)}
+                    </p>}
                 </form>
                 <AlertDialog open={deleting !== null} onOpenChange={open => { if (!open && !remove.isPending) { setDeleting(null); setDeleteError(null) } }}>
                     <AlertDialogContent>
