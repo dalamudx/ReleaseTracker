@@ -452,7 +452,6 @@ func (q *Queue) EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID i
 	if snapshotID <= 0 {
 		return nil, fmt.Errorf("%w: snapshot_id is required", executormgmt.ErrInvalidInput)
 	}
-	nowSec := float64(q.now().UnixMicro()) / 1e6
 	var taskID int64
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		var rtType string
@@ -475,7 +474,9 @@ func (q *Queue) EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID i
 			return fmt.Errorf("%w: Snapshot is not locked for recovery", executormgmt.ErrConflict)
 		}
 		var active int
-		_ = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE kind IN ('deploy','recover') AND state IN ('queued','running') AND json_extract(payload,'$.executor_id')=?`, executorID).Scan(&active)
+		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE kind IN ('deploy','recover') AND state IN ('queued','running') AND json_extract(payload,'$.executor_id')=?`, executorID).Scan(&active); err != nil {
+			return err
+		}
 		if active > 0 {
 			return fmt.Errorf("%w: Executor is queued or running", executormgmt.ErrConflict)
 		}
@@ -492,13 +493,11 @@ func (q *Queue) EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID i
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO tasks(kind,dedupe_key,resource_key,payload,state,priority,attempts,max_attempts,not_before,created_at,updated_at) VALUES('recover',?,?,?,'queued',100,0,1,?,?,?)`,
-			fmt.Sprintf("ssh_recover:%d:%d:%s", executorID, snapshotID, action), snap.ResourceKey, string(payloadBytes), nowSec, nowSec, nowSec)
-		if err != nil {
-			return err
-		}
-		taskID, _ = res.LastInsertId()
-		_, err = tx.ExecContext(ctx, `INSERT INTO task_triggers(task_id,trigger_mode,created_at) VALUES(?,'manual',?)`, taskID, nowISOFromSec(nowSec))
+		taskID, err = enqueueTx(ctx, tx, EnqueueRequest{
+			Kind: "recover", TriggerMode: "manual", ResourceKey: snap.ResourceKey,
+			DedupeKey: fmt.Sprintf("ssh_recover:%d:%d:%s", executorID, snapshotID, action),
+			Label:     str(snap.Executor["name"]), Payload: payloadBytes,
+		}, q.now())
 		return err
 	})
 	if err != nil {
@@ -511,8 +510,4 @@ func (q *Queue) EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID i
 		"action":      action,
 		"status":      "queued",
 	}, nil
-}
-
-func nowISOFromSec(sec float64) string {
-	return fmt.Sprintf("%.6f", sec)
 }

@@ -59,7 +59,7 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 		args = append(args, *snapshot)
 	}
 	args = append(args, size, offset)
-	rows, e := tx.QueryContext(ctx, `SELECT id,created_at,trigger,image_at_capture,executor_run_id,unredacted_persisted,locked,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,CASE WHEN length(CAST(snapshot_data AS BLOB))<=? THEN snapshot_data END FROM executor_snapshots`+where+` ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, args...)
+	rows, e := tx.QueryContext(ctx, `SELECT id,created_at,trigger,image_at_capture,executor_run_id,unredacted_persisted,locked,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,CASE WHEN length(CAST(snapshot_data AS BLOB))<=? THEN snapshot_data END,(`+activeSnapshotTask+` ORDER BY t.id DESC LIMIT 1) FROM executor_snapshots`+where+` ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?`, args...)
 	if e != nil {
 		return nil, e
 	}
@@ -69,9 +69,9 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 		var id int64
 		var created, trigger string
 		var image, digest, raw *string
-		var run, version, sizeBytes *int64
+		var run, version, sizeBytes, task *int64
 		var persisted, locked bool
-		if e = rows.Scan(&id, &created, &trigger, &image, &run, &persisted, &locked, &version, &digest, &sizeBytes, &raw); e != nil {
+		if e = rows.Scan(&id, &created, &trigger, &image, &run, &persisted, &locked, &version, &digest, &sizeBytes, &raw, &task); e != nil {
 			return nil, e
 		}
 		if len(created) == 10 {
@@ -88,6 +88,7 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 		if parseErr != nil || data == nil {
 			data = fields{}
 		}
+		private := data["kind"] == "executor_encrypted_v1" || data["kind"] == "ssh_compose_encrypted_v1"
 		if data["kind"] == "executor_encrypted_v1" {
 			if decoded, err := q.decryptSnapshotObject(data); err == nil {
 				data = decoded
@@ -105,9 +106,28 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 				}
 			}
 		}
+		if status == "verified" && data["kind"] == "ssh_compose_encrypted_v1" {
+			data, parseErr = q.decryptSnapshotObject(data)
+			if parseErr != nil {
+				status = "invalid"
+			}
+		}
 		item := fields{"id": id, "created_at": created, "trigger": trigger, "image_at_capture": image, "executor_run_id": run, "unredacted_persisted": persisted, "locked": locked, "integrity_status": status, "snapshot_format_version": version, "snapshot_sha256": digest, "snapshot_size_bytes": sizeBytes}
+		if status != "verified" {
+			item["recovery_blocker"] = status
+		} else {
+			snapshotSummary(item, data, runtime, locked)
+		}
+		if task != nil {
+			item["recovery_task_id"] = *task
+		}
 		if snapshot != nil {
-			item["snapshot_data"] = executormgmt.RedactSnapshot(data, runtime)
+			if private {
+				// Never expose decrypted environment, scripts, Helm values, manifests or SSH files.
+				item["snapshot_data"] = fields{}
+			} else {
+				item["snapshot_data"] = executormgmt.RedactSnapshot(data, runtime)
+			}
 		}
 		items = append(items, item)
 	}

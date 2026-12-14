@@ -369,18 +369,23 @@ describe("ExecutorsPage run flow", () => {
   })
 
   it.each([
-    { runtime: "docker", snapshots: true, target: { mode: "container", container_id: "abc123", container_name: "api" } },
-    { runtime: "podman", snapshots: true, target: { mode: "container", container_id: "def456", container_name: "worker" } },
-    { runtime: "docker", snapshots: true, target: { mode: "docker_compose", project: "release-stack", services: [] } },
-    { runtime: "podman", snapshots: true, target: { mode: "docker_compose", project: "podman-stack", services: [] } },
-    { runtime: "kubernetes", snapshots: false, target: { mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "api" } },
-    { runtime: "kubernetes", snapshots: false, target: { mode: "helm_release", namespace: "apps", release_name: "certd" } },
-    { runtime: "portainer", snapshots: false, target: {
+    { runtime: "docker", target: { mode: "container", container_id: "abc123", container_name: "api" } },
+    { runtime: "podman", target: { mode: "container", container_id: "def456", container_name: "worker" } },
+    { runtime: "docker", target: { mode: "docker_compose", project: "release-stack", services: [] } },
+    { runtime: "podman", target: { mode: "docker_compose", project: "podman-stack", services: [] } },
+    { runtime: "kubernetes", target: { mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "api" } },
+    { runtime: "kubernetes", target: { mode: "helm_release", namespace: "apps", release_name: "certd" } },
+    { runtime: "portainer", target: { mode: "container", container_name: "proxy" } },
+    { runtime: "portainer", target: {
       mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone",
     } },
-  ] satisfies Array<{ runtime: RuntimeType; snapshots: boolean; target: ExecutorTargetRef }>)(
-    "$runtime $target.mode: snapshot tab visible = $snapshots",
-    async ({ runtime, target, snapshots }) => {
+    { runtime: "ssh", target: {
+      mode: "ssh_compose", project: "web", working_dir: "/web", config_files: [], env_files: [], profiles: [],
+      tool: "docker_compose", write_strategy: "source",
+    } },
+  ] satisfies Array<{ runtime: RuntimeType; target: ExecutorTargetRef }>)(
+    "$runtime $target.mode: opens snapshot history",
+    async ({ runtime, target }) => {
       const connection = createRuntimeConnection({ type: runtime, name: `${runtime}-prod` })
       const executor = createExecutor({ runtime_type: runtime, runtime_connection_name: connection.name, target_ref: target })
       getExecutorsMock.mockResolvedValue({ items: [executor], total: 1 })
@@ -389,13 +394,8 @@ describe("ExecutorsPage run flow", () => {
       await waitFor(() => expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false"))
       fireEvent.click(screen.getByRole("button", { name: `history executor ${executor.id}` }))
       expect(screen.getByRole("dialog")).toBeInTheDocument()
-      const tab = screen.queryByRole("tab", { name: "executors.snapshots.tab" })
-      if (snapshots) {
-        expect(tab).toBeInTheDocument()
-      } else {
-        expect(tab).not.toBeInTheDocument()
-        expect(screen.queryByTestId("executor-snapshots-panel")).not.toBeInTheDocument()
-      }
+      fireEvent.mouseDown(screen.getByRole("tab", { name: "executors.snapshots.tab" }), { button: 0 })
+      expect(screen.getByTestId("executor-snapshots-panel")).toHaveTextContent(executor.name)
     },
   )
 })

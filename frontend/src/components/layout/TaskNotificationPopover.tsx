@@ -1,4 +1,4 @@
-import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
+import { ReadinessChecks } from "@/components/executors/ReadinessSummary"
 import { useEffect, useId, useMemo, useState } from "react"
 import { useCompletedFetchInvalidation } from "@/hooks/use-completed-fetch-invalidation"
 import { taskPageOptions } from "@/hooks/task-queries"
@@ -285,8 +285,7 @@ export function TaskNotificationPopover() {
                                     </span>
                                 </div>
 
-                                <ReadinessSummary result={task.result?.health_check} recheck={task.result?.readiness_recheck} />
-                                <ReadinessSummary result={task.result?.health_recheck} recheck />
+                                <ReadinessChecks checks={task.result} />
                                 {task.error_code && (
                                     <div className="mt-0.5 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] text-destructive truncate">
                                         {taskErrorLabel(t, task.error_code)}

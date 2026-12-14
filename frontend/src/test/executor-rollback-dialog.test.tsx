@@ -140,6 +140,12 @@ describe("ExecutorRollbackDialog", () => {
     vi.spyOn(console, "error").mockImplementation(() => undefined)
   })
 
+  it("warns when recreation pins observed Podman addresses even without a network diff", () => {
+    previewMock.mockReturnValue({ data: { snapshot_id: 42, integrity_status: "verified", snapshot_valid: true, mutation_performed: false, configuration_diff: { ...reviewedDiff, pins_observed_addresses: true } }, isFetching: false, isError: false, refetch: previewRefetchMock })
+    renderDialog()
+    expect(screen.getByText("tasks.pinsObservedAddresses")).toBeVisible()
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
   })
@@ -162,7 +168,25 @@ describe("ExecutorRollbackDialog", () => {
     fireEvent.click(button)
     expect(mutateAsyncMock).not.toHaveBeenCalled()
     if (_name === "invalid snapshot") expect(screen.getByRole("alert")).toHaveTextContent("Snapshot missing required field: container_attrs")
-    expect(previewMock).toHaveBeenCalledWith(7, 42)
+    expect(previewMock).toHaveBeenCalledWith(7, 42, undefined)
+  })
+
+  it("rejects a mismatched scope and clears confirmation when switching from images to the workload spec", () => {
+    const data = { snapshot_id: 42, integrity_status: "verified", snapshot_valid: true, mutation_performed: false,
+      configuration_diff: { ...reviewedDiff, scope: "container_images" } }
+    previewMock.mockReturnValue({ data, isFetching: false, isError: false })
+    render(<ExecutorRollbackDialog open executor={createExecutor({ id: 7, runtime_type: "kubernetes", target_ref: { mode: "kubernetes_workload" } })}
+      snapshot={{ ...createSnapshot(), recovery_scope: "workload_spec" }} onOpenChange={onOpenChangeMock} />)
+    expect(previewMock).toHaveBeenLastCalledWith(7, 42, "container_images")
+    const input = screen.getByLabelText("executors.rollback.dialog.confirmPrompt")
+    const submit = screen.getByTestId("executor-rollback-confirm")
+    fireEvent.change(input, { target: { value: "sample-executor" } })
+    expect(submit).toBeEnabled()
+    fireEvent.click(screen.getByRole("radio", { name: "executors.snapshots.scopes.workload_spec" }))
+    expect(input).toHaveValue("")
+    expect(previewMock).toHaveBeenLastCalledWith(7, 42, "workload_spec")
+    fireEvent.change(input, { target: { value: "sample-executor" } })
+    expect(submit).toBeDisabled()
   })
 
   it("rechecks a failed preview without starting recovery", () => {

@@ -41,7 +41,7 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if e = tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&kind); e != nil {
 		return v, e
 	}
-	if kind == "kubernetes" || kind == "portainer" {
+	if kind == "kubernetes" || kind == "portainer" || kind == "ssh" {
 		return q.loadReviewInputs(ctx, tx, executor, id, kind)
 	}
 	if kind != "docker" && kind != "podman" {
@@ -51,17 +51,18 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 	if e != nil {
 		return v, e
 	}
+	base, e := storedExecutorSnapshot(ctx, tx, executor, true)
+	if e != nil {
+		return v, e
+	}
+	v.executor.Identity = base.Identity
+	v.executor.ResourceKey = base.ResourceKey
 	ref := v.executor.Executor["target_ref"].(fields)
 	if ref["mode"] == "docker_compose" {
 		if v.executor.Connection["enabled"] != true || recovery.ValidateEngineCompose(kind, ref, v.snapshot) != "" {
 			return v, recovery.ErrReview
 		}
-		// Only the originating deployment can supply the IDs this snapshot may replace.
-		var task, run int64
-		if e = tx.QueryRowContext(ctx, `SELECT t.id,s.executor_run_id FROM executor_snapshots s JOIN tasks t ON json_extract(t.result,'$.run_id')=s.executor_run_id AND json_extract(t.result,'$.snapshot_id')=s.id WHERE s.id=? AND s.executor_id=? AND s.trigger='pre_update' AND t.kind='deploy' AND json_extract(t.payload,'$.executor_id')=s.executor_id`, id, executor).Scan(&task, &run); e != nil {
-			return v, e
-		}
-		v.composePoint, _, e = q.composeObservationPoint(ctx, tx, task, executor, run)
+		v.composePoint, e = q.composeRecoveryPoint(ctx, tx, executor, id, v)
 		if e != nil {
 			return v, e
 		}
@@ -73,16 +74,13 @@ func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id
 			return v, e
 		}
 	}
-	base, e := storedExecutorSnapshot(ctx, tx, executor, true)
-	if e != nil {
-		return v, e
-	}
-	v.executor.Identity = base.Identity
-	v.executor.ResourceKey = base.ResourceKey
 	return v, nil
 }
 
 func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id int64, kind string) (v recoveryInputs, e error) {
+	if kind == "ssh" {
+		return q.loadSSHHistoryInputs(ctx, tx, executor, id)
+	}
 	if executor <= 0 || id <= 0 {
 		return v, recovery.ErrReview
 	}
@@ -98,7 +96,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	mode := objMode(v.executor.Executor["target_ref"])
-	if v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" && mode != "helm_release" || kind == "portainer" && (mode != "portainer_stack" || v.executor.Connection["enabled"] != true) {
+	if v.executor.Connection["enabled"] != true || v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" && mode != "helm_release" || kind == "portainer" && mode != "portainer_stack" {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)
@@ -106,16 +104,8 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	if kind == "portainer" && v.snapshot["stack_type"] == "standalone_replica" {
-		delete(v.snapshot, "replica_receipt") // Only the originating task can identify the current member.
-		var sub string
-		err := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,'$.stack_submission') FROM tasks t JOIN executor_snapshots s ON s.executor_run_id=json_extract(t.result,'$.run_id') WHERE s.id=? AND s.executor_id=? AND json_extract(t.result,'$.snapshot_id')=s.id AND json_extract(t.payload,'$.executor_id')=s.executor_id AND json_extract(t.payload,'$.config_identity')=? AND t.kind='deploy' AND json_type(t.payload,'$.stack_submission.replica_intent')='object'`, id, executor, v.executor.Identity).Scan(&sub)
-		if err == nil {
-			v.snapshot["replica_receipt"], e = materialJSON(&sub)
-			if e != nil {
-				return v, e
-			}
-		} else if err != sql.ErrNoRows {
-			return v, err
+		if e = q.bindPortainerRecovery(ctx, tx, executor, id, &v); e != nil {
+			return v, e
 		}
 	}
 
@@ -170,7 +160,7 @@ func (q *Queue) reviewRecovery(ctx context.Context, token string, executor, id i
 	if read == nil || expected != nil && !configDigest.MatchString(*expected) {
 		return preview, receipt, recovery.ErrReview
 	}
-	comparison, e := read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
+	comparison, e := read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.runtimeSnapshot())
 	if e != nil {
 		return preview, receipt, e
 	}
@@ -194,6 +184,9 @@ func (q *Queue) reviewRecovery(ctx context.Context, token string, executor, id i
 			return recovery.ErrReview
 		}
 		payload := fields{"executor_id": executor, "snapshot_id": id, "action": "rollback", "actor": actor, "config_identity": v.executor.Identity, "review_fingerprint": *d.Fingerprint}
+		if v.snapshot["recovery_scope"] == "workload_spec" && d.Scope == "container_images" {
+			payload["recovery_scope"] = d.Scope
+		}
 		raw, e := legacyjson.Sorted(payload, true)
 		if e != nil {
 			return e

@@ -50,8 +50,7 @@ func (s Snapshot) admissionEvidence(m runtimeconn.Material, ref map[string]any, 
 	if installed.Digest != "" && s.At(installed.Version, installed.Digest, installed) {
 		digest = &installed.Digest
 	}
-	snapshot := map[string]any{"mode": "helm_release", "runtime_type": "kubernetes", "namespace": s.Target.Namespace, "release_name": s.Target.Name, "chart_name": s.Facts.Chart, "chart_version": s.Facts.Version, "revision": s.Facts.Revision,
-		"helm_configuration": map[string]any{"schema": 1, "values": s.Values, "manifest": s.Manifest}}
+	snapshot := s.RecoverySnapshot()
 	ev, e := deployplan.HelmAdmissionEvidence(m, ref, snapshot, selected, digest, markers, key)
 	if e != nil {
 		return deployplan.Evidence{}, e

@@ -48,6 +48,7 @@ export function ExecutorConfigurationPreview({ executorId, payloadJson }: { exec
                     <p role="alert" className="text-destructive">{t(data?.comparison_error === "no_deployable_version" ? "executors.review.noVersionDiff" : "executors.review.failedDiff")}</p>
                 ) : diff && (
                     <>
+                        {diff.pins_observed_addresses && <p role="alert" className="text-warning">{t("tasks.pinsObservedAddresses")}</p>}
                         <p className="text-muted-foreground">{t("tasks.diffLegend")}</p>
                         <p>{t(`executors.rollback.dialog.scopes.${diff.scope}`, { defaultValue: t("tasks.diffScopeLimited") })}</p>
                         {diff.lines.length ? (

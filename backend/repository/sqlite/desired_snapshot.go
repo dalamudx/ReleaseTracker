@@ -330,8 +330,13 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 			if typ != "docker_runtime" {
 				return s, errSnapshotUnsupported
 			}
-		} else if len(cfg) != 1 || !strings.HasPrefix(str(cfg["socket"]), "unix://") {
+		} else if !strings.HasPrefix(str(cfg["socket"]), "unix://") {
 			return s, errSnapshotUnsupported
+		} else if len(cfg) != 1 {
+			version := strings.TrimPrefix(str(cfg["api_version"]), "v")
+			if kind != "podman" || len(cfg) != 2 || !runtimeconn.ValidEngineAPIVersion(version) {
+				return s, errSnapshotUnsupported
+			}
 		}
 	} else if kind == "ssh" {
 		cid, ok := conn["credential_id"].(int64)

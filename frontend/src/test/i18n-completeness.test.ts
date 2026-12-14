@@ -20,6 +20,11 @@ const requiredDynamicKeys = [
     "history.filters.allTrackers", "history.filters.allChannelTypes", "history.filters.reset",
     "credentials.table.references", "credentials.filters.allCategories",
     "credentials.filters.categoryTracker", "credentials.filters.categoryRuntime", "credentials.filters.categorySsh",
+    ...[
+        "container_configuration", "compose_configuration", "stack_configuration", "workload_spec",
+        "container_images", "helm_configuration", "ssh_files", "ssh_services",
+    ].flatMap(scope => [`executors.snapshots.scopes.${scope}`, `executors.rollback.dialog.scopes.${scope}`]),
+    ...["invalid", "legacy_unverified", "missing_evidence", "busy"].map(reason => `executors.snapshots.blockers.${reason}`),
     ...["fetch", "deploy", "recover"].map((value) => `tasks.kind.${value}`),
     ...[
         "queued", "running", "retry_wait", "succeeded", "no_change", "skipped",

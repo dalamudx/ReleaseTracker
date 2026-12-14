@@ -19,7 +19,7 @@ import (
 
 // Build a stopped candidate on the original Compose network. Do not forward opaque host privileges,
 // bind mounts, devices, static addresses or runtime-assigned ports from an inspect record.
-func replicaBody(old recoveryObject, number int, pin, iid string, owner map[string]string) (recoveryObject, error) {
+func restoreReplicaBody(old recoveryObject, number int, pin, iid string) (recoveryObject, error) {
 	cfg := obj(old["Config"])
 	labels := obj(cfg["Labels"])
 	h := obj(old["HostConfig"])
@@ -32,14 +32,6 @@ func replicaBody(old recoveryObject, number int, pin, iid string, owner map[stri
 	}
 	body := maps.Clone(cfg)
 	newLabels := maps.Clone(labels)
-	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
-		k = "releasetracker.io/" + k
-		v := owner[k]
-		if v == "" || k != "releasetracker.io/deployment-id" && labels[k] != nil && labels[k] != v {
-			return nil, ErrStack
-		}
-		newLabels[k] = v
-	}
 	newLabels["com.docker.compose.image"] = iid
 	body["Labels"] = newLabels
 	body["Image"] = pin
@@ -70,6 +62,22 @@ func replicaBody(old recoveryObject, number int, pin, iid string, owner map[stri
 	return body, nil
 }
 
+func replicaBody(old recoveryObject, number int, pin, iid string, owner map[string]string) (recoveryObject, error) {
+	body, err := restoreReplicaBody(old, number, pin, iid)
+	if err != nil {
+		return nil, err
+	}
+	labels := obj(body["Labels"])
+	for _, k := range replicaOwnerKeys {
+		v := owner[k]
+		if v == "" || k != "releasetracker.io/deployment-id" && labels[k] != nil && labels[k] != v {
+			return nil, ErrStack
+		}
+		labels[k] = v
+	}
+	return body, nil
+}
+
 func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev deployplan.Evidence, key []byte, owner map[string]string, checkpoint deployplan.StackCheckpoint, record func(context.Context, string) error) error {
 	i := obj(ev.Configuration["replica_intent"])
 	if i == nil {
@@ -88,16 +96,11 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		return ErrStack
 	}
 	p := s.client
-	path, e := p.imageInspectPath(pin)
+	img, e := p.inspectReplicaImage(ctx, pin)
 	if e != nil {
 		return e
 	}
-	raw, e := p.get(ctx, path)
-	if e != nil {
-		return e
-	}
-	var img deployplan.SSHImageRecord
-	if json.Unmarshal(raw, &img) != nil || !pinnedDigest.MatchString(img.ID) || !img.HasRepositoryDigest(pin, digest) {
+	if !img.HasRepositoryDigest(pin, digest) {
 		return ErrStack
 	}
 	olds := make([]any, len(members))
@@ -112,6 +115,9 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 		if e != nil {
 			return e
 		}
+		if e = mergeImageEnv(body, img.Config); e != nil {
+			return e
+		}
 		olds[n], bodies[n] = old, body
 	}
 	wire, e := s.snapshotBytes(c.evidence)
@@ -124,6 +130,14 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	}
 	// A legacy full-Stack recovery must not accept this snapshot after rebinding.
 	snap["stack_type"] = "standalone_replica"
+	service := text(i["service"])
+	previous := c.evidence.Services[service]
+	oldPin, e := p.replicaImagePin(ctx, previous.Image, previous.ImageID, "")
+	if e != nil {
+		return e
+	}
+	snap["replica_service"] = service
+	snap["replica_pin"], snap["image_at_capture"] = oldPin, oldPin
 	// Both Go and 1.1.19 mask the entire private inspect object by the _secret suffix.
 	if multi {
 		snap["replica_restore_secret"] = olds
@@ -141,7 +155,6 @@ func (s StackReview) submitReplica(ctx context.Context, c stackConfiguration, ev
 	if e != nil {
 		return e
 	}
-	service := text(i["service"])
 	again, e := fresh.replicaIntent(now, service, text(i["declared_image"]), digest, key)
 	if e != nil || !reflect.DeepEqual(again, i) || !reflect.DeepEqual(c.live, now.live) {
 		return ErrWorkloadChanged
@@ -264,7 +277,10 @@ func checkReplicaConfig(old, staged, body recoveryObject, iid string) error {
 	}
 	h1, h2 := maps.Clone(obj(old["HostConfig"])), maps.Clone(obj(staged["HostConfig"])) // Effective mounts above account for the equivalent Bind/Mount encodings.
 	for _, h := range []recoveryObject{h1, h2} {
-		// Docker may populate the default false only after start.
+		// Docker can report unset ports as {} or null, and the default OOM flag only after start.
+		if ports, ok := h["PortBindings"].(map[string]any); h["PortBindings"] == nil || ok && len(ports) == 0 {
+			delete(h, "PortBindings")
+		}
 		if h["OomKillDisable"] == nil || h["OomKillDisable"] == false {
 			delete(h, "OomKillDisable")
 		}
@@ -324,7 +340,8 @@ func (p *Portainer) replicaWrite(ctx context.Context, method, path string, body 
 		return nil, ErrSubmissionUnknown
 	}
 	defer res.Body.Close()
-	if res.StatusCode != status {
+	// Portainer CE can return 200 for create; the caller still requires a new ID and verifies it.
+	if res.StatusCode != status && !(method == http.MethodPost && status == http.StatusCreated && res.StatusCode == http.StatusOK) {
 		return nil, ErrSubmissionUnknown
 	}
 	b, e := io.ReadAll(io.LimitReader(res.Body, 65537))

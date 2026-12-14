@@ -17,7 +17,7 @@ func TestDockerUpdateImageDefaults(t *testing.T) {
 		value any
 	}{
 		{"Entrypoint", []any{"/init"}}, {"Cmd", []any{"start"}}, {"User", "1001"}, {"WorkingDir", "/app"}, {"StopSignal", "SIGQUIT"},
-		{"Env", []any{"NEW=1"}}, {"Labels", map[string]any{"new": "1"}}, {"ExposedPorts", map[string]any{"1234/tcp": map[string]any{}}}, {"Healthcheck", map[string]any{"Test": []any{"CMD", "true"}, "Interval": json.Number("9000000000")}}, {"Volumes", map[string]any{"/data": map[string]any{}}},
+		{"Labels", map[string]any{"new": "1"}}, {"ExposedPorts", map[string]any{"1234/tcp": map[string]any{}}}, {"Healthcheck", map[string]any{"Test": []any{"CMD", "true"}, "Interval": json.Number("9000000000")}}, {"Volumes", map[string]any{"/data": map[string]any{}}},
 	} {
 		t.Run(tt.field, func(t *testing.T) {
 			defaults := map[string]any{tt.field: tt.value}
@@ -25,18 +25,15 @@ func TestDockerUpdateImageDefaults(t *testing.T) {
 			if tt.field == "Healthcheck" {
 				body[tt.field] = map[string]any{"Test": []any{"NONE"}}
 			}
-			if checkDockerImageDefaults(body, defaults) == nil {
+			if applyImageDefaults(body, defaults) == nil {
 				t.Fatal("accepted an unreviewed default")
 			}
 			body[tt.field] = tt.value
-			if tt.field == "Env" {
-				body[tt.field] = []any{"NEW=kept"}
-			}
 			if tt.field == "Volumes" {
 				delete(body, tt.field)
 				body["HostConfig"] = map[string]any{"Binds": []any{"data:/data:ro"}}
 			}
-			if err := checkDockerImageDefaults(body, defaults); err != nil {
+			if err := applyImageDefaults(body, defaults); err != nil {
 				t.Fatal("rejected explicit configuration", err)
 			}
 		})

@@ -104,6 +104,9 @@ func (p *Portainer) ReviewStackImages(ctx context.Context, ref StackRef, images 
 	plan.ref = ref
 	plan.client = p
 	plan.env, _ = before["Env"].([]any)
+	if plan.env == nil {
+		plan.env = []any{}
+	}
 	plan.labels = obj(portainerOr(before["Labels"], before["labels"]))
 	plan.projectPath = text(before["ProjectPath"])
 	plan.entryPoint = text(before["EntryPoint"])

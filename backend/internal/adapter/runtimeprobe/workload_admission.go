@@ -28,6 +28,12 @@ func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, 
 	if e != nil {
 		return zero, e
 	}
+	return WorkloadSnapshotEvidence(ctx, m, ref, snapshot, key, b, verify)
+}
+
+// WorkloadSnapshotEvidence derives admission and the recovery point from the same observation.
+func WorkloadSnapshotEvidence(ctx context.Context, m runtimeconn.Material, ref, snapshot map[string]any, key []byte, b deployplan.BoundServices, verify func(context.Context, int64, string, string, string) string) (deployplan.Evidence, error) {
+	var zero deployplan.Evidence
 	current := map[string]string{}
 	for name, value := range obj(snapshot["containers"]) {
 		current[name] = text(value)

@@ -38,6 +38,10 @@ type admissionTarget struct {
 	LastTask     *int64
 }
 
+func managedTargetID(namespace uuid.UUID, executor int64) string {
+	return strings.ReplaceAll(uuid.NewSHA1(namespace, []byte(strconv.FormatInt(executor, 10))).String(), "-", "")
+}
+
 func loadAdmissionTarget(ctx context.Context, tx *sql.Tx, executor int64) (*admissionTarget, error) {
 	var t admissionTarget
 	e := tx.QueryRowContext(ctx, `SELECT target_id,executor_id,identity_key,baseline,last_task_id FROM managed_targets WHERE executor_id=?`, executor).Scan(&t.ID, &t.Executor, &t.Identity, &t.Baseline, &t.LastTask)
@@ -161,7 +165,7 @@ func (q *Queue) stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev dep
 			occupied = 0
 		}
 	}
-	targetID := strings.ReplaceAll(uuid.NewSHA1(namespace, []byte(strconv.FormatInt(executor, 10))).String(), "-", "")
+	targetID := managedTargetID(namespace, executor)
 	if target != nil {
 		targetID = target.ID
 	}

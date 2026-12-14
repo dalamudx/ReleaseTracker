@@ -15,6 +15,7 @@ type rollbackRequest struct {
 	ID          *int64
 	Include     bool
 	Fingerprint string
+	Scope       string
 }
 
 func rollbackBody(c *gin.Context) (out rollbackRequest, issues []gin.H) {
@@ -41,7 +42,7 @@ func rollbackBody(c *gin.Context) (out rollbackRequest, issues []gin.H) {
 	if !ok {
 		return out, []gin.H{{"type": "model_attributes_type", "loc": []string{"body"}, "msg": "Input should be a valid dictionary or object to extract fields from", "input": value}}
 	}
-	for _, key := range []string{"snapshot_id", "include_diff", "review_fingerprint"} {
+	for _, key := range []string{"snapshot_id", "include_diff", "review_fingerprint", "recovery_scope"} {
 		v, exists := body[key]
 		if !exists || v == nil && key != "include_diff" {
 			continue
@@ -98,6 +99,12 @@ func rollbackBody(c *gin.Context) (out rollbackRequest, issues []gin.H) {
 				continue
 			}
 			issue["type"], issue["msg"] = kind, msg
+		case "recovery_scope":
+			if v == "container_images" || v == "workload_spec" {
+				out.Scope = v.(string)
+				continue
+			}
+			issue["type"], issue["msg"] = "value_error", "Invalid recovery scope"
 		case "review_fingerprint":
 			var ok bool
 			out.Fingerprint, ok = v.(string)

@@ -1,4 +1,4 @@
-import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
+import { ReadinessChecks } from "@/components/executors/ReadinessSummary"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
@@ -308,8 +308,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                     </div>
                     {(task.result?.health_check || task.result?.health_recheck) && (
                         <div className="mt-2 space-y-1">
-                            <ReadinessSummary result={task.result?.health_check} recheck={task.result?.readiness_recheck} />
-                            <ReadinessSummary result={task.result?.health_recheck} recheck />
+                            <ReadinessChecks checks={task.result} />
                         </div>
                     )}
                     {baseline && (
@@ -394,6 +393,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                                 <p className="font-medium text-warning">{formatApprovalReason(t, policyReason)}</p>
                                             )}
                                             {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
+                                            {diff?.pins_observed_addresses && <p role="alert" className="font-medium text-warning">{t("tasks.pinsObservedAddresses")}</p>}
                                             {diff && diff.lines.length > 0 && (
                                                 <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" data-testid="deployment-configuration-diff">
                                                     {diff.lines.map((line, index) => (
@@ -518,7 +518,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
                             <div className="flex flex-wrap justify-end gap-2 pt-1">
                                 {canRecheckReadiness(task) && (
-                                    <div className="flex min-w-0 flex-col items-end gap-1">
+                                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                                         <Button variant="outline" size="sm" disabled={recheck.isPending || action.isPending} onClick={() => recheck.mutate()}>
                                             {recheck.isPending ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
                                             {t("readiness.recheck")}

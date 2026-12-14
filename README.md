@@ -75,8 +75,8 @@ flowchart TD
 | --- | --- | --- |
 | Docker / Podman | 单容器、Compose 分组（本地 Socket、TLS 及经 SSH 管理远程 Compose） | 按配置重建或经 SSH 更新 Compose 文件；支持快照手动恢复 |
 | Portainer | Standalone Stack 中绑定的服务 | 经 Portainer API 更新绑定服务；按快照范围恢复 |
-| Kubernetes | Deployment、StatefulSet、DaemonSet | 更新镜像与必要拉取策略；支持快照或修订历史恢复 |
-| Helm | 已有的 Helm Release | 校验 Chart 摘要后执行 `helm upgrade`；`helm rollback` 恢复 |
+| Kubernetes | Deployment、StatefulSet、DaemonSet | 更新镜像与必要拉取策略；按快照恢复绑定镜像或完整 `spec` |
+| Helm | 已有的 Helm Release | 校验 Chart 摘要后执行 `helm upgrade`；核验快照对应的修订后执行 `helm rollback` |
 
 - **Webhook 触发**：GitHub、GitLab、Gitea、Forgejo（仅触发版本检查）。
 - **通知渠道**：通用 Webhook、企业微信、飞书、钉钉、Discord、Slack、Telegram。

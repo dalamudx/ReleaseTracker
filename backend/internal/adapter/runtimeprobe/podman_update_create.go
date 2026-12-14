@@ -42,13 +42,32 @@ func (e *Engine) podmanUpdateCreate(ctx context.Context, snap map[string]any, pi
 		return nil, err
 	}
 	// Compare the native create options, not the old container's implicit image defaults.
-	env := []any{}
-	for key := range obj(body["env"]) {
-		env = append(env, key)
+	env, _ := obj(snap["create_config"])["environment"].([]any)
+	ports := map[string]any{}
+	for port, proto := range obj(body["expose"]) {
+		ports[port+"/"+text(proto)] = map[string]any{}
 	}
-	reviewed := map[string]any{"Env": env, "ExposedPorts": body["expose"], "Labels": body["labels"], "Cmd": body["command"], "Entrypoint": body["entrypoint"], "WorkingDir": body["work_dir"], "User": body["user"], "Healthcheck": body["healthconfig"]}
-	if err := checkDockerImageDefaults(reviewed, defaults); err != nil {
+	for port := range obj(obj(snap["create_config"])["ports"]) {
+		ports[port] = map[string]any{}
+	}
+	reviewed := map[string]any{
+		"Env": env, "ExposedPorts": ports, "Labels": body["labels"], "Cmd": body["command"],
+		"Entrypoint": body["entrypoint"], "WorkingDir": body["work_dir"], "User": body["user"],
+		"Healthcheck": body["healthconfig"], "StopSignal": obj(snap["create_config"])["stop_signal"],
+	}
+	if err := applyImageDefaults(reviewed, defaults); err != nil {
 		return nil, err
+	}
+	if vars, _ := reviewed["Env"].([]any); len(vars) > len(env) {
+		merged := obj(body["env"])
+		if merged == nil {
+			merged = map[string]any{}
+		}
+		for _, raw := range vars[len(env):] {
+			key, value, _ := strings.Cut(text(raw), "=")
+			merged[key] = value
+		}
+		body["env"] = merged
 	}
 	return body, nil
 }
@@ -60,17 +79,29 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, current, snap map[stri
 	}
 	pod := text(snap["pod_id"])
 	rel := obj(snap["pod_relation_payload"])
+	if pod == "" && len(rel) == 0 {
+		return e.podmanReplacementBody(ctx, current, snap, id)
+	}
 	if !nativeContainerID.MatchString(pod) || rel["pod_id"] != pod {
 		return nil, ErrResponse
 	}
 	var p struct {
 		Id, Name, InfraContainerID string
+		CreateInfra                *bool
+		CgroupPath                 string
 		Containers                 []struct{ Id, Name string }
 	}
 	if err := e.getJSON(ctx, strings.TrimSuffix(e.target, "/version")+"/pods/"+pod+"/json", &p); err != nil {
 		return nil, err
 	}
-	if p.Id != pod || p.Name != snap["pod_name"] || !nativeContainerID.MatchString(p.InfraContainerID) {
+	if p.CreateInfra != nil && !*p.CreateInfra {
+		if p.InfraContainerID != "" || rel["pod_create_infra"] != false || inspectNonempty(rel["pod_shared_namespaces"]) {
+			return nil, ErrWorkloadChanged
+		}
+	} else if !nativeContainerID.MatchString(p.InfraContainerID) {
+		return nil, ErrWorkloadChanged
+	}
+	if p.Id != pod || p.Name != snap["pod_name"] {
 		return nil, ErrWorkloadChanged
 	}
 	found := false
@@ -108,6 +139,13 @@ func (e *Engine) podmanComposeCreate(ctx context.Context, current, snap map[stri
 	network := maps.Clone(obj(snap["network_config"]))
 	if cfg == nil || network == nil {
 		return nil, ErrResponse
+	}
+	// A parent provided by the pod is inherited, never applied as a custom cgroup.
+	if parent := cfg["cgroup_parent"]; parent != nil {
+		if p.CgroupPath == "" || parent != p.CgroupPath || obj(current["create_config"])["cgroup_parent"] != parent {
+			return nil, ErrWorkloadChanged
+		}
+		delete(cfg, "cgroup_parent")
 	}
 	shared, _ := rel["pod_shared_namespaces"].([]any)
 	for _, pair := range [][2]string{{"net", "network_mode"}, {"ipc", "ipc_mode"}, {"uts", "uts_mode"}, {"pid", "pid_mode"}} {

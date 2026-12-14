@@ -10,7 +10,7 @@ export interface DeploymentPlan {
     state: string
     reason: string
     expires_at: number
-    summary: { version_policy_reason?: string | null; helm_identity_review?: { external_chart_version?: { approved: string; current: string } }; target_label?: string; identity_key?: string; configuration_fingerprint?: string; recovery_scope?: string; includes_application_data?: boolean; automatic_rollback?: boolean; source_count?: number; configuration_diff?: { scope: string; lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]; truncated: boolean } }
+    summary: { version_policy_reason?: string | null; helm_identity_review?: { external_chart_version?: { approved: string; current: string } }; target_label?: string; identity_key?: string; configuration_fingerprint?: string; recovery_scope?: string; includes_application_data?: boolean; automatic_rollback?: boolean; source_count?: number; configuration_diff?: { scope: string; lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]; truncated: boolean; pins_observed_addresses?: boolean } }
 }
 export interface QueueTask {
     id: number
@@ -28,7 +28,7 @@ export interface QueueTask {
     updated_at: number
     error_code: string | null
     message: string | null
-    result: { phase?: string; deployment_plan_state?: "blocked" | "pending" | "approved"; baseline_status?: "pending" | "verified" | "review_required" | "needs_attention" | "superseded"; baseline_reason?: string; baseline_last_reason?: BaselineReason | null; baseline_stage?: "target" | "inspection" | "verification" | null; fulfilled_by_task_id?: number | null; baseline_next_attempt?: number | null; readiness_recheck?: boolean; health_check?: ReadinessResult; health_recheck?: ReadinessResult; health_rechecks?: ReadinessResult[]; run_id?: number; source_fetch_run_ids?: Record<string, number> } | null
+    result: { phase?: string; deployment_plan_state?: "blocked" | "pending" | "approved"; baseline_status?: "pending" | "verified" | "review_required" | "needs_attention" | "superseded"; baseline_reason?: string; baseline_last_reason?: BaselineReason | null; baseline_stage?: "target" | "inspection" | "verification" | null; fulfilled_by_task_id?: number | null; baseline_next_attempt?: number | null; readiness_recheck?: boolean; initial_readiness_failure?: ReadinessResult; health_check?: ReadinessResult; health_recheck?: ReadinessResult; health_rechecks?: ReadinessResult[]; run_id?: number; source_fetch_run_ids?: Record<string, number> } | null
     blockers?: Array<{ task_id: number; target_label: string; reason: "readiness" | "mutation" }>
     target: { tracker_name?: string; executor_id?: number }
     attempt_history?: Array<{ id: number; attempt: number; state: string; error_code: string | null; started_at: number; finished_at: number | null }>

@@ -37,6 +37,7 @@ import type {
     CreateRuntimeConnectionRequest,
     UpdateRuntimeConnectionRequest,
     PaginatedSnapshots,
+    WorkloadRecoveryScope,
     SnapshotDetail,
     DeleteSnapshotResponse,
     LockSnapshotResponse,
@@ -396,6 +397,8 @@ export const api = {
         apiClient.post<{status: string; lock_retained: boolean} | TaskReceipt>(`/api/executors/${id}/ssh/recover`, {snapshot_id: snapshotId, action, remote_commands_stopped: true}).then(res => res.data),
 
     // Snapshot history + rollback
+    createExecutorSnapshot: (id: number, note: string) =>
+        apiClient.post<{ id: number }>(`/api/executors/${id}/snapshots`, { note }).then(res => res.data),
     getExecutorSnapshots: (id: number, params?: { page?: number, page_size?: number }) =>
         apiClient.get<PaginatedSnapshots>(`/api/executors/${id}/snapshots`, { params }).then(res => res.data),
     getExecutorSnapshot: (executorId: number, snapshotId: number) =>
@@ -406,8 +409,10 @@ export const api = {
         apiClient.post<LockSnapshotResponse>(`/api/executors/${executorId}/snapshots/${snapshotId}/lock`).then(res => res.data),
     unlockExecutorSnapshot: (executorId: number, snapshotId: number) =>
         apiClient.post<LockSnapshotResponse>(`/api/executors/${executorId}/snapshots/${snapshotId}/unlock`).then(res => res.data),
-    previewExecutorRollback: (id: number, snapshotId: number) =>
-        apiClient.post<RollbackPreview>(`/api/executors/${id}/rollback/preview`, { snapshot_id: snapshotId, include_diff: true }).then(res => res.data),
+    previewExecutorRollback: (id: number, snapshotId: number, recoveryScope?: WorkloadRecoveryScope) =>
+        apiClient.post<RollbackPreview>(`/api/executors/${id}/rollback/preview`, {
+            snapshot_id: snapshotId, include_diff: true, ...(recoveryScope && { recovery_scope: recoveryScope }),
+        }).then(res => res.data),
     rollbackExecutor: (id: number, payload?: RollbackRequest) =>
         apiClient.post<RollbackResponse | TaskReceipt>(`/api/executors/${id}/rollback`, payload ?? {}).then(res => res.data),
 }

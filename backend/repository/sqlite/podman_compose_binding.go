@@ -23,6 +23,9 @@ func bindPodmanCompose(ctx context.Context, tx *sql.Tx, executor int64, ref, sna
 		return nil, errWriteBlocked
 	}
 	for _, v := range list {
+		if preview, ok := v.(fields); ok {
+			v = preview["service"]
+		}
 		s := strings.TrimSpace(str(v))
 		if s == "" {
 			return nil, errWriteBlocked

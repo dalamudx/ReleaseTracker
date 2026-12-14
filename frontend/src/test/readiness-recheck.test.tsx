@@ -46,7 +46,7 @@ describe("read-only readiness recheck", () => {
     fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
     const button = screen.getByRole("button", { name: "Recheck readiness" })
     expect(api.recheckTask).not.toHaveBeenCalled()
-    expect(screen.getByText(/Checks without redeploying/)).toBeVisible()
+    expect(screen.getByText("Does not redeploy")).toBeVisible()
     fireEvent.click(button)
     await waitFor(() => expect(button).toBeDisabled())
     expect(api.recheckTask).toHaveBeenCalledExactlyOnceWith(17)
@@ -56,6 +56,16 @@ describe("read-only readiness recheck", () => {
     expect(screen.getByTestId("task-summary-state")).toHaveTextContent("Failed")
     expect(screen.getByText("Readiness: Timed out")).toBeVisible()
   })
+  it("shows the initial timeout instead of repeating a successful recheck", async () => {
+    const healthy = { outcome: "healthy" as const }
+    const original = { ...task(), state: "succeeded" as const, result: { ...task().result, initial_readiness_failure: { outcome: "timeout" as const }, health_check: healthy, health_recheck: healthy } }
+    vi.mocked(api.getTasks).mockResolvedValue([original])
+    show()
+    expect(await screen.findByText("Initial check: Timed out")).toBeVisible()
+    expect(screen.getByText("Latest readiness recheck: Healthy")).toBeVisible()
+    expect(screen.queryByText("Readiness: Healthy")).not.toBeInTheDocument()
+    expect(screen.queryByText("Does not redeploy")).not.toBeInTheDocument()
+  })
   it("keeps original outcome alongside latest recheck and reports submission errors", async () => {
     const original = { ...task(), result: { ...task().result, health_recheck: { outcome: "healthy" as const } } }
     vi.mocked(api.getTasks).mockResolvedValue([original])
@@ -63,7 +73,7 @@ describe("read-only readiness recheck", () => {
     vi.mocked(api.recheckTask).mockRejectedValue(new Error("unavailable"))
     show()
     await screen.findByText("service-a")
-    expect(screen.getByText("Readiness: Timed out")).toBeVisible()
+    expect(screen.getByText("Initial check: Timed out")).toBeVisible()
     expect(screen.getByText("Latest readiness recheck: Healthy")).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
     fireEvent.click(screen.getByRole("button", { name: "Recheck readiness" }))

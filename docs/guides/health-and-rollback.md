@@ -47,7 +47,9 @@ Deployment 新 Pod 遇到超时、临时断连或仓库 5xx 等可恢复拉取�
 
 ## 快照与保留 {#snapshots}
 
-快照范围[因平台而异](../reference/support.md#runtimes)，不包含持久卷、业务数据库或迁移结果，也不保证还原容器 / Pod ID。锁定的快照和回滚中的快照受保护（实际保留数可能超过[系统设置](../reference/settings.md#global)上限）。
+在执行器的快照历史中可手动创建快照并填写备注。更新前和回滚前会自动保存快照；若保存失败，不会继续写入运行时。完成恢复后，可重新预检恢复前的快照，切回刚才的状态。
+
+[快照范围](../reference/support.md#runtimes)不包含持久卷、业务数据库或迁移结果，也不保证还原容器 / Pod ID。锁定的快照和排队中、执行中或待处理恢复任务引用的快照受保护，实际保留数可能超过[系统设置](../reference/settings.md#global)上限。`verified` 只说明内容完整，不代表现场仍可恢复。
 
 | 完整性状态 | 含义 |
 | --- | --- |
@@ -68,4 +70,11 @@ Deployment 新 Pod 遇到超时、临时断连或仓库 5xx 等可恢复拉取�
 3. 核对预检范围与差异，输入执行器名称确认。
 4. 查看任务队列结果，并独立验证业务可用性。
 
-各平台差异：Portainer 副本快照仅恢复绑定服务，整栈快照要求现场与快照服务集均匹配绑定；Kubernetes 工作负载快照可能恢复完整 `spec`（须核对 UID 与镜像摘要，无快照时查集群修订历史）；Helm 先用 `helm history` 核对修订再用 `helm rollback`；远程 Compose（SSH）按[项目恢复流程](executors.md#ssh-compose)处理。实例数据库恢复见[备份恢复](../operations/backup-and-upgrade.md#restore)。
+- **Docker / Podman**：核对引擎和容器身份。分组恢复还会核对服务、副本替换记录和镜像；旧镜像不可用时不能恢复。
+  - Podman 单容器和 Compose 支持多个桥接网络。重建时保留网络别名和接口名，动态地址仍动态分配，指定的 IP 和 MAC 按记录恢复。若无法确认分配方式（如直接通过 API 创建），预览会提示该网络记录的 IP 和 MAC 将固定使用。网络身份、已发布端口变化或地址已被其他容器占用时，停止切换。
+- **Portainer**：副本快照仅通过 API 恢复绑定服务。整栈恢复要求现场与快照的全部服务都在绑定范围内。
+- **Kubernetes**：默认仅恢复绑定容器的镜像。选择完整 `spec` 会替换工作负载配置，包括副本数和其他容器。切换范围后须重新预检。工作负载 UID 或镜像摘要无法核实时拒绝恢复。
+- **Helm**：核对历史修订的 UID、Chart、用户 values 和 manifest，再由 Helm 回滚并生成新修订。快照详情不公开 values 和 manifest。
+- **远程 Compose（SSH）**：历史恢复只重建选中的绑定服务，原镜像须仍可在本地核实。项目锁定时使用[项目恢复流程](executors.md#ssh-compose)，恢复文件不会重建容器。
+
+实例数据库恢复见[备份恢复](../operations/backup-and-upgrade.md#restore)。

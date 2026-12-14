@@ -126,6 +126,12 @@ func (q *Queue) PruneOldExecutorRuns(ctx context.Context, days int, now time.Tim
 	return deleted, err
 }
 
+// A queued recovery needs both its source and any safety snapshot until settlement.
+const activeSnapshotTask = `SELECT t.id FROM tasks t WHERE t.kind='recover'
+	AND t.state IN ('queued','running','retry_wait','needs_attention','awaiting_approval')
+	AND json_extract(t.payload,'$.executor_id')=executor_snapshots.executor_id
+	AND executor_snapshots.id IN (json_extract(t.payload,'$.snapshot_id'),json_extract(t.result,'$.pre_rollback_snapshot_id'))`
+
 // PruneExecutorSnapshots removes unlocked, unclaimed snapshots beyond the newest retention count for executorID.
 func (q *Queue) PruneExecutorSnapshots(ctx context.Context, executorID int64, retention int) ([]int64, error) {
 	if retention < minHistoryRetentionCount {
@@ -181,6 +187,7 @@ func (q *Queue) PruneExecutorSnapshots(ctx context.Context, executorID int64, re
 			  AND id IN (SELECT value FROM json_each(?))
 			  AND locked = 0
 			  AND NOT EXISTS (SELECT 1 FROM executor_snapshot_claims c WHERE c.snapshot_id = executor_snapshots.id)
+			  AND NOT EXISTS (`+activeSnapshotTask+`)
 		`, executorID, string(idJSON))
 		if err != nil {
 			return err
@@ -244,6 +251,7 @@ func (q *Queue) DeleteExecutorSnapshot(ctx context.Context, token string, execut
 			DELETE FROM executor_snapshots
 			WHERE executor_id = ? AND id = ? AND locked = 0
 			  AND NOT EXISTS (SELECT 1 FROM executor_snapshot_claims c WHERE c.snapshot_id = executor_snapshots.id)
+			  AND NOT EXISTS (`+activeSnapshotTask+`)
 		`, executorID, snapshotID)
 		if err != nil {
 			return err
@@ -255,11 +263,7 @@ func (q *Queue) DeleteExecutorSnapshot(ctx context.Context, token string, execut
 		if n == 1 {
 			return nil
 		}
-		var claimed int
-		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM executor_snapshot_claims WHERE snapshot_id=? AND executor_id=?", snapshotID, executorID).Scan(&claimed); err == nil {
-			return ErrSnapshotInUse
-		}
-		return taskmgmt.ErrSnapshotMissing
+		return ErrSnapshotInUse
 	})
 }
 

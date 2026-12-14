@@ -47,7 +47,9 @@ Checks up to 16 due targets per cycle, skipping active, pending-readiness, or ne
 
 ## Snapshots and retention {#snapshots}
 
-[Snapshot coverage](../reference/support.md#runtimes) varies by platform and excludes persistent volumes, databases, migrations, and container/Pod IDs. Locked or in-use snapshots are protected (actual count may exceed the [system limit](../reference/settings.md#global)).
+Create a snapshot with an optional note in the executor’s snapshot history. Updates and rollbacks save a snapshot before writing; a failed capture stops the write. After a rollback, preview the pre-rollback snapshot to return to the state you just left.
+
+[Snapshots](../reference/support.md#runtimes) exclude volumes, databases and migrations, and do not guarantee the same container or Pod IDs. Locked snapshots and those referenced by queued, running or needs-attention recovery tasks are protected, so the count may exceed the [system limit](../reference/settings.md#global). `verified` confirms integrity, not live recoverability.
 
 | Integrity status | Meaning |
 | --- | --- |
@@ -68,4 +70,11 @@ In the executor’s snapshot history, select a snapshot and click **Rollback** t
 3. Review the preview scope and diff, then enter the executor name to confirm.
 4. Check task results and verify application health independently.
 
-Platform notes: Portainer replica snapshots restore only the bound service while whole-stack recovery requires matching live and saved bindings; Kubernetes snapshots may restore the full `spec` (verify UID and digests, or use cluster revisions when no snapshot exists); Helm uses `helm history` and `helm rollback`; remote Compose over SSH follows the [project recovery flow](executors.md#ssh-compose). Instance database recovery is covered in [Backup recovery](../operations/backup-and-upgrade.md#restore).
+- **Docker / Podman**: Checks engine and container identities. Group recovery also checks services, replica replacement records and image identities. Missing historical images block recovery.
+  - Podman containers and Compose members can use multiple bridge networks. Recreation preserves aliases and interface names, keeps dynamic allocation, and restores explicitly assigned IP and MAC addresses. If the assignment method is unknown (for example, for API-created containers), the preview warns that recorded IP and MAC addresses will be pinned. A changed network identity, changed published ports, or an address in use by another container blocks cutover.
+- **Portainer**: Replica recovery uses the API for the bound service only. Whole-stack recovery requires all live and saved services to be bound.
+- **Kubernetes**: Restores bound container images by default. Restoring the full `spec` also replaces settings such as replica count and other containers. Preview again after switching scope. Unverifiable workload UIDs or image digests block recovery.
+- **Helm**: Checks the retained revision’s UID, chart, user values and manifest before Helm creates a new rollback revision. Snapshot details never expose values or manifests.
+- **Remote Compose (SSH)**: History recovery recreates only selected bound services. The previous image must still be verifiable locally. For locked projects, use the [project recovery flow](executors.md#ssh-compose); restoring files does not recreate containers.
+
+For the instance database, see [Backup recovery](../operations/backup-and-upgrade.md#restore).

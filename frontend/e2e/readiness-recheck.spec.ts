@@ -1,12 +1,12 @@
 import { expect, test } from "@playwright/test"
 
-for (const width of [1280, 390]) test(`explicit read-only recheck keeps original outcome at ${width}px`, async ({ page }) => {
+for (const width of [1280, 390]) test(`explicit read-only recheck keeps original outcome at ${width}px`, async ({ page }, testInfo) => {
   await page.setViewportSize({ width, height: 900 })
-  await page.addInitScript(() => { document.cookie = "releasetracker-csrf=fixture-csrf; path=/"; localStorage.setItem("language", "en") })
+  await page.addInitScript(() => { document.cookie = "releasetracker-csrf=fixture-csrf; path=/"; localStorage.setItem("language", localStorage.getItem("language") ?? "en") })
   const errors: string[] = []
   page.on("pageerror", error => errors.push(error.message))
   const writes: string[] = []
-  let latest: { outcome: string } | undefined
+  let latest: { outcome: string; services?: { service: string; status: string; method: string; message: string }[] } | undefined
   const task = () => ({ id: 71, kind: "deploy", state: "failed", target_label: "service-a", attempts: 1, max_retries: 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, result: { phase: "completed", health_check: { outcome: "timeout" } }, target: {}, attempt_history: [], triggers: [] })
   const executor = { id: 1, name: "service-a executor", runtime_type: "docker", enabled: true, update_mode: "manual", target_ref: { mode: "container", container_name: "service-a" }, status: { last_result: "failed" } }
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
@@ -27,7 +27,7 @@ for (const width of [1280, 390]) test(`explicit read-only recheck keeps original
   await page.goto("/tasks")
   await page.getByRole("button", { name: /71/ }).click()
   expect(writes).toEqual([])
-  await expect(page.getByText("Checks without redeploying. If the same target is ready again, the original task is updated and failed attempts are kept.")).toBeVisible()
+  await expect(page.getByText("Does not redeploy", { exact: true })).toBeVisible()
   await page.getByRole("button", { name: "Recheck readiness", exact: true }).click()
   await expect(page.getByText("Readiness recheck for “service-a” queued.", { exact: true })).toBeVisible()
   expect(writes).toEqual(["POST /api/tasks/71/recheck"])
@@ -36,19 +36,31 @@ for (const width of [1280, 390]) test(`explicit read-only recheck keeps original
   await expect(page.getByText("Readiness: Timed out", { exact: true })).toBeVisible()
   // The original task remains unchanged; the backend deduplicates repeat requests.
   await expect(page.getByRole("button", { name: "Recheck readiness", exact: true })).toHaveCount(1)
-  latest = { outcome: "healthy" }
+  latest = { outcome: "healthy", services: [{ service: "jenkins-agent", status: "healthy", method: "runtime_state", message: "Running; no healthcheck configured" }] }
   await page.goto("/executors")
   await page.getByRole("button", { name: "View execution history", exact: true }).click()
   const dialog = page.getByRole("dialog")
   const row = dialog.getByTestId("executor-history-item")
   await expect(row.getByText("Success", { exact: true })).toBeVisible()
-  await expect(row.getByText("Readiness: Healthy", { exact: true })).toBeVisible()
+  await expect(row.getByText("Initial check: Timed out", { exact: true })).toBeVisible()
   await expect(row.getByText("Latest readiness recheck: Healthy", { exact: true })).toBeVisible()
-  await expect(row.getByText("Checks without redeploying. If the same target is ready again, the original task is updated and failed attempts are kept.")).toBeVisible()
+  await expect(row.getByText("Does not redeploy")).toHaveCount(0)
+  await expect(row.getByText("jenkins-agent")).toHaveCount(1)
+  await expect(row.getByText("Running", { exact: true })).toBeVisible()
+  await expect(row.getByText("No health check configured")).toBeVisible()
   expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-  await page.screenshot({ path: `/tmp/rt-readiness-recheck-${width}.png` })
+  await page.screenshot({ path: testInfo.outputPath("readiness-recheck.png") })
+  await page.evaluate(() => localStorage.setItem("language", "zh"))
+  await page.reload()
+  await page.getByRole("button", { name: "查看执行历史", exact: true }).click()
+  await expect(row.getByText("jenkins-agent")).toHaveCount(1)
+  await expect(row.getByText("运行中", { exact: true })).toBeVisible()
+  await expect(row.getByText("未配置健康检查")).toBeVisible()
+  await expect(row).not.toContainText(/重新部署|Running|healthcheck|运行状态/)
+  expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath("readiness-recheck-zh.png") })
   expect(writes).toEqual(["POST /api/tasks/71/recheck"])
   expect(errors).toEqual([])
 })

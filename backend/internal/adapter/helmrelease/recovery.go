@@ -13,54 +13,21 @@ import (
 )
 
 func parseHelmSnapshot(ref, snap recovery.Object) (Target, Snapshot, error) {
-	if ref == nil || snap == nil || ref["mode"] != "helm_release" || snap["mode"] != "helm_release" {
+	if recovery.ValidateHelmSnapshot(ref, snap) != "" {
 		return Target{}, Snapshot{}, recovery.ErrReview
 	}
 	ns, _ := ref["namespace"].(string)
 	name, _ := ref["release_name"].(string)
 	chart, _ := ref["chart_name"].(string)
-	if ns == "" || name == "" || chart == "" {
-		return Target{}, Snapshot{}, recovery.ErrReview
-	}
-	if sNS, _ := snap["namespace"].(string); sNS != ns {
-		return Target{}, Snapshot{}, recovery.ErrReview
-	}
-	if sName, _ := snap["release_name"].(string); sName != name {
-		return Target{}, Snapshot{}, recovery.ErrReview
-	}
-	if sChart, _ := snap["chart_name"].(string); sChart != "" && sChart != chart {
-		return Target{}, Snapshot{}, recovery.ErrReview
-	}
-	var rev int
-	switch v := snap["revision"].(type) {
-	case json.Number:
-		n, err := v.Int64()
-		if err == nil {
-			rev = int(n)
-		}
-	case float64:
-		rev = int(v)
-	case int:
-		rev = v
-	}
 	ver, _ := snap["chart_version"].(string)
 	uid, _ := snap["helm_revision_uid"].(string)
-	if uid == "" {
-		uid, _ = snap["revision_uid"].(string)
-	}
 	cfg, _ := snap["helm_configuration"].(recovery.Object)
 	values, _ := cfg["values"].(recovery.Object)
 	manifest, _ := cfg["manifest"].(string)
-	if rev <= 0 || ver == "" || manifest == "" {
-		return Target{}, Snapshot{}, recovery.ErrReview
-	}
-	if values == nil {
-		values = recovery.Object{}
-	}
 	target := Target{Namespace: ns, Name: name, Chart: chart}
 	return target, Snapshot{
 		Target:   target,
-		Facts:    facts{Status: "deployed", Revision: rev, Chart: chart, Version: ver, RecordUID: uid},
+		Facts:    facts{Status: "deployed", Revision: recovery.HelmRevision(snap), Chart: chart, Version: ver, RecordUID: uid},
 		Values:   values,
 		Manifest: manifest,
 	}, nil
@@ -77,7 +44,7 @@ func helmComparisonObject(s Snapshot) recovery.Object {
 
 type helmRecovery struct {
 	r          *Release
-	ref        recovery.Object
+	restored   facts
 	before     Snapshot
 	saved      Snapshot
 	comparison recovery.Comparison
@@ -108,27 +75,33 @@ func PrepareRecovery(ctx context.Context, m runtimeconn.Material, ref, snap reco
 	if err != nil || before.Facts.Status != "deployed" || before.Facts.RecordUID == "" {
 		return nil, recovery.ErrReview
 	}
+	if err = r.verifyRevision(ctx, before, saved); err != nil {
+		return nil, recovery.ErrHelmRevision
+	}
 	comp := recovery.NewHelmComparison(ref, before.Facts.RecordUID, helmComparisonObject(before), helmComparisonObject(saved))
-	return &helmRecovery{r: r, ref: ref, before: before, saved: saved, comparison: comp}, nil
+	return &helmRecovery{r: r, before: before, saved: saved, comparison: comp}, nil
 }
 
 func (h *helmRecovery) Comparison() recovery.Comparison { return h.comparison }
 func (h *helmRecovery) Close() error                    { return nil }
 
-func (h *helmRecovery) Baseline() recovery.Object {
+func (h *helmRecovery) Baseline() recovery.Object { return h.before.RecoverySnapshot() }
+
+func (s Snapshot) RecoverySnapshot() recovery.Object {
 	return recovery.Object{
 		"mode":              "helm_release",
 		"runtime_type":      "kubernetes",
-		"namespace":         h.before.Target.Namespace,
-		"release_name":      h.before.Target.Name,
-		"chart_name":        h.before.Facts.Chart,
-		"chart_version":     h.before.Facts.Version,
-		"revision":          h.before.Facts.Revision,
-		"helm_revision_uid": h.before.Facts.RecordUID,
+		"namespace":         s.Target.Namespace,
+		"release_name":      s.Target.Name,
+		"chart_name":        s.Facts.Chart,
+		"chart_version":     s.Facts.Version,
+		"app_version":       s.Facts.AppVersion,
+		"revision":          s.Facts.Revision,
+		"helm_revision_uid": s.Facts.RecordUID,
 		"helm_configuration": recovery.Object{
 			"schema":   1,
-			"values":   h.before.Values,
-			"manifest": h.before.Manifest,
+			"values":   s.Values,
+			"manifest": s.Manifest,
 		},
 	}
 }
@@ -141,10 +114,15 @@ func (h *helmRecovery) Submit(ctx context.Context, permit func(context.Context) 
 		return errUnknown
 	}
 	h.attempted = true
-	_, err := h.r.Rollback(ctx, h.before, h.saved, func(ctx context.Context, _ Snapshot) error {
+	out, err := h.r.Rollback(ctx, h.before, h.saved, func(ctx context.Context, _ Snapshot) error {
 		return permit(ctx)
 	})
+	h.restored = out.Facts
 	return err
+}
+
+func (h *helmRecovery) RestoredHelmRevision() (int, string) {
+	return h.restored.Revision, h.restored.AppVersion
 }
 
 func (h *helmRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, error) {
@@ -152,11 +130,10 @@ func (h *helmRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, err
 	if err != nil {
 		return false, err
 	}
-	return live.Facts.Status == "deployed" &&
-		live.Facts.Revision == h.before.Facts.Revision+1 &&
-		live.Facts.Version == h.saved.Facts.Version &&
-		live.Manifest == h.saved.Manifest &&
-		reflect.DeepEqual(live.Values, h.saved.Values), nil
+	if h.restored.RecordUID == "" || live.Facts != h.restored || live.Manifest != h.saved.Manifest || !reflect.DeepEqual(live.Values, h.saved.Values) {
+		return false, errChanged
+	}
+	return true, nil
 }
 
 // DeploymentReadiness verifies that a submitted Helm release upgrade has converged to the recorded revision.

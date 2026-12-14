@@ -2,15 +2,11 @@ package sqlite
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
-	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
-	"github.com/fernet/fernet-go"
 	"github.com/gin-gonic/gin"
 	"net/http/httptest"
 	"os"
@@ -51,47 +47,36 @@ func TestIsolatedK3sRollback(t *testing.T) {
 	eqQuery(t, q, "succeeded:succeeded:1", `SELECT state||':'||json_extract(result,'$.recovery_outcome')||':'||attempts FROM tasks WHERE id=?`, id)
 	eqQuery(t, q, "0", `SELECT count(*) FROM executor_snapshot_claims`)
 	eqQuery(t, q, "1", `SELECT count(*) FROM executor_snapshots WHERE trigger='pre_rollback' AND json_extract(snapshot_data,'$.kind')='executor_encrypted_v1'`)
-	t.Log("Restored original snapshot via claimed recovery task and verified owned Ready Pod manifest; encrypted pre-rollback snapshot retained")
+	token := fixtureApproverSession(t, q)
+	for _, trigger := range []string{"pre_rollback", "pre_update"} {
+		var sid int64
+		if err := q.db.QueryRow(`SELECT id FROM executor_snapshots WHERE trigger=?`, trigger).Scan(&sid); err != nil {
+			t.Fatal(err)
+		}
+		var p recovery.Preview
+		body := fields{"snapshot_id": sid, "include_diff": true, "recovery_scope": "workload_spec"}
+		if err := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "/preview", body, 200), &p); err != nil || p.Diff == nil || p.Diff.Scope != "workload_spec" || p.Diff.Fingerprint == nil {
+			t.Fatal("full spec preview", trigger, err)
+		}
+		request := fields{"snapshot_id": sid, "review_fingerprint": *p.Diff.Fingerprint}
+		liveKubeRollbackHTTP(t, q, token, "", request, 409)
+		request["recovery_scope"] = p.Diff.Scope
+		var task recovery.Receipt
+		if err := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "", request, 202), &task); err != nil {
+			t.Fatal(err)
+		}
+		cl := take(t, q, "recover", 1, task.ID)
+		if err := q.ExecuteClaimedKubeRecovery(ctx, *cl, rt.PrepareKubeRecovery(source.ManifestMembership(q.DiscoverySource, nil))); err != nil {
+			t.Fatal("restore", trigger, err)
+		}
+		eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, task.ID)
+	}
+	t.Log("Restored manual, pre-rollback and pre-update snapshots; verified Ready Pods and rejected scope substitution")
 }
 
-// Seed an image-only snapshot from the actual pre-update immutable Pod-template reference; this fixture does not claim to capture an application or volume snapshot.
-func fixtureRecoveryPreview(t *testing.T, q *Queue, token string, before rt.Workload) (int64, string) {
+func fixtureRecoveryPreview(t *testing.T, q *Queue, token string) (int64, string) {
 	t.Helper()
-	ref := before.Ref
-	image := before.Containers[0].Image
-	snap := fields{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name, "workload": fields{"metadata": fields{"uid": before.UID}}, "containers": fields{"web": image}, "recovery_scope": "container_images"}
-	if ref.Kind != "Deployment" {
-		m, e := q.RuntimeMaterial(t.Context(), 1)
-		if e != nil {
-			t.Fatal(e)
-		}
-		operation, e := rt.PrepareKubeRecovery(nil)(t.Context(), m, fields{"kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name}, snap)
-		if e != nil {
-			t.Fatal(e)
-		}
-		snap = operation.Baseline()
-		operation.Close()
-		if snap["recovery_scope"] != "workload_spec" {
-			t.Fatal("expected full API spec")
-		}
-	}
-	raw, e := legacyjson.SnapshotBytes(snap)
-	if e != nil {
-		t.Fatal(e)
-	}
-	encrypted, e := fernet.EncryptAndSign(raw, q.key)
-	if e != nil {
-		t.Fatal(e)
-	}
-	env, _ := json.Marshal(fields{"kind": "executor_encrypted_v1", "secret": string(encrypted)})
-	r, e := q.db.Exec(`INSERT INTO executor_snapshots(executor_id,snapshot_data,trigger,image_at_capture,snapshot_format_version,snapshot_sha256,snapshot_size_bytes,created_at,updated_at) VALUES(1,?,'pre_update',?,1,?,?, '2026-01-01','2026-01-01')`, string(env), image, fmt.Sprintf("%x", sha256.Sum256(raw)), len(raw))
-	if e != nil {
-		t.Fatal(e)
-	}
-	id, e := r.LastInsertId()
-	if e != nil {
-		t.Fatal(e)
-	}
+	id := liveManualSnapshot(t, q, token)
 	var p recovery.Preview
 	if e := json.Unmarshal(liveKubeRollbackHTTP(t, q, token, "/preview", fields{"snapshot_id": id, "include_diff": true}, 200), &p); e != nil || p.Diff == nil || p.Diff.Fingerprint == nil {
 		t.Fatal("initial K3s recovery preview", e)
@@ -130,13 +115,28 @@ func checkLiveRecoveryRefresh(t *testing.T, q *Queue, token string, id int64, ol
 
 func liveKubeRollbackHTTP(t *testing.T, q *Queue, token, suffix string, body fields, status int) []byte {
 	t.Helper()
+	return liveSnapshotHTTP(t, q, token, "/rollback"+suffix, body, status)
+}
+
+func liveManualSnapshot(t *testing.T, q *Queue, token string) int64 {
+	t.Helper()
+	var result struct{ ID int64 }
+	if e := json.Unmarshal(liveSnapshotHTTP(t, q, token, "/snapshots", fields{"note": "Before upgrade"}, 201), &result); e != nil || result.ID <= 0 {
+		t.Fatal("manual snapshot", e)
+	}
+	return result.ID
+}
+
+func liveSnapshotHTTP(t *testing.T, q *Queue, token, suffix string, body fields, status int) []byte {
+	t.Helper()
 	router := gin.New()
+	controller.RegisterSnapshotCapture(router, q)
 	controller.RegisterKubeRollback(router, q, rt.ReadKubeRecovery)
 	raw, e := json.Marshal(body)
 	if e != nil {
 		t.Fatal(e)
 	}
-	req := httptest.NewRequest("POST", "/api/executors/1/rollback"+suffix, bytes.NewReader(raw))
+	req := httptest.NewRequest("POST", "/api/executors/1"+suffix, bytes.NewReader(raw))
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	res := httptest.NewRecorder()

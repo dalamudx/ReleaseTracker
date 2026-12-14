@@ -13,6 +13,12 @@ import (
 
 func fixtureApprover(t *testing.T, q *Queue) string {
 	t.Helper()
+	execQueue(t, q, `INSERT INTO users(id,username,email,password_hash,created_at) VALUES(77,'fixture-admin','admin@example.invalid','','2026-01-01T00:00:00');INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.admin_user_id','77','2026-01-01T00:00:00')`)
+	return fixtureApproverSession(t, q)
+}
+
+func fixtureApproverSession(t *testing.T, q *Queue) string {
+	t.Helper()
 	expiry := time.Now().UTC().Add(time.Hour)
 	claims := jwt.MapClaims{"sub": "77", "type": "access", "exp": expiry.Unix()}
 	token, e := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(q.jwtSecret))
@@ -20,7 +26,6 @@ func fixtureApprover(t *testing.T, q *Queue) string {
 		t.Fatal(e)
 	}
 	h := sha256.Sum256([]byte(token))
-	execQueue(t, q, `INSERT INTO users(id,username,email,password_hash,created_at) VALUES(77,'fixture-admin','admin@example.invalid','','2026-01-01T00:00:00');INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.admin_user_id','77','2026-01-01T00:00:00')`)
 	execQueue(t, q, `INSERT INTO sessions(user_id,token_hash,expires_at,created_at) VALUES(77,?,?,'2026-01-01')`, hex.EncodeToString(h[:]), expiry.Format(time.RFC3339))
 	return token
 }

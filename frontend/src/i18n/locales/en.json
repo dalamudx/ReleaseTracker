@@ -1054,13 +1054,43 @@
     "snapshots": {
       "tab": "Snapshots",
       "title": "Snapshot History",
-      "description": "View snapshots captured before updates and rollbacks.",
+      "detailTitle": "Snapshot details",
+      "createDescription": "Save the current runtime settings for {{name}} without deploying. Volume data is not included.",
+      "note": "Note (optional)",
+      "noteHint": "Do not include passwords, tokens or other secrets.",
+      "noteTooLong": "Use at most {{limit}} characters for the note.",
+      "moreServices": "See details for {{remaining}} more.",
+      "recoveryTask": "Recovery task",
+      "scopes": {
+        "container_configuration": "Container settings",
+        "compose_configuration": "Compose settings",
+        "stack_configuration": "Stack settings",
+        "workload_spec": "Workload spec",
+        "container_images": "Images only",
+        "helm_configuration": "Helm settings",
+        "ssh_files": "SSH project files",
+        "ssh_services": "SSH Compose services"
+      },
+      "blockers": {
+        "invalid": "This snapshot is invalid and cannot be restored.",
+        "legacy_unverified": "This legacy snapshot cannot be verified or restored.",
+        "missing_evidence": "Required verification data is missing. Recovery is blocked.",
+        "busy": "A task still references this snapshot. You cannot delete it yet."
+      },
       "emptySelection": "Select an executor to view its snapshot history.",
       "noSnapshots": "No snapshots have been captured for this executor yet.",
       "columns": {
         "capturedAt": "Captured",
         "trigger": "Trigger",
         "imageAtCapture": "Image",
+        "scope": "Snapshot scope",
+        "target": "Target",
+        "chart": "Chart",
+        "chartVersion": "Chart version",
+        "revision": "Revision",
+        "appVersion": "App version",
+        "chartDigest": "Chart digest",
+        "imageDigest": "Image digest",
         "relatedRun": "Related run"
       },
       "trigger": {
@@ -1069,6 +1099,8 @@
         "pre_rollback": "Pre-rollback"
       },
       "actions": {
+        "create": "Create snapshot",
+        "details": "Details",
         "delete": "Delete",
         "rollback": "Rollback",
         "lock": "Lock",
@@ -1080,7 +1112,8 @@
         "confirm": "Delete snapshot"
       },
       "toasts": {
-        "loadFailed": "Failed to load snapshots",
+        "created": "Snapshot created",
+        "createFailed": "Could not create the snapshot. Check the runtime connection and try again.",
         "deleteSuccess": "Snapshot deleted",
         "deleteFailed": "Failed to delete snapshot",
         "lockSuccess": "Snapshot locked",
@@ -1091,7 +1124,7 @@
       "banners": {
         "pruning": "Retention cap reached — older snapshots are being rotated out as new ones land."
       },
-      "configurationNote": "Captured original runtime settings are retained in the snapshot; display redaction does not remove stored values. Storage verification does not prove every runtime setting is covered. Required fields, target identity and images must also pass recovery validation. Application data is not included.",
+      "configurationNote": "Snapshots retain original settings, not volume data. Sensitive values are hidden here. Storage checks do not replace target and configuration checks before recovery.",
       "integrity": {
         "verified": "Stored data verified",
         "invalid": "Stored data verification failed",
@@ -1107,6 +1140,8 @@
         "targetLabel": "Target snapshot",
         "currentLabel": "Last recorded version (not live configuration)",
         "configurationPolicy": "Only settings supported by snapshot recovery are compared; application data is excluded. Confirming applies the + configuration and may overwrite current changes. Configuration changes before execution stop recovery and require a new review.",
+        "chooseScope": "Recovery scope",
+        "specWarning": "Restoring the full spec can overwrite settings beyond images, including replica counts and resource limits. Review the diff.",
         "checking": "Validating snapshot configuration and recovery target…",
         "checkPassed": "Recovery validation passed. Review the configuration changes above.",
         "diffTitle": "Recovery configuration diff",
@@ -1120,9 +1155,13 @@
         "diffTooLarge": "The diff exceeds the display limit. Recovery is blocked; reduce the change scope and retry.",
         "scopes": {
           "container_configuration": "Scope: container recreation settings and networks, excluding mounted data.",
-          "stack_configuration": "Scope: Compose declarations and Stack environment, excluding application data.",
+          "compose_configuration": "Scope: settings for bound services in the Compose project.",
+          "stack_configuration": "Scope: settings for bound Stack services. Unbound services stay unchanged.",
           "workload_spec": "Scope: workload spec, excluding external Secrets, ConfigMaps and volume data.",
-          "container_images": "Scope: container images only; this snapshot has no full workload configuration.",
+          "container_images": "Scope: container images only. Other workload settings stay unchanged.",
+          "helm_configuration": "Scope: Helm release chart and settings, excluding application data.",
+          "ssh_files": "Scope: SSH Compose project files.",
+          "ssh_services": "Scope: bound services in the SSH Compose project.",
           "helm_revision": "Scope: Chart and Release revision; values and manifest differences were not captured."
         },
         "checkFailed": "Recovery validation could not complete. Recovery is blocked; close and retry.",
@@ -1686,6 +1725,7 @@
     "planRefreshFailed": "Could not refresh the deployment plan. Try again.",
     "diffTitle": "Configuration changes",
     "diffLegend": "− Current / + Proposed",
+    "pinsObservedAddresses": "Podman could not confirm how some addresses were assigned. Recreating the container will pin the recorded IP and MAC addresses, even if they were originally dynamic.",
     "diffPolicy": "Reviewed non-image settings are preserved. Sensitive values are hidden. Target or configuration changes require new approval.",
     "diffNoChanges": "No configuration changes. The image still updates to the target digest.",
     "diffIncomplete": "Incomplete diff. Approval is disabled.",
@@ -1861,12 +1901,14 @@
     "readiness_attempt_timeout_seconds": "Per-attempt timeout (seconds)",
     "readiness_stable_seconds": "Required stable duration (seconds)",
     "summary": "Readiness",
+    "initialCheck": "Initial check",
     "latestRecheck": "Latest readiness recheck",
     "waiting": "Waiting for readiness",
     "updateElapsed": "Update {{count}}s",
     "elapsed": "Readiness {{count}}s",
     "recheck": "Recheck readiness",
-    "recheckHelp": "Checks without redeploying. If the same target is ready again, the original task is updated and failed attempts are kept.",
+    "recheckHelp": "Does not redeploy",
+    "running": "Running",
     "recheckQueued": "Readiness recheck for “{{name}}” queued.",
     "recheckFailed": "Could not queue readiness recheck.",
     "event": "Readiness result",
@@ -1899,7 +1941,7 @@
       "image_digest_unverified": "Cannot verify the running Pod manifest digest; do not report success yet",
       "image_digest_mismatch": "Running Pod manifest digest differs from the submitted target",
       "readiness_recovered": "Ready after timeout; original target verified",
-      "running_no_healthcheck": "Running; no healthcheck configured",
+      "running_no_healthcheck": "No health check configured",
       "all_replicas_healthy": "All target replicas are running and healthy",
       "other": "Additional diagnostics available in the task details",
       "probe_passed": "Application probe passed",

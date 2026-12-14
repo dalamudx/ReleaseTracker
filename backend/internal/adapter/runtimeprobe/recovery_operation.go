@@ -27,6 +27,7 @@ func containerImageMap(spec recoveryObject) recoveryObject {
 type kubeRecovery struct {
 	RecoveryReview
 	k         *Kubernetes
+	baseline  recoveryObject
 	attempted bool
 	stable    string
 	target    recoveryObject
@@ -44,15 +45,18 @@ func PrepareKubeRecovery(verify func(context.Context, int64, string, string, str
 			k.Close()
 			return nil, e
 		}
-		return &kubeRecovery{RecoveryReview: rr, k: k, verify: verify}, nil
+		baseline, e := k.WorkloadAdmissionSnapshot(ctx, rr.ref)
+		meta := obj(obj(baseline["workload"])["metadata"])
+		before := obj(rr.before["metadata"])
+		if e != nil || meta["uid"] != before["uid"] || meta["resourceVersion"] != before["resourceVersion"] {
+			k.Close()
+			return nil, ErrArtifactEvidence
+		}
+		return &kubeRecovery{RecoveryReview: rr, k: k, baseline: baseline, verify: verify}, nil
 	}
 }
-func (o *kubeRecovery) Close() error { return o.k.Close() }
-func (o *kubeRecovery) Baseline() recoveryObject {
-	spec := obj(o.before["spec"])
-	meta := obj(o.before["metadata"])
-	return recoveryObject{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "kind": o.ref.Kind, "namespace": o.ref.Namespace, "name": o.ref.Name, "recovery_scope": "workload_spec", "workload": recoveryObject{"kind": o.ref.Kind, "api_spec": spec, "spec": spec, "metadata": recoveryObject{"uid": meta["uid"], "resourceVersion": meta["resourceVersion"], "generation": meta["generation"]}}, "containers": containerImageMap(spec)}
-}
+func (o *kubeRecovery) Close() error             { return o.k.Close() }
+func (o *kubeRecovery) Baseline() recoveryObject { return o.baseline }
 
 // Both patch formats carry the UID and resourceVersion read when the operation was prepared. Never repeat a PATCH after any transport or acknowledgment failure.
 func (o *kubeRecovery) Submit(ctx context.Context, permit func(context.Context) error) error {

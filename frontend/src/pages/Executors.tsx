@@ -51,17 +51,6 @@ const EXECUTOR_RUN_POLL_TIMEOUT_MS = 5 * 60 * 1000
 const TERMINAL_EXECUTOR_RUN_STATUSES = new Set(["success", "failed", "skipped"])
 const EXECUTOR_PREREQUISITE_PAGE = { skip: 0, limit: 1000 }
 
-function supportsFullConfigSnapshots(executor: ExecutorListItem | null) {
-    if (!executor) {
-        return false
-    }
-    const targetMode = executor.target_ref?.mode ?? "container"
-    if (targetMode !== "container" && targetMode !== "docker_compose") {
-        return false
-    }
-    return executor.runtime_type === "docker" || executor.runtime_type === "podman"
-}
-
 function getBrowserTimezone() {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
 }
@@ -262,7 +251,7 @@ export default function ExecutorsPage() {
     }
 
     const selectedExecutor = executors.find((executor) => executor.id === selectedExecutorId) ?? selectedExecutorSnapshot
-    const canViewSnapshots = supportsFullConfigSnapshots(selectedExecutor)
+    const canViewSnapshots = selectedExecutor?.id != null
 
     const hasRuntimeConnections = runtimeConnections.length > 0
     const hasTrackers = trackers.length > 0
@@ -450,6 +439,7 @@ export default function ExecutorsPage() {
                                 className="mt-3 min-h-0 flex-1 overflow-hidden pb-4 data-[state=inactive]:hidden"
                             >
                                 <ExecutorSnapshotsPanel
+                                    key={selectedExecutor.id}
                                     executor={selectedExecutor}
                                     refreshKey={executionHistoryRefreshKey}
                                     onRollbackQueued={handleRollbackQueued}

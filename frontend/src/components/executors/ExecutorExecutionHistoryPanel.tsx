@@ -1,4 +1,4 @@
-import { ReadinessSummary } from "./ReadinessSummary"
+import { ReadinessChecks } from "./ReadinessSummary"
 import { useEffect, useMemo, useState } from "react"
 import {
     ArrowRight,
@@ -633,8 +633,7 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
                                         </div>
 
                                         <div className="mt-2.5 space-y-2">
-                                            <ReadinessSummary result={entry.diagnostics?.health_check} />
-                                            <ReadinessSummary result={entry.diagnostics?.health_recheck} recheck />
+                                            <ReadinessChecks checks={entry.diagnostics} />
                                             <ExecutorHistoryImageChangeList
                                                 fromVersion={entry.from_version}
                                                 toVersion={entry.to_version}

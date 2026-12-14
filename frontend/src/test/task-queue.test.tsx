@@ -117,7 +117,7 @@ describe("persistent task queue", () => {
         const pending = { ...task("queued", "deploy"), approval_pending: true }
         vi.mocked(api.getTasks).mockResolvedValue([pending])
         vi.mocked(api.getTask).mockResolvedValue(pending)
-        const plan = { id:9, task_id:17, fingerprint:"full-config-review", state:"pending", reason:"manual_update_review", expires_at:1789706800, summary:{configuration_diff:{scope:"container_configuration",truncated:false,lines:[{operation:"-" as const,path:"/create_config/image",value:'"nginx:old"',redacted:false},{operation:"+" as const,path:"/create_config/image",value:'"nginx:stable@sha256:123"',redacted:false}]}} }
+        const plan = { id:9, task_id:17, fingerprint:"full-config-review", state:"pending", reason:"manual_update_review", expires_at:1789706800, summary:{configuration_diff:{scope:"container_configuration",truncated:false,pins_observed_addresses:true,lines:[{operation:"-" as const,path:"/create_config/image",value:'"nginx:old"',redacted:false},{operation:"+" as const,path:"/create_config/image",value:'"nginx:stable@sha256:123"',redacted:false}]}} }
         vi.mocked(api.getDeploymentPlan).mockResolvedValue(plan)
         show()
         await screen.findByText("nginx-test")
@@ -126,6 +126,7 @@ describe("persistent task queue", () => {
         expect(screen.getByRole("heading", { name: i18n.t("tasks.reasonManualUpdate") })).toBeVisible()
         expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
         expect(screen.getByText(i18n.t("tasks.diffLegend"))).not.toBeVisible()
+        expect(screen.getByText(i18n.t("tasks.pinsObservedAddresses"))).toBeVisible()
         expect(screen.getByText(i18n.t("tasks.planNoData"))).toBeVisible()
         fireEvent.click(screen.getByText(i18n.t("tasks.planDetails")))
         expect(screen.getByText(i18n.t("tasks.diffLegend"))).toBeVisible()

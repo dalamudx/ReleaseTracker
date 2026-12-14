@@ -14,6 +14,39 @@ import (
 
 var errSSHNoChange = errors.New("ssh_no_project_mutation_needed")
 
+func (p ComposeProject) engine() string {
+	if strings.HasPrefix(p.Tool, "podman") {
+		return "podman"
+	}
+	return "docker"
+}
+
+func projectReader(c *Connection, owner runtimeconn.SSHProjectOwner) func([]string) (string, error) {
+	return func(args []string) (string, error) {
+		for i, a := range args {
+			args[i] = quoteArg(a)
+		}
+		return c.readCommand("cd " + quoteArg(owner.Directory) + " && " + strings.Join(args, " "))
+	}
+}
+
+func (p ComposeProject) recreateHelp(read func([]string) (string, error)) (string, error) {
+	tool := []string{p.Tool}
+	if strings.HasSuffix(p.Tool, "_compose") {
+		tool = []string{p.engine(), "compose"}
+	}
+	help, e := read(append(tool, "up", "--help"))
+	if e != nil {
+		return "", e
+	}
+	for _, flag := range []string{"--no-deps", "--no-build", "--force-recreate"} {
+		if !strings.Contains(help, flag) {
+			return "", errProject
+		}
+	}
+	return help, nil
+}
+
 // ApplyOwnedDeployment submits only bound services. An acknowledged up is not readiness success.
 func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, checkpoint func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
 	var result deployplan.SSHDeploymentResult
@@ -42,31 +75,10 @@ func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump
 		if len(names) == 0 {
 			return errProject
 		}
-		engine := "docker"
-		if strings.HasPrefix(p.Tool, "podman") {
-			engine = "podman"
-		}
-		read := func(args []string) (string, error) {
-			for i, a := range args {
-				args[i] = quoteArg(a)
-			}
-			return c.readCommand("cd " + quoteArg(owner.Directory) + " && " + strings.Join(args, " "))
-		}
-		tool := []string{p.Tool}
-		if strings.HasSuffix(p.Tool, "_compose") {
-			tool = []string{engine, "compose"}
-		}
+		engine, read := p.engine(), projectReader(c, owner)
 		if err = c.readOperation(ctx, func() error {
-			help, e := read(append(tool, "up", "--help"))
-			if e != nil {
-				return e
-			}
-			for _, flag := range []string{"--no-deps", "--no-build", "--force-recreate"} {
-				if !strings.Contains(help, flag) {
-					return errProject
-				}
-			}
-			return nil
+			_, e := p.recreateHelp(read)
+			return e
 		}); err != nil {
 			return err
 		}
@@ -131,6 +143,10 @@ func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump
 				}
 				if !point.NoChange {
 					point.Snapshot, e = p.deploymentSnapshot(target, owner, token, s.inputs, plan, summary, s.current, markers)
+					if e == nil {
+						point.Snapshot["native_baseline"] = point.Baseline
+						point.Snapshot["runtime_key"] = owner.RuntimeKey
+					}
 				}
 				return e
 			})

@@ -7,8 +7,6 @@ import (
 	"maps"
 	"net/url"
 	"reflect"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
@@ -58,18 +56,11 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 	if err != nil {
 		return nil, err
 	}
-	images := map[string]string{}
+	completeComposeSnapshot(g.baseline, ref)
 	for _, raw := range live["snapshots"].([]any) {
 		row := obj(raw)
 		g.peers[text(row["container_id"])] = row
-		images[text(row["compose_service"])] = text(row["image"])
 	}
-	parts := []string{}
-	for _, s := range slices.Sorted(maps.Keys(images)) {
-		parts = append(parts, s+"="+images[s])
-	}
-	g.baseline["image"] = strings.Join(parts, "; ")
-	g.baseline["services"] = snap["services"]
 	historical := map[string]any{}
 	for _, raw := range snap["snapshots"].([]any) {
 		row := obj(raw)
@@ -82,7 +73,7 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 		m := obj(raw)
 		old, cid := text(m["previous_id"]), text(m["candidate_id"])
 		saved, now := obj(historical[old]), obj(g.peers[cid])
-		if !nativeContainerID.MatchString(cid) || !nativeContainerID.MatchString(old) || old == cid || saved == nil || now == nil {
+		if !nativeContainerID.MatchString(cid) || !nativeContainerID.MatchString(old) || saved == nil || now == nil {
 			return nil, ErrWorkloadChanged
 		}
 		for _, row := range []map[string]any{saved, now} {
@@ -90,17 +81,34 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 				return nil, ErrWorkloadChanged
 			}
 		}
+		if err := e.checkCapturedImage(ctx, now); err != nil {
+			return nil, err
+		}
 		base := maps.Clone(now)
 		delete(base, "compose_project")
 		delete(base, "compose_service")
-		verify := maps.Clone(m)
-		verify["engine_id"], verify["owner"] = point["engine_id"], point["owner"]
+		if deployment := obj(m["deployment"]); deployment != nil {
+			if deployment["candidate_id"] != cid || deployment["name"] != m["name"] || deployment["engine_id"] != point["engine_id"] {
+				return nil, ErrWorkloadChanged
+			}
+			if kind == "podman" {
+				_, err = e.readPodmanReplacement(ctx, deployment, text(m["pod_id"]))
+			} else {
+				_, err = e.readDockerReplacement(ctx, deployment)
+			}
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			// A manual capture or verified recovery has a local image ID, not a deployment tag.
+			image, err := recovery.CapturedEngineImage(now)
+			if err != nil || image != m["image_id"] {
+				return nil, ErrWorkloadChanged
+			}
+		}
 		if kind == "podman" {
 			if now["pod_id"] != m["pod_id"] {
 				return nil, ErrWorkloadChanged
-			}
-			if _, err = e.readPodmanReplacement(ctx, verify, text(m["pod_id"])); err != nil {
-				return nil, err
 			}
 			slot := podmanRestoreSlot{}
 			for _, m := range current {
@@ -130,9 +138,6 @@ func (e *Engine) prepareComposeRecovery(ctx context.Context, ref, snap map[strin
 			g.native[cid] = slot
 			g.ops = append(g.ops, &dockerRecovery{e: e, ref: map[string]any{"container_id": cid}, snap: saved, base: base})
 		} else {
-			if _, err = e.readDockerReplacement(ctx, verify); err != nil {
-				return nil, err
-			}
 			r := map[string]any{"mode": "container", "container_id": cid, "container_name": m["name"]}
 			body, err := e.dockerRecoveryCreate(ctx, r, saved, cid)
 			if err != nil {

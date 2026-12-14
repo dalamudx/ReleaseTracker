@@ -36,7 +36,7 @@ func (e *Engine) dockerUpdateCreate(ctx context.Context, snap map[string]any, pi
 	if err != nil {
 		return nil, err
 	}
-	if err := checkDockerImageDefaults(body, defaults); err != nil {
+	if err := applyImageDefaults(body, defaults); err != nil {
 		return nil, err
 	}
 	if err := e.verifySnapshotDaemon(ctx, snap); err != nil {
@@ -47,8 +47,36 @@ func (e *Engine) dockerUpdateCreate(ctx context.Context, snap map[string]any, pi
 	return body, nil
 }
 
-// Docker merges these defaults even when create specifies empty collections.
-func checkDockerImageDefaults(body, defaults map[string]any) error {
+// Only import new keys from the digest-verified image. Never replace a container override.
+func mergeImageEnv(body, defaults map[string]any) error {
+	seen := map[string]bool{}
+	var env []any
+	for _, source := range []map[string]any{body, defaults} {
+		vars, ok := source["Env"].([]any)
+		if !ok && source["Env"] != nil {
+			return ErrResponse
+		}
+		keys := map[string]bool{}
+		for _, raw := range vars {
+			key, _, ok := strings.Cut(text(raw), "=")
+			if !ok || key == "" || keys[key] || strings.ContainsRune(text(raw), 0) {
+				return ErrResponse
+			}
+			keys[key] = true
+			if !seen[key] {
+				env = append(env, raw)
+				seen[key] = true
+			}
+		}
+	}
+	if len(env) > 0 {
+		body["Env"] = env
+	}
+	return nil
+}
+
+// Reject implicit changes except for verified additions to the environment.
+func applyImageDefaults(body, defaults map[string]any) error {
 	for _, field := range []string{"Entrypoint", "Cmd", "User", "WorkingDir", "Healthcheck", "StopSignal"} {
 		if inspectNonempty(defaults[field]) && !inspectNonempty(body[field]) {
 			return ErrResponse
@@ -64,20 +92,6 @@ func checkDockerImageDefaults(body, defaults map[string]any) error {
 			if _, ok := obj(body[key])[k]; !ok {
 				return ErrResponse
 			}
-		}
-	}
-	envKeys := map[string]bool{}
-	for i, source := range []map[string]any{body, defaults} {
-		vars, ok := source["Env"].([]any)
-		if !ok && source["Env"] != nil {
-			return ErrResponse
-		}
-		for _, raw := range vars {
-			key, _, _ := strings.Cut(text(raw), "=")
-			if key == "" || i == 1 && !envKeys[key] {
-				return ErrResponse
-			}
-			envKeys[key] = true
 		}
 	}
 	host := obj(body["HostConfig"])
@@ -102,5 +116,5 @@ func checkDockerImageDefaults(body, defaults map[string]any) error {
 			return ErrResponse
 		}
 	}
-	return nil
+	return mergeImageEnv(body, defaults)
 }

@@ -39,7 +39,7 @@ func podmanWriteMember(snap fields, owner map[string]string) (fields, error) {
 		return nil, errWriteBlocked
 	}
 	target := owner["releasetracker.io/target-id"]
-	if target == "" || owner["releasetracker.io/schema"] != "1" || owner["releasetracker.io/deployment-id"] == "" {
+	if target == "" || owner["releasetracker.io/schema"] != "1" {
 		return nil, errWriteBlocked
 	}
 	markers := fields{}
