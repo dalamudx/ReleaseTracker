@@ -5,8 +5,22 @@ import (
 	"strings"
 )
 
-// podmanRecoveryBody renders the native libpod spec, never a Docker HostConfig.
-// Reject unhandled fields before allowing replacement rather than silently dropping them.
+func podmanStopSignal(raw any) (int64, error) {
+	if n, ok := raw.(json.Number); ok {
+		if value, err := n.Int64(); err == nil && value > 0 && value <= 64 {
+			return value, nil
+		}
+	}
+	// SpecGenerator takes a Linux signal number, even for named v5 inspect values.
+	for n, name := range strings.Fields("HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM STKFLT CHLD CONT STOP TSTP TTIN TTOU URG XCPU XFSZ VTALRM PROF WINCH IO PWR SYS") {
+		if raw == "SIG"+name {
+			return int64(n + 1), nil
+		}
+	}
+	return 0, ErrResponse
+}
+
+// Render the libpod spec and reject settings we cannot faithfully replay.
 func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any, error) {
 	cfg := obj(snap["create_config"])
 	if cfg == nil || text(cfg["name"]) == "" || !strings.HasPrefix(id, "sha256:") || !nativeContainerID.MatchString(strings.TrimPrefix(id, "sha256:")) {
@@ -22,6 +36,12 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			continue
 		case "name", "hostname", "user", "command", "labels", "stop_timeout", "cap_drop", "cap_add", "shm_size":
 			body[k] = v
+		case "stop_signal":
+			signal, err := podmanStopSignal(v)
+			if err != nil {
+				return nil, err
+			}
+			body[k] = signal
 		case "tty":
 			body["terminal"] = v
 		case "stdin_open":
@@ -82,7 +102,8 @@ func podmanRecoveryBody(snap map[string]any, id, cgroup string) (map[string]any,
 			dst := map[string]string{"network_mode": "netns", "pid_mode": "pidns", "ipc_mode": "ipcns", "uts_mode": "utsns"}[k]
 			body[dst] = map[string]any{"nsmode": mode}
 		case "ports":
-			if snap["pod_id"] != nil || cfg["network_mode"] != "slirp4netns" {
+			bridge := cfg["network_mode"] == "bridge" && len(obj(obj(snap["network_config"])["endpoints"])) > 0
+			if !bridge && (snap["pod_id"] != nil || cfg["network_mode"] != "slirp4netns") {
 				return nil, ErrResponse
 			}
 			mappings, err := podmanPublishedPorts(v)

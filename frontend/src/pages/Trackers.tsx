@@ -101,13 +101,11 @@ export default function TrackersPage() {
         skip,
         limit: pageSize,
         search: debouncedSearch || undefined,
-    })
+    }, true)
     const trackers = data?.items ?? []
     const total = data?.total ?? 0
-    const visibleSelectedTrackerName = (selectedTrackerName !== null
-        && trackers.some((tracker) => tracker.name === selectedTrackerName))
-        ? selectedTrackerName
-        : (trackers[0]?.name ?? null)
+    const selectedTracker = trackers.find(item => item.name === selectedTrackerName) ?? trackers[0]
+    const visibleSelectedTrackerName = selectedTracker?.name ?? null
 
     const deleteTracker = useDeleteTracker()
     const checkTracker = useCheckTracker()
@@ -229,7 +227,7 @@ export default function TrackersPage() {
             <div className="flex flex-none flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <div className="flex flex-1 flex-wrap items-center gap-2">
                     {/* 搜索框 */}
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>
@@ -317,6 +315,7 @@ export default function TrackersPage() {
                         onEdit={handleEdit}
                         onDelete={setDeleteName}
                         onCheck={handleCheck}
+                        checkingName={checkTracker.isPending ? checkTracker.variables : undefined}
                     />
 
                     <DataPagination
@@ -363,6 +362,7 @@ export default function TrackersPage() {
                 >
                     <TrackerDetail
                         trackerName={visibleSelectedTrackerName}
+                        liveTracker={selectedTracker}
                         refreshKey={detailRefreshKey}
                         onEdit={handleEdit}
                         onCheck={handleCheck}

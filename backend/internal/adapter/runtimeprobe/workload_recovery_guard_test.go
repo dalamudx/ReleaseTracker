@@ -17,6 +17,11 @@ func TestRecoveryUIDAndMutableTag(t *testing.T) {
 	if e != nil || review.media != "application/strategic-merge-patch+json" {
 		t.Fatal(e)
 	}
+	pins["sidecar"] = "haproxy@sha256:" + strings.Repeat("b", 64)
+	snap["bound_services"] = []any{recoveryObject{"service": "web"}}
+	if r, e := reviewWorkloadRecovery(ref, live, snap); e != nil || len(r.images) != 1 || r.images["web"] != pins["web"] || strings.Contains(r.body, "sidecar") {
+		t.Fatal("legacy image recovery included an unbound container", e)
+	}
 	meta["uid"] = "replacement"
 	if r, e := reviewWorkloadRecovery(ref, live, snap); !errors.Is(e, ErrWorkloadChanged) || r.body != "" {
 		t.Fatal("replacement accepted")

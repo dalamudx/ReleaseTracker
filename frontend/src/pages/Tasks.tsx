@@ -1,4 +1,4 @@
-import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
+import { ReadinessChecks } from "@/components/executors/ReadinessSummary"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { DataPagination } from "@/components/common/DataPagination"
 import { usePageSize } from "@/hooks/use-page-size"
@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { useTranslation } from "react-i18next"
 import { taskErrorLabel } from "@/lib/task-errors"
+import { SourceDiagnostics } from "@/components/UpstreamDiagnostic"
 import "@/i18n/version-policy"
 import {
     AlertTriangle,
@@ -229,6 +230,10 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         onError: () => toast.error(t("readiness.recheckFailed")),
     })
     const result = detail.data?.result ?? task.result
+    const fetchFailure = task.kind === "fetch" && (task.state === "failed" || task.state === "retry_wait")
+        && Boolean(task.error_code || task.message || result?.source_failures?.length)
+    const attempts = detail.data?.attempt_history ?? []
+    const sourceRuns = Object.entries(detail.data?.result?.source_fetch_run_ids ?? {})
     const baseline = result?.baseline_status
     const baselineReason = (reason: string) => t(`tasks.baseline.reasons.${reason}`, { defaultValue: t("tasks.baseline.reasons.unknown") })
     const baselineStage = result?.baseline_stage
@@ -247,6 +252,65 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
     const waiting = (task.state === "queued" || task.state === "retry_wait") && !task.approval_pending
     const summaryTime = waiting ? task.due_at : task.created_at
+    const showAttempts = task.attempts > 1 || task.state === "retry_wait"
+
+    const summaryNote = (() => {
+        const asRecord = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : null)
+        const healthCheck = asRecord(task.result?.health_check)
+        const healthRecheck = asRecord(task.result?.health_recheck)
+        const initialFailure = asRecord(task.result?.initial_readiness_failure)
+        const outcomeLabel = (value: unknown) => (typeof value === "string" ? t(`readiness.outcome.${value}`, { defaultValue: t("readiness.outcome.unknown") }) : "")
+        const serviceNames = (record: Record<string, unknown> | null, onlyUnhealthy = false) => {
+            if (!record || !Array.isArray(record.services)) return ""
+            return record.services
+                .filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+                .filter((item) => !onlyUnhealthy || item.status !== "healthy")
+                .map((item) => (item.service === "Application probe" ? t("readiness.messages.application_probe") : typeof item.service === "string" ? item.service : ""))
+                .filter(Boolean)
+                .join(", ")
+        }
+
+        if (healthRecheck?.service_interruption_risk === true || healthCheck?.service_interruption_risk === true) {
+            return { text: t("readiness.messages.recreate_interruption"), tone: "destructive" as const, role: "alert" as const }
+        }
+        if (task.state === "running" && healthCheck?.outcome === "pending") {
+            const parts = [
+                task.result?.readiness_recheck ? `${t("readiness.latestRecheck")}: ${outcomeLabel("pending")}` : "",
+                healthCheck.message === "image_pull_retrying" ? t("readiness.messages.image_pull_retrying") : serviceNames(healthCheck),
+                typeof healthCheck.elapsed_seconds === "number" && Number.isFinite(healthCheck.elapsed_seconds)
+                    ? t("readiness.elapsed", { count: Math.round(healthCheck.elapsed_seconds) })
+                    : "",
+            ].filter(Boolean)
+            return { text: parts.join(" · ") || outcomeLabel("pending"), role: "status" as const }
+        }
+        if (task.state === "failed" || task.state === "needs_attention" || task.state === "retry_wait") {
+            const failures = task.result?.source_failures ?? []
+            if (task.kind === "fetch" && failures.length > 0) {
+                const first = failures[0]
+                const text = first.upstream?.message || taskErrorLabel(t, first.code)
+                return { text: failures.length > 1 && first.source_key ? `${first.source_key}: ${text}` : text }
+            }
+            const latestHealth = healthRecheck ?? healthCheck
+            if (latestHealth && typeof latestHealth.outcome === "string" && latestHealth.outcome !== "healthy" && latestHealth.outcome !== "pending") {
+                const headline = task.error_code ? taskErrorLabel(t, task.error_code) : `${t("readiness.summary")}: ${outcomeLabel(latestHealth.outcome)}`
+                const affected = serviceNames(latestHealth, true) || serviceNames(latestHealth)
+                return { text: affected ? `${headline} · ${affected}` : headline }
+            }
+            const reason = task.message || (task.error_code && task.error_code !== "maintenance_window" ? taskErrorLabel(t, task.error_code) : "")
+            if (reason) return { text: reason }
+        }
+        const initialCheck = initialFailure ?? healthCheck
+        if (healthRecheck && typeof healthRecheck.outcome === "string" && initialCheck && typeof initialCheck.outcome === "string") {
+            return { text: t("readiness.recheckedBrief", { initial: outcomeLabel(initialCheck.outcome), latest: outcomeLabel(healthRecheck.outcome) }) }
+        }
+        if (baseline) {
+            return {
+                text: t(`tasks.baseline.${baseline === "needs_attention" ? "review_required" : baseline}`),
+                tone: baselineNeedsReview ? ("warning" as const) : undefined,
+            }
+        }
+        return null
+    })()
 
     return (
         <div
@@ -267,7 +331,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             if ((event.target as HTMLElement).closest("a,button")) return
                             setOpen((current) => !current)
                         }}
-                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_9rem_7rem_13rem_2rem]"
+                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_12.5rem_13rem_2rem]"
                     >
                         <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[760px]:flex-nowrap">
                             <Badge variant="outline" className="shrink-0 gap-1 px-2 py-0.5 text-xs font-medium">
@@ -281,44 +345,53 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             </Button>
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
                         </div>
-                        <div data-testid="task-summary-state" className="col-start-1 row-start-2 flex items-center @[760px]:col-start-2 @[760px]:row-start-1">
+                        <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1 @[760px]:flex-nowrap">
                             {task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
                                 <Badge variant="info">{t("tasks.runNowPriority")}</Badge>
                             ) : (
                                 <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
                             )}
+                            {showAttempts && (
+                                <span data-testid="task-summary-attempts" className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-warning">
+                                    {t("tasks.attempts", { count: task.attempts, total: task.max_retries + 1 })}
+                                </span>
+                            )}
                         </div>
-                        <div className="contents text-xs text-muted-foreground">
-                            <span data-testid="task-summary-attempts" className={cn(
-                                "col-start-2 row-start-2 rounded px-1.5 py-0.5 text-center font-medium tabular-nums @[760px]:col-start-3 @[760px]:row-start-1",
-                                task.attempts > 1 ? "bg-warning/10 text-warning" : "bg-muted text-muted-foreground",
-                            )}>
-                                {t("tasks.attempts", { count: task.attempts, total: task.max_retries + 1 })}
-                            </span>
-                            <div data-testid="task-summary-time" className={cn("col-span-2 col-start-1 row-start-3 flex min-w-0 items-center gap-1 tabular-nums @[760px]:col-span-1 @[760px]:col-start-4 @[760px]:row-start-1", waiting && "font-medium text-warning")} title={waiting ? t("tasks.due", { time: time(summaryTime) }) : time(summaryTime)}>
-                                {waiting ? <Timer className="size-3 shrink-0" aria-hidden="true" /> : <Clock className="size-3 shrink-0" aria-hidden="true" />}
-                                <time className="truncate" dateTime={new Date(summaryTime * 1000).toISOString()} aria-label={waiting ? t("tasks.due", { time: time(summaryTime) }) : undefined}>{time(summaryTime)}</time>
-                            </div>
+                        <div data-testid="task-summary-time" className={cn("col-span-2 col-start-1 row-start-3 flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums @[760px]:col-span-1 @[760px]:col-start-3 @[760px]:row-start-1", waiting && "font-medium text-warning")} title={waiting ? t("tasks.due", { time: time(summaryTime) }) : time(summaryTime)}>
+                            {waiting ? <Timer className="size-3 shrink-0" aria-hidden="true" /> : <Clock className="size-3 shrink-0" aria-hidden="true" />}
+                            <time className="truncate" dateTime={new Date(summaryTime * 1000).toISOString()} aria-label={waiting ? t("tasks.due", { time: time(summaryTime) }) : undefined}>{time(summaryTime)}</time>
                         </div>
                         <CollapsibleTrigger asChild>
-                            <Button variant="ghost" size="icon" className="col-start-2 row-start-1 size-8 justify-self-end @[760px]:col-start-5" aria-label={t("tasks.details", { id: task.id })}>
+                            <Button variant="ghost" size="icon" className="col-start-2 row-start-1 size-8 justify-self-end @[760px]:col-start-4" aria-label={t("tasks.details", { id: task.id })}>
                                 <ChevronDown className={cn("size-4 transition-transform duration-200", open && "rotate-180")} />
                             </Button>
                         </CollapsibleTrigger>
                     </div>
-                    {(task.result?.health_check || task.result?.health_recheck) && (
-                        <div className="mt-2 space-y-1">
-                            <ReadinessSummary result={task.result?.health_check} recheck={task.result?.readiness_recheck} />
-                            <ReadinessSummary result={task.result?.health_recheck} recheck />
-                        </div>
-                    )}
-                    {baseline && (
-                        <p className={cn("mt-2 text-xs", baselineNeedsReview ? "text-warning" : "text-muted-foreground")}>
-                            {t(`tasks.baseline.${baseline === "needs_attention" ? "review_required" : baseline}`)}
+                    {!open && summaryNote && (
+                        <p
+                            data-testid="task-summary-note"
+                            role={summaryNote.role}
+                            title={summaryNote.text}
+                            onClick={() => setOpen(true)}
+                            className={cn(
+                                "mt-1.5 cursor-pointer truncate text-xs",
+                                summaryNote.tone === "destructive"
+                                    ? "font-medium text-destructive"
+                                    : summaryNote.tone === "warning"
+                                      ? "text-warning"
+                                      : "text-muted-foreground",
+                            )}
+                        >
+                            {summaryNote.text}
                         </p>
                     )}
                     <CollapsibleContent>
                         <div className="mt-3 space-y-3 border-t border-border/60 pt-4">
+                            {(result?.health_check || result?.health_recheck || result?.initial_readiness_failure) && (
+                                <div className="space-y-1">
+                                    <ReadinessChecks checks={result} />
+                                </div>
+                            )}
                             {detail.data?.blockers?.map(blocker => (
                                 <p key={blocker.task_id} className="break-words text-xs text-warning">
                                     <Link className="underline underline-offset-4" to={`/tasks?task=${blocker.task_id}`}>
@@ -333,6 +406,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             )}
                             {baseline && baseline !== "verified" && baseline !== "superseded" && (
                                 <div className="flex flex-col items-start gap-2 text-xs">
+                                    <p className={cn("font-medium", baselineNeedsReview ? "text-warning" : "text-foreground")}>
+                                        {t(`tasks.baseline.${baseline === "needs_attention" ? "review_required" : baseline}`)}
+                                    </p>
                                     <p className="text-muted-foreground">{t(baselineNeedsReview ? "tasks.baseline.reviewHelp" : "tasks.baseline.pendingHelp")}</p>
                                     {result?.baseline_reason && <p className="break-words text-muted-foreground">{baselineReason(result.baseline_reason)}</p>}
                                     {result?.baseline_reason === "evidence_exhausted" && result.baseline_last_reason && (
@@ -351,13 +427,18 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
                             {waiting && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /><time dateTime={new Date(task.created_at * 1000).toISOString()}>{time(task.created_at)}</time></div>}
-                            {task.error_code && !task.approval_pending && (
+                            {task.error_code && !task.approval_pending && !fetchFailure && (
                                 <p className={cn("break-words text-xs font-medium", task.state === "failed" || task.state === "needs_attention" ? "text-destructive" : "text-muted-foreground")}>
                                     {task.error_code === "target_applied" ? t("tasks.targetApplied") : taskErrorLabel(t, task.error_code)}
                                     {waiting && ` · ${t("tasks.due", { time: time(task.due_at) })}`}
                                 </p>
                             )}
-                            {task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{task.message}</p>}
+                            {fetchFailure && (result?.source_failures?.length ? (
+                                <SourceDiagnostics result={result} />
+                            ) : (
+                                <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{task.message || taskErrorLabel(t, task.error_code || "fetch_failed")}</p>
+                            ))}
+                            {!fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{task.message}</p>}
                             {task.state === "needs_attention" && (
                                 <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -394,6 +475,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                                 <p className="font-medium text-warning">{formatApprovalReason(t, policyReason)}</p>
                                             )}
                                             {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
+                                            {diff?.pins_observed_addresses && <p role="alert" className="font-medium text-warning">{t("tasks.pinsObservedAddresses")}</p>}
                                             {diff && diff.lines.length > 0 && (
                                                 <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" data-testid="deployment-configuration-diff">
                                                     {diff.lines.map((line, index) => (
@@ -474,40 +556,35 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
 
-                            {detail.data?.attempt_history && detail.data.attempt_history.length > 0 && (
-                                <div className="space-y-2">
-                                    <div className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-                                        <History className="size-3.5 text-primary" />
-                                        <span>{t("tasks.timeline")}</span>
-                                    </div>
-                                    <ol className="space-y-1.5 rounded-lg border border-border/50 bg-muted/20 p-2.5 text-xs">
-                                        {detail.data.attempt_history.map((attempt) => (
-                                            <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                            {(attempts.length > 0 || sourceRuns.length > 0) && (
+                                <details open={task.kind !== "fetch"} className="group/history space-y-2 text-xs">
+                                    <summary className="flex w-fit cursor-pointer items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
+                                        <History className="size-3.5" />
+                                        {t("tasks.timeline")}
+                                        <ChevronDown className="size-3.5 group-open/history:rotate-180" />
+                                    </summary>
+                                    {attempts.length > 0 && <ol className="space-y-2 border-l pl-3">
+                                        {attempts.map((attempt, index) => {
+                                            const failures = task.kind === "fetch" && attempt.result?.source_failures?.length
+                                            const current = fetchFailure && index === attempts.length - 1 && attempt.error_code === task.error_code
+                                                && (!failures || result?.source_failures?.length)
+                                            return <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
                                                 <span className="font-mono font-medium">#{attempt.attempt}</span>
-                                                <span className="text-muted-foreground">·</span>
-                                                <span className="font-medium text-foreground">
-                                                    {t(`tasks.state.${attempt.state}`, { defaultValue: attempt.state })}
-                                                </span>
-                                                <time className="text-muted-foreground/80">{time(attempt.started_at)}</time>
-                                                {attempt.error_code && (
-                                                    <span className="rounded bg-destructive/10 px-1 py-0.5 text-[11px] text-destructive break-all">
-                                                        {taskErrorLabel(t, attempt.error_code)}
-                                                    </span>
-                                                )}
+                                                <span>{t(`tasks.state.${attempt.state}`, { defaultValue: attempt.state })}</span>
+                                                <time className="text-muted-foreground">{time(attempt.started_at)}</time>
+                                                {!current && (failures ? (
+                                                    <SourceDiagnostics result={attempt.result} mode="history" />
+                                                ) : attempt.error_code && (
+                                                    <span className="text-destructive [overflow-wrap:anywhere]">{taskErrorLabel(t, attempt.error_code)}</span>
+                                                ))}
                                             </li>
-                                        ))}
-                                    </ol>
-                                </div>
-                            )}
-
-                            {detail.data?.result?.source_fetch_run_ids && Object.keys(detail.data.result.source_fetch_run_ids).length > 0 && (
-                                <div className="flex flex-wrap items-center gap-2">
-                                    {Object.entries(detail.data.result.source_fetch_run_ids).map(([source, run]) => (
-                                        <Badge key={source} variant="outline" className="text-xs font-normal text-muted-foreground">
-                                            {t("tasks.sourceRun", { source, run })}
-                                        </Badge>
-                                    ))}
-                                </div>
+                                        })}
+                                    </ol>}
+                                    {fetchFailure && <SourceDiagnostics result={result} mode="metadata" />}
+                                    {sourceRuns.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                                        {sourceRuns.map(([source, run]) => <span key={source}>{t("tasks.sourceRun", { source, run })}</span>)}
+                                    </div>}
+                                </details>
                             )}
 
                             {detail.data?.result?.run_id && (
@@ -518,7 +595,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
                             <div className="flex flex-wrap justify-end gap-2 pt-1">
                                 {canRecheckReadiness(task) && (
-                                    <div className="flex min-w-0 flex-col items-end gap-1">
+                                    <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                                         <Button variant="outline" size="sm" disabled={recheck.isPending || action.isPending} onClick={() => recheck.mutate()}>
                                             {recheck.isPending ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
                                             {t("readiness.recheck")}
@@ -646,7 +723,7 @@ export default function TasksPage() {
             <div className="flex flex-none flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <div className="grid flex-1 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
                     {/* 搜索框 */}
-                    <div className="col-span-2 w-full sm:w-64 sm:min-w-[14rem]">
+                    <div className="col-span-2 w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>

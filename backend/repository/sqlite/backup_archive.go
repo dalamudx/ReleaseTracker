@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dalamudx/ReleaseTracker/backend/dbmate"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/backup"
 	msqlite "modernc.org/sqlite"
 )
@@ -54,11 +55,20 @@ var historyOrphanTables = []string{
 	"webhook_deliveries",
 }
 
-// SupportedMigrations returns the sorted migration versions compiled into this build.
-func SupportedMigrations() []string {
-	parts := strings.Fields(currentVersions)
-	sort.Strings(parts)
-	return parts
+var (
+	errNewerBackup = errors.New("backup requires a newer ReleaseTracker version")
+	errMigration   = errors.New("backup database migration failed")
+)
+
+func archiveErrorCode(err error, fallback string) string {
+	switch {
+	case errors.Is(err, errNewerBackup):
+		return "backup_newer_version"
+	case errors.Is(err, errMigration):
+		return "backup_migration_failed"
+	default:
+		return fallback
+	}
 }
 
 func quoteIdent(ident string) string {
@@ -584,7 +594,7 @@ func writeBackupZip(archivePath, rootDir string) error {
 }
 
 // ValidateArchive extracts and strictly validates a backup archive into a private staging directory.
-func ValidateArchive(ctx context.Context, archivePath, stagingDir string, allowOlderSchema bool) (backup.Manifest, error) {
+func ValidateArchive(ctx context.Context, archivePath, stagingDir string) (backup.Manifest, error) {
 	zr, err := zip.OpenReader(archivePath)
 	if err != nil {
 		return backup.Manifest{}, fmt.Errorf("Invalid backup archive: %w", err)
@@ -667,53 +677,74 @@ func ValidateArchive(ctx context.Context, archivePath, stagingDir string, allowO
 		return backup.Manifest{}, err
 	}
 
+	compatibility := manifest.Info().Compatibility
+	switch compatibility {
+	case backup.Newer:
+		return backup.Manifest{}, errNewerBackup
+	case backup.Incompatible:
+		return backup.Manifest{}, errors.New("Unsupported archive version or migration sequence")
+	}
 	dbPath := filepath.Join(stagingDir, "releases.db")
-	roURI := (&url.URL{Scheme: "file", Path: dbPath, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String()
-	db, err := sql.Open("sqlite", roURI)
-	if err != nil {
+	upgrade := compatibility == backup.Upgrade
+	if err := validateBackupDatabase(ctx, dbPath, manifest.Migrations, mat, upgrade); err != nil {
 		return backup.Manifest{}, err
 	}
-	defer db.Close()
-
-	var integrity string
-	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
-		return backup.Manifest{}, errors.New("Backup database integrity check failed")
+	if upgrade {
+		if err := dbmate.UpgradeCopy(ctx, stagingDir); err != nil {
+			return backup.Manifest{}, fmt.Errorf("%w: %w", errMigration, err)
+		}
+		if err := validateBackupDatabase(ctx, dbPath, dbmate.Versions(), mat, false); err != nil {
+			return backup.Manifest{}, fmt.Errorf("%w: %w", errMigration, err)
+		}
 	}
-	if err := ValidateRelations(ctx, db); err != nil {
-		return backup.Manifest{}, err
-	}
-	versions, err := dbMigrationVersions(ctx, db)
-	if err != nil {
-		return backup.Manifest{}, err
-	}
-	supported := SupportedMigrations()
-	baseline := strings.Fields(baselineVersions)
-	sort.Strings(baseline)
-	compatible := slices.Equal(versions, supported) || slices.Equal(versions, strings.Fields(indexedVersions)) || slices.Equal(versions, baseline) || (allowOlderSchema && len(versions) > 0 && len(versions) <= len(supported) && slices.Equal(versions, supported[:len(versions)]))
-	if !slices.Equal(versions, manifest.Migrations) || !compatible {
-		return backup.Manifest{}, errors.New("Backup schema does not match this application; restore using the matching image")
-	}
-
-	// Verify that every encrypted credential, webhook, metrics token, and snapshot decrypts cleanly.
-	_, undecryptable, err := (&Queue{db: db}).encryptionInventoryWithKey(ctx, mat.encryptionKey)
-	if err != nil {
-		return backup.Manifest{}, err
-	}
-	if undecryptable > 0 {
-		return backup.Manifest{}, errors.New("Backup keys cannot decrypt stored credentials or snapshots")
-	}
+	// Keep the manifest and fingerprint bound to the original archive, not the upgraded copy.
 	return manifest, nil
 }
 
+func validateBackupDatabase(ctx context.Context, path string, expected []string, mat keyFileMaterial, beforeUpgrade bool) error {
+	uri := (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro&_pragma=busy_timeout(5000)"}).String()
+	db, err := sql.Open("sqlite", uri)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var integrity string
+	if err := db.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&integrity); err != nil || integrity != "ok" {
+		return errors.New("Backup database integrity check failed")
+	}
+	versions, err := dbMigrationVersions(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !slices.Equal(versions, expected) {
+		return errors.New("Backup database migration ledger mismatch")
+	}
+	if beforeUpgrade {
+		// Historical schemas may not have all tables used by the current key inventory.
+		return ValidateRelations(ctx, db)
+	}
+	if err := checkLayoutAndRelations(ctx, db, false); err != nil {
+		return err
+	}
+	_, undecryptable, err := (&Queue{db: db}).encryptionInventoryWithKey(ctx, mat.encryptionKey)
+	if err != nil {
+		return err
+	}
+	if undecryptable > 0 {
+		return errors.New("Backup keys cannot decrypt stored credentials or snapshots")
+	}
+	return checkPairMode(ctx, db, mat.encryptionKey, false)
+}
+
 // VerifyArchive validates a ZIP archive in a private sibling temp directory.
-func VerifyArchive(ctx context.Context, archivePath string, allowOlderSchema bool) error {
+func VerifyArchive(ctx context.Context, archivePath string) error {
 	tmpDir, err := os.MkdirTemp(filepath.Dir(archivePath), ".verify-*")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(tmpDir)
 	_ = os.Chmod(tmpDir, 0o700)
-	_, err = ValidateArchive(ctx, archivePath, tmpDir, allowOlderSchema)
+	_, err = ValidateArchive(ctx, archivePath, tmpDir)
 	return err
 }
 
@@ -737,7 +768,7 @@ func createVerifiedArchive(ctx context.Context, dbPath string, keyBytes []byte, 
 	if err != nil {
 		return "", err
 	}
-	if err := VerifyArchive(ctx, archivePath, false); err != nil {
+	if err := VerifyArchive(ctx, archivePath); err != nil {
 		return "", err
 	}
 	result := filepath.Join(destDir, filepath.Base(archivePath))
@@ -849,7 +880,7 @@ func RestoreToNewDirectory(ctx context.Context, archivePath, destDir string, now
 	defer os.RemoveAll(tmpDir)
 	_ = os.Chmod(tmpDir, 0o700)
 
-	manifest, err := ValidateArchive(ctx, archivePath, tmpDir, false)
+	manifest, err := ValidateArchive(ctx, archivePath, tmpDir)
 	if err != nil {
 		return backup.Manifest{}, err
 	}

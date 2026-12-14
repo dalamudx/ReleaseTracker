@@ -79,6 +79,9 @@ func FetchHandler(store FetchStore, execute func(context.Context, task.Claim) (F
 			if prior == nil {
 				prior = map[string]json.RawMessage{}
 			}
+			if end.State == "succeeded" || end.State == "no_change" {
+				delete(prior, "source_failures")
+			}
 			if len(end.Result) > 0 {
 				if e := json.Unmarshal(end.Result, &prior); e != nil {
 					return e

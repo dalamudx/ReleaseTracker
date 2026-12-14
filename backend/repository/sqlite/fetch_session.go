@@ -110,6 +110,7 @@ type fetchSession struct {
 	check                   fetchCheck
 	runs                    []sourceRun
 	failures                []sourceFailure
+	sourceKey               string
 	waiting, done, warnings bool
 }
 
@@ -137,6 +138,7 @@ func (s *fetchSession) Next(ctx context.Context) (*uc.Input, error) {
 		return nil, e
 	}
 	s.runs = append(s.runs, r)
+	s.sourceKey = input.Source.Key
 	s.waiting = true
 	return &input, nil
 }
@@ -155,7 +157,7 @@ func (s *fetchSession) Record(ctx context.Context, v uc.Result) error {
 		if e := s.q.failSourceFetch(ctx, *r); e != nil {
 			return e
 		}
-		s.failures = append(s.failures, sourceFailure{r.source, f.Code, f.Retryable, f.RetryAfter})
+		s.failures = append(s.failures, sourceFailure{source: r.source, code: f.Code, retry: f.Retryable, after: f.RetryAfter, key: s.sourceKey, upstream: f.Upstream.Public()})
 	} else {
 		if e := s.q.saveSourceFetch(ctx, r, v.Batch); e != nil {
 			return e

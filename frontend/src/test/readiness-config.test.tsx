@@ -64,7 +64,9 @@ describe("readiness configuration", () => {
     })
     it.each(["pending", "healthy", "unhealthy", "timeout", "unknown", "unsupported", "superseded", "not_checked"])("shows %s service diagnostics", (outcome) => {
         render(<ReadinessSummary result={{ outcome, services: [{service: "service-a", status: outcome, method: "native", message: "sample observation"}] }} />)
-        expect(screen.getByText(/service-a/)).toHaveTextContent(`readiness.outcome.${outcome}`)
-        expect(screen.getByText(/service-a/)).toHaveTextContent("sample observation")
+        const row = screen.getByRole("listitem")
+        expect(screen.getByText(new RegExp(`readiness.outcome.${outcome}`))).toBeVisible()
+        expect(row).not.toHaveTextContent(`readiness.outcome.${outcome}`)
+        expect(row).toHaveTextContent("sample observation")
     })
 })

@@ -24,6 +24,13 @@ func NewStackComparison(ref, current, desired Object) Comparison {
 	return Comparison{id, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
 }
 
+// Bind the reviewed engine and immutable image IDs without exposing them in the Compose diff.
+func NewNativeStackComparison(ref, current, desired, evidence Object) Comparison {
+	c := NewStackComparison(ref, current, desired)
+	c.identity["native"] = evidence
+	return c
+}
+
 // The diff exposes only the selected service's image; reviewed native identity and the peer fingerprint are private.
 func NewReplicaComparison(ref Object, service string, identity Object, from, to string) Comparison {
 	compose := func(image string) Object {

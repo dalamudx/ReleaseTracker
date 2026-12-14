@@ -41,6 +41,9 @@ func PrepareDockerRecovery(ctx context.Context, m runtimeconn.Material, ref, sna
 	o := &dockerRecovery{e: e, ref: ref, snap: snap}
 	o.base, err = e.dockerRecoveryBaseline(ctx, ref, snap)
 	if err == nil {
+		err = e.checkCapturedImage(ctx, o.base)
+	}
+	if err == nil {
 		o.comp, err = recovery.CompareEngineContainer(o.base, snap)
 	}
 	if err == nil {

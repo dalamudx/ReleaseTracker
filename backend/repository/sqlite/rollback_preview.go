@@ -83,6 +83,8 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 			reason := "Request a configuration diff to verify the current Stack."
 			preview.Validation = &reason
 			return nil
+		case runtime == "kubernetes" && objMode(before.executor.Executor["target_ref"]) == "helm_release":
+			message = recovery.ValidateHelmSnapshot(before.executor.Executor["target_ref"].(fields), before.snapshot)
 		case runtime == "kubernetes":
 			message = recovery.ValidateKubeSnapshot(before.executor.Executor["target_ref"].(fields), before.snapshot)
 		}
@@ -109,7 +111,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 	var comparison recovery.Comparison
 	readErr := recovery.ErrReview
 	if read != nil {
-		comparison, readErr = read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.snapshot)
+		comparison, readErr = read(ctx, before.material, before.executor.Executor["target_ref"].(fields), before.runtimeSnapshot())
 	}
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
@@ -128,6 +130,9 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		}
 		if readErr != nil {
 			message := "Current recovery configuration could not be compared. Refresh and retry."
+			if errors.Is(readErr, recovery.ErrHelmRevision) {
+				message = recovery.ErrHelmRevision.Error()
+			}
 			preview.Valid = false
 			preview.Validation = &message
 		} else {

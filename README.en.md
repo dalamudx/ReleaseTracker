@@ -75,8 +75,8 @@ flowchart TD
 | --- | --- | --- |
 | Docker / Podman | Single containers and Compose groups (local socket, TLS, and remote Compose via SSH) | Recreate from inspected config or update Compose files over SSH; snapshot-based manual recovery |
 | Portainer | Bound services in standalone stacks | Update bound service via Portainer API; scoped snapshot recovery |
-| Kubernetes | Deployments, StatefulSets, DaemonSets | Patch image & pull policy when needed; snapshot or revision rollback |
-| Helm | Existing Helm releases | Verify chart digest and run `helm upgrade`; `helm rollback` recovery |
+| Kubernetes | Deployments, StatefulSets, DaemonSets | Patch images and pull policy as needed; restore bound images or the full `spec` from a snapshot |
+| Helm | Existing Helm releases | Verify chart digest and run `helm upgrade`; verify the snapshot’s revision before `helm rollback` |
 
 - **Repository webhooks**: GitHub, GitLab, Gitea, Forgejo (fetch-trigger only).
 - **Notifications**: Generic webhooks, WeCom, Feishu, DingTalk, Discord, Slack, Telegram.

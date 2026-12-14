@@ -440,6 +440,9 @@ func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error 
 	case "portainer":
 		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareStackRecovery)
 	case "ssh":
+		if action == "rollback" {
+			return h.queue.ExecuteClaimedKubeRecovery(ctx, c, sshruntime.PrepareHistoryRecovery)
+		}
 		return h.queue.ExecuteClaimedSSHRecovery(ctx, c, sshruntime.ApplyOwnedRecovery)
 	default:
 		return h.queue.FailClaimedTask(ctx, c, "unsupported_recover_runtime")

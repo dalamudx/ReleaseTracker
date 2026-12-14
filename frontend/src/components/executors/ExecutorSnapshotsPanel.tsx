@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { DataPagination } from "@/components/common/DataPagination"
 import {
     useDeleteExecutorSnapshot,
@@ -26,6 +27,8 @@ import {
 import { usePageSize } from "@/hooks/use-page-size"
 import { cn } from "@/lib/utils"
 
+import { CreateSnapshotDialog } from "./CreateSnapshotDialog"
+import { SnapshotDetailDialog, SnapshotSummary } from "./SnapshotSummary"
 import { ExecutorRollbackDialog } from "./ExecutorRollbackDialog"
 import { SSHRecoveryActions } from "./SSHRecoveryActions"
 
@@ -57,6 +60,7 @@ export function ExecutorSnapshotsPanel({
 
     const [page, setPage] = useState(1)
     const [pageSize, setPageSize] = usePageSize("settings.executors.snapshots.pageSize")
+    const [detailId, setDetailId] = useState<number | null>(null)
     const [deleteSnapshot, setDeleteSnapshot] = useState<SnapshotListItem | null>(null)
     const [rollbackSnapshot, setRollbackSnapshot] = useState<SnapshotListItem | null>(null)
 
@@ -79,12 +83,6 @@ export function ExecutorSnapshotsPanel({
     // page is displaying AND we're on the first page; this gives the
     // operator a hint that retention is actively trimming history.
     const showPruningBanner = total > pageSize && page === 1 && items.length === pageSize
-
-    useEffect(() => {
-        if (snapshotsQuery.error) {
-            toast.error(t("executors.snapshots.toasts.loadFailed"))
-        }
-    }, [snapshotsQuery.error, t])
 
     useEffect(() => {
         if (previousRefreshKeyRef.current !== refreshKey) {
@@ -140,7 +138,7 @@ export function ExecutorSnapshotsPanel({
         }
     }
 
-    if (!executor) {
+    if (executor?.id == null) {
         return (
             <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
                 {t("executors.snapshots.emptySelection")}
@@ -150,11 +148,9 @@ export function ExecutorSnapshotsPanel({
 
     return (
         <div className="flex h-full flex-col gap-3 p-3 sm:p-4">
-            <div className="flex flex-none flex-col gap-1">
+            <div className="flex flex-none flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold">{t("executors.snapshots.title")}</h3>
-                <p className="text-xs text-muted-foreground">
-                    {t("executors.snapshots.description")}
-                </p>
+                <CreateSnapshotDialog executorId={executor.id} name={executor.name} onCreated={() => setPage(1)} />
             </div>
 
             {items.length > 0 && (
@@ -176,6 +172,8 @@ export function ExecutorSnapshotsPanel({
                         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                         {t("common.loading")}
                     </div>
+                ) : snapshotsQuery.isError ? (
+                    <QueryErrorState compact onRetry={() => void refetchSnapshots()} />
                 ) : items.length === 0 ? (
                     <div className="flex h-40 items-center justify-center p-4 text-center text-sm text-muted-foreground">
                         {t("executors.snapshots.noSnapshots")}
@@ -185,6 +183,8 @@ export function ExecutorSnapshotsPanel({
                         {items.map((item) => {
                             const captured = new Date(item.created_at)
                             const capturedLabel = captured.toLocaleString(i18n.language)
+                            const recoveryBlocked = (item.recovery_blocker != null && item.recovery_blocker !== "busy") ||
+                                item.integrity_status === "invalid" || item.integrity_status === "legacy_unverified"
                             const isLockPending =
                                 (lockSnapshotMutation.isPending || unlockSnapshotMutation.isPending) &&
                                 (lockSnapshotMutation.variables?.snapshotId === item.id ||
@@ -226,26 +226,13 @@ export function ExecutorSnapshotsPanel({
                                     </div>
 
                                     <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                                        <dl className="flex min-w-0 flex-1 flex-col gap-0.5 text-xs">
-                                            <div className="flex gap-1">
-                                                <dt className="shrink-0 text-muted-foreground">
-                                                    {t("executors.snapshots.columns.imageAtCapture")}:
-                                                </dt>
-                                                <dd className={cn("min-w-0 break-all font-mono", !item.image_at_capture && "text-muted-foreground")}>
-                                                    {item.image_at_capture ?? "-"}
-                                                </dd>
-                                            </div>
-                                            {item.executor_run_id != null ? (
-                                                <div className="flex gap-1">
-                                                    <dt className="shrink-0 text-muted-foreground">
-                                                        {t("executors.snapshots.columns.relatedRun")}:
-                                                    </dt>
-                                                    <dd className="min-w-0 font-mono">#{item.executor_run_id}</dd>
-                                                </div>
-                                            ) : null}
-                                        </dl>
-
+                                        <div className="min-w-0 flex-[1_1_15rem]">
+                                            <SnapshotSummary snapshot={item} compact />
+                                        </div>
                                         <div className="flex min-w-0 flex-wrap gap-2">
+                                            <Button size="sm" variant="outline" onClick={() => setDetailId(item.id)}>
+                                                {t("executors.snapshots.actions.details")}
+                                            </Button>
                                             <Button
                                                 size="sm"
                                                 variant="outline"
@@ -270,21 +257,27 @@ export function ExecutorSnapshotsPanel({
                                                 size="sm"
                                                 variant="outline"
                                                 onClick={() => setDeleteSnapshot(item)}
-                                                disabled={item.locked}
+                                                disabled={item.locked || item.recovery_task_id != null || item.recovery_blocker === "busy"}
                                                 data-testid="executor-snapshot-delete"
                                             >
                                                 <Trash2 className="h-3.5 w-3.5" />
                                                 {t("executors.snapshots.actions.delete")}
                                             </Button>
-                                            {executor.runtime_type === "ssh" ? (item.locked && <SSHRecoveryActions executorId={executor.id!} executorName={executor.name} snapshotId={item.id} onSuccess={() => { void refetchSnapshots() }} />) : <Button
-                                                size="sm"
-                                                variant="outline"
-                                                onClick={() => setRollbackSnapshot(item)}
-                                                data-testid="executor-snapshot-rollback"
-                                            >
-                                                <RotateCcw className="h-3.5 w-3.5" />
-                                                {t("executors.snapshots.actions.rollback")}
-                                            </Button>}
+                                            {executor.runtime_type === "ssh" && item.locked ? (
+                                                <SSHRecoveryActions executorId={executor.id!} executorName={executor.name}
+                                                    snapshotId={item.id} onSuccess={() => { void refetchSnapshots() }} />
+                                            ) : (
+                                                <Button
+                                                    size="sm"
+                                                    variant="outline"
+                                                    disabled={recoveryBlocked}
+                                                    onClick={() => setRollbackSnapshot(item)}
+                                                    data-testid="executor-snapshot-rollback"
+                                                >
+                                                    <RotateCcw data-icon="inline-start" />
+                                                    {t("executors.snapshots.actions.rollback")}
+                                                </Button>
+                                            )}
                                         </div>
                                     </div>
                                 </li>
@@ -301,6 +294,10 @@ export function ExecutorSnapshotsPanel({
                 onPageChange={setPage}
                 onPageSizeChange={setPageSize}
             />
+
+            {detailId != null && (
+                <SnapshotDetailDialog executorId={executor.id} snapshotId={detailId} onClose={() => setDetailId(null)} />
+            )}
 
             <AlertDialog open={deleteSnapshot !== null} onOpenChange={(open) => {
                 if (!open && !deleting) setDeleteSnapshot(null)

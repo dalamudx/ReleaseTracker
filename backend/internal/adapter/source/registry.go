@@ -191,10 +191,10 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		res.Body.Close()
 		if res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500 {
-			return httpFailure(res, time.Now())
+			return r.responseFailure(res, false)
 		}
+		res.Body.Close()
 		if res.StatusCode != http.StatusUnauthorized {
 			return nil
 		}
@@ -241,11 +241,7 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 		return err
 	}
 	if res.StatusCode != 200 {
-		res.Body.Close()
-		if err := r.credentialError(res.StatusCode); err != nil {
-			return err
-		}
-		return httpFailure(res, time.Now())
+		return r.responseFailure(res, r.credentialError(res.StatusCode))
 	}
 	var token struct {
 		Token  string
@@ -263,11 +259,18 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 	r.bearer = token.Token
 	return ctx.Err()
 }
-func (r *RegistryScan) credentialError(status int) error {
-	if (r.named || r.configured != "") && (status == 401 || status == 403) {
-		return errors.New(RegistryTagListFailure(status))
+func (r *RegistryScan) credentialError(status int) bool {
+	return (r.named || r.configured != "") && (status == 401 || status == 403)
+}
+
+func (r *RegistryScan) responseFailure(res *http.Response, classify bool) error {
+	defer res.Body.Close()
+	_, password, _ := strings.Cut(r.configured, ":")
+	f := httpFailure(res, time.Now(), r.configured, password, r.bearer, base64.StdEncoding.EncodeToString([]byte(r.configured)))
+	if classify {
+		f.kind = RegistryTagListFailure(res.StatusCode)
 	}
-	return nil
+	return f
 }
 
 // Tags returns a complete inventory or an error, never the prefix of a failed scan.
@@ -285,12 +288,7 @@ func (r *RegistryScan) Tags(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 		if res.StatusCode < 200 || res.StatusCode >= 300 {
-			res.Body.Close()
-			switch res.StatusCode {
-			case 401, 403, 404:
-				return nil, errors.New(RegistryTagListFailure(res.StatusCode))
-			}
-			return nil, httpFailure(res, time.Now())
+			return nil, r.responseFailure(res, res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 404)
 		}
 		var page struct{ Tags []string }
 		if err := readRegistryJSON(res, &page); err != nil {
@@ -359,9 +357,8 @@ func (r *RegistryScan) pull(ctx context.Context, method, endpoint, accept string
 			r.bearer, r.authReady = "", false
 			continue
 		}
-		if err := r.credentialError(res.StatusCode); err != nil {
-			res.Body.Close()
-			return nil, err
+		if r.credentialError(res.StatusCode) {
+			return nil, r.responseFailure(res, true)
 		}
 		return res, nil
 	}

@@ -84,7 +84,7 @@ func (p *Portainer) prepareStackRecovery(ctx context.Context, ref, snapshot reco
 	if err != nil {
 		return nil, err
 	}
-	comparison := recovery.NewStackComparison(ref, recovery.Object{"compose": current, "env": base["env"]}, recovery.Object{"compose": desired, "env": saved.env})
+	comparison := recovery.NewNativeStackComparison(ref, recovery.Object{"compose": current, "env": base["env"]}, recovery.Object{"compose": desired, "env": saved.env}, obj(base["recovery_evidence"]))
 	return &stackRecovery{current: s, saved: saved, live: live, original: original, base: base, review: comparison}, nil
 }
 

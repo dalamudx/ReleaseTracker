@@ -18,6 +18,18 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 )
 
+// Persist the private recovery point in the same transaction as the write fence, never in readiness_baseline.
+func (q *Queue) checkpointKubeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, takeover *deployplan.HelmTakeoverLive, snapshot fields) (DeploymentWrite, error) {
+	return q.checkpointRuntimeWrite(ctx, c, run, ev, baseline, takeover, nil, nil, func(tx *sql.Tx, id int64) error {
+		sid, err := q.insertEncryptedSnapshot(ctx, tx, id, run, "pre_update", q.now().Local().Format("2006-01-02T15:04:05.999999"), snapshotImage(snapshot), snapshot)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.snapshot_id',?) WHERE id=?`, sid, c.ID)
+		return err
+	})
+}
+
 // SubmitKubeDeployment performs a reviewed Kubernetes Workload strategic-merge patch
 // with an atomic pre-write checkpoint and returns the submission receipt for readiness observation.
 func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, verify func(context.Context, int64, string, string, string) string) (receipt DeploymentWrite, sub Submission, err error) {
@@ -53,7 +65,16 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 	if err != nil {
 		return receipt, sub, err
 	}
-	fresh, err := rt.ReadKubeAdmission(verify)(ctx, before.Material, refMap, q.JWTKey(), before.Bindings)
+	snapshot, err := k.WorkloadAdmissionSnapshot(ctx, ref)
+	if err != nil {
+		return receipt, sub, err
+	}
+	workload, _ := snapshot["workload"].(fields)
+	meta, _ := workload["metadata"].(fields)
+	if meta["uid"] != live.UID || meta["resourceVersion"] != live.ResourceVersion {
+		return receipt, sub, errPlanChanged
+	}
+	fresh, err := rt.WorkloadSnapshotEvidence(ctx, before.Material, refMap, snapshot, q.JWTKey(), before.Bindings, verify)
 	if err != nil {
 		return receipt, sub, err
 	}
@@ -122,7 +143,7 @@ func (q *Queue) SubmitKubeDeployment(ctx context.Context, c Claim, run int64, ve
 		if e != nil {
 			return e
 		}
-		receipt, e = q.CheckpointDeploymentWrite(ctx, c, run, fresh, baseline)
+		receipt, e = q.checkpointKubeWrite(ctx, c, run, fresh, baseline, nil, snapshot)
 		return e
 	})
 	if err != nil {
@@ -250,7 +271,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		oldArtifact = installed
 	}
 	afterSnap, sent, err := applyFn(ctx, beforeSnap, helmrelease.Artifact{Version: chartVer, Digest: actualDigest}, archive, oldArtifact, func(ctx context.Context, freshSnap helmrelease.Snapshot) error {
-		if !reflect.DeepEqual(freshSnap.Facts, beforeSnap.Facts) {
+		if !reflect.DeepEqual(freshSnap, beforeSnap) {
 			return errPlanChanged
 		}
 		liveEv, e := q.ReviewHelmDeploymentTask(ctx, executor, c.ID, helmrelease.ReadAdmission)
@@ -265,9 +286,10 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 				return errWriteBlocked
 			}
 		}
+		var takeover *deployplan.HelmTakeoverLive
 		if hasTakeover {
-			receipt, e = q.CheckpointHelmTakeover(ctx, c, run, liveEv, freshSnap.TakeoverLive())
-			return e
+			live := freshSnap.TakeoverLive()
+			takeover = &live
 		}
 		base, e := json.Marshal(fields{
 			"kind":                   "helm_release",
@@ -277,7 +299,11 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		if e != nil {
 			return e
 		}
-		receipt, e = q.CheckpointDeploymentWrite(ctx, c, run, liveEv, base)
+		snapshot := freshSnap.RecoverySnapshot()
+		if installed.Digest != "" && freshSnap.At(installed.Version, installed.Digest, installed) {
+			snapshot["chart_digest"] = installed.Digest
+		}
+		receipt, e = q.checkpointKubeWrite(ctx, c, run, liveEv, base, takeover, snapshot)
 		return e
 	})
 	if err != nil || !sent {

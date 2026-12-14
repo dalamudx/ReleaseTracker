@@ -67,15 +67,22 @@ func checkRecoveryHTTP(t *testing.T, q *Queue, token string, eid, a, b, task int
 	if reads.Load() != 0 {
 		t.Fatal("invalid request reached runtime")
 	}
-	preview := post("/preview", fields{"snapshot_id": a, "include_diff": true}, token, 200)
+	preview := post("/preview", fields{"snapshot_id": a, "include_diff": true, "recovery_scope": "workload_spec"}, token, 200)
 	diff := preview["configuration_diff"].(fields)
 	if diff["review_fingerprint"] != fresh || preview["mutation_performed"] != false || len(diff["lines"].([]any)) != 4 {
 		t.Fatal("refreshed HTTP review differs from release")
 	}
-	post("", fields{"snapshot_id": a, "review_fingerprint": old}, token, 409)
-	post("", fields{"snapshot_id": b, "review_fingerprint": fresh}, token, 409)
-	receipt := post("", fields{"snapshot_id": a, "review_fingerprint": fresh}, token, 202)
+	post("", fields{"snapshot_id": a, "review_fingerprint": old, "recovery_scope": "workload_spec"}, token, 409)
+	post("", fields{"snapshot_id": b, "review_fingerprint": fresh, "recovery_scope": "workload_spec"}, token, 409)
+	receipt := post("", fields{"snapshot_id": a, "review_fingerprint": fresh, "recovery_scope": "workload_spec"}, token, 202)
 	if receipt["task_id"] != float64(task) || receipt["status"] != "queued" || reads.Load() != 4 {
 		t.Fatal("unexpected HTTP receipt or number of GETs")
+	}
+	if err := q.DeleteExecutorSnapshot(t.Context(), token, eid, a); err != ErrSnapshotInUse {
+		t.Fatal("queued snapshot not protected", err)
+	}
+	detail, err := q.SnapshotDetail(t.Context(), token, eid, a)
+	if err != nil || detail["recovery_task_id"] != task {
+		t.Fatal("missing queued recovery reference", err)
 	}
 }

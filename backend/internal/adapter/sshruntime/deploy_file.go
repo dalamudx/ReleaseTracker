@@ -11,6 +11,31 @@ import (
 	"strings"
 )
 
+func checkLockedInputs(fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string, inputs SourceInputs) error {
+	dir, e := fs.RealPath(p.Dir)
+	if e != nil || dir != owner.Directory {
+		return errProject
+	}
+	lock := owner.LockPath()
+	real, e := fs.RealPath(lock)
+	if e != nil || real != lock {
+		return errProjectLock
+	}
+	st, e := fs.Lstat(lock)
+	if e != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
+		return errProjectLock
+	}
+	held, e := readInput(fs, path.Join(lock, "owner"), false)
+	if e != nil || held == nil || *held != token {
+		return errProjectLock
+	}
+	live, e := readProjectInputs(p, owner, owner, fs)
+	if e != nil || !reflect.DeepEqual(live.files, inputs.files) {
+		return errImagePlan
+	}
+	return nil
+}
+
 // Install the reviewed file only. The caller owns the lock through subsequent service recreation and must retain it on an uncertain write.
 func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string, inputs SourceInputs, plan LiteralImagePlan, checkpoint func(context.Context) error) (err error) {
 	if checkpoint == nil || owner.Project != p.Project || !lockToken.MatchString(token) {
@@ -18,29 +43,7 @@ func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p 
 	}
 	lock := owner.LockPath()
 	check := func() error {
-		return c.readOperation(ctx, func() error {
-			dir, e := fs.RealPath(p.Dir)
-			if e != nil || dir != owner.Directory {
-				return errProject
-			}
-			real, e := fs.RealPath(lock)
-			if e != nil || real != lock {
-				return errProjectLock
-			}
-			st, e := fs.Lstat(lock)
-			if e != nil || !st.IsDir() || st.Mode().Perm() != 0700 {
-				return errProjectLock
-			}
-			held, e := readInput(fs, path.Join(lock, "owner"), false)
-			if e != nil || held == nil || *held != token {
-				return errProjectLock
-			}
-			live, e := readProjectInputs(p, owner, owner, fs)
-			if e != nil || !reflect.DeepEqual(live.files, inputs.files) {
-				return errImagePlan
-			}
-			return nil
-		})
+		return c.readOperation(ctx, func() error { return checkLockedInputs(fs, p, owner, token, inputs) })
 	}
 	if e := check(); e != nil {
 		return e

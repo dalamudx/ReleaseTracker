@@ -12,13 +12,13 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/bootstrap"
+	"github.com/dalamudx/ReleaseTracker/backend/dbmate"
 	rtpl "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/templates"
 	"github.com/dalamudx/ReleaseTracker/backend/repository/sqlite"
 	"github.com/gin-gonic/gin"
@@ -99,7 +99,7 @@ func (c Config) normalized() Config {
 	}
 	if c.RunDBMate == nil {
 		c.RunDBMate = func(ctx context.Context, dbURL, migrationsDir string) error {
-			cmd := exec.CommandContext(ctx, c.DBMateBin, "--url", dbURL, "--migrations-dir", migrationsDir, "--no-dump-schema", "migrate")
+			cmd := dbmate.Command(ctx, c.DBMateBin, dbURL, migrationsDir)
 			cmd.Stdout = c.Stdout
 			cmd.Stderr = c.Stderr
 			return cmd.Run()
@@ -427,7 +427,7 @@ func (c Config) dispatchOperatorCommand(ctx context.Context, cmd string, rest []
 		}
 		defer os.RemoveAll(tmpDir)
 		_ = os.Chmod(tmpDir, 0o700)
-		manifest, err := sqlite.ValidateArchive(ctx, parsed.positionals[0], tmpDir, false)
+		manifest, err := sqlite.ValidateArchive(ctx, parsed.positionals[0], tmpDir)
 		if err != nil {
 			return err
 		}

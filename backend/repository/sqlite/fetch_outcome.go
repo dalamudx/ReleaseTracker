@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/task"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/notifications"
 	"maps"
@@ -22,10 +23,12 @@ type fetchCheck struct {
 	ordered []int64
 }
 type sourceFailure struct {
-	source int64
-	code   string
-	retry  bool
-	after  time.Duration
+	source   int64
+	code     string
+	retry    bool
+	after    time.Duration
+	key      string
+	upstream *discovery.UpstreamError
 }
 
 // Compare the released tokens, not run/observation timestamps or regenerated projection row IDs.
@@ -199,7 +202,7 @@ func (q *Queue) completeFetchCheck(ctx context.Context, check fetchCheck, runs [
 					out.Retryable = false
 				}
 				out.RetryAfter = max(out.RetryAfter, f.after)
-				detail = append(detail, fields{"state": "failed", "code": f.code, "message": nil, "result": fields{}, "retryable": f.retry, "retry_after": f.after.Seconds(), "source_id": f.source})
+				detail = append(detail, fields{"state": "failed", "code": f.code, "message": nil, "result": fields{}, "retryable": f.retry, "retry_after": f.after.Seconds(), "source_id": f.source, "source_key": f.key, "upstream": f.upstream})
 			}
 			for _, r := range runs {
 				if r.history == nil && !seen[r.source] {

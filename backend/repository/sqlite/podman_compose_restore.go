@@ -19,11 +19,7 @@ func (v recoveryInputs) currentPodmanBinding() fields {
 	return b
 }
 
-func (q *Queue) finishPodmanComposeRestore(ctx context.Context, tx *sql.Tx, task, executor, run int64, v recoveryInputs, verifiedIDs []string, stamp float64) error {
-	b := v.currentPodmanBinding()
-	if err := checkPodmanBindingMode(ctx, tx, executor, "docker_compose", b); err != nil {
-		return err
-	}
+func (q *Queue) finishEngineComposeRestore(ctx context.Context, tx *sql.Tx, task, executor, run int64, v recoveryInputs, verifiedIDs []string, stamp float64) error {
 	var raw string
 	if err := tx.QueryRowContext(ctx, `SELECT coalesce(json_extract(result,'$.replica_candidate_ids'),json_array(json_extract(result,'$.replica_candidate_id'))) FROM tasks WHERE id=?`, task).Scan(&raw); err != nil {
 		return err
@@ -32,6 +28,13 @@ func (q *Queue) finishPodmanComposeRestore(ctx context.Context, tx *sql.Tx, task
 	rows, _ := v.composePoint["members"].([]any)
 	if json.Unmarshal([]byte(raw), &ids) != nil || len(ids) == 0 || len(ids) != len(rows) || !slices.Equal(ids, verifiedIDs) {
 		return errPayloadChanged
+	}
+	if err := saveComposeRestoreReceipt(ctx, tx, task, v, ids); err != nil || v.material.Kind != "podman" {
+		return err
+	}
+	b := v.currentPodmanBinding()
+	if err := checkPodmanBindingMode(ctx, tx, executor, "docker_compose", b); err != nil {
+		return err
 	}
 	hist := map[string]fields{}
 	for _, v := range v.snapshot["podman_target_lineage"].(fields)["members"].([]any) {

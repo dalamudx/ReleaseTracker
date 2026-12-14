@@ -23,15 +23,15 @@ For configuration, see [Executors and update policies](../guides/executors.md).
 | Docker / Podman container | Recreate from inspected configuration | Yes | Yes | Manual snapshot rollback |
 | Docker / Podman Compose group | Recreate selected services | Group configuration | Yes | Manual restore after project and member identity checks |
 | Portainer standalone stack | Update bound services through the Portainer API | Replicas or entire stack | Yes | Restore within the snapshot and binding scope |
-| Kubernetes workload | Update container images and pull policies as needed | No automatic snapshot | Yes, with pull grace for Deployments | Use an existing valid snapshot or cluster revision history |
-| Helm release | `helm upgrade --reuse-values` | Relies on Helm revision history | Helm status | Restore a specific revision with `helm rollback` |
-| Remote Compose (via SSH) | Rewrite Compose / env / override file and run Compose over SSH | Project files | Yes | Restore configuration files; containers are not rolled back |
+| Kubernetes workload | Update container images and pull policies as needed | Workload configuration and image digests | Yes, with pull grace for Deployments | Bound container images by default; optionally the full `spec` |
+| Helm release | `helm upgrade --reuse-values` | Revision identity, chart version, user values and manifest | Helm status | Verify the historical revision and run `helm rollback` |
+| Remote Compose (via SSH) | Rewrite Compose / env / override files and run Compose over SSH | Project files and service image identities | Yes | Restore bound services from history; handle locked files or verify and unlock separately |
 
 Additional limits:
 
 - Portainer excludes Swarm, Kubernetes and Git-backed stacks. Stack file writes require all services. See [Create and bind](../guides/executors.md#bindings) for single-service replacement limits.
 - Kubernetes supports Deployments, StatefulSets and DaemonSets only. Jobs and CronJobs are excluded. Configure the `Never` pull policy override [per workload executor](../guides/executors.md#images).
-- Helm 3 discovers existing releases through Helm markers on workloads. Revision checks require the Secrets storage driver. The standard snapshot preview does not support Helm releases.
+- Helm 3 discovers existing releases through Helm markers on workloads. Revision checks require the Secrets storage driver. A snapshot cannot recreate a revision pruned by Helm.
 - Remote Compose over SSH needs a Docker or Podman Compose tool on the remote host and refuses complex image expressions or shared variables.
 - No target rolls back automatically after a failed update or health check; recovery does not restore persistent volumes or application data.
 

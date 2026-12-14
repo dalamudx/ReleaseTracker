@@ -3,7 +3,7 @@ import { Loader2, RotateCcw } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import type { ExecutorListItem, SnapshotListItem } from "@/api/types"
+import type { ExecutorListItem, SnapshotListItem, WorkloadRecoveryScope } from "@/api/types"
 import { useExecutorRollbackPreview, useRollbackExecutor } from "@/hooks/queries"
 import {
     AlertDialog,
@@ -18,6 +18,9 @@ import {
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { isKubernetesWorkloadTarget } from "./executorSheetHelpers"
+import { SnapshotSummary } from "./SnapshotSummary"
 import { cn } from "@/lib/utils"
 
 
@@ -46,12 +49,16 @@ export function ExecutorRollbackDialog({
 }: ExecutorRollbackDialogProps) {
     const { t } = useTranslation()
     const rollbackMutation = useRollbackExecutor()
-    const preview = useExecutorRollbackPreview(open ? executor?.id ?? null : null, snapshot?.id ?? null)
+    const [scope, setScope] = useState<WorkloadRecoveryScope>("container_images")
+    const recoveryScope = executor?.runtime_type === "kubernetes" && isKubernetesWorkloadTarget(executor.target_ref) &&
+        snapshot?.recovery_scope === "workload_spec" ? scope : undefined
+    const preview = useExecutorRollbackPreview(open ? executor?.id ?? null : null, snapshot?.id ?? null, recoveryScope)
     const [confirmText, setConfirmText] = useState("")
     const [submitting, setSubmitting] = useState(false)
 
     const handleOpenChange = (nextOpen: boolean) => {
         if (!nextOpen) {
+            setScope("container_images")
             setConfirmText("")
             setSubmitting(false)
         }
@@ -64,14 +71,14 @@ export function ExecutorRollbackDialog({
 
     const confirmed = confirmText.trim() === executor.name
 
+    const diff = preview.data?.configuration_diff
     const previewValid = !preview.isFetching && !preview.isError &&
         preview.data?.snapshot_id === snapshot.id && preview.data.snapshot_valid === true &&
         preview.data.integrity_status === "verified" && preview.data.mutation_performed === false &&
-        !!preview.data.configuration_diff?.review_fingerprint && !preview.data.configuration_diff.truncated
-    const diff = preview.data?.configuration_diff
+        !!diff?.review_fingerprint && !diff.truncated && (!recoveryScope || diff.scope === recoveryScope)
 
     const handleConfirm = async () => {
-        if (!executor.id || !confirmed || submitting || !previewValid) {
+        if (!executor.id || !confirmed || submitting || !previewValid || !diff?.review_fingerprint) {
             return
         }
         setSubmitting(true)
@@ -80,7 +87,8 @@ export function ExecutorRollbackDialog({
             const result = await rollbackMutation.mutateAsync({
                 executorId: executor.id,
                 snapshotId: snapshot.id,
-                reviewFingerprint: diff?.review_fingerprint ?? undefined,
+                reviewFingerprint: diff.review_fingerprint,
+                ...(recoveryScope && { recoveryScope }),
             })
             if ("task_id" in result) {
                 toast.info(t("tasks.submitted", { name: executor.name, operation: t("executors.snapshots.actions.rollback") }), { id: toastId })
@@ -142,7 +150,7 @@ export function ExecutorRollbackDialog({
 
     return (
         <AlertDialog open={open} onOpenChange={handleOpenChange}>
-            <AlertDialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl">
+            <AlertDialogContent className="max-h-[90dvh] grid-cols-1 overflow-y-auto [overflow-wrap:anywhere] sm:max-w-3xl">
                 <AlertDialogHeader>
                     <AlertDialogTitle>{t("executors.rollback.dialog.title")}</AlertDialogTitle>
                     <AlertDialogDescription>
@@ -150,24 +158,32 @@ export function ExecutorRollbackDialog({
                     </AlertDialogDescription>
                 </AlertDialogHeader>
 
-                <div className="flex flex-col gap-3 py-2 text-xs">
-                    <div className="rounded-lg border border-border/60 bg-muted/20 p-3">
-                        <div className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                            {t("executors.rollback.dialog.targetLabel")}
-                        </div>
-                        <div className="flex flex-col gap-0.5">
-                            <span className="font-mono break-all">
-                                {snapshot.image_at_capture ?? "-"}
-                            </span>
-                            <span className="text-muted-foreground tabular-nums">
-                                {capturedLabel} · {triggerLabel}
-                            </span>
-                        </div>
+                <div className="flex min-w-0 flex-col gap-3 py-2 text-xs">
+                    <div className="flex flex-col gap-2">
+                        <h3 className="text-sm font-medium">{t("executors.rollback.dialog.targetLabel")} #{snapshot.id}</h3>
+                        <span className="text-muted-foreground tabular-nums">{capturedLabel} · {triggerLabel}</span>
+                        <SnapshotSummary snapshot={snapshot} />
                     </div>
+                    {recoveryScope && (
+                        <div className="flex flex-col gap-2">
+                            <h3 className="text-sm font-medium" id="recovery-scope">{t("executors.rollback.dialog.chooseScope")}</h3>
+                            <ToggleGroup type="single" variant="outline" size="sm" value={scope} disabled={submitting}
+                                aria-labelledby="recovery-scope" onValueChange={next => {
+                                    if (next !== "container_images" && next !== "workload_spec") return
+                                    setScope(next)
+                                    setConfirmText("")
+                                }}>
+                                <ToggleGroupItem value="container_images">{t("executors.snapshots.scopes.container_images")}</ToggleGroupItem>
+                                <ToggleGroupItem value="workload_spec">{t("executors.snapshots.scopes.workload_spec")}</ToggleGroupItem>
+                            </ToggleGroup>
+                            {scope === "workload_spec" && <p className="text-warning">{t("executors.rollback.dialog.specWarning")}</p>}
+                        </div>
+                    )}
 
                     {diff && (
                         <section aria-label={t("executors.rollback.dialog.diffTitle")} className="flex min-w-0 flex-col gap-2">
                             <h3 className="text-sm font-medium">{t("executors.rollback.dialog.diffTitle")}</h3>
+                            {diff.pins_observed_addresses && <p role="alert" className="text-warning">{t("tasks.pinsObservedAddresses")}</p>}
                             <p className="text-muted-foreground">{t("executors.rollback.dialog.diffLegend")}</p>
                             <p>{t(`executors.rollback.dialog.scopes.${diff.scope}`)}</p>
                             {diff.current_missing && <p className="text-warning">{t("executors.rollback.dialog.targetMissing")}</p>}
@@ -186,7 +202,7 @@ export function ExecutorRollbackDialog({
                         </section>
                     )}
 
-                    <div className="space-y-1.5" aria-live="polite">
+                    <div className="flex flex-col gap-1.5" aria-live="polite">
                         <p className="text-muted-foreground">{t("executors.rollback.dialog.configurationPolicy")}</p>
                         {preview.isFetching ? (
                             <p>{t("executors.rollback.dialog.checking")}</p>

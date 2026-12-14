@@ -80,7 +80,7 @@ func multiRuntimeRecoveryRead(ctx context.Context, m runtimeconn.Material, ref, 
 		return helmrelease.ReadRecovery(ctx, m, ref, snap)
 	}
 	if m.Kind == "ssh" {
-		return recovery.Comparison{}, recovery.ErrReview
+		return sshruntime.ReadHistoryRecovery(ctx, m, ref, snap)
 	}
 	return runtimeprobe.ReadKubeRecovery(ctx, m, ref, snap)
 }
@@ -95,6 +95,7 @@ func registerRuntimeAndApprovalRoutes(r gin.IRoutes, q *sqlite.Queue, rc *runtim
 	controller.RegisterExecutorConfiguration(r, q, runtimeprobe.ConfigurationImages)
 	controller.RegisterHelmTakeover(r, q, helmrelease.ReadTakeover)
 	controller.RegisterKubeRollback(r, q, multiRuntimeRecoveryRead)
+	controller.RegisterSnapshotCapture(r, q)
 	controller.RegisterSSHDiscovery(r, q, sshruntime.DiscoverProjects)
 	controller.RegisterDeploymentPlans(r, q, planRead)
 	controller.RegisterDeploymentApproval(r, q, planRead)

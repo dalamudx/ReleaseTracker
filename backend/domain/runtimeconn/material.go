@@ -4,8 +4,10 @@ package runtimeconn
 import (
 	"crypto/sha256"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"log/slog"
+	"regexp"
+
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 )
 
 var ErrDisabled = errors.New("runtime_connection_disabled")
@@ -13,12 +15,17 @@ var ErrMissingCredential = errors.New("credential_not_found")
 var ErrCredentialType = errors.New("credential_type_mismatch")
 var ErrMaterial = errors.New("invalid_runtime_material")
 
+var apiVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+(?:\.[0-9]+)?$`)
+
+func ValidEngineAPIVersion(version string) bool { return apiVersion.MatchString(version) }
+
 type Material struct {
 	ID           int64          `json:"id"`
 	Kind         string         `json:"type"`
 	Config       map[string]any `json:"-"`
 	Secrets      map[string]any `json:"-"`
 	CredentialID *int64         `json:"-"`
+	SSHJump      *Material      `json:"-"`
 }
 
 func (m Material) String() string   { return "runtime connection (private material omitted)" }

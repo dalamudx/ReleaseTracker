@@ -12,6 +12,10 @@ import (
 )
 
 func registryFailure(e error) *uc.Failure {
+	var httpErr *HTTPFailure
+	if errors.As(e, &httpErr) {
+		return classifiedFailure(e)
+	}
 	switch e.Error() {
 	case "registry_authentication_failed", "registry_access_denied", "registry_repository_not_found":
 		return &uc.Failure{Code: e.Error()}

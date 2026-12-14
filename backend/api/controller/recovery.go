@@ -43,10 +43,11 @@ func RegisterKubeRollback(r gin.IRoutes, store RecoveryCommands, read recovery.R
 				return
 			}
 			ctx := c.Request.Context()
+			reader := recovery.ScopedRead(read, body.Scope)
 			var e error
 			if preview {
 				var v recovery.Preview
-				v, e = store.PreviewKubeSnapshot(ctx, token, int64(eid), body.ID, body.Include, read)
+				v, e = store.PreviewKubeSnapshot(ctx, token, int64(eid), body.ID, body.Include, reader)
 				if e == nil {
 					out := gin.H{"snapshot_id": v.ID, "image_at_capture": v.Image, "integrity_status": v.Integrity, "snapshot_valid": v.Valid, "validation_error": v.Validation, "mutation_performed": false}
 					if body.Include {
@@ -61,7 +62,7 @@ func RegisterKubeRollback(r gin.IRoutes, store RecoveryCommands, read recovery.R
 					id = *body.ID
 				}
 				var v recovery.Receipt
-				v, e = store.SubmitKubeRollback(ctx, token, int64(eid), id, body.Fingerprint, read)
+				v, e = store.SubmitKubeRollback(ctx, token, int64(eid), id, body.Fingerprint, reader)
 				if e == nil {
 					c.JSON(202, v)
 					return

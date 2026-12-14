@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
@@ -20,7 +19,7 @@ import (
 	"time"
 )
 
-// Run only against an isolated cluster with a dedicated named-resource service account. Each phase has a fresh, disposable queue; the return phase is an explicitly reviewed reverse update, not a product snapshot restore.
+// Run only in an isolated namespace with a dedicated service account and disposable queue.
 func TestIsolatedK3sWrite(t *testing.T) {
 	phase := os.Getenv("RT_K3S_PHASE")
 	if phase == "" {
@@ -118,12 +117,12 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if e != nil || len(before.Containers) != 1 || before.Containers[0].Image != src {
 		t.Fatal("unexpected fixture target", e)
 	}
+	dst = os.Getenv("RT_K3S_NEW_INDEX")
 	images := map[string]rt.WorkloadImage{"web": {Image: dst}}
 	plan, e := k.ReviewWorkloadUpdate(ctx, ref, images, nil)
 	if e != nil || plan == nil {
 		t.Fatal("review", e)
 	}
-	finger := plan.Fingerprint()
 	readAdmission := rt.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil))
 	ev, e := q.ReviewKubeDeploymentTask(ctx, 1, cid, readAdmission)
 	if e != nil || ev.ConfigurationHash == nil || ev.DesiredHash == nil || *ev.ConfigurationHash == *ev.DesiredHash {
@@ -151,7 +150,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 		t.Fatal("invalid expected target")
 	}
 	verifyRuntimeTargetHTTP(t, q, token, []fields{{"runtime_type": "kubernetes", "name": strings.ToLower(kind) + "/fixture", "image": src, "target_ref": expectedRef}})
-	recoveryID, earlier := fixtureRecoveryPreview(t, q, token, before)
+	recoveryID, earlier := fixtureRecoveryPreview(t, q, token)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {
 		t.Fatal(e)
@@ -165,23 +164,16 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	baseline, _ := json.Marshal(before.SubmissionTarget(map[string]string{"web": src}))
-	var receipt DeploymentWrite
-	sent, e := plan.Submit(ctx, func(ctx context.Context, actual string) error {
-		if actual != finger {
-			return errPlanChanged
-		}
-		fresh, e := q.ReviewKubeDeploymentTask(ctx, 1, cid, readAdmission)
-		if e != nil {
-			return e
-		}
-		receipt, e = q.CheckpointDeploymentWrite(ctx, *cl, run, fresh, baseline)
-		return e
-	})
+	receipt, submission, e := q.SubmitKubeDeployment(ctx, *cl, run, source.ManifestMembership(q.DiscoverySource, nil))
 	if e != nil {
 		t.Fatal("submit", e)
 	}
-	if e = q.HandoffReadiness(ctx, receipt, Submission{FromVersion: &src, ToVersion: &dst, Diagnostics: fields{"services": []any{fields{"service": "web", "from_version": src, "to_version": dst}}}, Target: sent.SubmissionTarget(map[string]string{"web": dst})}); e != nil {
+	eqQuery(t, q, "1", `SELECT count(*) FROM executor_snapshots WHERE trigger='pre_update' AND id=(SELECT json_extract(result,'$.snapshot_id') FROM tasks WHERE id=?)`, cid)
+	sent, e := k.Workload(ctx, ref)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e = q.HandoffReadiness(ctx, receipt, submission); e != nil {
 		t.Fatal(e)
 	}
 	repeat, e := k.ReviewWorkloadUpdate(ctx, ref, images, nil)
@@ -235,10 +227,10 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	}
 	currentSnapshot, e := observer.WorkloadAdmissionSnapshot(ctx, ref)
 	if e != nil {
-		t.Fatal("capture converged tagged workload", e)
+		t.Fatal("capture converged workload", e)
 	}
 	currentEvidence, e := deployplan.KubeAdmissionEvidence(material, admissionRef, currentSnapshot, map[string]string{"web": dst}, []fields{}, nil, []byte(q.jwtSecret))
-	if e != nil || currentEvidence.PreRolloutHash == nil || *currentEvidence.ConfigurationHash != *currentEvidence.DesiredHash {
+	if e != nil || currentEvidence.PreRolloutHash != nil || *currentEvidence.ConfigurationHash != *currentEvidence.DesiredHash {
 		t.Fatal("converged artifact-backed admission", e)
 	}
 	eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)

@@ -221,6 +221,18 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 	eqQuery(t, q, "702,703,704", "SELECT group_concat(id) FROM (SELECT id FROM executor_snapshots ORDER BY id)")
 
 	execQueue(t, q, "DELETE FROM executor_snapshot_claims WHERE snapshot_id=703")
+	execQueue(t, q, `INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,state,payload,result,max_retries,attempts,due_at,created_at,updated_at)
+		VALUES('recover','recover:1','protect','fixture','queued','{"executor_id":1,"snapshot_id":703}','{}',0,0,1,1,1)`)
+	for _, state := range []string{"queued", "retry_wait", "needs_attention"} {
+		execQueue(t, q, `UPDATE tasks SET state=? WHERE dedupe_key='protect'`, state)
+		if err := q.DeleteExecutorSnapshot(ctx, adminTok, 1, 703); !errors.Is(err, ErrSnapshotInUse) {
+			t.Fatal(state, err)
+		}
+		if deleted, err := q.PruneExecutorSnapshots(ctx, 1, 1); err != nil || len(deleted) != 0 {
+			t.Fatal(state, deleted, err)
+		}
+	}
+	execQueue(t, q, `UPDATE tasks SET state='failed' WHERE dedupe_key='protect'`)
 	if err := q.DeleteExecutorSnapshot(ctx, adminTok, 1, 703); err != nil {
 		t.Fatalf("DeleteExecutorSnapshot after claim release failed: %v", err)
 	}

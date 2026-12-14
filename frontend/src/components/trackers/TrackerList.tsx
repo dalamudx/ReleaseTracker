@@ -1,5 +1,5 @@
 import { ListSkeleton } from "@/components/common/ListSkeleton"
-import { CircleCheck, CircleX, Edit, MoreHorizontal, Play, Trash2 } from "lucide-react"
+import { Edit, Loader2, MoreHorizontal, Play, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
 import type { TrackerStatus } from "@/api/types"
@@ -26,10 +26,10 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { cn } from "@/lib/utils"
+import { TrackerCheckStatus } from "./TrackerCheckStatus"
 import {
     formatChannelSummary,
-    getTrackerError,
+    canCheckTracker,
     getTrackerLastVersion,
 } from "./trackerListHelpers"
 
@@ -41,6 +41,7 @@ interface TrackerListProps {
     onEdit: (name: string) => void
     onDelete: (name: string) => void
     onCheck: (name: string) => void
+    checkingName?: string
 }
 
 export function TrackerList({
@@ -51,6 +52,7 @@ export function TrackerList({
     onEdit,
     onDelete,
     onCheck,
+    checkingName,
 }: TrackerListProps) {
     const { t } = useTranslation()
 
@@ -62,7 +64,7 @@ export function TrackerList({
                 <TableHeader className="sticky top-0 z-10 bg-background">
                     <TableRow className="hover:bg-transparent">
                         <TableHead>{t("trackers.table.name")}</TableHead>
-                        <TableHead className="w-16 lg:w-20">{t("trackers.table.status")}</TableHead>
+                        <TableHead className="w-24 px-1">{t("trackers.table.status")}</TableHead>
                         <TableHead className="hidden w-1/4 whitespace-normal @min-[340px]:sm:table-cell">{t("trackers.table.lastVersion")}</TableHead>
                         <TableHead className="w-28 text-right lg:w-20">{t("trackers.table.actions")}</TableHead>
                     </TableRow>
@@ -83,7 +85,7 @@ export function TrackerList({
                     ) : (
                         trackers.map((tracker) => {
                             const channelTypes = formatChannelSummary(tracker)
-                            const trackerError = getTrackerError(tracker)
+                            const submitting = checkingName === tracker.name
                             const trackerLastVersion = getTrackerLastVersion(tracker)
                             const isSelected = selectedTrackerName === tracker.name
 
@@ -132,32 +134,8 @@ export function TrackerList({
                                         </div>
                                     </TableCell>
 
-                                    <TableCell className="py-2.5 align-middle">
-                                        {trackerError ? (
-                                            <Tooltip>
-                                                <TooltipTrigger asChild>
-                                                    <div className="flex flex-wrap items-center gap-1 text-destructive">
-                                                        <CircleX className="h-3.5 w-3.5 shrink-0" />
-                                                        <span className="text-[11px] font-medium">{t("trackers.status.error")}</span>
-                                                    </div>
-                                                </TooltipTrigger>
-                                                <TooltipContent>
-                                                    <p className="max-w-[320px] break-words text-xs">{trackerError}</p>
-                                                </TooltipContent>
-                                            </Tooltip>
-                                        ) : (
-                                            <div className="flex flex-wrap items-center gap-1">
-                                                <CircleCheck
-                                                    className={cn(
-                                                        "h-3.5 w-3.5 shrink-0",
-                                                        tracker.enabled ? "text-success" : "text-muted-foreground/60",
-                                                    )}
-                                                />
-                                                <span className="text-[11px] text-muted-foreground">
-                                                    {tracker.enabled ? t("trackers.status.enabled") : t("trackers.status.disabled")}
-                                                </span>
-                                            </div>
-                                        )}
+                                    <TableCell className="px-1 py-2.5 align-middle">
+                                        <TrackerCheckStatus tracker={tracker} />
                                     </TableCell>
 
                                     <TableCell className="hidden py-2.5 align-middle font-mono text-xs @min-[340px]:sm:table-cell">
@@ -181,12 +159,13 @@ export function TrackerList({
                                                         variant="ghost"
                                                         size="icon"
                                                         className="size-11 lg:size-7"
+                                                        disabled={submitting || !canCheckTracker(tracker)}
                                                         onClick={(event) => {
                                                             stopRowClick(event)
                                                             onCheck(tracker.name)
                                                         }}
                                                     >
-                                                        <Play className="h-3.5 w-3.5" />
+                                                        {submitting ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
                                                         <span className="sr-only">{t("common.check")}</span>
                                                     </Button>
                                                 </TooltipTrigger>

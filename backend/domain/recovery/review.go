@@ -20,6 +20,7 @@ import (
 type Object = map[string]any
 
 var ErrReview = errors.New("Refresh the configuration diff and confirm again.")
+var ErrHelmRevision = errors.New("The saved Helm revision is missing, changed, or not older than the current revision.")
 
 type Comparison struct {
 	identity         Object
@@ -46,7 +47,19 @@ func NewHelmComparison(ref Object, revisionUID string, current, desired Object) 
 		"release_name": ref["release_name"],
 		"chart_name":   ref["chart_name"],
 	}, revisionUID)
-	return Comparison{identity, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
+	// Keep private Helm documents opaque: even keys can contain sensitive data.
+	project := func(in Object) Object {
+		out := maps.Clone(in)
+		for _, field := range []string{"values", "manifest"} {
+			raw, err := json.Marshal(in[field])
+			if err != nil {
+				return nil
+			}
+			out[field] = fmt.Sprintf("%x", sha256.Sum256(raw))
+		}
+		return out
+	}
+	return Comparison{identity, project(current), project(desired)}
 }
 func (Comparison) String() string     { return "private recovery comparison" }
 func (c Comparison) GoString() string { return c.String() }
@@ -132,6 +145,7 @@ type Diff struct {
 	Lines          []Line  `json:"lines"`
 	Truncated      bool    `json:"truncated"`
 	CurrentMissing bool    `json:"current_missing"`
+	PinsObserved   bool    `json:"pins_observed_addresses,omitempty"`
 	Fingerprint    *string `json:"review_fingerprint"`
 }
 
@@ -176,6 +190,7 @@ func configurationDiff(current, desired Object, native bool) Diff {
 	}
 	if native {
 		d.Scope = "container_configuration"
+		d.PinsObserved = pinsObservedAddresses(desired)
 	}
 	var visit func(a any, hasA bool, b any, hasB bool, path string)
 	visit = func(a any, hasA bool, b any, hasB bool, path string) {
@@ -261,8 +276,14 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 			return Diff{}, ErrReview
 		}
 		d.Scope = "stack_configuration"
+	} else if c.identity["runtime_type"] == "ssh" {
+		d.Scope = "ssh_services"
+	} else if c.identity["mode"] == "docker_compose" {
+		d.Scope = "compose_configuration"
 	} else if c.identity["mode"] == "helm_release" {
 		d.Scope = "helm_configuration"
+	} else if c.identity["mode"] == "kubernetes_workload" && c.desired["images"] != nil {
+		d.Scope = "container_images"
 	}
 	if d.Truncated {
 		return d, nil

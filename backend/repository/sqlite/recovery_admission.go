@@ -11,6 +11,16 @@ import (
 	"reflect"
 )
 
+// Bindings belong to the executor, not the stored snapshot signed by the review.
+func (v recoveryInputs) runtimeSnapshot() fields {
+	if v.snapshot["mode"] != "kubernetes_workload" {
+		return v.snapshot
+	}
+	snap := maps.Clone(v.snapshot)
+	snap["bound_services"] = v.executor.Executor["service_bindings"]
+	return snap
+}
+
 func (v recoveryInputs) review(key []byte, id int64, c recovery.Comparison) (recovery.Diff, error) {
 	if v.material.Kind == "podman" {
 		if v.snapshot["mode"] == "docker_compose" {
@@ -74,7 +84,12 @@ func (q *Queue) admitKubeRollback(ctx context.Context, c Claim, read func(contex
 	if e != nil {
 		return e
 	}
-	comp, e := read(ctx, before)
+	input := before
+	input.snapshot, e = recovery.ScopedSnapshot(before.runtimeSnapshot(), str(p["recovery_scope"]))
+	if e != nil {
+		return e
+	}
+	comp, e := read(ctx, input)
 	if e != nil {
 		return e
 	}

@@ -29,13 +29,17 @@ describe("completed fetch cache refresh", () => {
     it("refreshes persisted status when a fetch fails", () => {
         expect(completedFetchChanged([task("running")], [task("failed")])).toBe(true)
     })
-    it("invalidates actual tracker/current/history queries only on completion", () => {
+    it("refreshes the tracker list on progress and published data only on completion", () => {
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
         const invalidate = vi.spyOn(client, "invalidateQueries")
         const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
         const { rerender, unmount } = renderHook(({ tasks }: { tasks: Snapshot[] | undefined }) => useCompletedFetchInvalidation(tasks), { initialProps: { tasks: undefined as Snapshot[] | undefined }, wrapper })
         rerender({ tasks: [task("running")] })
         expect(invalidate).not.toHaveBeenCalled()
+        rerender({ tasks: [task("retry_wait")] })
+        rerender({ tasks: [task("retry_wait")] })
+        expect(invalidate.mock.calls.map(([input]) => input?.queryKey)).toEqual([["trackers"]])
+        invalidate.mockClear()
         rerender({ tasks: [task("succeeded")] })
         expect(invalidate.mock.calls.map(([input]) => input?.queryKey)).toEqual([["trackers"], ["releases"], ["stats"]])
         rerender({ tasks: [task("succeeded")] })

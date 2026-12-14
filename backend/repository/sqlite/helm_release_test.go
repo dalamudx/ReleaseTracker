@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/worker"
@@ -57,6 +58,10 @@ func TestHelmReleaseQueue(t *testing.T) {
 	sum := fmt.Sprintf("%x", sha256.Sum256(archive))
 	takeover := os.Getenv("RT_HELM_RECREATED") == "1"
 	initialRevision := 3
+	history := os.Getenv("RT_HELM_HISTORY") == "1"
+	if history {
+		initialRevision = 1
+	}
 
 	versionOnly := os.Getenv("RT_HELM_NO_INDEX_DIGEST") == "1"
 	if versionOnly {
@@ -125,6 +130,9 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal("pending plan permitted")
 	}
 	token := fixtureApprover(t, q)
+	if history {
+		liveManualSnapshot(t, q, token)
+	}
 	var plan int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, id).Scan(&plan); e != nil {
 		t.Fatal(e)
@@ -142,6 +150,58 @@ func TestHelmReleaseQueue(t *testing.T) {
 	run, e := q.PrepareDeploymentRun(ctx, *cl, ev)
 	if e != nil {
 		t.Fatal(e)
+	}
+	if history {
+		receipt, sub, err := q.SubmitHelmDeployment(ctx, *cl, run, func(_ context.Context, _ discovery.Source, ver, digest string) ([]byte, error) {
+			if ver != "1.1.0" || digest != "sha256:"+sum {
+				t.Fatal("wrong chart request")
+			}
+			return archive, nil
+		})
+		if err != nil {
+			t.Fatal("submit Helm", err)
+		}
+		if err = q.HandoffReadiness(ctx, receipt, sub); err != nil {
+			t.Fatal(err)
+		}
+		for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
+			_, err = q.ObserveReadiness(ctx, func(ctx context.Context, cfg, v fields) (fields, error) {
+				return helmrelease.DeploymentReadiness(ctx, m, cfg, v)
+			})
+			if err != nil || time.Now().After(deadline) {
+				t.Fatal("Helm readiness", err)
+			}
+			if ok, err := q.FinalizeReadiness(ctx); err != nil {
+				t.Fatal(err)
+			} else if ok {
+				break
+			}
+		}
+		eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, id)
+		for i, trigger := range []string{"pre_update", "pre_rollback"} {
+			var sid int64
+			if err := q.db.QueryRow(`SELECT id FROM executor_snapshots WHERE trigger=?`, trigger).Scan(&sid); err != nil {
+				t.Fatal(err)
+			}
+			preview, err := q.PreviewKubeSnapshot(ctx, token, 1, &sid, true, helmrelease.ReadRecovery)
+			if err != nil || !preview.Valid || preview.Diff == nil || preview.Diff.Scope != "helm_configuration" || preview.Diff.Fingerprint == nil {
+				t.Fatal("Helm preview", trigger, err)
+			}
+			task, err := q.SubmitKubeRollback(ctx, token, 1, sid, *preview.Diff.Fingerprint, helmrelease.ReadRecovery)
+			if err != nil {
+				t.Fatal(err)
+			}
+			claim := take(t, q, "recover", 1, task.ID)
+			if err := q.ExecuteClaimedKubeRecovery(ctx, *claim, helmrelease.PrepareRecovery); err != nil {
+				t.Fatal("Helm rollback", err)
+			}
+			live, err := r.Snapshot(ctx)
+			if err != nil || live.Facts.Revision != 3+i || live.Facts.Version != []string{"1.0.0", "1.1.0"}[i] {
+				t.Fatal("wrong restored revision", err)
+			}
+			eqQuery(t, q, fmt.Sprintf("%s:%d:%s", live.Facts.Version, live.Facts.Revision, live.Facts.AppVersion), `SELECT json_extract(target_ref,'$.chart_version')||':'||json_extract(target_ref,'$.chart_revision')||':'||json_extract(target_ref,'$.app_version') FROM executors WHERE id=1 AND json_extract(target_ref,'$.chart_digest') IS NULL`)
+		}
+		return
 	}
 	var receipt DeploymentWrite
 	apply := r.Upgrade

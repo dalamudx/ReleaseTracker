@@ -11,10 +11,19 @@
   "import": "在线导入",
   "importFile": "备份 ZIP 文件",
   "chooseZip": "选择 ZIP 文件",
-  "importDescription": "请选择可信的 ReleaseTracker ZIP 备份。导入仅校验并加入列表，恢复时再选“在线恢复”。",
+  "importDescription": "选择可信的 ReleaseTracker ZIP。导入后会显示备份版本，点击列表中的“在线恢复”才会替换数据。",
   "importUploading": "正在上传 {{percent}}%…",
   "importValidating": "正在校验备份…",
-  "imported": "备份已导入。",
+  "imported": "备份已导入 · {{version}}",
+  "versionUnknown": "版本未确认",
+  "compatibility": {
+    "current": "迁移记录一致",
+    "upgrade": "恢复时自动迁移",
+    "newer": "需先升级 ReleaseTracker",
+    "incompatible": "迁移记录不兼容"
+  },
+  "migrationVerified": "已在副本上完成迁移并通过校验，原备份未修改。",
+  "declaredVersion": "归档标注版本：{{version}}。",
   "importFailed": "导入失败，请检查连接并刷新列表后再重试。",
   "importErrors": {
     "backup_busy": "备份或恢复正在进行，请稍后重试。",
@@ -80,6 +89,8 @@
     "rolling_back": "恢复失败，正在回退原数据…"
   },
   "restoreErrors": {
+    "backup_newer_version": "此备份需要更新的版本。请先升级 ReleaseTracker，再重试。",
+    "backup_migration_failed": "备份副本迁移或校验失败，当前数据未更改。请检查 dbmate 和可用磁盘空间。",
     "restore_busy": "备份或恢复正在进行，请稍后重试。",
     "restore_active_work": "仍有任务、下载、就绪检查或原生运行时操作，请等它们结束再恢复。",
     "restore_unresolved_deployment": "存在执行中或需人工核销的部署/恢复任务，请先处理，再恢复实例。",

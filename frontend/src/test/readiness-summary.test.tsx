@@ -17,15 +17,25 @@ describe("readiness diagnostic compatibility", () => {
       { service: "service-b", status: "healthy", method: "runtime_native", message: "Native healthcheck passed" },
     ] }} />)
     expect(screen.getAllByRole("listitem")).toHaveLength(2)
-    const first = screen.getByText(/service-a:/)
-    expect(first).toHaveTextContent(i18n.t("readiness.method.runtime_state"))
+    const [first, second] = screen.getAllByRole("listitem")
+    expect(first).toHaveTextContent(i18n.t("readiness.running"))
+    expect(first).not.toHaveTextContent(i18n.t("readiness.method.runtime_state"))
     expect(first).toHaveTextContent(i18n.t("readiness.messages.running_no_healthcheck"))
-    // Free-form legacy messages remain readable as stored.
-    expect(screen.getByText(/service-b:/)).toHaveTextContent("Native healthcheck passed")
+    expect(second).toHaveTextContent("Native healthcheck passed")
     expect(document.body.textContent).not.toMatch(/runtime_state|runtime_native|running_no_healthcheck/)
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
+  it.each(["running_no_healthcheck", "Running; no healthcheck configured"])("keeps runtime-only evidence concise in Chinese: %s", async message => {
+    await i18n.changeLanguage("zh")
+    render(<ReadinessSummary label="latestRecheck" result={{ outcome: "healthy", services: [{ service: "jenkins-agent", status: "healthy", method: "runtime_state", message }] }} />)
+    const row = screen.getByRole("listitem")
+    expect(row).toHaveTextContent("jenkins-agent")
+    expect(row).toHaveTextContent("运行中")
+    expect(row).toHaveTextContent("未配置健康检查")
+    expect(row).not.toHaveTextContent(/已就绪|运行状态|Running|healthcheck/)
+    expect(document.body).not.toHaveTextContent(/重新部署/)
+  })
   it("announces pending without a success claim and tolerates incomplete observations", () => {
     render(<ReadinessSummary result={{ outcome: "pending", elapsed_seconds: Infinity, services: [null, false, "bad", {}] }} />)
     expect(screen.getByRole("status")).toHaveTextContent(i18n.t("readiness.outcome.pending"))

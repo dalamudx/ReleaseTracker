@@ -118,6 +118,14 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 		if labels != nil {
 			cfg["labels"] = labels
 		}
+		if added := obj(body["env"]); len(added) > 0 {
+			env := obj(cfg["environment"])
+			if env == nil {
+				env = map[string]any{}
+				cfg["environment"] = env
+			}
+			maps.Copy(env, added)
+		}
 		// Libpod adds the inherited HOSTNAME only at start. Verify it in full after start.
 		if !running && body["pod"] != nil && obj(body["env"])["HOSTNAME"] == nil {
 			env := obj(cfg["environment"])
@@ -128,6 +136,17 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 		// Before start, libpod reports an empty slirp endpoint that disappears at start.
 		if !running && obj(body["netns"])["nsmode"] == "slirp4netns" && snap["pod_id"] == nil && len(obj(obj(want["networks"])["endpoints"])) == 0 && stoppedSlirpEndpoint(obj(inspect["NetworkSettings"])["Networks"]) {
 			obj(obj(want["networks"])["endpoints"])["slirp4netns"] = map[string]any{}
+		}
+		// Libpod exposes addresses only once the network namespace exists.
+		if !running {
+			for network := range obj(body["networks"]) {
+				ep := obj(obj(obj(want["networks"])["endpoints"])[network])
+				for _, key := range []string{"ipv4_address", "ipv6_address", "mac_address"} {
+					delete(ep, key)
+				}
+			}
+		} else if err := e.checkPodmanBridges(ctx, review, snap, body); err != nil {
+			return err
 		}
 		if !reflect.DeepEqual(got, want) {
 			return replicaConfigDifference("native create", cfg, obj(got["create_config"]))
@@ -152,6 +171,9 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 	running, ok := obj(before["State"])["Running"].(bool)
 	if !ok || obj(now["State"])["Running"] != running || obj(now["State"])["StartedAt"] != obj(before["State"])["StartedAt"] {
 		return "", ErrWorkloadChanged
+	}
+	if err := e.checkPodmanBridges(ctx, current, snap, body); err != nil {
+		return "", err
 	}
 	original := text(snap["container_name"])
 	if running {
@@ -186,10 +208,10 @@ func (e *Engine) cutoverPodman(ctx context.Context, current, snap, member, befor
 
 func checkPodmanUpdateMember(inspect, member, snap map[string]any) error {
 	pod := text(snap["pod_id"])
-	if pod == "" {
+	if pod == "" && member["service"] == nil {
 		return checkPodmanMember(inspect, member)
 	}
-	if !nativeContainerID.MatchString(pod) || inspect["Pod"] != pod || inspect["Id"] != member["container_id"] || inspect["Name"] != member["name"] {
+	if pod != "" && !nativeContainerID.MatchString(pod) || text(inspect["Pod"]) != pod || inspect["Id"] != member["container_id"] || inspect["Name"] != member["name"] {
 		return ErrWorkloadChanged
 	}
 	labels := engineComposeLabels(inspect, true)
@@ -197,7 +219,7 @@ func checkPodmanUpdateMember(inspect, member, snap map[string]any) error {
 	if project == "" {
 		project = text(labels["io.podman.compose.project"])
 	}
-	if project == "" || project != member["project"] || text(labels["com.docker.compose.service"]) == "" || labels["com.docker.compose.service"] != member["service"] || labels["com.docker.compose.container-number"] != member["replica"] {
+	if project == "" || project != member["project"] || text(labels["com.docker.compose.service"]) == "" || labels["com.docker.compose.service"] != member["service"] || recovery.PodmanReplicaSlot(labels, text(member["name"])) != member["replica"] {
 		return ErrWorkloadChanged
 	}
 	return checkPodmanMarkers(inspect, member)

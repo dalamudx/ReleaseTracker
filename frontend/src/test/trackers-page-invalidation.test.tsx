@@ -88,7 +88,7 @@ describe("TrackersPage tracker invalidation", () => {
     render(<QueryClientProvider client={client}><TrackersPage /></QueryClientProvider>)
     fireEvent.click(screen.getByRole("button", {name: "check tracker"}))
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalledWith("tasks.submitted:qa-tracker:tasks.kind.fetch", {id: "tracker-check-toast"}))
-    expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: ["tasks", "page"] })
+    expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([["tasks", "page"], ["trackers"]])
     expect(screen.getByTestId("detail-refresh")).toHaveTextContent("0")
     expect(toastSuccessMock).not.toHaveBeenCalled()
   })

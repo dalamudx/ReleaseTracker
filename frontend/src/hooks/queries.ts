@@ -27,6 +27,7 @@ import type {
   UpdateExecutorRequest,
   RepositoryWebhookInput,
   ReleaseHistoryParams,
+  WorkloadRecoveryScope,
 } from "@/api/types"
 
 // ==================== Query Keys ====================
@@ -116,11 +117,13 @@ export function useLatestCurrentReleases(limit: number = 6) {
 
 // ==================== Trackers ====================
 
-export function useTrackers(params?: { skip?: number; limit?: number; search?: string }) {
+export function useTrackers(params?: { skip?: number; limit?: number; search?: string }, watchChecks = false) {
   return useQuery({
     queryKey: queryKeys.trackers(params),
     queryFn: ({ signal }) => api.getTrackers(params, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: query => watchChecks && query.state.data?.items.some(item => item.status.active_checks?.length)
+      ? pollWhileAllowed(5_000)(query) : false,
     staleTime: 30_000,
   })
 }
@@ -208,9 +211,10 @@ export function useCheckTracker() {
   return useMutation({
     mutationFn: (name: string) => api.checkTracker(name),
     onSuccess: (result) => {
-      // Queued checks refresh through useCompletedFetchInvalidation when the task settles.
+      // Show queue state immediately; completion also refreshes published releases.
       if ("task_id" in result) {
         void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
+        void queryClient.invalidateQueries({ queryKey: ["trackers"] })
         return
       }
       queryClient.invalidateQueries({ queryKey: ["trackers"] })
@@ -626,6 +630,24 @@ export function useExecutorSnapshots(
   })
 }
 
+export function useExecutorSnapshot(executorId: number, snapshotId: number) {
+  return useQuery({
+    queryKey: ["executors", executorId, "snapshots", snapshotId],
+    queryFn: () => api.getExecutorSnapshot(executorId, snapshotId),
+    staleTime: 0,
+  })
+}
+
+export function useCreateExecutorSnapshot() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ executorId, note }: { executorId: number; note: string }) =>
+      api.createExecutorSnapshot(executorId, note),
+    onSuccess: (_data, { executorId }) =>
+      queryClient.invalidateQueries({ queryKey: ["executors", executorId, "snapshots"] }),
+  })
+}
+
 export function useDeleteExecutorSnapshot() {
   const queryClient = useQueryClient()
   return useMutation({
@@ -662,10 +684,12 @@ export function useUnlockExecutorSnapshot() {
   })
 }
 
-export function useExecutorRollbackPreview(executorId: number | null, snapshotId: number | null) {
+export function useExecutorRollbackPreview(executorId: number | null, snapshotId: number | null, recoveryScope?: WorkloadRecoveryScope) {
   return useQuery({
-    queryKey: ["executors", executorId, "rollback-preview", snapshotId],
-    queryFn: () => api.previewExecutorRollback(executorId!, snapshotId!),
+    // Refreshing executor history after submission must not start another preview.
+    queryKey: ["rollback-preview", executorId, snapshotId, recoveryScope],
+    gcTime: 0,
+    queryFn: () => api.previewExecutorRollback(executorId!, snapshotId!, recoveryScope),
     enabled: executorId !== null && snapshotId !== null,
     staleTime: 0,
     retry: false,
@@ -675,8 +699,11 @@ export function useExecutorRollbackPreview(executorId: number | null, snapshotId
 export function useRollbackExecutor() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ executorId, snapshotId, reviewFingerprint }: { executorId: number; snapshotId: number; reviewFingerprint?: string }) =>
-      api.rollbackExecutor(executorId, { snapshot_id: snapshotId, ...(reviewFingerprint ? { review_fingerprint: reviewFingerprint } : {}) }),
+    mutationFn: ({ executorId, snapshotId, reviewFingerprint, recoveryScope }: {
+      executorId: number; snapshotId: number; reviewFingerprint: string; recoveryScope?: WorkloadRecoveryScope
+    }) => api.rollbackExecutor(executorId, {
+      snapshot_id: snapshotId, review_fingerprint: reviewFingerprint, ...(recoveryScope && { recovery_scope: recoveryScope }),
+    }),
     onSuccess: (_data, { executorId }) => {
       queryClient.invalidateQueries({ queryKey: queryKeys.executor(executorId) })
     },

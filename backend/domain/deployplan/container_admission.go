@@ -70,7 +70,11 @@ func engineAdmissionEvidence(m runtimeconn.Material, configuration, snapshot, ob
 		return zero, err
 	}
 	configuration["runtime_configuration"] = state
-	return Evidence{Runtime: m.Kind + ":" + runtime, Target: targetID, Configuration: configuration, Markers: markers, Recovery: scope, VersionEvidence: proofs, ConfigurationHash: &currentHash, DesiredHash: &desiredHash, ConfigurationDiff: Object{"scope": diff.Scope, "lines": diff.Lines, "truncated": diff.Truncated}}, nil
+	public := Object{"scope": diff.Scope, "lines": diff.Lines, "truncated": diff.Truncated}
+	if diff.PinsObserved {
+		public["pins_observed_addresses"] = true
+	}
+	return Evidence{Runtime: m.Kind + ":" + runtime, Target: targetID, Configuration: configuration, Markers: markers, Recovery: scope, VersionEvidence: proofs, ConfigurationHash: &currentHash, DesiredHash: &desiredHash, ConfigurationDiff: public}, nil
 }
 
 // Member order is part of the released identity and artifact HMAC, unlike the name-keyed configuration.

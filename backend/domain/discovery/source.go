@@ -1,7 +1,49 @@
 // Package discovery holds the inputs for a single configured source, before channel selection.
 package discovery
 
-import "time"
+import (
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// UpstreamError contains only bounded public fields, never a request or response body.
+type UpstreamError struct {
+	Status  int    `json:"status,omitempty"`
+	Code    string `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+var upstreamCode = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.-]{0,63}$`)
+var privateText = regexp.MustCompile(`(?i)://|[<>?@]|\b(?:bearer|basic)\s+|authorization|cookie|password|passwd|secret|token["' ]*[:=]|api[ _-]?key|github_pat_|gh[pousr]_|glpat-|[a-z0-9_+/=-]{40,}`)
+
+// Reject suspect fields in full: replacing individual matches can leave fragments of credentials.
+func (d *UpstreamError) Public(secrets ...string) *UpstreamError {
+	if d == nil || d.Status < 100 || d.Status > 599 {
+		return nil
+	}
+	safe := func(value string) bool {
+		if !utf8.ValidString(value) || privateText.MatchString(value) || strings.IndexFunc(value, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0 {
+			return false
+		}
+		for _, secret := range secrets {
+			if secret != "" && strings.Contains(value, secret) {
+				return false
+			}
+		}
+		return true
+	}
+	out := &UpstreamError{Status: d.Status}
+	if upstreamCode.MatchString(d.Code) && safe(d.Code) {
+		out.Code = d.Code
+	}
+	if message := strings.TrimSpace(d.Message); len(message) <= 1024 && safe(message) {
+		out.Message = message
+	}
+	return out
+}
 
 type Credential struct {
 	Token, Username, Password string `json:"-"`

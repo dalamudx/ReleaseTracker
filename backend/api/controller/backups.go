@@ -94,16 +94,21 @@ func archiveEntryFromPath(path string) (backup.Entry, error) {
 		return backup.Entry{}, err
 	}
 	return backup.Entry{
-		Name:      filepath.Base(path),
-		Size:      st.Size(),
-		CreatedAt: created,
+		Name:        filepath.Base(path),
+		Size:        st.Size(),
+		CreatedAt:   created,
+		ArchiveInfo: backup.ReadArchiveInfo(path),
 	}, nil
 }
 
 func writeBackupError(c *gin.Context, err error) bool {
 	var me *backup.ManagementError
 	if errors.As(err, &me) {
-		c.JSON(me.Status, gin.H{"detail": me.Code})
+		body := gin.H{"detail": me.Code}
+		if me.AppVersion != nil {
+			body["app_version"] = me.AppVersion
+		}
+		c.JSON(me.Status, body)
 		return true
 	}
 	var re *backup.RestoreError

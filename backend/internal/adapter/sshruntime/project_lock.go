@@ -14,7 +14,17 @@ import (
 var errProjectLock = errors.New("ssh_project_busy_or_requires_reconciliation")
 
 func acquireProjectLock(c *Connection, fs *sftp.Client, owner runtimeconn.SSHProjectOwner) (string, error) {
-	if !projectName.MatchString(owner.Project) || !path.IsAbs(owner.Directory) || path.Clean(owner.Directory) != owner.Directory {
+	return acquireProjectLockWithToken(c, fs, owner, newLockToken())
+}
+
+func newLockToken() string {
+	var random [16]byte
+	rand.Read(random[:])
+	return hex.EncodeToString(random[:])
+}
+
+func acquireProjectLockWithToken(c *Connection, fs *sftp.Client, owner runtimeconn.SSHProjectOwner, token string) (string, error) {
+	if !lockToken.MatchString(token) || !projectName.MatchString(owner.Project) || !path.IsAbs(owner.Directory) || path.Clean(owner.Directory) != owner.Directory {
 		return "", errProjectLock
 	}
 	dir, e := fs.RealPath(owner.Directory)
@@ -22,9 +32,7 @@ func acquireProjectLock(c *Connection, fs *sftp.Client, owner runtimeconn.SSHPro
 		return "", errProjectLock
 	}
 	lock := projectLockPath(dir, owner.Project)
-	var random [16]byte
-	rand.Read(random[:])
-	token := hex.EncodeToString(random[:]) // Mkdir in SFTP v3 cannot supply the initial mode through this client. Never create a temporarily shared lock directory.
+	// Mkdir in SFTP v3 cannot supply the initial mode through this client. Never create a temporarily shared lock directory.
 	res, e := c.probeCommand("mkdir -m 700 -- " + quoteArg(lock))
 	if e != nil || !res.ok {
 		return "", errProjectLock

@@ -26,7 +26,7 @@ Select an [SSH host connection](runtime-connections.md#ssh) to discover remote C
 | Edit source/env files | Update image references directly in Compose or env files |
 | Dedicated override file | Maintain a ReleaseTracker-managed override file without editing originals; use when variables come from process environment |
 
-Only selected services are modified; complex image expressions, shared variables, or build-only services are rejected. Each project can belong to only one executor. Config files are snapshotted before writing; if a connection drops with an unknown outcome, the project stays locked until you confirm remote commands stopped and choose **Restore config files** (does not roll back running containers) or **Verify and unlock**.
+Only selected services are modified; complex image expressions, shared variables, or build-only services are rejected. Each project can belong to only one executor. Restore bound services from [snapshot history](health-and-rollback.md#preview). If a connection drops with an unknown outcome, the project stays locked until you confirm remote commands stopped and choose **Restore config files** (does not roll back running containers) or **Verify and unlock**.
 
 ## Triggers {#policies}
 

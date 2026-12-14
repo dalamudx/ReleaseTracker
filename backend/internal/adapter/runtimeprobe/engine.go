@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -26,8 +25,6 @@ type Engine struct {
 
 func (*Engine) String() string     { return "engine runtime client (private configuration omitted)" }
 func (c *Engine) GoString() string { return c.String() }
-
-var apiVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+(?:\.[0-9]+)?$`)
 
 func NewEngine(m domain.Material) (*Engine, error) {
 	if m.Kind != "docker" && m.Kind != "podman" {
@@ -112,7 +109,7 @@ func NewEngine(m domain.Material) (*Engine, error) {
 			var ok bool
 			ver, ok = raw.(string)
 			ver = strings.TrimPrefix(ver, "v")
-			if !ok || !apiVersion.MatchString(ver) {
+			if !ok || !domain.ValidEngineAPIVersion(ver) {
 				return nil, domain.ErrMaterial
 			}
 		}
@@ -130,7 +127,7 @@ func (e *Engine) Version(ctx context.Context) (string, error) {
 	if err := e.getJSON(ctx, e.target, &doc); err != nil {
 		return "", err
 	}
-	if doc.Version == "" || !apiVersion.MatchString(doc.APIVersion) {
+	if doc.Version == "" || !domain.ValidEngineAPIVersion(doc.APIVersion) {
 		return "", ErrResponse
 	}
 	return doc.Version, nil

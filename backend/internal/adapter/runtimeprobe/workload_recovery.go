@@ -115,6 +115,27 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 		return bad, ErrRecoverySnapshot
 	}
 	scope := snap["recovery_scope"]
+	observed := recovery.ProjectSpec(current)
+	if snap["requested_scope"] == "container_images" && scope == "workload_spec" {
+		spec, err := projectRecoverySpec(ref, obj(saved["api_spec"]), before, images, obj(snap["artifact_evidence"]))
+		if err != nil {
+			return bad, err
+		}
+		images = containerImageMap(spec)
+		scope = "container_images"
+	}
+	if raw, bound := snap["bound_services"]; bound && (scope == nil || scope == "container_images") {
+		bindings, _ := raw.([]any)
+		selected := recoveryObject{}
+		for _, item := range bindings {
+			name := text(obj(item)["service"])
+			selected[name] = images[name]
+		}
+		if len(selected) == 0 {
+			return bad, ErrRecoverySnapshot
+		}
+		images = selected
+	}
 	var body any
 	var desired recoveryObject
 	var expectedSpec recoveryObject
@@ -125,7 +146,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	}
 	switch scope {
 	case nil, "container_images":
-		if evidence["status"] == "verified" {
+		if evidence["status"] == "verified" && snap["recovery_scope"] != "workload_spec" {
 			return bad, ErrRecoverySnapshot
 		}
 		pod := obj(obj(current["template"])["spec"])
@@ -143,6 +164,13 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 			}
 			changes = append(changes, recoveryObject{"name": name, "image": image})
 		}
+		liveImages := containerImageMap(current)
+		for name := range liveImages {
+			if _, selected := images[name]; !selected {
+				delete(liveImages, name)
+			}
+		}
+		observed = recoveryObject{"images": liveImages}
 		desired = recoveryObject{"images": images}
 		body = recoveryObject{"metadata": recoveryObject{"uid": uid, "resourceVersion": rv}, "spec": recoveryObject{"template": recoveryObject{"spec": recoveryObject{"containers": changes}}}}
 	case "workload_spec":
@@ -175,7 +203,7 @@ func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (Recover
 	if e != nil {
 		return bad, ErrRecoverySnapshot
 	}
-	return RecoveryReview{before: live, expectedSpec: expectedSpec, images: images, ref: ref, media: media, body: string(b), comparison: recovery.NewComparison(uid, recovery.ProjectSpec(current), desired)}, nil
+	return RecoveryReview{before: live, expectedSpec: expectedSpec, images: images, ref: ref, media: media, body: string(b), comparison: recovery.NewComparison(uid, observed, desired)}, nil
 }
 
 // Copy only the maps/slices we edit: snapshot data, including init containers and unrelated private spec fields, stays unchanged.

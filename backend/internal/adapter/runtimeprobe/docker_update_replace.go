@@ -102,6 +102,9 @@ func (e *Engine) replaceDockerUpdate(ctx context.Context, ref, snap map[string]a
 	want := maps.Clone(obj(before["Config"]))
 	want["Image"] = target
 	want["Labels"] = labels
+	if body["Env"] != nil {
+		want["Env"] = body["Env"]
+	}
 	if err := checkStagedReplica(before, staged, want, img.ID); err != nil {
 		return err
 	}

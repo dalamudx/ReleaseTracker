@@ -23,9 +23,16 @@ var errProviderRequest = errors.New("provider_request_failed")
 type HTTPFailure struct {
 	Status     int
 	RetryAfter time.Duration
+	kind       string
+	diagnostic *discovery.UpstreamError
 }
 
-func (s *HTTPFailure) Error() string { return "upstream_http_" + strconv.Itoa(s.Status) }
+func (s *HTTPFailure) Error() string {
+	if s.kind != "" {
+		return s.kind
+	}
+	return "upstream_http_" + strconv.Itoa(s.Status)
+}
 func (s *HTTPFailure) Retryable() bool {
 	switch s.Status {
 	case 408, 425, 429, 500, 502, 503, 504:
@@ -33,8 +40,8 @@ func (s *HTTPFailure) Retryable() bool {
 	}
 	return false
 }
-func httpFailure(r *http.Response, now time.Time) *HTTPFailure {
-	f := &HTTPFailure{Status: r.StatusCode}
+func httpFailure(r *http.Response, now time.Time, secrets ...string) *HTTPFailure {
+	f := &HTTPFailure{Status: r.StatusCode, diagnostic: responseDiagnostic(r, secrets...)}
 	if !f.Retryable() {
 		return f
 	}
@@ -155,7 +162,7 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 			return nil, errProviderURL
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return nil, httpFailure(resp, time.Now())
+			return nil, httpFailure(resp, time.Now(), token)
 		}
 		data, e := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
 		if ctx.Err() != nil {

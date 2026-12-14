@@ -18,7 +18,7 @@ func (q *Queue) CheckpointDeploymentWrite(ctx context.Context, c Claim, run int6
 func (q *Queue) checkpointDeploymentWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint) (DeploymentWrite, error) {
 	return q.checkpointRuntimeWrite(ctx, c, run, ev, baseline, live, ssh, nil, nil)
 }
-func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint, stack *stackWritePoint, docker func(*sql.Tx, int64) error) (DeploymentWrite, error) {
+func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, ev deployplan.Evidence, baseline json.RawMessage, live *deployplan.HelmTakeoverLive, ssh *sshWritePoint, stack *stackWritePoint, saveSnapshot func(*sql.Tx, int64) error) (DeploymentWrite, error) {
 	var receipt DeploymentWrite
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		if run <= 0 {
@@ -53,7 +53,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		if p["config_identity"] != s.Identity {
 			return errPayloadChanged
 		}
-		if docker == nil && s.Executor["runtime_type"] == "docker" && s.Connection["credential_id"] != nil {
+		if saveSnapshot == nil && s.Executor["runtime_type"] == "docker" && s.Connection["credential_id"] != nil {
 			return errWriteBlocked
 		}
 		if objMode(s.Executor["target_ref"]) == "portainer_stack" {
@@ -129,13 +129,13 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 				return e
 			}
 		}
-		if docker != nil {
+		if saveSnapshot != nil {
 			mode := objMode(s.Executor["target_ref"])
 			kind := s.Executor["runtime_type"]
-			if (kind != "docker" && kind != "podman") || (mode != "container" && mode != "docker_compose") {
+			if !(kind == "kubernetes" && (mode == "kubernetes_workload" || mode == "helm_release")) && !((kind == "docker" || kind == "podman") && (mode == "container" || mode == "docker_compose")) {
 				return errWriteBlocked
 			}
-			if e = docker(tx, id); e != nil {
+			if e = saveSnapshot(tx, id); e != nil {
 				return e
 			}
 		}

@@ -3,6 +3,7 @@ package recovery
 import (
 	"maps"
 	"slices"
+	"strings"
 )
 
 // ProjectEngineContainer is a private-data comparison input, never a public diff or write authorization.
@@ -44,6 +45,10 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 				if !ok {
 					return nil, ErrReview
 				}
+				// Libpod adds the configured hostname as an alias when replacing the original short ID.
+				if pair[0] == "Aliases" && snapshot["runtime_type"] == "podman" && networks["network_mode"] == "bridge" && name == config["hostname"] {
+					continue
+				}
 				if pair[0] == "Links" || name != id && name != id[:min(len(id), 12)] {
 					names = append(names, name)
 				}
@@ -66,9 +71,42 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 				options[pair[1]] = addr
 			}
 		}
+		if snapshot["runtime_type"] == "podman" && networks["network_mode"] == "bridge" {
+			policies, _ := networks["bridge_policies"].(Object)
+			policy, _ := policies[network].(string)
+			if policy == "" {
+				policy = "observed"
+				if networks["dynamic_bridge"] == true {
+					policy = "dynamic"
+				}
+			}
+			options["network_id"], options["address_policy"] = endpoint["NetworkID"], policy
+			for _, field := range [][3]string{{"ipv4", "IPAddress", "ipv4_address"}, {"ipv6", "GlobalIPv6Address", "ipv6_address"}, {"mac", "MacAddress", "mac_address"}} {
+				if addr, _ := endpoint[field[1]].(string); addr != "" && (policy == "observed" || strings.Contains(policy, field[0])) {
+					options[field[2]] = addr
+				}
+			}
+		}
 		out[network] = options
 	}
 	return NormalizeConfiguration(Object{"create_config": config, "networks": Object{"network_mode": networks["network_mode"], "endpoints": out}}), nil
+}
+
+func pinsObservedAddresses(config Object) bool {
+	networks, _ := config["networks"].(Object)
+	endpoints, _ := networks["endpoints"].(Object)
+	for _, raw := range endpoints {
+		if ep, _ := raw.(Object); ep["address_policy"] == "observed" {
+			return true
+		}
+	}
+	containers, _ := config["containers"].(Object)
+	for _, raw := range containers {
+		if row, _ := raw.(Object); pinsObservedAddresses(row) {
+			return true
+		}
+	}
+	return false
 }
 
 func LiveIdentity(live Object, uid any) Object {

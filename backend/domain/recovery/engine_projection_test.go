@@ -9,6 +9,69 @@ import (
 	"testing"
 )
 
+func TestPodmanBridgeReview(t *testing.T) {
+	ep := Object{"NetworkID": "net-id", "IPAddress": "10.0.1.2", "MacAddress": "02:00:00:00:00:02"}
+	network := Object{"network_mode": "bridge", "endpoints": Object{"web": ep}}
+	snap := Object{"runtime_type": "podman", "container_id": "current", "create_config": Object{}, "network_config": network}
+	review := func() Diff {
+		c, err := CompareEngineContainer(snap, snap)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := c.Review([]byte("fixture"), nil, nil, nil, 1)
+		if err != nil || d.Fingerprint == nil || len(d.Lines) != 0 {
+			t.Fatal(d, err)
+		}
+		return d
+	}
+	legacy := review()
+	ep["IPAddress"] = "10.0.1.3"
+	if !legacy.PinsObserved || *legacy.Fingerprint == *review().Fingerprint {
+		t.Fatal("unproven address not covered by warning and confirmation")
+	}
+	network["dynamic_bridge"] = true
+	dynamic := review()
+	ep["IPAddress"] = "10.0.1.4"
+	if dynamic.PinsObserved || *dynamic.Fingerprint != *review().Fingerprint {
+		t.Fatal("dynamic address became a binding")
+	}
+	network["bridge_policies"] = Object{"web": "mac"}
+	fixed := review()
+	ep["MacAddress"] = "02:00:00:00:00:03"
+	if fixed.PinsObserved || *fixed.Fingerprint == *review().Fingerprint {
+		t.Fatal("static MAC not covered by confirmation")
+	}
+}
+
+func TestPodmanBridgeComposeReview(t *testing.T) {
+	ep := Object{"NetworkID": "network", "IPAddress": "10.0.1.2", "MacAddress": "02:00:00:00:00:02"}
+	network := Object{"network_mode": "bridge", "endpoints": Object{"web": ep}, "bridge_policies": Object{"web": "dynamic"}}
+	member := Object{"runtime_type": "podman", "container_id": "current", "container_name": "web", "create_config": Object{}, "network_config": network,
+		"pod_id": "pod", "pod_relation_payload": Object{"pod_create_infra": true, "pod_shared_namespaces": []any{"ipc"}}}
+	group := Object{"runtime_type": "podman", "mode": "docker_compose", "project": "group", "snapshots": []any{member}}
+	review := func() Diff {
+		t.Helper()
+		c, err := CompareEngineCompose("podman", group, group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := c.Review([]byte("fixture"), nil, nil, nil, 1)
+		if err != nil || d.Fingerprint == nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	before := review()
+	ep["IPAddress"] = "10.0.1.3"
+	if before.PinsObserved || *before.Fingerprint != *review().Fingerprint {
+		t.Fatal("member's dynamic address projected as a static pod address")
+	}
+	delete(network, "bridge_policies")
+	if !review().PinsObserved {
+		t.Fatal("missing group warning for observed addresses")
+	}
+}
+
 func TestReleasedEngineContainerProjection(t *testing.T) {
 	path := os.Getenv("RT_ENGINE_PROJECTION")
 	if path == "" {

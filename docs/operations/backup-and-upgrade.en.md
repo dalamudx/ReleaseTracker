@@ -25,6 +25,12 @@ Archives are stored in `backups/` under the data directory. Configure **System S
 
 Under **Instance backups**, choose a trusted ZIP and select **Online import**. The server validates the files, database, schema and paired keys, then lists the archive with its original timestamp. **Import does not replace live data.** If upload fails, check the reverse proxy’s request size limit.
 
+The list, import result and restore confirmation show the ReleaseTracker version recorded in `manifest.json`, never a guess based on the date or filename. A pre-migration backup records the version of the program creating it, but the database still uses the old schema. Some older builds always wrote `1.1.19`. These archives and those without a valid version show “Version unconfirmed”; their migration history determines compatibility.
+
+**Downgrade restores are not supported.** Upgrade ReleaseTracker first if the archive declares a newer application version or contains newer migrations. The database ledger must match the manifest and the bundled migrations in order from the first entry. Missing, skipped or unknown migrations block restoration. The list reads only the manifest; it does not verify the archive.
+
+When importing, verifying or restoring older backups, ReleaseTracker runs pending migrations with `dbmate` on an isolated copy, then checks the schema, data relationships and keys. The original ZIP stays unchanged. Migration or validation failures leave live data in place. The official image includes `dbmate`; standalone installations need it on `PATH`.
+
 ## Online restore {#managed-restore-assessment}
 
 Enabled by default (restart after changing `system.online_restore`). Requires a single instance on a local filesystem with file locking, and neither the database nor keys may be symlinks. Use [offline restore](#restore) if the service cannot start.

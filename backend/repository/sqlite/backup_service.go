@@ -376,10 +376,11 @@ func (b *InstanceBackup) List(ctx context.Context, onlineRestoreAvailable bool, 
 		}
 		name := filepath.Base(p)
 		items = append(items, backup.ListEntry{
-			Name:      name,
-			Size:      st.Size(),
-			CreatedAt: ts,
-			InUse:     b.isInUse(name),
+			Name:        name,
+			Size:        st.Size(),
+			CreatedAt:   ts,
+			InUse:       b.isInUse(name),
+			ArchiveInfo: backup.ReadArchiveInfo(p),
 		})
 		totalSize += st.Size()
 	}
@@ -514,7 +515,7 @@ func (b *InstanceBackup) VerifyLatest(ctx context.Context) (bool, error) {
 		}
 		return false, nil
 	}
-	if err := VerifyArchive(ctx, archives[0], true); err != nil {
+	if err := VerifyArchive(ctx, archives[0]); err != nil {
 		b.stateMu.Lock()
 		b.failures++
 		b.stateMu.Unlock()
@@ -642,9 +643,11 @@ func (b *InstanceBackup) ImportArchive(ctx context.Context, body io.Reader) (str
 	defer os.RemoveAll(stagingDir)
 	_ = os.Chmod(stagingDir, 0o700)
 
-	manifest, err := ValidateArchive(ctx, tmpPath, stagingDir, false)
+	manifest, err := ValidateArchive(ctx, tmpPath, stagingDir)
 	if err != nil || manifest.CreatedAt <= 0 || math.IsNaN(manifest.CreatedAt) || math.IsInf(manifest.CreatedAt, 0) {
-		return "", backup.NewManagementError("backup_import_invalid", 400)
+		invalid := backup.NewManagementError(archiveErrorCode(err, "backup_import_invalid"), 400)
+		invalid.AppVersion = backup.ReadArchiveInfo(tmpPath).AppVersion
+		return "", invalid
 	}
 
 	var rnd [4]byte

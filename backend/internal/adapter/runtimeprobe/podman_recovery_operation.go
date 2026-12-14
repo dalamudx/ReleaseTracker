@@ -48,6 +48,9 @@ func PreparePodmanRecovery(ctx context.Context, m runtimeconn.Material, ref, sna
 	o := &podmanRecovery{dockerRecovery: dockerRecovery{e: e, ref: ref, snap: snap}, member: member}
 	o.base, o.body, err = o.prepare(ctx)
 	if err == nil {
+		err = e.checkCapturedImage(ctx, o.base)
+	}
+	if err == nil {
 		o.comp, err = recovery.CompareEngineContainer(o.base, snap)
 	}
 	if err != nil {
@@ -74,10 +77,6 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 	if err != nil {
 		return nil, nil, err
 	}
-	// A changed published port might be in use by another container after the snapshot.
-	if body["portmappings"] != nil && !reflect.DeepEqual(obj(o.snap["create_config"])["ports"], obj(base["create_config"])["ports"]) {
-		return nil, nil, recovery.ErrReview
-	}
 	if body["name"] != o.member["name"] {
 		return nil, nil, ErrResponse
 	}
@@ -95,6 +94,10 @@ func (o *podmanRecovery) prepare(ctx context.Context) (map[string]any, map[strin
 }
 
 func (e *Engine) podmanReplacementBody(ctx context.Context, current, snap map[string]any, id string) (map[string]any, error) {
+	// Do not acquire another container's port or silently drop an existing binding.
+	if !reflect.DeepEqual(obj(snap["create_config"])["ports"], obj(current["create_config"])["ports"]) {
+		return nil, ErrWorkloadChanged
+	}
 	var info struct {
 		Host struct{ CgroupVersion string }
 	}
@@ -108,7 +111,7 @@ func (e *Engine) podmanReplacementBody(ctx context.Context, current, snap map[st
 	network := obj(projected["networks"])
 	endpoints := obj(network["endpoints"])
 	mode := text(network["network_mode"])
-	if obj(snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(snap["create_config"])["network_mode"]) || len(endpoints) > 0 && (len(endpoints) != 1 || (mode != "none" && mode != "host" && mode != "bridge") || !reflect.DeepEqual(endpoints[mode], map[string]any{})) {
+	if obj(snap["network_config"])["dropped_empty_network_count"] != nil || mode != text(obj(snap["create_config"])["network_mode"]) {
 		return nil, ErrResponse
 	}
 	cfg := obj(snap["create_config"])
@@ -128,6 +131,19 @@ func (e *Engine) podmanReplacementBody(ctx context.Context, current, snap map[st
 	}
 	if len(binds) != 0 {
 		body["mounts"] = binds
+	}
+	if mode == "bridge" {
+		bridge, err := e.podmanBridges(ctx, current, snap, endpoints)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(body, bridge)
+	} else {
+		for name, options := range endpoints {
+			if name != mode || mode != "none" && mode != "host" || !reflect.DeepEqual(options, map[string]any{}) {
+				return nil, ErrResponse
+			}
+		}
 	}
 	volumes, _ := body["volumes"].([]any)
 	for _, v := range volumes {

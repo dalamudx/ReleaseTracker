@@ -70,6 +70,13 @@ func engineMemberReview(kind string, inspect map[string]any, image string, ident
 			out["pod_id"], out["pod_name"] = relation["pod_id"], relation["pod_name"]
 		}
 		out["pod_relation_payload"] = relation
+		// Libpod v4 reports a signal number; v5 reports its Linux name.
+		if sig := obj(inspect["Config"])["StopSignal"]; sig != nil && sig != "" {
+			cfg["stop_signal"] = sig
+		}
+		if network["network_mode"] == "bridge" {
+			network["bridge_policies"] = podmanBridgePolicies(obj(inspect["Config"]), obj(network["endpoints"]))
+		}
 		if err := podmanReviewConfig(cfg, host); err != nil {
 			return nil, err
 		}

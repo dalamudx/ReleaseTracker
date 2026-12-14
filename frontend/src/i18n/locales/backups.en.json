@@ -11,10 +11,19 @@
   "import": "Online import",
   "importFile": "Backup ZIP file",
   "chooseZip": "Choose ZIP file",
-  "importDescription": "Choose a trusted ReleaseTracker ZIP. Import validates it and adds it to the list. Select Online restore to apply it.",
+  "importDescription": "Choose a trusted ReleaseTracker ZIP. Import shows the backup version without replacing data. Select Restore online in the list to apply it.",
   "importUploading": "Uploading {{percent}}%…",
   "importValidating": "Validating backup…",
-  "imported": "Backup imported.",
+  "imported": "Backup imported · {{version}}",
+  "versionUnknown": "Version unconfirmed",
+  "compatibility": {
+    "current": "Migrations match",
+    "upgrade": "Auto-migrate on restore",
+    "newer": "Upgrade ReleaseTracker first",
+    "incompatible": "Incompatible migration history"
+  },
+  "migrationVerified": "A copy was migrated and verified. The original backup is unchanged.",
+  "declaredVersion": "Archive reports version {{version}}.",
   "importFailed": "Import failed. Check the connection and refresh the list before retrying.",
   "importErrors": {
     "backup_busy": "A backup or restore is in progress. Try again later.",
@@ -73,6 +82,8 @@
   "uploadRestoreTitle": "Restore from an uploaded backup",
   "restorePhases": { "draining": "Entering maintenance; draining requests and background work…", "safety_backup": "Saving and verifying the current-state safety copy…", "closing": "Closing old database connections and clients…", "switching": "Switching the database and paired keys…", "reloading": "Reloading services…", "rolling_back": "Restoration failed; restoring the original pair…" },
   "restoreErrors": {
+    "backup_newer_version": "This backup requires a newer version. Upgrade ReleaseTracker and try again.",
+    "backup_migration_failed": "Migration or verification of the backup copy failed. Live data is unchanged. Check dbmate and available disk space.",
     "restore_busy": "Backup or restoration is in progress. Try again later.",
     "restore_active_work": "Tasks, downloads, readiness checks or native runtime operations are active. Wait for them to finish.",
     "restore_unresolved_deployment": "A deployment/recovery is running or needs operator reconciliation. Resolve it before restoring the instance.",

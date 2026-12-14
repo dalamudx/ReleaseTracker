@@ -1,7 +1,9 @@
 package backup
 
 import (
+	"archive/zip"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -10,14 +12,17 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/dalamudx/ReleaseTracker/backend/dbmate"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/version"
 )
 
 const (
 	Format             = 1
-	AppVersion         = "1.1.19"
 	MaxDatabaseBytes   = 2 << 30
 	MaxKeyBytes        = 65536
 	MaxArchiveBytes    = MaxDatabaseBytes + 2*MaxKeyBytes + (1 << 20)
@@ -26,12 +31,21 @@ const (
 	MinimumLocalCopies = 1
 )
 
+// Synchronized from the project VERSION by scripts/sync-version.mjs.
+//
+//go:embed VERSION
+var embeddedVersion string
+
+var AppVersion = strings.TrimSpace(embeddedVersion)
+var releaseVersion = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$`)
+
 var ArchiveNameRegex = regexp.MustCompile("^releasetracker-[0-9]+-[0-9a-f]{8}\\.zip$")
 
 // ManagementError carries a finite public error code and HTTP status for backup CRUD.
 type ManagementError struct {
-	Code   string
-	Status int
+	Code       string
+	Status     int
+	AppVersion *string
 }
 
 func (e *ManagementError) Error() string { return e.Code }
@@ -68,17 +82,64 @@ type Manifest struct {
 	SHA256        map[string]string `json:"sha256"`
 }
 
+type ArchiveInfo struct {
+	AppVersion    *string `json:"app_version"`
+	Compatibility string  `json:"compatibility,omitempty"`
+}
+
+const (
+	Current      = "current"
+	Upgrade      = "upgrade"
+	Newer        = "newer"
+	Incompatible = "incompatible"
+)
+
+// Info is a hint until the ledger is checked against the actual database.
+func (m Manifest) Info() ArchiveInfo {
+	info := ArchiveInfo{AppVersion: m.ApplicationVersion(), Compatibility: Incompatible}
+	if m.Format != Format || len(m.Migrations) == 0 {
+		return info
+	}
+	if info.AppVersion != nil {
+		from, valid := version.Parse(*info.AppVersion)
+		to, known := version.Parse(AppVersion)
+		if !valid || !known {
+			return info
+		}
+		if from.Compare(to) > 0 {
+			info.Compatibility = Newer
+			return info
+		}
+	}
+	ids := dbmate.Versions()
+	n := min(len(ids), len(m.Migrations))
+	if !slices.Equal(ids[:n], m.Migrations[:n]) {
+		return info
+	}
+	switch {
+	case len(m.Migrations) > len(ids):
+		info.Compatibility = Newer
+	case len(m.Migrations) < len(ids):
+		info.Compatibility = Upgrade
+	default:
+		info.Compatibility = Current
+	}
+	return info
+}
+
 type Entry struct {
 	Name      string  `json:"name"`
 	Size      int64   `json:"size"`
 	CreatedAt float64 `json:"created_at"`
+	ArchiveInfo
 }
 
 type ListEntry struct {
 	Name      string  `json:"name"`
 	Size      int64   `json:"size"`
 	CreatedAt float64 `json:"created_at"`
-	InUse     bool    `json:"in_use"`
+	ArchiveInfo
+	InUse bool `json:"in_use"`
 }
 
 type ListResponse struct {
@@ -100,13 +161,13 @@ type ListResponse struct {
 }
 
 type RestorePlanResponse struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	Fingerprint       string   `json:"fingerprint"`
-	ExpiresAt         float64  `json:"expires_at"`
-	CreatedAt         *float64 `json:"created_at"`
-	AppVersion        *string  `json:"app_version"`
-	MutationPerformed bool     `json:"mutation_performed"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Fingerprint string   `json:"fingerprint"`
+	ExpiresAt   float64  `json:"expires_at"`
+	CreatedAt   *float64 `json:"created_at"`
+	ArchiveInfo
+	MutationPerformed bool `json:"mutation_performed"`
 }
 
 type RestoreConfirmation struct {
@@ -140,6 +201,48 @@ type RestoreStatusResponse struct {
 	ErrorCode      *string `json:"error_code"`
 	RolledBack     bool    `json:"rolled_back"`
 	ReviewRequired bool    `json:"review_required"`
+}
+
+// Older Go archives cannot reliably identify their writer; use their schema instead.
+func (m Manifest) ApplicationVersion() *string {
+	v := strings.TrimSpace(m.Version)
+	// Older Go builds wrote 1.1.19 regardless of the running release.
+	if m.Format != Format || len(v) > 96 || !releaseVersion.MatchString(v) || strings.TrimPrefix(v, "v") == "1.1.19" {
+		return nil
+	}
+	return &v
+}
+
+// ReadArchiveInfo reads only the bounded manifest. Full validation is mandatory before restore.
+func ReadArchiveInfo(path string) ArchiveInfo {
+	z, err := zip.OpenReader(path)
+	if err != nil {
+		return ArchiveInfo{}
+	}
+	defer z.Close()
+	var manifest *zip.File
+	for _, f := range z.File {
+		if f.Name == "manifest.json" {
+			if manifest != nil || !f.Mode().IsRegular() || f.UncompressedSize64 > MaxKeyBytes {
+				return ArchiveInfo{}
+			}
+			manifest = f
+		}
+	}
+	if manifest == nil {
+		return ArchiveInfo{}
+	}
+	r, err := manifest.Open()
+	if err != nil {
+		return ArchiveInfo{}
+	}
+	defer r.Close()
+	data, err := io.ReadAll(io.LimitReader(r, MaxKeyBytes+1))
+	var m Manifest
+	if err != nil || len(data) > MaxKeyBytes || json.Unmarshal(data, &m) != nil {
+		return ArchiveInfo{}
+	}
+	return m.Info()
 }
 
 func IsValidArchiveName(name string) bool {

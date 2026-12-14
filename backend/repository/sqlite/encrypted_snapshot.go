@@ -21,7 +21,7 @@ func (q *Queue) insertEncryptedSnapshot(ctx context.Context, tx *sql.Tx, executo
 	}
 	envelope, _ := json.Marshal(fields{"kind": "executor_encrypted_v1", "secret": string(token)})
 	hash := sha256.Sum256(b)
-	r, e := tx.ExecContext(ctx, `INSERT INTO executor_snapshots(executor_id,executor_run_id,trigger,image_at_capture,snapshot_data,unredacted_persisted,created_at,updated_at,snapshot_format_version,snapshot_size_bytes,snapshot_sha256) VALUES(?,?,?,?,?,1,?,?,1,?,?)`, executor, run, trigger, image, string(envelope), date, date, len(b), hex.EncodeToString(hash[:]))
+	r, e := tx.ExecContext(ctx, `INSERT INTO executor_snapshots(executor_id,executor_run_id,trigger,image_at_capture,snapshot_data,unredacted_persisted,created_at,updated_at,snapshot_format_version,snapshot_size_bytes,snapshot_sha256) VALUES(?,NULLIF(?,0),?,?,?,1,?,?,1,?,?)`, executor, run, trigger, image, string(envelope), date, date, len(b), hex.EncodeToString(hash[:]))
 	if e != nil {
 		return 0, e
 	}

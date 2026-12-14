@@ -32,7 +32,7 @@ func (g *composeRecovery) verifyPodmanReplica(ctx context.Context, o *dockerReco
 	return o.verifyLive(live, inspect)
 }
 func (e *Engine) restorePodmanReplica(ctx context.Context, current, saved, member, historical map[string]any, permit func(context.Context) error, record func(context.Context, string) error) (string, error) {
-	if permit == nil || record == nil || member["container_id"] != current["container_id"] || historical["container_id"] != saved["container_id"] || current["container_id"] == saved["container_id"] || !nativeContainerID.MatchString(text(saved["pod_id"])) {
+	if permit == nil || record == nil || member["container_id"] != current["container_id"] || historical["container_id"] != saved["container_id"] {
 		return "", ErrWorkloadChanged
 	}
 	for _, k := range []string{"project", "service", "replica", "name", "markers"} {
@@ -40,7 +40,7 @@ func (e *Engine) restorePodmanReplica(ctx context.Context, current, saved, membe
 			return "", ErrWorkloadChanged
 		}
 	}
-	if member["marker_state"] != "managed" || checkPodmanUpdateMember(map[string]any{"Pod": saved["pod_id"], "Id": saved["container_id"], "Name": saved["container_name"], "Config": map[string]any{"Labels": obj(saved["create_config"])["labels"]}}, historical, saved) != nil {
+	if checkPodmanUpdateMember(map[string]any{"Pod": saved["pod_id"], "Id": saved["container_id"], "Name": saved["container_name"], "Config": map[string]any{"Labels": obj(saved["create_config"])["labels"]}}, historical, saved) != nil {
 		return "", ErrWorkloadChanged
 	}
 	before, err := e.inspectContainer(ctx, map[string]any{"mode": "container", "container_id": current["container_id"]})

@@ -172,13 +172,7 @@ func (q *Queue) executeClaimedRecovery(ctx context.Context, c Claim, prepare fun
 			newID = result.RestoredContainerID()
 		}
 	}
-	var replicas []string
-	if err == nil && admitted.material.Kind == "podman" && admitted.composePoint != nil {
-		if group, ok := op.(interface{ RestoredReplicaIDs() []string }); ok {
-			replicas = group.RestoredReplicaIDs()
-		}
-	}
-	if e := q.finishKubeRecovery(ctx, c, run, err == nil, admitted, snapshotID, newID, replicas); e != nil {
+	if e := q.finishKubeRecovery(ctx, c, run, err == nil, admitted, snapshotID, newID, op); e != nil {
 		return e
 	}
 	return err
@@ -238,7 +232,16 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 		if uid != str(saved["engine_id"]) {
 			return 0, errWriteBlocked
 		}
+	case "ssh":
+		uid = sshHistoryUID(v, base)
 	case "kubernetes":
+		if ref["mode"] == "helm_release" {
+			if recovery.ValidateHelmSnapshot(ref, base) != "" || recovery.ValidateHelmSnapshot(ref, v.snapshot) != "" {
+				return 0, errWriteBlocked
+			}
+			uid = str(base["helm_revision_uid"])
+			break
+		}
 		if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
 			return 0, errWriteBlocked
 		}
@@ -252,7 +255,7 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 		return 0, errWriteBlocked
 	}
 	// The marker, attempt, run, exclusive claim and encrypted safety snapshot must all exist, or none may authorize the PATCH.
-	r, e := tx.ExecContext(ctx, beginRecoveryAttemptSQL, now, "deployment-mutations", c.ID, c.Owner, now, executor, executor, executor, executor)
+	r, e := tx.ExecContext(ctx, beginRecoveryAttemptSQL, now, v.executor.ResourceKey, c.ID, c.Owner, now, executor, executor, executor, executor)
 	if e != nil {
 		return 0, e
 	}
@@ -273,7 +276,12 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 	if _, e = tx.ExecContext(ctx, `INSERT INTO executor_snapshot_claims(snapshot_id,executor_id,executor_run_id,claimed_at) VALUES(?,?,?,?)`, id, executor, run, date); e != nil {
 		return 0, e
 	}
-	safety, e := q.insertEncryptedSnapshot(ctx, tx, executor, run, "pre_rollback", date, nil, base)
+	var safety int64
+	if v.material.Kind == "ssh" {
+		safety, e = q.insertSSHHistorySnapshot(ctx, tx, executor, run, "pre_rollback", date, base)
+	} else {
+		safety, e = q.insertEncryptedSnapshot(ctx, tx, executor, run, "pre_rollback", date, snapshotImage(base), base)
+	}
 	if e != nil {
 		return 0, e
 	}
@@ -283,15 +291,18 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 			return 0, errLeaseLost
 		}
 	}
+	if e == nil && v.material.Kind == "portainer" && base["stack_type"] == "standalone_replica" {
+		e = q.savePortainerRecoveryPoint(ctx, tx, c.ID, base)
+	}
 	return run, e
 }
-func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool, admitted recoveryInputs, snapshotID int64, newID string, replicas []string) error {
+func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, verified bool, admitted recoveryInputs, snapshotID int64, newID string, op recovery.Prepared) error {
 	var changed bool
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		at := q.now()
 		now := epoch(at)
 		date := at.Local().Format("2006-01-02T15:04:05.999999")
-		if verified && (newID != "" || admitted.material.Kind == "portainer" || admitted.composePoint != nil) {
+		if verified {
 			// A live observation cannot settle a recovery against a binding edited during verification.
 			executor := admitted.executor.Executor["id"].(int64)
 			current, e := q.loadRecoveryInputs(ctx, tx, executor, snapshotID)
@@ -307,13 +318,27 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 			if e != nil || !reflect.DeepEqual(current, admitted) {
 				verified = false
 				changed = true
+			} else if admitted.snapshot["mode"] == "helm_release" {
+				result, ok := op.(interface{ RestoredHelmRevision() (int, string) })
+				if !ok {
+					return errWriteBlocked
+				}
+				revision, app := result.RestoredHelmRevision()
+				// The new native revision is not a receipt for the previously submitted archive.
+				if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(json_remove(target_ref,'$.chart_digest'),'$.chart_version',?,'$.chart_revision',?,'$.app_version',?),updated_at=? WHERE id=?`, str(admitted.snapshot["chart_version"]), revision, app, date, executor); e != nil {
+					return e
+				}
 			} else if newID != "" {
 				if _, e = tx.ExecContext(ctx, `UPDATE executors SET target_ref=json_set(target_ref,'$.container_id',?),updated_at=? WHERE id=?`, newID, date, executor); e != nil {
 					return e
 				}
 			}
-			if verified && admitted.material.Kind == "podman" && admitted.composePoint != nil {
-				if e = q.finishPodmanComposeRestore(ctx, tx, c.ID, executor, run, admitted, replicas, now); errors.Is(e, errPayloadChanged) {
+			if verified && admitted.composePoint != nil {
+				var replicas []string
+				if group, ok := op.(interface{ RestoredReplicaIDs() []string }); ok {
+					replicas = group.RestoredReplicaIDs()
+				}
+				if e = q.finishEngineComposeRestore(ctx, tx, c.ID, executor, run, admitted, replicas, now); errors.Is(e, errPayloadChanged) {
 					verified = false
 					changed = true
 				} else if e != nil {
@@ -369,6 +394,11 @@ func (q *Queue) finishKubeRecovery(ctx context.Context, c Claim, run int64, veri
 		}
 		if e = one(`UPDATE task_attempts SET state=?,error_code=?,message=?,result=?,finished_at=? WHERE task_id=? AND owner=? AND finished_at IS NULL`, state, code, msg, raw, now, c.ID, c.Owner); e != nil {
 			return e
+		}
+		if verified && admitted.material.Kind == "ssh" {
+			if e = q.unlockSSHHistorySafety(ctx, tx, c.ID, executor, run, date); e != nil {
+				return e
+			}
 		}
 		if e = one(`DELETE FROM executor_snapshot_claims WHERE executor_id=? AND executor_run_id=? AND snapshot_id=?`, executor, run, snap); e != nil {
 			return e

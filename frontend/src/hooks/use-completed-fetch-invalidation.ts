@@ -22,9 +22,14 @@ export function useCompletedFetchInvalidation(tasks: readonly FetchTaskSnapshot[
     useEffect(() => {
         if (tasks === undefined) return
         const changed = completedFetchChanged(previous.current, tasks)
+        const prior = previous.current
+        const started = prior && tasks.some(task => task.kind === "fetch" && !finishedStates.has(task.state)
+            && !prior.some(old => old.id === task.id && old.state === task.state))
         previous.current = tasks
-        if (!changed) return
-        // Reuse existing recent-task polling; do not add another polling loop.
+        if (!changed) {
+            if (started) void cache.invalidateQueries({ queryKey: ["trackers"], predicate: query => typeof query.queryKey[1] === "object" })
+            return
+        }
         void cache.invalidateQueries({ queryKey: ["trackers"] })
         void cache.invalidateQueries({ queryKey: ["releases"] })
         void cache.invalidateQueries({ queryKey: ["stats"] })

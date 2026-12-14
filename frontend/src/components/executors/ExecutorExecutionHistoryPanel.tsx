@@ -1,4 +1,4 @@
-import { ReadinessSummary } from "./ReadinessSummary"
+import { ReadinessChecks } from "./ReadinessSummary"
 import { useEffect, useMemo, useState } from "react"
 import {
     ArrowRight,
@@ -501,7 +501,7 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
             {/* Filter toolbar — search, status filter, clear action. */}
             <div className="flex flex-none flex-col gap-2 rounded-lg border border-border/60 bg-card/60 p-2.5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-1 flex-wrap items-center gap-2">
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>
@@ -633,8 +633,7 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
                                         </div>
 
                                         <div className="mt-2.5 space-y-2">
-                                            <ReadinessSummary result={entry.diagnostics?.health_check} />
-                                            <ReadinessSummary result={entry.diagnostics?.health_recheck} recheck />
+                                            <ReadinessChecks checks={entry.diagnostics} />
                                             <ExecutorHistoryImageChangeList
                                                 fromVersion={entry.from_version}
                                                 toVersion={entry.to_version}

@@ -140,7 +140,16 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await expect(page.getByRole("alertdialog")).toBeVisible()
     await page.getByRole("alertdialog").getByRole("button", {name: language === "zh" ? "取消" : "Cancel", exact: true}).click()
     expect(deleteCount).toBe(0)
-    const search = page.getByRole("textbox", {name: language === "zh" ? "按名称、描述、追踪器或运行时搜索" : "Search by name, description, tracker, or runtime", exact: true})
+    const search = page.getByRole("textbox", {name: language === "zh" ? "搜索名称、追踪器或运行时" : "Search name, tracker, or runtime", exact: true})
+    const placeholderFit = await search.evaluate((input: HTMLInputElement) => {
+        const style = getComputedStyle(input)
+        const ctx = document.createElement("canvas").getContext("2d")!
+        ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+        const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+        return { text: input.placeholder, textWidth: ctx.measureText(input.placeholder).width, available }
+    })
+    expect(placeholderFit.text).not.toMatch(/\.\.\.|…/)
+    expect(placeholderFit.textWidth).toBeLessThanOrEqual(placeholderFit.available)
     await search.fill("nothing-matches")
     await expect(rows).toHaveCount(0)
     await search.fill("")

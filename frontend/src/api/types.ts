@@ -170,7 +170,23 @@ export interface TrackerReleaseHistoryResponse extends PaginatedResponse<Release
     tracker: string
 }
 
+export interface UpstreamError {
+    status?: number
+    code?: string
+    message?: string
+}
+
+export interface TrackerSourceCheck {
+    source_id: number
+    last_check: string
+    error?: string
+    task_id?: number
+    upstream?: UpstreamError | null
+}
+
 export interface TrackerStatusSummary {
+    source_checks?: TrackerSourceCheck[]
+    active_checks?: Array<{ task_id: number; state: "queued" | "running" | "retry_wait"; source_ids: number[]; error?: string }>
     last_check: string | null
     last_version: string | null
     error: string | null
@@ -786,6 +802,7 @@ export interface ExecutorRunDiagnostics {
     services: ExecutorRunServiceDiagnostic[]
     /** Health check outcome payload attached when post-update checks ran. */
     health_check?: Record<string, unknown> | null
+    initial_readiness_failure?: Record<string, unknown> | null
     /** Read-only follow-up evidence; never replaces the original health check. */
     health_recheck?: Record<string, unknown> | null
     health_rechecks?: Array<Record<string, unknown>>
@@ -895,6 +912,10 @@ export type RecoveryOutcome =
     | 'invalid_snapshot'
     | 'timeout'
 
+export type WorkloadRecoveryScope = 'container_images' | 'workload_spec'
+export type RecoveryScope = WorkloadRecoveryScope | 'container_configuration' | 'compose_configuration'
+    | 'stack_configuration' | 'helm_configuration' | 'ssh_files' | 'ssh_services'
+
 export interface SnapshotListItem {
     id: number
     created_at: string
@@ -904,11 +925,28 @@ export interface SnapshotListItem {
     unredacted_persisted: boolean
     integrity_status?: "verified" | "invalid" | "legacy_unverified"
     integrity_error?: string | null
+    note?: string
+    recovery_scope?: RecoveryScope
+    services?: Record<string, string>
+    image_digests?: Record<string, string>
+    project?: string
+    stack_name?: string
+    namespace?: string
+    kind?: string
+    name?: string
+    release_name?: string
+    app_version?: string
+    chart_name?: string
+    chart_digest?: string
+    chart_version?: string
+    revision?: number
+    recovery_task_id?: number
+    recovery_blocker?: 'invalid' | 'legacy_unverified' | 'missing_evidence' | 'busy'
     locked: boolean
 }
 
 export interface SnapshotDetail extends SnapshotListItem {
-    snapshot_data: Record<string, unknown>
+    snapshot_data?: Record<string, unknown>
 }
 
 export interface PaginatedSnapshots {
@@ -930,6 +968,7 @@ export interface LockSnapshotResponse {
 
 export interface RollbackRequest {
     snapshot_id?: number | null
+    recovery_scope?: WorkloadRecoveryScope
     review_fingerprint?: string
 }
 
@@ -938,6 +977,7 @@ export interface ExecutorConfigurationPreview {
     checked_at: string
     comparison_error: "no_deployable_version" | "runtime_inspection_failed" | null
     configuration_diff: {
+        pins_observed_addresses?: boolean
         scope: string
         lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]
         truncated: boolean
@@ -945,7 +985,8 @@ export interface ExecutorConfigurationPreview {
 }
 
 export interface RecoveryConfigurationDiff {
-    scope: "container_configuration" | "stack_configuration" | "workload_spec" | "container_images" | "helm_revision"
+    pins_observed_addresses?: boolean
+    scope: RecoveryScope | 'helm_revision'
     lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]
     truncated: boolean
     current_missing: boolean

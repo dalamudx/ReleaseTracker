@@ -97,8 +97,16 @@ func TestRootlessPodmanAmbiguousNetwork(t *testing.T) {
 	if !nativeContainerID.MatchString(strings.TrimPrefix(iid, "sha256:")) || obj(obj(snap["network_config"])["endpoints"])["rt-review"] == nil {
 		t.Fatal("fixture lacks native network evidence")
 	}
-	if body, err := e.podmanReplacementBody(t.Context(), snap, snap, iid); !errors.Is(err, ErrResponse) || body != nil {
-		t.Fatal("accepted ambiguous native network", err)
+	network := obj(snap["network_config"])
+	delete(network, "bridge_policies") // Legacy inspect without an original command.
+	body, err := e.podmanReplacementBody(t.Context(), snap, snap, iid)
+	if network["network_mode"] == "bridge" {
+		opts := obj(obj(body["networks"])["rt-review"])
+		if err != nil || opts["static_ips"] == nil || opts["static_mac"] == nil {
+			t.Fatal("missing observed addresses", err)
+		}
+	} else if !errors.Is(err, ErrResponse) || body != nil {
+		t.Fatal("accepted unsupported native network", err)
 	}
 }
 func TestRootlessPodmanPullApprovedManifest(t *testing.T) {
