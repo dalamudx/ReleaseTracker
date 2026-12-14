@@ -1,7 +1,7 @@
 import type { TrackerSourceType, TrackerStatus } from "@/api/types"
 
-export function getTrackerError(tracker: TrackerStatus): string | null {
-    return tracker.status.error ?? null
+export function canCheckTracker(tracker: TrackerStatus): boolean {
+    return tracker.enabled && !tracker.status.active_checks?.length
 }
 
 export function getTrackerLastVersion(tracker: TrackerStatus): string | null {

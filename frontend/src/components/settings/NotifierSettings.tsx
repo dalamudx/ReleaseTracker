@@ -134,7 +134,7 @@ export function NotifierSettings() {
             <div className="flex flex-none flex-col gap-2.5 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
                 <div className="flex flex-1 flex-wrap items-center gap-2">
                     {/* 搜索框 */}
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>

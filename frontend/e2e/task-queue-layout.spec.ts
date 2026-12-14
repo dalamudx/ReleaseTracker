@@ -2,18 +2,20 @@ import {expect, test} from "@playwright/test"
 
 for (const width of [1280, 1920, 390]) {
     for (const language of ["zh", "en"]) {
-        test(`compact task summaries ${width}px ${language}`, async ({page}) => {
+        test(`compact task summaries ${width}px ${language}`, async ({page}, testInfo) => {
             await page.setViewportSize({width, height: 900})
             await page.addInitScript(language => {
                 document.cookie = "releasetracker-csrf=fixture-csrf; path=/"
                 localStorage.setItem("language", language)
             }, language)
             const tasks = ["retry_wait", "needs_attention", "succeeded"].map((state, i) => ({
-                id: 17 + i, state, kind: i === 1 ? "deploy" : "fetch",
+                id: 17 + i, state, kind: i === 0 ? "fetch" : "deploy",
                 target_label: i === 0 ? "affine-production-container-with-a-very-long-target-name" : `project-${i}`,
-                attempts: 2, max_retries: 3, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000,
+                attempts: i === 0 ? 2 : 1, max_retries: i === 0 ? 3 : 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000,
                 error_code: i === 0 ? "upstream_timeout" : null, message: i === 0 ? "Registry request timed out" : null,
-                target: {}, result: {}, triggers: [], attempt_history: [],
+                target: {},
+                result: i === 2 ? { phase: "completed", health_check: { outcome: "healthy", elapsed_seconds: 6, services: [{ service: "web", status: "healthy", method: "runtime_state", message: "Running; no healthcheck configured" }] } } : {},
+                triggers: [], attempt_history: [],
             }))
             const errors: string[] = []
             page.on("pageerror", error => errors.push(error.message))
@@ -25,11 +27,22 @@ for (const width of [1280, 1920, 390]) {
             await page.goto("/tasks")
             const rows = page.getByTestId("task-summary")
             await expect(rows).toHaveCount(3)
+            await expect(page.getByTestId("task-summary-attempts")).toHaveCount(1)
+            await expect(page.getByText("web", {exact: true})).toHaveCount(0)
+            const placeholderFit = await page.locator("input[placeholder]").first().evaluate((input: HTMLInputElement) => {
+                const style = getComputedStyle(input)
+                const ctx = document.createElement("canvas").getContext("2d")!
+                ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+                const available = input.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+                return { text: input.placeholder, textWidth: ctx.measureText(input.placeholder).width, available }
+            })
+            expect(placeholderFit.text).not.toMatch(/\.\.\.|…/)
+            expect(placeholderFit.textWidth).toBeLessThanOrEqual(placeholderFit.available)
             for (const row of await rows.all()) {
                 await expect(row.getByRole("link")).toBeVisible()
                 await expect(row.getByRole("button")).toBeVisible()
                 const metrics = await row.evaluate(element => {
-                    const selectors = ['a', '[data-testid="task-summary-state"]', '[data-testid="task-summary-attempts"]', '[data-testid="task-summary-time"]', 'button']
+                    const selectors = ['a', '[data-testid="task-summary-state"]', '[data-testid="task-summary-time"]', 'button']
                     const boxes = selectors.map(selector => element.querySelector(selector)!.getBoundingClientRect())
                     return {height: element.getBoundingClientRect().height, centers: boxes.map(box => box.y + box.height / 2), boxes: boxes.map(box => ({left: box.left, right: box.right})), overflow: element.scrollWidth > element.clientWidth + 1}
                 })
@@ -41,9 +54,10 @@ for (const width of [1280, 1920, 390]) {
                 }
             }
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
-            await page.screenshot({path: `/tmp/rt-tasks-${width}-${language}.png`})
-            await expect(page.getByText("Registry request timed out", {exact: true})).toHaveCount(0)
+            await page.screenshot({path: testInfo.outputPath(`rt-tasks-${width}-${language}.png`)})
+            await expect(page.getByTestId("task-summary-note").first()).toHaveText("Registry request timed out")
             await rows.first().getByRole("button").click()
+            await expect(page.getByText("Registry request timed out", {exact: true})).toHaveCount(1)
             await expect(page.getByText("Registry request timed out", {exact: true})).toBeVisible()
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
             expect(errors).toEqual([])

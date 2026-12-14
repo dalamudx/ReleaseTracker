@@ -60,6 +60,7 @@ func TestFetchWorker(t *testing.T) {
 				s.attempt = 2
 			case "success":
 				state = "no_change"
+				c.Result = []byte(`{"previous":true,"source_failures":[{"code":"upstream_timeout"}]}`)
 			}
 			called := false
 			e := FetchHandler(s, func(_ context.Context, c task.Claim) (FetchOutcome, error) {

@@ -69,7 +69,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return httpFailure(resp, time.Now())
+		return httpFailure(resp, time.Now(), g.Token)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
 	if err != nil || len(raw) > sourceBodyLimit || json.Unmarshal(raw, out) != nil {
@@ -77,6 +77,22 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 			return ctx.Err()
 		}
 		return errGitHubPayload
+	}
+	if graph, ok := out.(*graphResponse); ok && len(graph.Errors) > 0 {
+		first := graph.Errors[0]
+		kind := "github_graphql_error"
+		switch first.Type {
+		case "NOT_FOUND":
+			if len(first.Path) == 1 && first.Path[0] == "repository" {
+				kind = "github_repository_not_found"
+			}
+		case "FORBIDDEN":
+			kind = "github_access_denied"
+		case "RATE_LIMITED":
+			kind = "github_rate_limited"
+		}
+		d := discovery.UpstreamError{Status: resp.StatusCode, Code: first.Type, Message: first.Message}
+		return &HTTPFailure{Status: resp.StatusCode, kind: kind, diagnostic: d.Public(g.Token)}
 	}
 	return nil
 }
@@ -235,17 +251,25 @@ type graphRepo struct {
 	}
 }
 
+type graphResponse struct {
+	Errors []struct {
+		Type, Message string
+		Path          []any
+	}
+	Data struct{ Repository *graphRepo }
+}
+
 func (g GitHub) graph(ctx context.Context, owner, name string, limit int, fallback bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
 	fetch := func(query string) (graphRepo, error) {
-		var out struct {
-			Errors json.RawMessage
-			Data   struct{ Repository graphRepo }
-		}
+		var out graphResponse
 		err := g.request(ctx, githubAPI+"/graphql", map[string]any{"query": query, "variables": map[string]any{"owner": owner, "name": name, "limit": limit}}, &out)
-		if err == nil && out.Errors != nil {
-			err = errors.New("github_graphql_error")
+		if err != nil {
+			return graphRepo{}, err
 		}
-		return out.Data.Repository, err
+		if out.Data.Repository == nil {
+			return graphRepo{}, errGitHubPayload
+		}
+		return *out.Data.Repository, nil
 	}
 	repo, err := fetch(releaseQuery)
 	if err != nil {

@@ -162,7 +162,7 @@ export default function HistoryPage() {
             <div className="grid flex-none grid-cols-2 items-center gap-2 rounded-lg border border-border/60 bg-card/60 p-3 shadow-xs sm:flex sm:flex-wrap sm:justify-between">
                 <div className="contents flex-1 flex-wrap items-center gap-2 sm:flex">
                     {/* 搜索框 */}
-                    <div className="col-span-2 w-full sm:w-64 sm:min-w-[14rem]">
+                    <div className="col-span-2 w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>

@@ -47,6 +47,8 @@ import {
 } from "@/components/ui/collapsible"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { getArtifactReleaseTimes, getTrackerChannelConfigEntries, getTrackerChannelConfigValueLabel } from "./trackerDetailHelpers"
+import { TrackerCheckStatus, LastTrackerCheck } from "./TrackerCheckStatus"
+import { canCheckTracker } from "./trackerListHelpers"
 
 function getTrackerChannelTypeLabel(
     channelType: string | null | undefined,
@@ -91,6 +93,7 @@ function mapContributionToReleaseNotesSubject(
 
 interface TrackerDetailProps {
     trackerName: string | null
+    liveTracker?: AggregateTracker
     refreshKey: number
     onEdit?: (name: string) => void
     onCheck?: (name: string) => void
@@ -105,6 +108,7 @@ function normalizeArtifactDigest(digest: string): string {
 
 export function TrackerDetail({
     trackerName,
+    liveTracker,
     refreshKey,
     onEdit,
     onCheck,
@@ -119,14 +123,14 @@ export function TrackerDetail({
     const [releaseNotesOpen, setReleaseNotesOpen] = useState(false)
     const [expandedVersionIdentity, setExpandedVersionIdentity] = useState<string | null | undefined>(undefined)
     const [expandedArtifactAliases, setExpandedArtifactAliases] = useState<Set<string>>(() => new Set())
-    const trackerQuery = useTracker(trackerName)
+    const trackerQuery = useTracker(liveTracker ? null : trackerName)
     const trackerCurrentViewQuery = useTrackerCurrentView(trackerName)
     const trackerReleaseHistoryQuery = useTrackerReleaseHistory(trackerName, { limit: 100 })
     const { refetch: refetchTracker } = trackerQuery
     const { refetch: refetchTrackerCurrentView } = trackerCurrentViewQuery
     const { refetch: refetchTrackerReleaseHistory } = trackerReleaseHistoryQuery
 
-    const tracker: AggregateTracker | null = trackerQuery.data ?? null
+    const tracker = liveTracker ?? trackerQuery.data
     const trackerCurrentView = trackerCurrentViewQuery.data ?? null
     const loading = trackerQuery.isLoading
         || trackerCurrentViewQuery.isLoading
@@ -163,10 +167,10 @@ export function TrackerDetail({
         if (previousRefreshKey.current === refreshKey) return
         previousRefreshKey.current = refreshKey
         if (!trackerName) return
-        void refetchTracker()
+        if (!liveTracker) void refetchTracker()
         void refetchTrackerCurrentView()
         void refetchTrackerReleaseHistory()
-    }, [refreshKey, trackerName, refetchTracker, refetchTrackerCurrentView, refetchTrackerReleaseHistory])
+    }, [refreshKey, trackerName, liveTracker, refetchTracker, refetchTrackerCurrentView, refetchTrackerReleaseHistory])
 
     const versionViewMatrixModel = useMemo(() => {
         if (!tracker) return null
@@ -246,6 +250,7 @@ export function TrackerDetail({
         )
     }
 
+    const checkDisabled = checking || !canCheckTracker(tracker)
     const primaryChannel = tracker.sources.find(
         (channel) => channel.source_key === tracker.primary_changelog_source_key,
     )
@@ -264,7 +269,7 @@ export function TrackerDetail({
             {/* Summary card — title, description, 4 quick stats. */}
             <Card className="glass-card gap-3 p-4 shadow-xs">
                 <div className="flex flex-col gap-3">
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0 space-y-0.5">
                             <div className="flex items-center gap-2">
                                 {onBackToList && (
@@ -281,15 +286,14 @@ export function TrackerDetail({
                                     </Button>
                                 )}
                                 <span className="text-base font-bold tracking-tight text-foreground truncate">{tracker.name}</span>
-                                <Badge variant={tracker.enabled ? "secondary" : "outline"} className="h-5 shrink-0 text-[10px]">
-                                    {tracker.enabled ? t("common.enabled") : t("common.disabled")}
-                                </Badge>
+                                <TrackerCheckStatus tracker={tracker} />
                             </div>
                             {tracker.description && (
                                 <p className="text-xs text-muted-foreground line-clamp-1">
                                     {tracker.description}
                                 </p>
                             )}
+                            <LastTrackerCheck value={tracker.status.last_check} />
                         </div>
 
                         {/* Top Action Buttons for current tracker */}
@@ -300,7 +304,7 @@ export function TrackerDetail({
                                     size="sm"
                                     className="h-7 px-2.5 text-xs font-medium"
                                     onClick={() => onCheck(tracker.name)}
-                                    disabled={checking}
+                                    disabled={checkDisabled}
                                 >
                                     {checking ? (
                                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -396,12 +400,7 @@ export function TrackerDetail({
                                             {getTrackerChannelTypeLabel(channel.source_type, t)}
                                         </div>
                                     </div>
-                                    <Badge
-                                        variant={channel.enabled ? "secondary" : "outline"}
-                                        className="h-5 shrink-0 text-[10px]"
-                                    >
-                                        {channel.enabled ? t("common.enabled") : t("common.disabled")}
-                                    </Badge>
+                                    <TrackerCheckStatus tracker={tracker} source={channel} />
                                 </div>
 
                                 {(channelConfigEntries.length > 0 || channel.credential_name) ? (
@@ -467,7 +466,7 @@ export function TrackerDetail({
                                     size="sm"
                                     className="h-7 text-xs"
                                     onClick={() => onCheck(tracker.name)}
-                                    disabled={checking}
+                                    disabled={checkDisabled}
                                 >
                                     <Play className="h-3 w-3 text-primary" />
                                     <span>{t("trackers.aggregate.detail.checkNow")}</span>

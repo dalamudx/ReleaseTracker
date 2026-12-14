@@ -164,6 +164,13 @@ func trackerDetail(ctx context.Context, tx *sql.Tx, name string) (fields, error)
 		}
 		checked = v
 	}
-	out["status"] = fields{"last_check": checked, "last_version": last, "error": proj.issue, "source_count": len(sources), "enabled_source_count": active, "source_types": slices.Sorted(maps.Keys(kinds))}
+	status := fields{"last_check": checked, "last_version": last, "error": proj.issue, "source_count": len(sources), "enabled_source_count": active, "source_types": slices.Sorted(maps.Keys(kinds))}
+	if proj.issue != nil && !fetchCode.MatchString(*proj.issue) {
+		status["error"] = "fetch_failed"
+	}
+	if e = trackerChecks(ctx, tx, id, status); e != nil {
+		return nil, e
+	}
+	out["status"] = status
 	return out, nil
 }

@@ -227,7 +227,7 @@ describe("persistent task queue", () => {
         fireEvent.click(cancel)
         await waitFor(() => expect(api.cancelTask).toHaveBeenCalledWith(17))
     })
-    it.each(["zh", "en"])("explains missing images in the task and attempt history (%s)", async (language) => {
+    it.each(["zh", "en"])("explains a missing image only once without upstream text (%s)", async (language) => {
         await i18n.changeLanguage(language)
         const code = "registry_repository_not_found"
         const failed = { ...task("failed"), error_code: code }
@@ -236,7 +236,8 @@ describe("persistent task queue", () => {
         show()
         await screen.findByText("nginx-test")
         fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
-        await waitFor(() => expect(screen.getAllByText(i18n.t(`tasks.errors.${code}`))).toHaveLength(2))
+        fireEvent.click(await screen.findByText(i18n.t("tasks.timeline")))
+        expect(screen.getAllByText(i18n.t(`tasks.errors.${code}`))).toHaveLength(1)
         expect(screen.queryByText(code)).not.toBeInTheDocument()
         expect(screen.queryByText(i18n.t("tasks.errors.security_validation_failed"))).not.toBeInTheDocument()
     })
@@ -250,6 +251,89 @@ describe("persistent task queue", () => {
         expect(screen.getByTestId("task-summary-state")).toHaveTextContent("等待就绪")
         expect(screen.getByRole("status")).toHaveTextContent("service-a")
     })
+    it("shows only the relevant upstream message for each fetch attempt", async () => {
+        const code = "github_repository_not_found"
+        const result = (message: string) => ({ source_failures: [{ source_id: 1, source_key: "github", code, upstream: { status: 200, code: "NOT_FOUND", message } }] })
+        const failed = { ...task("failed"), attempts: 2, error_code: code, result: result("Missing cli/cli1") }
+        vi.mocked(api.getTasks).mockResolvedValue([failed])
+        vi.mocked(api.getTask).mockResolvedValue({ ...failed, attempt_history: [1, 2].map(attempt => ({
+            id: attempt, attempt, state: "failed", error_code: code, started_at: failed.created_at, finished_at: failed.updated_at,
+            result: attempt === 1 ? result("Previous failure") : failed.result,
+        })) })
+        show()
+        await screen.findByText("nginx-test")
+        expect(screen.getByTestId("task-summary-note")).toHaveTextContent("Missing cli/cli1")
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        const history = await screen.findByText(i18n.t("tasks.timeline"))
+        expect(screen.queryByTestId("task-summary-note")).not.toBeInTheDocument()
+        expect(screen.getByText("Missing cli/cli1")).toBeVisible()
+        expect(screen.getByText("Previous failure")).not.toBeVisible()
+        expect(screen.queryByText(i18n.t(`tasks.errors.${code}`))).not.toBeInTheDocument()
+        expect(screen.queryByText("github")).not.toBeInTheDocument()
+        fireEvent.click(history)
+        expect(screen.getByText("Previous failure")).toBeVisible()
+        expect(screen.getAllByText("Missing cli/cli1")).toHaveLength(1)
+    })
+
+    it("identifies each failed source and uses the local reason only when upstream text is missing", async () => {
+        const code = "github_repository_not_found"
+        const failed = { ...task("failed"), error_code: code, result: { source_failures: [
+            { source_id: 1, source_key: "primary", code, upstream: { message: "Missing cli/cli1" } },
+            { source_id: 2, source_key: "mirror", code: "upstream_timeout" },
+        ] } }
+        vi.mocked(api.getTasks).mockResolvedValue([failed])
+        vi.mocked(api.getTask).mockResolvedValue(failed)
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        expect(await screen.findByText("primary")).toBeVisible()
+        expect(screen.getByText("Missing cli/cli1")).toBeVisible()
+        expect(screen.getByText("mirror")).toBeVisible()
+        expect(screen.getByText(i18n.t("tasks.errors.upstream_timeout"))).toBeVisible()
+        expect(screen.queryByText(i18n.t(`tasks.errors.${code}`))).not.toBeInTheDocument()
+    })
+
+    it("does not present a previous response as a current error after recovery", async () => {
+        const result = { source_failures: [{ source_id: 1, code: "upstream_http_503", upstream: { status: 503, message: "Temporarily unavailable" } }] }
+        const done = { ...task("succeeded"), result }
+        vi.mocked(api.getTasks).mockResolvedValue([done])
+        vi.mocked(api.getTask).mockResolvedValue({ ...done, attempt_history: [{
+            id: 1, attempt: 1, state: "retry_wait", error_code: "upstream_http_503", started_at: done.created_at, finished_at: done.updated_at, result,
+        }] })
+        show()
+        await screen.findByText("nginx-test")
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        fireEvent.click(await screen.findByText(i18n.t("tasks.timeline")))
+        const message = screen.getByText("Temporarily unavailable")
+        expect(message).toBeVisible()
+        expect(message.closest("li")).toHaveTextContent("HTTP 503")
+        expect(screen.queryByText(i18n.t("tasks.errors.upstream_http_5xx"))).not.toBeInTheDocument()
+    })
+
+    it("hides routine 1/1 attempts and healthy readiness details until expanded", async () => {
+        const done = {
+            ...task("succeeded", "deploy"),
+            attempts: 1,
+            max_retries: 0,
+            result: {
+                phase: "completed",
+                health_check: {
+                    outcome: "healthy" as const,
+                    elapsed_seconds: 6,
+                    services: [{ service: "jenkins-agent", status: "healthy", method: "runtime_state", message: "Running; no healthcheck configured" }],
+                },
+            },
+        }
+        vi.mocked(api.getTasks).mockResolvedValue([done])
+        vi.mocked(api.getTask).mockResolvedValue(done)
+        show()
+        await screen.findByText("nginx-test")
+        expect(screen.queryByTestId("task-summary-attempts")).not.toBeInTheDocument()
+        expect(screen.queryByTestId("task-summary-note")).not.toBeInTheDocument()
+        expect(screen.queryByText("jenkins-agent")).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        expect(await screen.findByText("jenkins-agent")).toBeVisible()
+    })
+
     it("keeps diagnostics in details without fetching every collapsed task", async () => {
         const failed = {...task("failed"), error_code: "upstream_timeout", message: "registry request timed out"}
         vi.mocked(api.getTasks).mockResolvedValue([failed])
@@ -257,11 +341,11 @@ describe("persistent task queue", () => {
         show()
         await screen.findByText("nginx-test")
         expect(screen.getByTestId("task-summary")).toHaveTextContent("失败")
-        expect(screen.queryByText(failed.message)).not.toBeInTheDocument()
+        expect(screen.getByTestId("task-summary-note")).toHaveTextContent(failed.message)
         expect(api.getTask).not.toHaveBeenCalled()
         fireEvent.click(screen.getByRole("button", {name: i18n.t("tasks.details", {id: 17})}))
         expect(await screen.findByText(failed.message)).toBeVisible()
-        expect(screen.getByText(i18n.t("tasks.errors.upstream_timeout"))).toBeVisible()
+        expect(screen.queryByText(i18n.t("tasks.errors.upstream_timeout"))).not.toBeInTheDocument()
     })
 
     it("confirms before clearing and refreshes task lists while preserving active tasks", async () => {
@@ -306,7 +390,8 @@ describe("persistent task queue", () => {
         expect(await screen.findByText("nginx-test")).toBeVisible()
         expect(screen.getByText("等待重试")).toBeVisible()
         fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
-        expect(await screen.findByText(i18n.t("tasks.sourceRun", { source: "2", run: 88 }))).toBeVisible()
+        fireEvent.click(await screen.findByText(i18n.t("tasks.timeline")))
+        expect(screen.getByText(i18n.t("tasks.sourceRun", { source: "2", run: 88 }))).toBeVisible()
         expect(screen.getByRole("button", { name: i18n.t("common.cancel") })).toBeEnabled()
         expect(screen.queryByRole("button", { name: i18n.t("tasks.retry") })).not.toBeInTheDocument()
     })

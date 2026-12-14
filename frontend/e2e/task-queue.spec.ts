@@ -95,12 +95,100 @@ for (const width of [1280, 390]) {
         await page.goto("/tasks")
         await expect(page.getByText("queue-smoke")).toBeVisible()
         await page.getByRole("button", { name: /17/ }).click()
+        await page.locator("summary").filter({ hasText: /执行历程|Attempts/ }).click()
         await expect(page.getByText(/88/)).toBeVisible()
         await page.getByRole("button", { name: /^(Cancel|取消)$/ }).click()
         await expect.poll(() => cancelled).toBe(true)
         await expect(page.getByRole("button", { name: /^(Cancel|取消)$/ })).toHaveCount(0)
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
         expect(errors).toEqual([])
+    })
+
+    test(`fetch failure shows one reason and keeps technical details on demand at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.addInitScript(() => {
+            document.cookie = "releasetracker-csrf=fixture-csrf; path=/"
+            localStorage.setItem("language", "zh")
+        })
+        const message = "Could not resolve to a Repository with the name 'cli/cli1'."
+        const code = "github_repository_not_found"
+        const result = { source_fetch_run_ids: { "33": 262 }, source_failures: [
+            { source_id: 33, source_key: "source-1", code, upstream: { status: 200, code: "NOT_FOUND", message } },
+        ] }
+        const task = { id: 231, kind: "fetch", state: "failed", target_label: "cli/cli1", attempts: 1, max_retries: 3,
+            due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, error_code: code, result, target: {},
+            attempt_history: [{ id: 1, attempt: 1, state: "failed", started_at: 1789704900, error_code: code, result }] }
+        await page.route(url => url.pathname.startsWith("/api/"), async route => {
+            const path = new URL(route.request().url()).pathname
+            const json = path === "/api/auth/me" ? { id: 1, username: "admin", is_admin: true }
+                : path === "/api/tasks" ? [task] : path === "/api/tasks/231" ? task : {}
+            await route.fulfill({ json })
+        })
+        await page.goto("/tasks?task=231")
+        await expect(page.getByText(message, { exact: true })).toBeVisible()
+        await expect(page.getByText(/GitHub 找不到该仓库|github_repository_not_found|source-1/)).toHaveCount(0)
+        const metadata = page.getByText(/HTTP 200 · NOT_FOUND/)
+        await expect(metadata).toBeHidden()
+        await page.locator("summary").filter({ hasText: "执行历程" }).click()
+        await expect(metadata).toBeVisible()
+        await expect(page.getByText(/抓取运行 #262/)).toBeVisible()
+        await expect(page.getByText(message, { exact: true })).toHaveCount(1)
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    })
+
+    test(`rechecked deployment stays compact until expanded at ${width}px`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 })
+        await page.addInitScript(() => {
+            document.cookie = "releasetracker-csrf=fixture-csrf; path=/"
+            localStorage.setItem("language", "zh")
+        })
+        const ready = {
+            elapsed_seconds: 6,
+            outcome: "healthy",
+            services: [{ service: "jenkins-agent", status: "healthy", method: "runtime_state", message: "Running; no healthcheck configured" }],
+        }
+        const task = {
+            id: 227,
+            kind: "deploy",
+            state: "succeeded",
+            target_label: "demo-jenkins-agent-docker",
+            attempts: 1,
+            max_retries: 0,
+            due_at: 1789705000,
+            created_at: 1789704900,
+            updated_at: 1789705000,
+            error_code: null,
+            message: null,
+            result: {
+                phase: "completed",
+                initial_readiness_failure: { elapsed_seconds: 30, outcome: "timeout" },
+                health_check: ready,
+                health_recheck: ready,
+            },
+            target: {},
+            attempt_history: [],
+        }
+        await page.route(url => url.pathname.startsWith("/api/"), async route => {
+            const path = new URL(route.request().url()).pathname
+            const json = path === "/api/auth/me" ? { id: 1, username: "admin", is_admin: true }
+                : path === "/api/tasks" ? [task] : path === "/api/tasks/227" ? task : {}
+            await route.fulfill({ json })
+        })
+        await page.goto("/tasks")
+        await expect(page.getByText("demo-jenkins-agent-docker")).toBeVisible()
+        await expect(page.getByTestId("task-summary-attempts")).toHaveCount(0)
+        await expect(page.getByTestId("task-summary-note")).toHaveText("初次检查：等待超时 · 最近核验：已就绪")
+        await expect(page.getByText("jenkins-agent", { exact: true })).toHaveCount(0)
+        await expect(page.getByText("未配置健康检查")).toHaveCount(0)
+        await expect(page.getByText("就绪等待 30 秒")).toHaveCount(0)
+        await page.getByRole("button", { name: /227/ }).click()
+        await expect(page.getByTestId("task-summary-note")).toHaveCount(0)
+        await expect(page.getByText("最近核验: 已就绪")).toBeVisible()
+        await expect(page.getByText("初次检查: 等待超时")).toBeVisible()
+        await expect(page.getByText("jenkins-agent", { exact: true })).toBeVisible()
+        await expect(page.getByText("未配置健康检查")).toBeVisible()
+        await expect(page.getByText("就绪等待 30 秒")).toBeVisible()
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
 
     test(`review and approve a deployment plan at ${width}px`, async ({ page }) => {

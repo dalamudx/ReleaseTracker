@@ -41,6 +41,7 @@ type Failure struct {
 	Code       string
 	Retryable  bool
 	RetryAfter time.Duration
+	Upstream   *discovery.UpstreamError
 }
 type Result struct {
 	Batch   Batch

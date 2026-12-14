@@ -501,7 +501,7 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
             {/* Filter toolbar — search, status filter, clear action. */}
             <div className="flex flex-none flex-col gap-2 rounded-lg border border-border/60 bg-card/60 p-2.5 shadow-xs sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex flex-1 flex-wrap items-center gap-2">
-                    <div className="w-full min-w-[14rem] sm:w-64">
+                    <div className="w-full sm:w-80">
                         <InputGroup>
                             <InputGroupAddon align="inline-start">
                                 <InputGroupText>

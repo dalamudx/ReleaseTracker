@@ -167,8 +167,8 @@ describe("TrackerDetail layout improvements", () => {
 
     // Version row displays version name
     expect(screen.getAllByText("1.0.0").length).toBeGreaterThanOrEqual(1)
-    // Should display published time
-    expect(screen.getByTitle(/2026/)).toBeInTheDocument()
+    expect(screen.getByText("2026-09-17")).toHaveAttribute("title", expect.stringMatching(/2026/))
+    expect(screen.getByText("trackers.status.recent")).toHaveAttribute("datetime", "2026-09-17T12:00:00Z")
   })
 
   it("only reports channels whose tags all fail their regex filter", () => {

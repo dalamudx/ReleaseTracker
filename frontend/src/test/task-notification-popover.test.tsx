@@ -294,15 +294,20 @@ describe("notification read and clear behavior", () => {
 })
 
 describe("TaskNotificationPopover", () => {
-    it("shows readiness progress without marking deployment complete", async () => {
+    it("keeps task states without readiness timings or service details", async () => {
         const task = createTask(3, "running", "service-a")
-        task.kind = "deploy"
         task.result = { phase: "health_checking", health_check: { outcome: "pending", elapsed_seconds: 20 } }
-        vi.mocked(api.getTasks).mockResolvedValue([task])
+        const done = createTask(4, "succeeded", "releasetracker")
+        done.result = { phase: "completed", health_check: {
+            outcome: "healthy", elapsed_seconds: 96,
+            services: [{ service: "Deployment/releasetracker", status: "healthy", method: "kubernetes_rollout" }],
+        } }
+        vi.mocked(api.getTasks).mockResolvedValue([task, done])
         renderPopover()
         fireEvent.click(screen.getByRole("button", { name: "任务动态" }))
         expect(await screen.findByText("等待就绪")).toBeVisible()
-        expect(screen.getByRole("status")).toHaveTextContent("20")
+        expect(screen.getByText("已完成")).toBeVisible()
+        expect(screen.queryByText(/就绪检查|就绪等待|更新耗时|Deployment\/releasetracker/)).not.toBeInTheDocument()
     })
     it("renders trigger button and opens popover showing recent tasks", async () => {
         const mockTasks = [

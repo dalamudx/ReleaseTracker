@@ -117,11 +117,13 @@ export function useLatestCurrentReleases(limit: number = 6) {
 
 // ==================== Trackers ====================
 
-export function useTrackers(params?: { skip?: number; limit?: number; search?: string }) {
+export function useTrackers(params?: { skip?: number; limit?: number; search?: string }, watchChecks = false) {
   return useQuery({
     queryKey: queryKeys.trackers(params),
     queryFn: ({ signal }) => api.getTrackers(params, signal),
     placeholderData: keepPreviousData,
+    refetchInterval: query => watchChecks && query.state.data?.items.some(item => item.status.active_checks?.length)
+      ? pollWhileAllowed(5_000)(query) : false,
     staleTime: 30_000,
   })
 }
@@ -209,9 +211,10 @@ export function useCheckTracker() {
   return useMutation({
     mutationFn: (name: string) => api.checkTracker(name),
     onSuccess: (result) => {
-      // Queued checks refresh through useCompletedFetchInvalidation when the task settles.
+      // Show queue state immediately; completion also refreshes published releases.
       if ("task_id" in result) {
         void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
+        void queryClient.invalidateQueries({ queryKey: ["trackers"] })
         return
       }
       queryClient.invalidateQueries({ queryKey: ["trackers"] })

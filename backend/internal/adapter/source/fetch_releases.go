@@ -34,7 +34,9 @@ func classifiedFailure(e error) *uc.Failure {
 	var h *HTTPFailure
 	switch {
 	case errors.As(e, &h):
-		return &uc.Failure{Code: h.Error(), Retryable: h.Retryable(), RetryAfter: h.RetryAfter}
+		return &uc.Failure{Code: h.Error(), Retryable: h.Retryable(), RetryAfter: h.RetryAfter, Upstream: h.diagnostic}
+	case errors.Is(e, errGitHubPayload), errors.Is(e, errProviderPayload), errors.Is(e, errRegistryPayload):
+		return &uc.Failure{Code: "upstream_invalid_response"}
 	case errors.Is(e, context.DeadlineExceeded):
 		return &uc.Failure{Code: "upstream_timeout", Retryable: true}
 	case errors.Is(e, errProviderURL) || errors.Is(e, errTLSValidation):
@@ -42,6 +44,12 @@ func classifiedFailure(e error) *uc.Failure {
 	case errors.Is(e, errProviderRequest):
 		return &uc.Failure{Code: "upstream_connection_failed", Retryable: true}
 	default:
+		switch e.Error() {
+		case "github_token_required":
+			return &uc.Failure{Code: "github_token_required"}
+		case "invalid_github_source", "unsupported_github_fetch_mode", "missing_chart", "invalid_source_policy", "unsupported_source_type":
+			return &uc.Failure{Code: "invalid_source_config"}
+		}
 		return &uc.Failure{Code: "fetch_failed"}
 	}
 }

@@ -170,7 +170,23 @@ export interface TrackerReleaseHistoryResponse extends PaginatedResponse<Release
     tracker: string
 }
 
+export interface UpstreamError {
+    status?: number
+    code?: string
+    message?: string
+}
+
+export interface TrackerSourceCheck {
+    source_id: number
+    last_check: string
+    error?: string
+    task_id?: number
+    upstream?: UpstreamError | null
+}
+
 export interface TrackerStatusSummary {
+    source_checks?: TrackerSourceCheck[]
+    active_checks?: Array<{ task_id: number; state: "queued" | "running" | "retry_wait"; source_ids: number[]; error?: string }>
     last_check: string | null
     last_version: string | null
     error: string | null

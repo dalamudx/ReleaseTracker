@@ -187,7 +187,7 @@ func exerciseReplacementFetch(t *testing.T, q *Queue, c Claim, b int64) {
 			if e = q.failSourceFetch(ctx, run); e != nil {
 				return out, e
 			}
-			return q.completeFetchCheck(ctx, check, []sourceRun{run}, []sourceFailure{{b, httpErr.Error(), httpErr.Retryable(), httpErr.RetryAfter}}, false)
+			return q.completeFetchCheck(ctx, check, []sourceRun{run}, []sourceFailure{{source: b, code: httpErr.Error(), retry: httpErr.Retryable(), after: httpErr.RetryAfter}}, false)
 		}
 		var items []selection.Candidate
 		for _, release := range rows {
