@@ -150,11 +150,10 @@ export function TrackerDialogSourceConfigFields({ form, index, channelType }: Tr
                             <Button key={channel.release_channel_key} type="button" size="sm" variant="outline" onClick={() => {
                                 const path = `${source}.release_channels.${channelIndex}` as const
                                 form.setValue(`${path}.include_pattern`, `^${pendingTag.replace(/\./g, "\\.")}$`, { shouldDirty: true })
-                                form.setValue(`${path}.exclude_pattern`, "", { shouldDirty: true })
-                                form.clearErrors(path)
+                                form.clearErrors(`${path}.include_pattern`)
                                 clearReference()
                             }}>
-                                {t(channel.include_pattern || channel.exclude_pattern ? "trackerConfig.replaceRule" : "trackerConfig.exact", { channel: getChannelLabel(channel.name, t) })}
+                                {t(channel.include_pattern ? "trackerConfig.replaceRule" : "trackerConfig.exact", { channel: getChannelLabel(channel.name, t) })}
                             </Button>
                         ))}
                         <Button type="button" size="sm" variant="ghost" onClick={clearReference}>{t("trackerConfig.ignore")}</Button>

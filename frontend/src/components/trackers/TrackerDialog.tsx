@@ -344,6 +344,8 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                     const code = response?.data?.code
                     if (response?.status !== 422 || (code !== "invalid_include_pattern" && code !== "invalid_exclude_pattern")) throw error
                     const include = code === "invalid_include_pattern"
+                    const key = getReleaseChannelIdentity(channel, source.source_key, index)
+                    setExpandedReleaseChannels(current => ({ ...current, [key]: true }))
                     form.setError(`sources.${sourceIndex}.release_channels.${index}.${include ? "include_pattern" : "exclude_pattern"}`, {
                         message: t(include ? "trackers.aggregate.validation.invalidIncludePattern" : "trackers.aggregate.validation.invalidExcludePattern"),
                     })
@@ -407,7 +409,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="flex max-h-[92vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(94vw,68rem)]">
+            <DialogContent className="flex max-h-[92dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(94vw,68rem)]">
                 <DialogHeader className="border-b border-border/60 bg-background/95 px-6 py-5 backdrop-blur">
                     <DialogTitle className="text-xl">{trackerName ? t("trackers.aggregate.editTitle") : t("trackers.aggregate.addTitle")}</DialogTitle>
                     <DialogDescription className="max-w-3xl">{t("trackers.aggregate.description")}</DialogDescription>
@@ -415,7 +417,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
 
                 <Form {...form}>
                     <form onSubmit={form.handleSubmit(onSubmit)} className="flex min-h-0 flex-1 flex-col">
-                        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-muted/20 px-6 py-5">
+                        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto bg-muted/20 px-3 py-5 sm:px-6">
                             <div className="grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
                                 <TrackerDialogIdentitySection form={form} trackerName={trackerName} />
                                 <TrackerDialogFetchingSection form={form} />

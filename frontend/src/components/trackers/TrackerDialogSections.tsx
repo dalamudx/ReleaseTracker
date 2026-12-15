@@ -26,7 +26,8 @@ import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 
 import { ChannelOrderPreview } from "./ChannelOrderPreview"
-import { RuleTemplateActions } from "./RuleTemplates"
+import { PatternField, RuleSummary } from "./RuleTemplates"
+import { ChannelRuleTest } from "./RuleTest"
 import { SourcePreview } from "./SourcePreview"
 import { TrackerDialogSourceConfigFields } from "./TrackerDialogSourceConfigFields"
 import { getCredentialTypeLabel } from "@/components/credentials/credentialTypeLabels"
@@ -182,7 +183,7 @@ export function TrackerDialogTrackerChannelsSection({
                     {t("trackers.aggregate.trackerChannels.add")}
                 </Button>
             </CardHeader>
-            <CardContent className="space-y-5">
+            <CardContent className="space-y-5 px-3 sm:px-6">
                 {watchedTrackerChannels.length > 1 && (
                     <FormField
                         control={form.control}
@@ -340,7 +341,7 @@ export function TrackerDialogTrackerChannelsSection({
                                 <SourcePreview form={form} sourceIndex={index} />
                             </div>
 
-                            <div className="mx-4 mb-4 space-y-3 border-t border-border/50 pt-4">
+                            <div className="mx-2 mb-4 space-y-3 border-t border-border/50 pt-4 sm:mx-4">
                                 <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
                                     <div className="text-sm font-semibold text-foreground/90">{t("trackers.aggregate.releaseChannels.title")}</div>
                                     <Button
@@ -621,7 +622,7 @@ function TrackerDialogReleaseChannelPanel({
     ))
 
     return (
-        <div className="rounded-xl border border-border/60 bg-muted/20 p-3">
+        <div className="rounded-xl border border-border/60 bg-muted/20 p-2 sm:p-3">
             <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div className="flex flex-col gap-1">
                     <Button
@@ -637,12 +638,7 @@ function TrackerDialogReleaseChannelPanel({
                     </Button>
                 </div>
 
-                <p className="min-w-0 break-all text-sm text-muted-foreground md:flex-1">
-                    {include && t("trackerConfig.include", { pattern: include })}
-                    {include && exclude && " · "}
-                    {exclude && t("trackerConfig.exclude", { pattern: exclude })}
-                    {!include && !exclude && t("trackerConfig.noRule")}
-                </p>
+                {!isReleaseChannelExpanded && <RuleSummary include={include} exclude={exclude} />}
 
                 <div className="flex items-center gap-2">
                     <FormField
@@ -744,43 +740,23 @@ function TrackerDialogReleaseChannelPanel({
                             )}
                         />
                     ) : null}
-                    <p className="text-sm text-muted-foreground md:col-span-2">{t("trackerConfig.ruleHint")}</p>
-                    <FormField
-                        control={form.control}
-                        name={`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}.include_pattern`}
-                        render={({ field }) => (
-                            <FormItem className="w-full">
-                                <FormLabel>{t("trackers.aggregate.releaseChannels.fields.includePattern")}</FormLabel>
-                                <FormControl>
-                                    <Input
-                                        {...field}
-                                        value={field.value ?? ""}
-                                        placeholder={t("trackers.aggregate.releaseChannels.fields.includePatternPlaceholder")}
-                                    />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-
-                    <FormField
-                        control={form.control}
-                        name={`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}.exclude_pattern`}
-                        render={({ field }) => (
-                            <FormItem className="w-full">
-                                <FormLabel>{t("trackers.aggregate.releaseChannels.fields.excludePattern")}</FormLabel>
-                                <FormControl>
-                                    <Input
-                                        {...field}
-                                        value={field.value ?? ""}
-                                        placeholder={t("trackers.aggregate.releaseChannels.fields.excludePatternPlaceholder")}
-                                    />
-                                </FormControl>
-                                <FormMessage />
-                            </FormItem>
-                        )}
-                    />
-                    <RuleTemplateActions form={form} sourceIndex={trackerChannelIndex} channelIndex={releaseChannelIndex} />
+                    {(["include", "exclude"] as const).map(kind => (
+                        <FormField
+                            key={kind}
+                            control={form.control}
+                            name={`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}.${kind}_pattern`}
+                            render={({ field }) => (
+                                <PatternField {...field} value={field.value ?? ""}
+                                    label={t(`trackers.aggregate.releaseChannels.fields.${kind}Pattern`)}
+                                    placeholder={t(`trackers.aggregate.releaseChannels.fields.${kind}PatternPlaceholder`)}
+                                    onChange={value => { field.onChange(value); form.clearErrors(field.name) }} />
+                            )}
+                        />
+                    ))}
+                    <ChannelRuleTest include={include} exclude={exclude}
+                        source={form.getValues(`sources.${trackerChannelIndex}.persisted`) ? {
+                            tracker: form.getValues("name"), key: ownerChannelKey, type: sourceType,
+                        } : undefined} />
                     {sourceType === "container" && <ChannelOrderPreview channel={form.watch(`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}`)} />}
                 </div>
             ) : null}

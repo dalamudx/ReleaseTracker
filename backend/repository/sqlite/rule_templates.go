@@ -12,7 +12,7 @@ import (
 )
 
 func (q *Queue) ListRuleTemplates(ctx context.Context) ([]ruletemplates.Template, error) {
-	rows, err := q.db.QueryContext(ctx, `SELECT id,name,description,include_pattern,exclude_pattern,samples FROM rule_templates ORDER BY name`)
+	rows, err := q.db.QueryContext(ctx, `SELECT id,name,description,pattern,samples FROM rule_templates ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
@@ -21,7 +21,7 @@ func (q *Queue) ListRuleTemplates(ctx context.Context) ([]ruletemplates.Template
 	for rows.Next() {
 		var t ruletemplates.Template
 		var samples string
-		if err := rows.Scan(&t.ID, &t.Name, &t.Description, &t.Include, &t.Exclude, &samples); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Description, &t.Pattern, &samples); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(samples), &t.Samples); err != nil {
@@ -37,10 +37,10 @@ func (q *Queue) SaveRuleTemplate(ctx context.Context, t ruletemplates.Template) 
 	if err != nil {
 		return ruletemplates.Template{}, err
 	}
-	args := []any{t.Name, t.Description, t.Include, t.Exclude, string(samples)}
-	query := `INSERT INTO rule_templates(name,description,include_pattern,exclude_pattern,samples) VALUES(?,?,?,?,?) RETURNING id`
+	args := []any{t.Name, t.Description, t.Pattern, string(samples)}
+	query := `INSERT INTO rule_templates(name,description,pattern,samples) VALUES(?,?,?,?) RETURNING id`
 	if t.ID != 0 {
-		query = `UPDATE rule_templates SET name=?,description=?,include_pattern=?,exclude_pattern=?,samples=? WHERE id=? RETURNING id`
+		query = `UPDATE rule_templates SET name=?,description=?,pattern=?,samples=? WHERE id=? RETURNING id`
 		args = append(args, t.ID)
 	}
 	err = q.db.QueryRowContext(ctx, query, args...).Scan(&t.ID)

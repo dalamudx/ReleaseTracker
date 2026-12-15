@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { api, apiClient } from "@/api/client"
@@ -5,8 +6,8 @@ import { TrackerDialog } from "@/components/trackers/TrackerDialog"
 import { createDefaultSource, createDefaultValues, type TrackerFormValues } from "@/components/trackers/trackerDialogHelpers"
 
 vi.mock("@/api/client", () => ({
-    apiClient: { post: vi.fn() },
-    api: { getCredentials: vi.fn(), getTrackerConfig: vi.fn(), updateTracker: vi.fn() },
+    apiClient: { post: vi.fn(), get: vi.fn().mockResolvedValue({ data: { items: [] } }) },
+    api: { getCredentials: vi.fn(), getTrackerConfig: vi.fn(), updateTracker: vi.fn(), getTrackerReleaseHistory: vi.fn() },
 }))
 vi.mock("react-i18next", () => {
     const t = (key: string) => key
@@ -27,7 +28,9 @@ async function edit(config: Partial<TrackerFormValues> = {}) {
     const values = createDefaultValues()
     values.sources[0].source_config.repo = "owner/project"
     vi.mocked(api.getTrackerConfig).mockResolvedValue({ ...values, name: "demo", ...config } as unknown as Awaited<ReturnType<typeof api.getTrackerConfig>>)
-    render(<TrackerDialog open trackerName="demo" onOpenChange={vi.fn()} onSuccess={vi.fn()} />)
+    render(<QueryClientProvider client={new QueryClient()}>
+        <TrackerDialog open trackerName="demo" onOpenChange={vi.fn()} onSuccess={vi.fn()} />
+    </QueryClientProvider>)
     await screen.findByDisplayValue("demo")
 }
 
@@ -41,6 +44,34 @@ async function select(label: string, option: string | RegExp) {
 }
 
 describe("tracker source editor", () => {
+    it("tests both draft patterns against only this source's historical tags and clears stale results", async () => {
+        await edit()
+        fireEvent.click(screen.getByText("trackers.aggregate.labels.releaseChannelHeader"))
+        const include = screen.getByLabelText("trackers.aggregate.releaseChannels.fields.includePattern")
+        fireEvent.change(include, { target: { value: "^v" } })
+        fireEvent.change(screen.getByLabelText("trackers.aggregate.releaseChannels.fields.excludePattern"), { target: { value: "beta" } })
+        fireEvent.click(screen.getByText("ruleTemplates.test"))
+        const tags = screen.getByLabelText("ruleTemplates.samples")
+        fireEvent.change(tags, { target: { value: "other" } })
+        const source = { source_key: "source-1", source_type: "github", tag_name: "v1" }
+        vi.mocked(api.getTrackerReleaseHistory).mockResolvedValueOnce({ items: [{ source_contributions: [
+            source, source, { ...source, tag_name: "v1-beta" }, { ...source, source_key: "second", tag_name: "wrong" },
+        ] }] } as unknown as Awaited<ReturnType<typeof api.getTrackerReleaseHistory>>)
+        fireEvent.click(screen.getByText("ruleTemplates.history"))
+        await waitFor(() => expect(tags).toHaveValue("other\nv1\nv1-beta"))
+        vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { results: [
+            { tag: "other", matched: false, reason: "not_included" }, { tag: "v1", matched: true, version: "1" },
+            { tag: "v1-beta", matched: false, reason: "excluded" },
+        ] } })
+        fireEvent.click(screen.getByText("ruleTemplates.run"))
+        expect(await screen.findByText("ruleTemplates.excluded")).toBeVisible()
+        expect(screen.getByText("ruleTemplates.missed")).toBeVisible()
+        expect(screen.getByText(/version=1/)).toBeVisible()
+        expect(apiClient.post).toHaveBeenCalledWith("/api/rule-templates/test", { include_pattern: "^v", exclude_pattern: "beta", samples: ["other", "v1", "v1-beta"] })
+        fireEvent.change(include, { target: { value: "^release" } })
+        expect(screen.queryByText("ruleTemplates.excluded")).not.toBeInTheDocument()
+        expect(api.updateTracker).not.toHaveBeenCalled()
+    })
     it("keeps a saved non-Git primary, protects saved keys and lets users select a different enabled source", async () => {
         const repo = createDefaultSource()
         repo.source_config.repo = "owner/project"
@@ -102,6 +133,8 @@ describe("tracker source editor", () => {
         await edit()
         await select("trackers.aggregate.fields.sourceType", "trackers.aggregate.detail.channelType.container")
         expect(screen.queryByText("tracker.fields.fallbackTags")).not.toBeInTheDocument()
+        fireEvent.click(screen.getByText("trackers.aggregate.labels.releaseChannelHeaderNoType"))
+        fireEvent.change(screen.getByLabelText("trackers.aggregate.releaseChannels.fields.excludePattern"), { target: { value: "beta" } })
         const image = screen.getByLabelText("tracker.fields.image")
         fireEvent.paste(image, { clipboardData: { getData: () => "registry.example.org:5000/team/app:v1.2" } })
         expect(image).toHaveValue("team/app")
@@ -113,7 +146,7 @@ describe("tracker source editor", () => {
         vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { results: [] } })
         save()
         await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
-        expect(apiClient.post).toHaveBeenCalledWith("/api/rule-templates/test", { include_pattern: "^v1\\.2$", exclude_pattern: "", samples: [] })
+        expect(apiClient.post).toHaveBeenCalledWith("/api/rule-templates/test", { include_pattern: "^v1\\.2$", exclude_pattern: "beta", samples: [] })
         expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[0].release_channels[0].include_pattern).toBe("^v1\\.2$")
     })
 
@@ -146,7 +179,11 @@ describe("tracker source editor", () => {
         const key = kind === "include" ? "invalidIncludePattern" : "invalidExcludePattern"
         expect(await screen.findByText(`trackers.aggregate.validation.${key}`)).toBeVisible()
         expect(api.updateTracker).not.toHaveBeenCalled()
-        expect(screen.getByText("ruleTemplates.choose")).toBeVisible()
+        expect(screen.getAllByText("ruleTemplates.choose")).toHaveLength(2)
+        const input = screen.getByLabelText(`trackers.aggregate.releaseChannels.fields.${kind}Pattern`)
+        fireEvent.change(input, { target: { value: "^fixed$" } })
+        expect(input).toBeVisible()
+        expect(screen.queryByText(`trackers.aggregate.validation.${key}`)).not.toBeInTheDocument()
         vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { results: [] } })
         save()
         await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())

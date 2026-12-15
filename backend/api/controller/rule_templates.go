@@ -24,24 +24,20 @@ type rulePayload struct {
 	Samples []*string `json:"samples"`
 }
 
-func (p rulePayload) rule(c *gin.Context) (ruletemplates.Rule, bool) {
-	if p.Include == nil || p.Exclude == nil {
-		c.JSON(422, gin.H{"code": "invalid_rule_template"})
-		return ruletemplates.Rule{}, false
-	}
-	if p.Samples == nil || len(p.Samples) > 100 {
+func ruleSamples(c *gin.Context, input []*string) ([]string, bool) {
+	if input == nil || len(input) > 100 {
 		c.JSON(422, gin.H{"code": "invalid_samples"})
-		return ruletemplates.Rule{}, false
+		return nil, false
 	}
-	samples := make([]string, len(p.Samples))
-	for i, tag := range p.Samples {
+	samples := make([]string, len(input))
+	for i, tag := range input {
 		if tag == nil || utf8.RuneCountInString(*tag) > 256 {
 			c.JSON(422, gin.H{"code": "invalid_samples"})
-			return ruletemplates.Rule{}, false
+			return nil, false
 		}
 		samples[i] = *tag
 	}
-	return ruletemplates.Rule{Include: *p.Include, Exclude: *p.Exclude, Samples: samples}, true
+	return samples, true
 }
 
 func ruleValidationError(c *gin.Context, err error) {
@@ -78,10 +74,15 @@ func RegisterRuleTemplates(r gin.IRoutes, store ruleTemplateStore, access identi
 		if !decodeStrictJSON(c, &in) {
 			return
 		}
-		rule, ok := in.rule(c)
+		if in.Include == nil || in.Exclude == nil {
+			c.JSON(422, gin.H{"code": "invalid_rule_template"})
+			return
+		}
+		samples, ok := ruleSamples(c, in.Samples)
 		if !ok {
 			return
 		}
+		rule := ruletemplates.Rule{Include: *in.Include, Exclude: *in.Exclude, Samples: samples}
 		results, err := rule.Test()
 		if err != nil {
 			ruleValidationError(c, err)
@@ -113,22 +114,23 @@ func RegisterRuleTemplates(r gin.IRoutes, store ruleTemplateStore, access identi
 			t.ID, status = id, 200
 		}
 		var in struct {
-			Name        string  `json:"name"`
-			Description *string `json:"description"`
-			rulePayload
+			Name        string    `json:"name"`
+			Description *string   `json:"description"`
+			Pattern     *string   `json:"pattern"`
+			Samples     []*string `json:"samples"`
 		}
 		if !decodeStrictJSON(c, &in) {
 			return
 		}
-		if in.Description == nil {
+		if in.Description == nil || in.Pattern == nil {
 			c.JSON(422, gin.H{"code": "invalid_rule_template"})
 			return
 		}
-		rule, ok := in.rule(c)
+		samples, ok := ruleSamples(c, in.Samples)
 		if !ok {
 			return
 		}
-		t.Name, t.Description, t.Rule = in.Name, *in.Description, rule
+		t.Name, t.Description, t.Pattern, t.Samples = in.Name, *in.Description, *in.Pattern, samples
 		if err := t.Validate(); err != nil {
 			ruleValidationError(c, err)
 			return

@@ -34,7 +34,7 @@ const baselineVersions = "20000101000001 20260508152003 20260508153215 202605130
 const indexedVersions = baselineVersions + " 20261020000001"
 const runNowVersions = indexedVersions + " 20261021000001"
 
-const currentLayout = "8cd427fd3fe874c675a4eb41f621262a60deebc0455c2d713237f728c784038d"
+const currentLayout = "6298d08ec490ea2fb9b299987bdad508902032f63eb3bb46839496b602084ada"
 
 var currentVersions = strings.Join(dbmate.Versions(), " ")
 
@@ -136,6 +136,8 @@ func checkSchema(ctx context.Context, db *sql.DB, legacy *bool) error {
 		layout = "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
 	case runNowVersions:
 		layout = "a2cfd71430adcdf9df904980f09c39edeaf9354a266a19cbf4c3b735ef0e74a5"
+	case runNowVersions + " 20261022000001":
+		layout = "8cd427fd3fe874c675a4eb41f621262a60deebc0455c2d713237f728c784038d"
 	case currentVersions:
 		layout = currentLayout
 	default:

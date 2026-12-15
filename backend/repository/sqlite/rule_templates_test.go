@@ -68,17 +68,18 @@ func TestRuleTemplatesAPI(t *testing.T) {
 	for _, key := range []string{"include_pattern", "exclude_pattern"} {
 		bad := fields{"include_pattern": "", "exclude_pattern": "", "samples": []string{}, key: `(`}
 		check("POST", "/test", bad, 422, fields{"code": "invalid_" + key})
-		bad["name"], bad["description"] = "invalid", ""
-		check("POST", "", bad, 422, fields{"code": "invalid_" + key})
 	}
 	for _, samples := range []any{nil, []any{nil}, make([]string, 101), []string{strings.Repeat("a", 257)}} {
 		bad := maps.Clone(rule)
 		bad["samples"] = samples
 		check("POST", "/test", bad, 422, fields{"code": "invalid_samples"})
 	}
-	blank["name"], blank["description"] = "Empty", ""
-	check("POST", "", blank, 422, fields{"code": "pattern_required"})
-	check("POST", "", rule, 422, fields{"code": "invalid_rule_template"})
+	check("POST", "", rule, 422, fields{"detail": "Invalid request body"})
+	rule = fields{"name": "Empty", "description": "", "pattern": "", "samples": []string{"v1", "rc"}}
+	check("POST", "", rule, 422, fields{"code": "pattern_required"})
+	rule["pattern"] = "("
+	check("POST", "", rule, 422, fields{"code": "invalid_pattern"})
+	rule["pattern"] = `^v\d+`
 	check("POST", "", fields{"name": strings.Repeat("a", 32769)}, 413, fields{"detail": "Request body too large"})
 	rule["name"], rule["description"] = "  ", "Sample"
 	check("POST", "", rule, 422, fields{"code": "name_required"})
@@ -91,7 +92,7 @@ func TestRuleTemplatesAPI(t *testing.T) {
 	check("POST", "", rule, 201, saved)
 	check("GET", "", nil, 200, fields{"items": []fields{saved}})
 	check("POST", "", rule, 409, fields{"code": "rule_template_name_exists"})
-	other := fields{"name": "Other", "description": "", "include_pattern": "", "exclude_pattern": "beta", "samples": []string{}}
+	other := fields{"name": "Other", "description": "", "pattern": "beta", "samples": []string{}}
 	second := maps.Clone(other)
 	second["id"] = 2
 	check("POST", "", other, 201, second)
@@ -106,17 +107,22 @@ func TestRuleTemplatesAPI(t *testing.T) {
 }
 
 func TestRuleTemplateBackupRestore(t *testing.T) {
-	for _, previous := range []bool{false, true} {
+	for _, schema := range []string{"current", "paired", "before-templates"} {
 		compatibility := backup.Current
-		if previous {
+		if schema != "current" {
 			compatibility = backup.Upgrade
 		}
-		t.Run(compatibility, func(t *testing.T) {
+		t.Run(schema, func(t *testing.T) {
 			ctx := t.Context()
 			q, _ := newTestQueue(t)
 			want := []ruletemplates.Template{}
-			if previous {
+			if schema != "current" {
 				requireDBMate(t)
+				_, down := parseDbmateSections(t, "../../dbmate/migrations/20261023000001_single_regex_templates.sql")
+				execQueue(t, q, down)
+				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261023000001'`)
+			}
+			if schema == "before-templates" {
 				_, down := parseDbmateSections(t, "../../dbmate/migrations/20261022000001_rule_templates.sql")
 				execQueue(t, q, down)
 				if err := checkBaseline(ctx, q.db); !errors.Is(err, errSchema) {
@@ -127,8 +133,18 @@ func TestRuleTemplateBackupRestore(t *testing.T) {
 				if err := checkSchema(ctx, q.db, &legacy); err != nil || legacy {
 					t.Fatalf("previous run-now schema: legacy=%t, err=%v", legacy, err)
 				}
+			} else if schema == "paired" {
+				execQueue(t, q, `INSERT INTO rule_templates(name,description,include_pattern,exclude_pattern,samples) VALUES
+				('A','note','v','rc','["v1"]'),('A #1','',' ','beta','[]'),('B','','x','x','[]'),('C','','y','','[]')`)
+				want = []ruletemplates.Template{
+					{ID: 1, Name: "A", Description: "note", Pattern: "v", Samples: []string{"v1"}},
+					{ID: 2, Name: "A #1", Pattern: "beta", Samples: []string{}},
+					{ID: 5, Name: "A #1-2", Description: "note", Pattern: "rc", Samples: []string{"v1"}},
+					{ID: 3, Name: "B", Pattern: "x", Samples: []string{}},
+					{ID: 4, Name: "C", Pattern: "y", Samples: []string{}},
+				}
 			} else {
-				item, err := q.SaveRuleTemplate(ctx, ruletemplates.Template{Name: "Stable", Description: "Test", Rule: ruletemplates.Rule{Include: `^v\d+`, Exclude: "rc", Samples: []string{"v2", "v2rc"}}})
+				item, err := q.SaveRuleTemplate(ctx, ruletemplates.Template{Name: "Stable", Description: "Test", Pattern: `^v\d+`, Samples: []string{"v2", "v2rc"}})
 				if err != nil {
 					t.Fatal(err)
 				}

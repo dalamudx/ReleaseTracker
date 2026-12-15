@@ -20,10 +20,11 @@ type Rule struct {
 }
 
 type Template struct {
-	ID          int64  `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Rule
+	ID          int64    `json:"id"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Pattern     string   `json:"pattern"`
+	Samples     []string `json:"samples"`
 }
 
 type Result struct {
@@ -42,11 +43,14 @@ func (t *Template) Validate() error {
 	if utf8.RuneCountInString(t.Name) > 80 {
 		return errors.New("name_too_long")
 	}
-	if strings.TrimSpace(t.Include) == "" && strings.TrimSpace(t.Exclude) == "" {
+	if strings.TrimSpace(t.Pattern) == "" {
 		return errors.New("pattern_required")
 	}
-	_, err := channelrule.Compile(t.Include, t.Exclude)
-	return err
+	_, err := channelrule.Compile(t.Pattern, "")
+	if err != nil {
+		return errors.New("invalid_pattern")
+	}
+	return nil
 }
 
 func (r Rule) Test() ([]Result, error) {

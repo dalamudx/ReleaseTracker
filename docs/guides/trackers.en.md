@@ -36,10 +36,10 @@ For example, `^v?1\.2\.\d+$` selects three-part versions on the `1.2.x` line. Ru
 
 ### Reuse and test matching rules
 
-Expand a release channel and select **Choose template**. Search built-in and custom templates by name, description or pattern. Applying a template copies only the include and exclude patterns, leaving the channel name and release type intact. Confirm before replacing existing rules.
+Expand a channel and click **Choose template** next to **Include regex** or **Exclude regex**. Search by name, description or pattern. Click a result or use the arrow keys and Enter; Esc closes the picker. Only that field changes. Undo a replacement or edit the copied expression directly. Choosing an exact match for a pasted image tag also leaves the exclude regex intact.
 
-- **Save as template** saves the current rules with optional sample tags, one per line. Custom templates are shared within the instance and included in backups. Manage them under **System settings → Matching rule templates**. Editing or deleting a template does not change channels that used it.
-- **Test rules** uses the same backend regex engine as fetching. Each sample shows a match, an include miss or an exclusion, along with any `version` and `revision` captures. It does not contact the upstream service.
+- **Save as template** stores one regex with optional sample tags. For example, use “Common prerelease markers” to include tags in a preview channel or exclude them in a stable channel. Custom templates are shared within the instance and included in backups. Older templates containing two distinct patterns are split into two. Manage them under **System settings → Regex templates** or from the picker. Editing or deleting a template does not change existing channels.
+- **Test regex** checks a single expression in the template editor or both patterns in a channel. Enter tags or add this source’s tags from the tracker’s latest 100 history records. Results show matches, include misses, exclusions and any `version` and `revision` captures. The test uses the same backend engine as fetching without contacting the upstream service.
 - **Test source** contacts the upstream service with the draft settings and shows candidates for all enabled channels in one request to ReleaseTracker. It does not consult history, save configuration or releases, or trigger deployments.
 
 ## Fetching and latest detection {#fetching}
