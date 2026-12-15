@@ -10,7 +10,7 @@ Trackers discover and filter versions; they do not modify services. Runtime upda
 
 Under **Trackers → Add tracker**, choose an immutable tracker name and add one or more version sources. Paste a Git repository URL or a full image reference. For a tagged image, choose an exact match for a specific channel or ignore the tag and keep the existing rules. A digest cannot be pinned as a tracking rule.
 
-Choose a primary source from the enabled sources. Editing preserves the existing primary selection. Saved source keys are read-only.
+Choose a primary source from the enabled sources. Source keys must be unique within a tracker. Edit a key in place to keep version history, fetch records, executor bindings, and the primary and custom changelog selections. Removing and re-adding a source creates a new source without the old history, even if you reuse the key.
 
 | Source | Required information | Notes |
 | --- | --- | --- |

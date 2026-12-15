@@ -34,6 +34,7 @@ import {
     boundExecutorLabels,
     getApiErrorDetailMessage,
     getEffectiveCustomChangelogSourceKey,
+    sourceSelectionKey,
     getEffectivePrimarySourceKey,
     getReleaseChannelIdentity,
     getRequiredConfigKeys,
@@ -110,9 +111,9 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
     }, [form, watchedTrackerChannels])
 
     const handleAddSource = () => {
-        const keys = watchedTrackerChannels.map(source => source.source_key.trim())
+        const keys = watchedTrackerChannels.flatMap(source => [source.source_key.trim(), sourceSelectionKey(source)])
         const savedKeys = form.formState.defaultValues?.sources?.map(source => source?.source_key ?? "") ?? []
-        trackerChannelsFieldArray.append(createDefaultSource(keys.length, [...keys, ...savedKeys]))
+        trackerChannelsFieldArray.append(createDefaultSource(watchedTrackerChannels.length, [...keys, ...savedKeys]))
 
         setSourceListError(null)
     }
@@ -129,7 +130,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
     }
 
     const handleAddReleaseChannel = (trackerChannelIndex: number) => {
-        const ownerChannelKey = form.getValues(`sources.${trackerChannelIndex}.source_key`) || `source-${trackerChannelIndex + 1}`
+        const ownerChannelKey = sourceSelectionKey(form.getValues(`sources.${trackerChannelIndex}`))
         const currentChannels = form.getValues(`sources.${trackerChannelIndex}.release_channels`) ?? []
         const usedNames = new Set(currentChannels.map((channel) => channel.name))
         const nextPreset = RELEASE_CHANNEL_PRESETS.find((preset) => !usedNames.has(preset.name))
@@ -159,7 +160,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
 
     const handleRemoveReleaseChannel = (trackerChannelIndex: number, releaseChannelIndex: number) => {
         const currentChannels = form.getValues(`sources.${trackerChannelIndex}.release_channels`) ?? []
-        const ownerChannelKey = form.getValues(`sources.${trackerChannelIndex}.source_key`) || `source-${trackerChannelIndex + 1}`
+        const ownerChannelKey = sourceSelectionKey(form.getValues(`sources.${trackerChannelIndex}`))
         const removedChannelKey = currentChannels[releaseChannelIndex]
             ? getReleaseChannelIdentity(currentChannels[releaseChannelIndex], ownerChannelKey, releaseChannelIndex)
             : null
@@ -238,7 +239,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
             }
         })
 
-        if (!effectivePrimaryChannelKey || !values.sources.some((channel) => channel.source_key.trim() === effectivePrimaryChannelKey)) {
+        if (!effectivePrimaryChannelKey || !values.sources.some(channel => sourceSelectionKey(channel) === effectivePrimaryChannelKey)) {
             isValid = false
         }
 
@@ -344,7 +345,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                     const code = response?.data?.code
                     if (response?.status !== 422 || (code !== "invalid_include_pattern" && code !== "invalid_exclude_pattern")) throw error
                     const include = code === "invalid_include_pattern"
-                    const key = getReleaseChannelIdentity(channel, source.source_key, index)
+                    const key = getReleaseChannelIdentity(channel, sourceSelectionKey(form.getValues(`sources.${sourceIndex}`)), index)
                     setExpandedReleaseChannels(current => ({ ...current, [key]: true }))
                     form.setError(`sources.${sourceIndex}.release_channels.${index}.${include ? "include_pattern" : "exclude_pattern"}`, {
                         message: t(include ? "trackers.aggregate.validation.invalidIncludePattern" : "trackers.aggregate.validation.invalidExcludePattern"),

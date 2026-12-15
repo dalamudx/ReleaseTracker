@@ -121,7 +121,7 @@ describe("tracker source normalization", () => {
         values.sources[0].enabled = false
         expect(getEffectivePrimarySourceKey(values)).toBe("source-1")
         expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
-        values.sources.push({ ...values.sources[0], enabled: true, source_type: "helm", source_key: "chart" })
+        values.sources.push({ ...values.sources[0], enabled: true, source_type: "helm", source_key: "chart", originalKey: "chart" })
         expect(getEffectivePrimarySourceKey(values)).toBe("chart")
         expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
     })

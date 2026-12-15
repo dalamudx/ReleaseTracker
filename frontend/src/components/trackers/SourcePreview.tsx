@@ -5,7 +5,7 @@ import { Loader2 } from 'lucide-react'
 import { apiClient } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { taskErrorLabel } from '@/lib/task-errors'
-import { buildTrackerPayload, createDefaultReleaseNotes, getApiErrorDetailMessage, type TrackerFormValues } from './trackerDialogHelpers'
+import { buildTrackerPayload, createDefaultReleaseNotes, getApiErrorDetailMessage, sourceSelectionKey, type TrackerFormValues } from './trackerDialogHelpers'
 
 type Preview = {
     items: { tag: string, version: string, digest?: string, prerelease?: boolean, body?: string }[]
@@ -31,8 +31,8 @@ export function SourcePreview({ form, sourceIndex }: { form: UseFormReturn<Track
         const payload = buildTrackerPayload({
             ...values, name: values.name.trim() || 'preview',
             sources: [{ ...source, enabled: true }],
-            release_notes: notes.changelog_source_key === source.source_key ? notes : createDefaultReleaseNotes(),
-        }, source.source_key)
+            release_notes: notes.changelog_source_key === sourceSelectionKey(source) ? notes : createDefaultReleaseNotes(),
+        }, sourceSelectionKey(source))
         setResponse(undefined)
         setBusy(true)
         try {

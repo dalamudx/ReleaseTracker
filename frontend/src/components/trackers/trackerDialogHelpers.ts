@@ -20,7 +20,8 @@ const RELEASE_CHANNEL_NAME_LABELS: Record<NonNullable<ReleaseChannelInput["name"
 
 export interface TrackerFormSource {
     source_key: string
-    persisted?: boolean
+    sourceId?: number
+    originalKey?: string
     pendingTag?: string
     pendingDigest?: string
     source_type: TrackerChannelType
@@ -116,6 +117,7 @@ export function createDefaultSource(index = 0, usedKeys: string[] = []): Tracker
     const key = `source-${suffix}`
     return {
         source_key: key,
+        originalKey: key,
         source_type: "github",
         enabled: true,
         credential_name: "",
@@ -178,7 +180,8 @@ export function normalizeSourceForForm(source: AggregateTracker["sources"][numbe
 
     return {
         source_key: normalizedSourceKey,
-        persisted: true,
+        sourceId: source.id ?? undefined,
+        originalKey: normalizedSourceKey,
         source_type: type,
         enabled: source.enabled ?? true,
         credential_name: source.credential_name ?? "",
@@ -505,6 +508,11 @@ export function getReleaseChannelIdentity(
     return `${ownerSourceKey}\u0000${ensureReleaseChannelKey(releaseChannel, ownerSourceKey, releaseChannelIndex)}`
 }
 
+// Keep selections stable while keys are blank, partially typed or being swapped.
+export function sourceSelectionKey(source: TrackerFormSource) {
+    return source.originalKey ?? source.source_key.trim()
+}
+
 export function getSupportedChangelogSources(values: Pick<TrackerFormValues, "sources">): TrackerFormSource[] {
     return values.sources.filter(source => source.enabled && REPO_PREFERRED_SOURCE_TYPES.includes(source.source_type))
 }
@@ -512,18 +520,18 @@ export function getSupportedChangelogSources(values: Pick<TrackerFormValues, "so
 export function getEffectiveCustomChangelogSourceKey(values: Pick<TrackerFormValues, "sources" | "release_notes">): string {
     const selectedKey = values.release_notes.changelog_source_key?.trim()
     const supportedSources = getSupportedChangelogSources(values)
-    if (selectedKey && supportedSources.some((source) => source.source_key.trim() === selectedKey)) {
+    if (selectedKey && supportedSources.some(source => sourceSelectionKey(source) === selectedKey)) {
         return selectedKey
     }
-    return supportedSources[0]?.source_key?.trim() ?? ""
+    return supportedSources.length ? sourceSelectionKey(supportedSources[0]) : ""
 }
 
 export function getEffectivePrimarySourceKey(values: TrackerFormValues): string {
-    const enabled = values.sources.filter((source) => source.enabled && source.source_key.trim())
+    const enabled = values.sources.filter(source => source.enabled)
     const candidates = enabled.length ? enabled : values.sources
-    const selected = candidates.find((source) => source.source_key.trim() === values.primary_changelog_source_key.trim())
+    const selected = candidates.find(source => sourceSelectionKey(source) === values.primary_changelog_source_key.trim())
     const primary = selected ?? getSupportedChangelogSources({ sources: candidates })[0] ?? candidates[0]
-    return primary?.source_key.trim() ?? ""
+    return primary ? sourceSelectionKey(primary) : ""
 }
 
 export function buildNormalizedTrackerFormValues(values: TrackerFormValues, effectivePrimarySourceKey: string): TrackerFormValues {
@@ -552,7 +560,9 @@ export function buildNormalizedTrackerFormValues(values: TrackerFormValues, effe
 }
 
 export function buildTrackerPayload(values: TrackerFormValues, effectivePrimarySourceKey: string): CreateTrackerRequest {
+    const currentKey = (selection: string) => values.sources.find(source => sourceSelectionKey(source) === selection)?.source_key.trim() ?? selection
     const sources = values.sources.map((source, index) => ({
+        id: source.sourceId ?? null,
         source_key: source.source_key.trim(),
         source_type: source.source_type,
         enabled: source.enabled ?? true,
@@ -569,11 +579,11 @@ export function buildTrackerPayload(values: TrackerFormValues, effectivePrimaryS
         enabled: values.enabled,
         description: trimOrUndefined(values.description),
         changelog_policy: "primary_source",
-        primary_changelog_source_key: effectivePrimarySourceKey,
+        primary_changelog_source_key: currentKey(effectivePrimarySourceKey),
         release_notes: values.release_notes.source === "custom_changelog"
             ? {
                 source: "custom_changelog",
-                changelog_source_key: getEffectiveCustomChangelogSourceKey(values),
+                changelog_source_key: currentKey(getEffectiveCustomChangelogSourceKey(values)),
                 path_template: values.release_notes.path_template.trim(),
                 ref_strategy: values.release_notes.ref_strategy,
                 ref: trimOrUndefined(values.release_notes.ref),

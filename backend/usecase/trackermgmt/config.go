@@ -43,6 +43,7 @@ type Notes struct {
 }
 type Source struct {
 	ID         *int64                     `json:"id"`
+	New        bool                       `json:"-"`
 	Parent     *int64                     `json:"aggregate_tracker_id"`
 	Key        string                     `json:"source_key"`
 	Kind       string                     `json:"source_type"`
@@ -54,6 +55,25 @@ type Source struct {
 	Created    *string                    `json:"created_at"`
 	Updated    *string                    `json:"updated_at"`
 }
+
+// An explicit null marks a new source even when the entire old list was replaced.
+func (s *Source) UnmarshalJSON(raw []byte) error {
+	type source Source
+	var v struct {
+		*source
+		ID json.RawMessage `json:"id"`
+	}
+	v.source = (*source)(s)
+	if err := strict(raw, &v); err != nil || v.ID == nil {
+		return err
+	}
+	if err := json.Unmarshal(v.ID, &s.ID); err != nil {
+		return err
+	}
+	s.New = s.ID == nil
+	return nil
+}
+
 type Channel struct {
 	Key     string  `json:"release_channel_key,omitempty"`
 	Name    string  `json:"name"`

@@ -27,7 +27,8 @@ afterEach(() => {
 async function edit(config: Partial<TrackerFormValues> = {}) {
     const values = createDefaultValues()
     values.sources[0].source_config.repo = "owner/project"
-    vi.mocked(api.getTrackerConfig).mockResolvedValue({ ...values, name: "demo", ...config } as unknown as Awaited<ReturnType<typeof api.getTrackerConfig>>)
+    const sources = (config.sources ?? values.sources).map((source, i) => ({ ...source, id: i + 41 }))
+    vi.mocked(api.getTrackerConfig).mockResolvedValue({ ...values, name: "demo", ...config, sources } as unknown as Awaited<ReturnType<typeof api.getTrackerConfig>>)
     render(<QueryClientProvider client={new QueryClient()}>
         <TrackerDialog open trackerName="demo" onOpenChange={vi.fn()} onSuccess={vi.fn()} />
     </QueryClientProvider>)
@@ -46,6 +47,7 @@ async function select(label: string, option: string | RegExp) {
 describe("tracker source editor", () => {
     it("tests both draft patterns against only this source's historical tags and clears stale results", async () => {
         await edit()
+        fireEvent.change(screen.getByDisplayValue("source-1"), { target: { value: "renamed" } })
         fireEvent.click(screen.getByText("trackers.aggregate.labels.releaseChannelHeader"))
         const include = screen.getByLabelText("trackers.aggregate.releaseChannels.fields.includePattern")
         fireEvent.change(include, { target: { value: "^v" } })
@@ -72,18 +74,22 @@ describe("tracker source editor", () => {
         expect(screen.queryByText("ruleTemplates.excluded")).not.toBeInTheDocument()
         expect(api.updateTracker).not.toHaveBeenCalled()
     })
-    it("keeps a saved non-Git primary, protects saved keys and lets users select a different enabled source", async () => {
+    it("keeps a renamed non-Git primary and lets users select a different enabled source", async () => {
         const repo = createDefaultSource()
         repo.source_config.repo = "owner/project"
         const image = createDefaultSource(1)
         image.source_type = "container"
         image.source_config = { image: "team/app", registry: "ghcr.io" }
         await edit({ sources: [repo, image], primary_changelog_source_key: image.source_key })
-        expect(screen.getByDisplayValue("source-2")).toHaveAttribute("readonly")
+        const key = screen.getByDisplayValue("source-2")
+        expect(key).not.toHaveAttribute("readonly")
+        fireEvent.change(key, { target: { value: "" } })
+        fireEvent.change(key, { target: { value: "image" } })
         const primary = "trackers.aggregate.fields.primarySource"
         expect(screen.getByRole("combobox", { name: primary })).toHaveTextContent("ghcr.io/team/app")
         save()
-        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledWith("demo", expect.objectContaining({ primary_changelog_source_key: "source-2" })))
+        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledWith("demo", expect.objectContaining({ primary_changelog_source_key: "image" })))
+        expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[1]).toMatchObject({ id: 42, source_key: "image" })
         expect(apiClient.post).not.toHaveBeenCalled()
         await select(primary, /owner\/project/)
         expect(screen.getByRole("combobox", { name: primary })).toHaveTextContent("owner/project")
@@ -93,6 +99,30 @@ describe("tracker source editor", () => {
         fireEvent.click(screen.getAllByRole("button", { name: "trackerConfig.removeSource" })[0])
         fireEvent.click(screen.getByRole("button", { name: "trackers.aggregate.trackerChannels.add" }))
         expect(screen.getByDisplayValue("source-3")).not.toHaveAttribute("readonly")
+    })
+
+    it("keeps primary, custom notes and channel identities when swapping source keys", async () => {
+        const sources = [createDefaultSource(), createDefaultSource(1)]
+        sources[0].source_config.repo = "org/first"
+        sources[1].source_config.repo = "org/second"
+        await edit({ sources, release_notes: { ...createDefaultValues().release_notes, source: "custom_changelog", changelog_source_key: "source-2" } })
+        const first = screen.getByDisplayValue("source-1")
+        const second = screen.getByDisplayValue("source-2")
+        fireEvent.change(first, { target: { value: "source-2" } })
+        save()
+        expect(await screen.findByText("trackers.aggregate.validation.sourceKeyUnique")).toBeVisible()
+        expect(api.updateTracker).not.toHaveBeenCalled()
+        fireEvent.change(second, { target: { value: "source-1" } })
+        save()
+        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
+        expect(vi.mocked(api.updateTracker).mock.calls[0][1]).toMatchObject({
+            primary_changelog_source_key: "source-2",
+            release_notes: { changelog_source_key: "source-1" },
+            sources: [
+                { id: 41, source_key: "source-2", release_channels: [{ release_channel_key: sources[0].release_channels[0].release_channel_key }] },
+                { id: 42, source_key: "source-1", release_channels: [{ release_channel_key: sources[1].release_channels[0].release_channel_key }] },
+            ],
+        })
     })
 
     it("moves custom notes to an enabled Git source and resets to release notes when none remain", async () => {

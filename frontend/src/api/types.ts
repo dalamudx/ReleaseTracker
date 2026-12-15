@@ -1041,6 +1041,7 @@ export type CreateTrackerRequest = Omit<AggregateTracker, 'id' | 'status' | 'cre
     primary_changelog_source_key: string
     channels: ReleaseChannelInput[]
     sources: Array<{
+        id?: number | null
         source_key: string
         source_type: string
         enabled: boolean

@@ -242,7 +242,7 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 
 	// --- Test E: Source removal with legal parents (bound source rejected; unbound source removed cleanly under FK=ON) ---
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		_, e := (trackerCommands{tx: tx, now: now}).removals(ctx, 1, []string{"extra"}, false)
+		_, e := (trackerCommands{tx: tx, now: now}).removals(ctx, 1, []int64{11}, false)
 		return e
 	})
 	if err == nil {
@@ -250,7 +250,7 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 	}
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		cmd := trackerCommands{tx: tx, now: now}
-		ids, e := cmd.removals(ctx, 1, []string{"primary"}, false)
+		ids, e := cmd.removals(ctx, 1, []int64{10}, false)
 		if e != nil {
 			return e
 		}

@@ -38,6 +38,7 @@ import {
     getReleaseChannelHeaderLabel,
     getReleaseChannelIdentity,
     getSupportedChangelogSources,
+    sourceSelectionKey,
     getTrackerSourceHeaderLabel,
     RELEASE_CHANNEL_PRESETS,
     REPO_PREFERRED_SOURCE_TYPES,
@@ -197,7 +198,7 @@ export function TrackerDialogTrackerChannelsSection({
                                     </FormControl>
                                     <SelectContent>
                                         {watchedTrackerChannels.map((source, index) => source.source_key.trim() && (
-                                            <SelectItem key={index} value={source.source_key.trim()} disabled={!source.enabled}>
+                                            <SelectItem key={index} value={sourceSelectionKey(source)} disabled={!source.enabled}>
                                                 {getTrackerSourceHeaderLabel(source, t)} · {source.source_key}
                                             </SelectItem>
                                         ))}
@@ -263,22 +264,7 @@ export function TrackerDialogTrackerChannelsSection({
                                             <FormItem className="w-full">
                                                 <FormLabel>{t("trackers.aggregate.fields.sourceKey")}</FormLabel>
                                                 <FormControl>
-                                                    <Input
-                                                        {...channelKeyField}
-                                                        readOnly={field.persisted}
-                                                        className="read-only:bg-muted read-only:text-muted-foreground"
-                                                        onChange={event => {
-                                                            const old = channelKeyField.value.trim()
-                                                            if (old && old === form.getValues("primary_changelog_source_key")) {
-                                                                form.setValue("primary_changelog_source_key", event.target.value.trim())
-                                                            }
-                                                            if (old && old === form.getValues("release_notes.changelog_source_key")) {
-                                                                form.setValue("release_notes.changelog_source_key", event.target.value.trim())
-                                                            }
-                                                            channelKeyField.onChange(event)
-                                                        }}
-                                                        placeholder={t("trackers.aggregate.fields.sourceKeyPlaceholder")}
-                                                    />
+                                                    <Input {...channelKeyField} placeholder={t("trackers.aggregate.fields.sourceKeyPlaceholder")} />
                                                 </FormControl>
                                                 <FormMessage />
                                             </FormItem>
@@ -362,7 +348,7 @@ export function TrackerDialogTrackerChannelsSection({
                                     <TrackerDialogReleaseChannelPanel
                                         key={getReleaseChannelIdentity(
                                             releaseChannel,
-                                            watchedTrackerChannels[index]?.source_key || `source-${index + 1}`,
+                                            sourceSelectionKey(source),
                                             releaseChannelIndex,
                                         )}
                                         form={form}
@@ -371,7 +357,7 @@ export function TrackerDialogTrackerChannelsSection({
                                         sourceType={channelType}
                                         releaseChannelIndex={releaseChannelIndex}
                                         releaseChannels={releaseChannels}
-                                        ownerChannelKey={watchedTrackerChannels[index]?.source_key || `source-${index + 1}`}
+                                        ownerChannelKey={sourceSelectionKey(source)}
                                         expandedReleaseChannels={expandedReleaseChannels}
                                         onRemoveReleaseChannel={onRemoveReleaseChannel}
                                         onToggleReleaseChannelExpanded={onToggleReleaseChannelExpanded}
@@ -450,7 +436,7 @@ export function TrackerDialogReleaseNotesSection({ form, watchedTrackerChannels 
                                         </FormControl>
                                         <SelectContent>
                                             {supportedSources.map((source, index) => source.source_key.trim() && (
-                                                <SelectItem key={index} value={source.source_key.trim()}>
+                                                <SelectItem key={index} value={sourceSelectionKey(source)}>
                                                     {getTrackerSourceHeaderLabel(source, t)} · {source.source_key}
                                                 </SelectItem>
                                             ))}
@@ -754,7 +740,7 @@ function TrackerDialogReleaseChannelPanel({
                         />
                     ))}
                     <ChannelRuleTest include={include} exclude={exclude}
-                        source={form.getValues(`sources.${trackerChannelIndex}.persisted`) ? {
+                        source={form.getValues(`sources.${trackerChannelIndex}.sourceId`) != null ? {
                             tracker: form.getValues("name"), key: ownerChannelKey, type: sourceType,
                         } : undefined} />
                     {sourceType === "container" && <ChannelOrderPreview channel={form.watch(`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}`)} />}

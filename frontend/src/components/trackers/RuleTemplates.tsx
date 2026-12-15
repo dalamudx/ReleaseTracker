@@ -169,7 +169,7 @@ export function PatternField({ value, onChange, label, placeholder, ...input }: 
         <div className="flex flex-wrap items-center justify-between gap-x-1">
             <FormLabel>{label}</FormLabel>
             <div className="flex items-center">
-                <Popover open={open} onOpenChange={setOpen}>
+                <Popover modal open={open} onOpenChange={setOpen}>
                     <PopoverTrigger asChild>
                         <Button type="button" variant="ghost" size="sm" className="h-8 gap-1 px-1 text-xs sm:px-2 sm:text-sm" aria-label={`${label} · ${t('ruleTemplates.choose')}`}>
                             {t('ruleTemplates.choose')}<ChevronDown className="size-3" />
