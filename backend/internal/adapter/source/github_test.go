@@ -123,3 +123,20 @@ func TestGitHubFailureBoundaries(t *testing.T) {
 		t.Fatalf("optional commit lookup swallowed cancellation: %v", err)
 	}
 }
+
+func TestGitHubGraphRequiresExplicitLists(t *testing.T) {
+	for _, tags := range []bool{false, true} {
+		calls := 0
+		g := GitHub{Repo: "example/demo", Mode: "graphql_first", Token: "fixture", Transport: testTransport(func(*http.Request) (*http.Response, error) {
+			calls++
+			if tags && calls == 1 {
+				return response(200, `{"data":{"repository":{"releases":{"nodes":[]}}}}`), nil
+			}
+			return response(200, `{"data":{"repository":{"releases":null,"refs":{"nodes":null}}}}`), nil
+		})}
+		rows, err := g.Fetch(t.Context(), 1, true, stable)
+		if !errors.Is(err, errGitHubPayload) || rows != nil || !tags && calls != 1 {
+			t.Fatalf("tags=%v calls=%d rows=%v error=%v", tags, calls, rows, err)
+		}
+	}
+}

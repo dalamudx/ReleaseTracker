@@ -155,6 +155,16 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 	var primary int64
 	var runtime uc.Source
 	for _, s := range c.Sources {
+		if s.Credential != nil {
+			var kind string
+			err := tx.QueryRowContext(ctx, `SELECT type FROM credentials WHERE name=?`, *s.Credential).Scan(&kind)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			if !uc.AcceptsCredential(s.Kind, kind) {
+				return nil, &uc.Invalid{Path: "credential_name", Problem: "missing or incompatible source credential"}
+			}
+		}
 		cfg := s.Config
 		if len(s.Channels) > 0 {
 			cfg["release_channels"], e = json.Marshal(s.Channels)

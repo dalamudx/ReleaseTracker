@@ -309,6 +309,33 @@ describe("persistent task queue", () => {
         expect(screen.queryByText(i18n.t("tasks.errors.upstream_http_5xx"))).not.toBeInTheDocument()
     })
 
+    it("prioritizes failed services, expands the rest and copies the visible deployment error once", async () => {
+        const message = i18n.t("tasks.errors.readiness_timeout")
+        const services = Array.from({ length: 6 }, (_, i) => ({ service: `web-${i}`, status: "healthy" }))
+        services.push({ service: "backend", status: "timeout" })
+        const failed: QueueTask = { ...task("failed", "deploy"), error_code: "readiness_timeout", message,
+            result: { health_check: { outcome: "timeout", services } } }
+        vi.mocked(api.getTasks).mockResolvedValue([failed])
+        vi.mocked(api.getTask).mockResolvedValue(failed)
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        expect(await screen.findByText(i18n.t("tasks.servicesReady", { ready: 6, total: 7 }))).toBeVisible()
+        expect(screen.getByText("backend").closest("li")).toBe(screen.getByText("web-0").closest("ul")?.firstElementChild)
+        expect(screen.queryByText("web-5")).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.moreServices", { count: 2 }) }))
+        expect(screen.getByText("web-5")).toBeVisible()
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.fewerServices") }))
+        expect(screen.queryByText("web-5")).not.toBeInTheDocument()
+        expect(screen.getAllByText(message)).toHaveLength(1)
+        const writeText = vi.fn().mockResolvedValue(undefined)
+        vi.stubGlobal("navigator", { clipboard: { writeText } })
+        try {
+            fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.copyError") }))
+            expect(writeText).toHaveBeenCalledWith(message)
+        } finally {
+            vi.unstubAllGlobals()
+        }
+    })
     it("hides routine 1/1 attempts and healthy readiness details until expanded", async () => {
         const done = {
             ...task("succeeded", "deploy"),

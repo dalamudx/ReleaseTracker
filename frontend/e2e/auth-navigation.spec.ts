@@ -89,7 +89,7 @@ test("renders lazy release notes from the production bundle", async ({ page }) =
         projected_at: "2026-09-16T12:00:01Z",
         url: "https://git.example.test/acme/project/releases/tag/v1.2.3",
         prerelease: false,
-        body: "## Production Markdown\n\n- lazy chunk loaded\n- **rendered successfully**",
+        body: "## Production Markdown\n\n- lazy chunk loaded\n- **rendered successfully**\n\n| Architecture | Windows | Linux | macOS | Android | iOS |\n|---|---|---|---|---|---|\n| AArch64 | Portable | AppImage | DMG | APK | IPA |",
         primary_source: {
             source_key: "repo",
             source_type: "gitea",
@@ -103,6 +103,11 @@ test("renders lazy release notes from the production bundle", async ({ page }) =
     await expect(page.getByRole("dialog")).toBeVisible()
     await expect(page.getByRole("heading", { name: "Production Markdown" })).toBeVisible()
     await expect(page.getByText("rendered successfully")).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const table = page.getByRole("dialog").getByRole("table")
+    await expect(table).toBeVisible()
+    expect(await table.evaluate(el => el.parentElement!.scrollWidth > el.parentElement!.clientWidth)).toBe(true)
+    expect(await page.locator(".markdown-content").evaluate(el => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true)
     expect(pageErrors).toEqual([])
 })
 

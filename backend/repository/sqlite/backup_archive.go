@@ -723,7 +723,7 @@ func validateBackupDatabase(ctx context.Context, path string, expected []string,
 		// Historical schemas may not have all tables used by the current key inventory.
 		return ValidateRelations(ctx, db)
 	}
-	if err := checkLayoutAndRelations(ctx, db, false); err != nil {
+	if err := checkLayoutAndRelations(ctx, db, currentLayout); err != nil {
 		return err
 	}
 	_, undecryptable, err := (&Queue{db: db}).encryptionInventoryWithKey(ctx, mat.encryptionKey)

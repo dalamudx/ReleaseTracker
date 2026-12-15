@@ -70,6 +70,7 @@ export default function ExecutorsPage() {
     const [executionHistorySheetOpen, setExecutionHistorySheetOpen] = useState(false)
     const [editingExecutorId, setEditingExecutorId] = useState<number | null>(null)
     const [deleteExecutorId, setDeleteExecutorId] = useState<number | null>(null)
+    const [runExecutorId, setRunExecutorId] = useState<number | null>(null)
     const [selectedExecutorId, setSelectedExecutorId] = useState<number | null>(null)
     const [selectedExecutorSnapshot, setSelectedExecutorSnapshot] = useState<ExecutorListItem | null>(null)
     const [executionHistoryRefreshKey, setExecutionHistoryRefreshKey] = useState(0)
@@ -184,13 +185,23 @@ export default function ExecutorsPage() {
         }, 2000)
     }, [queryClient, refreshExecutors])
 
+    const findExecutor = (id: number) => executors.find(item => item.id === id) ?? (selectedExecutorSnapshot?.id === id ? selectedExecutorSnapshot : null)
+    const runTarget = runExecutorId === null ? null : findExecutor(runExecutorId)
+    const canConfirmRun = runExecutorId !== null && runTarget?.enabled && !runTarget.invalid_config_error && !submittingExecutorIds.has(runExecutorId)
+
     const handleRun = (executorId: number) => {
         if (submittingExecutorIdsRef.current.has(executorId)) return
-        const executor = executors.find((item) => item.id === executorId) ?? (selectedExecutorSnapshot?.id === executorId ? selectedExecutorSnapshot : null)
-        if (executor && !executor.enabled) {
+        const executor = findExecutor(executorId)
+        if (!executor?.enabled) {
             toast.error(t('executors.toasts.runDisabled'))
             return
         }
+        if (!executor.invalid_config_error) setRunExecutorId(executorId)
+    }
+
+    const handleConfirmRun = () => {
+        if (!canConfirmRun || submittingExecutorIdsRef.current.has(runExecutorId)) return
+        const executorId = runExecutorId
 
         submittingExecutorIdsRef.current.add(executorId)
         setSubmittingExecutorIds(new Set(submittingExecutorIdsRef.current))
@@ -198,7 +209,7 @@ export default function ExecutorsPage() {
         void api.runExecutor(executorId).then((response) => {
             if ("task_id" in response) {
                 void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
-                toast.info(t("tasks.submitted", { name: executor?.name ?? t("tasks.executorTarget", { id: executorId }), operation: t("tasks.kind.deploy") }), { id: toastId })
+                toast.info(t("tasks.submitted", { name: runTarget.name, operation: t("tasks.kind.deploy") }), { id: toastId })
                 setSelectedExecutorId(executorId)
                 pollExecutorRun(executorId, response)
                 return
@@ -208,9 +219,7 @@ export default function ExecutorsPage() {
                 : t('executors.toasts.runStarted')
             toast.success(message, { id: toastId })
             setSelectedExecutorId(executorId)
-            if (executor) {
-                setSelectedExecutorSnapshot(executor)
-            }
+            setSelectedExecutorSnapshot(runTarget)
             setExecutionHistoryRefreshKey((value) => value + 1)
             void refreshExecutors()
             pollExecutorRun(executorId, response)
@@ -450,6 +459,20 @@ export default function ExecutorsPage() {
                 </SheetContent>
             </Sheet>
 
+            <AlertDialog open={runExecutorId !== null} onOpenChange={(open) => !open && setRunExecutorId(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="[overflow-wrap:anywhere]">{t('executors.actions.runTitle', { name: runTarget?.name })}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('executors.actions.runDescription')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction disabled={!canConfirmRun} onClick={handleConfirmRun}>
+                            {t('executors.actions.runNow')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog open={deleteExecutorId !== null} onOpenChange={(open) => !open && setDeleteExecutorId(null)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>

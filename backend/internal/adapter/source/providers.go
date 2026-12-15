@@ -92,6 +92,9 @@ func FetchReleases(ctx context.Context, s discovery.Source, wire http.RoundTripp
 	default:
 		return nil, errors.New("unsupported_source_type")
 	}
+	if s.Timeout > 0 {
+		timeout = s.Timeout
+	}
 	base = strings.TrimRight(base, "/")
 	accept := ""
 	if s.Kind == "gitea" {
@@ -146,7 +149,9 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 				req.Header.Set("PRIVATE-TOKEN", token)
 			case "gitea":
 				req.Header.Set("Authorization", "token "+token)
-			case "helm", "github":
+			case "helm":
+				req.Header.Set("Authorization", registryHeader(token))
+			case "github":
 				req.Header.Set("Authorization", "Bearer "+token)
 			}
 		}
@@ -162,6 +167,10 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 			return nil, errProviderURL
 		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if user, password, basic := strings.Cut(token, ":"); s.Kind == "helm" && basic {
+				encoded := strings.TrimPrefix(req.Header.Get("Authorization"), "Basic ")
+				return nil, httpFailure(resp, time.Now(), token, user, password, encoded)
+			}
 			return nil, httpFailure(resp, time.Now(), token)
 		}
 		data, e := io.ReadAll(io.LimitReader(resp.Body, sourceBodyLimit+1))
@@ -188,7 +197,8 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 	}
 	web := base + "/" + strings.Join(parts, "/")
 	api := base + "/api/v1/repos/" + strings.Join(parts, "/")
-	page := "?limit=" + strconv.Itoa(min(50, s.Limit)) + "&page=1"
+	pageSize := min(50, s.Limit)
+	page := "?limit=" + strconv.Itoa(pageSize)
 	tagURL := api + "/tags" + page
 	lab := s.Kind == "gitlab"
 	if lab {
@@ -197,19 +207,30 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 		tagURL = api + "/repository/tags" + page + "&order_by=version"
 	}
 	fetchList := func(endpoint string) ([]json.RawMessage, error) {
-		raw, e := get(endpoint)
-		if e != nil {
-			return nil, e
-		}
 		var list []json.RawMessage
-		if json.Unmarshal(raw, &list) != nil || list == nil {
-			return nil, errProviderPayload
+		for n := 1; len(list) < s.Limit; n++ {
+			target := endpoint
+			if !lab {
+				target += "&page=" + strconv.Itoa(n)
+			}
+			raw, e := get(target)
+			if e != nil {
+				return nil, e
+			}
+			var batch []json.RawMessage
+			if json.Unmarshal(raw, &batch) != nil || batch == nil {
+				return nil, errProviderPayload
+			}
+			// Keep Gitea's page size fixed; the depth applies before channel filtering.
+			list = append(list, batch[:min(len(batch), s.Limit-len(list))]...)
+			if lab || len(batch) < pageSize {
+				break
+			}
 		}
 		return list, nil
 	}
 	list, e := fetchList(api + "/releases" + page)
-	var status *HTTPFailure
-	if e != nil && !(lab && s.FallbackTags && (errors.As(e, &status) || errors.Is(e, errProviderRequest))) {
+	if e != nil {
 		return nil, e
 	}
 	rows := []discovery.Release{}
@@ -225,10 +246,7 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 			Commit            map[string]json.RawMessage
 		}
 		if json.Unmarshal(raw, &v) != nil || v.Tag == "" {
-			if lab {
-				return nil, errProviderPayload
-			}
-			continue
+			return nil, errProviderPayload
 		}
 		r := release(v.Tag, v.Name, web+"/releases/tag/"+v.Tag, v.Prerelease, v.Body, v.Published)
 		r.Commit = v.Target
@@ -248,7 +266,7 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 				return nil, errProviderPayload
 			}
 		}
-		if include(r) && len(rows) < s.Limit {
+		if include(r) {
 			rows = append(rows, r)
 		}
 	}
@@ -257,9 +275,6 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 	}
 	list, e = fetchList(tagURL)
 	if e != nil {
-		if !lab && ctx.Err() == nil {
-			return rows, nil
-		}
 		return nil, e
 	}
 	for _, raw := range list {
@@ -273,7 +288,7 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 			}
 		}
 		if json.Unmarshal(raw, &v) != nil || v.Name == "" {
-			continue
+			return nil, errProviderPayload
 		}
 		c := v.Commit
 		r := discovery.Release{Name: v.Name, Tag: v.Name, Version: v.Name, URL: web + "/src/tag/" + v.Name, Commit: nonempty(c.SHA), SourceCreated: sourceDate(c.Created)}
@@ -292,9 +307,6 @@ func forgeReleases(ctx context.Context, s discovery.Source, base, project string
 		}
 		if include(r) {
 			rows = append(rows, r)
-			if len(rows) == s.Limit {
-				break
-			}
 		}
 	}
 	return rows, nil

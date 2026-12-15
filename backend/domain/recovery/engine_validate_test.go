@@ -30,3 +30,15 @@ func TestDockerSnapshotTargetValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestPodmanSnapshotQuotesIdentifiers(t *testing.T) {
+	ref := Object{"mode": "container", "container_name": "fixture"}
+	snap := Object{
+		"runtime_type": "podman", "container_name": "fixture", "image": "nginx:1",
+		"container_id": "app'\"1", "pod_id": "pod\n2", "create_config": Object{"image": "nginx:1"},
+	}
+	msg, err := EngineSnapshotValidation("podman", ref, snap)
+	if err != nil || msg != `Podman container "app'\"1" is a member of pod "pod\n2" and cannot be recreated independently` {
+		t.Fatalf("unexpected validation result: %q, %v", msg, err)
+	}
+}

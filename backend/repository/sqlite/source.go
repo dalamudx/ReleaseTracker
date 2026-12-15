@@ -26,6 +26,11 @@ func (q *Queue) discoverySource(ctx context.Context, id int64, query func(contex
 	if err != nil {
 		return discovery.Source{}, err
 	}
+	return q.configureSource(s, config, notes, seconds, name, token, secrets)
+}
+
+func (q *Queue) configureSource(s discovery.Source, config, notes string, seconds int, name, token, secrets sql.NullString) (discovery.Source, error) {
+	var err error
 	if err = json.Unmarshal([]byte(notes), &s.Notes); err != nil {
 		return discovery.Source{}, errors.New("invalid_release_notes_config")
 	}
@@ -36,6 +41,7 @@ func (q *Queue) discoverySource(ctx context.Context, id int64, query func(contex
 	var options struct {
 		Repo, Instance, Project, Chart, Registry, Image string
 		Mode                                            string `json:"fetch_mode"`
+		FallbackTags                                    *bool  `json:"fallback_tags"`
 	}
 	if json.Unmarshal([]byte(config), &options) != nil {
 		return discovery.Source{}, errors.New("invalid_source_config")
@@ -44,6 +50,9 @@ func (q *Queue) discoverySource(ctx context.Context, id int64, query func(contex
 	s.Instance, s.Project, s.Chart = options.Instance, options.Project, options.Chart
 	if options.Mode != "" {
 		s.Mode = options.Mode
+	}
+	if options.FallbackTags != nil {
+		s.FallbackTags = *options.FallbackTags
 	}
 	if !name.Valid {
 		return s, nil

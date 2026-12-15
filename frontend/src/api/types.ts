@@ -210,6 +210,7 @@ export interface TrackerChannel {
         image?: string
         registry?: string
         fetch_mode?: GitHubFetchMode
+        fallback_tags?: boolean
     }
     release_channels?: ReleaseChannelInput[]
     channel_rank: number
@@ -225,6 +226,7 @@ export interface TrackerChannel {
         image?: string
         registry?: string
         fetch_mode?: GitHubFetchMode
+        fallback_tags?: boolean
     }
     source_rank?: number
 }

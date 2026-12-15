@@ -4,6 +4,10 @@ import {
     boundExecutorLabels,
     buildTrackerPayload,
     createDefaultValues,
+    getEffectivePrimarySourceKey,
+    parseContainerReference,
+    parseGitLocation,
+    supportsReleaseTypeFilter,
     getEffectiveCustomChangelogSourceKey,
     getSupportedChangelogSources,
 } from "@/components/trackers/trackerDialogHelpers"
@@ -80,6 +84,46 @@ describe("tracker dialog payload serialization", () => {
             version_heading_template: "# {tag}",
             subheading_prefix: "Changelog since",
         })
+    })
+})
+
+describe("tracker source normalization", () => {
+    it("parses Git clone and browser links without query parameters or fragments", () => {
+        expect(parseGitLocation("github", "https://github.com/owner/repo.git/?tab=readme#top")?.path).toBe("owner/repo")
+        expect(parseGitLocation("github", "git@github.com:owner/repo.git")?.path).toBe("owner/repo")
+        expect(parseGitLocation("github", "https://gitlab.com/team/app")).toBeNull()
+        expect(parseGitLocation("gitlab", "https://gitlab.com/group/sub/repo/-/releases")).toEqual({ instance: "https://gitlab.com", path: "group/sub/repo" })
+        expect(parseGitLocation("gitea", "https://code.example.org/git/team/repo.git")).toEqual({ instance: "https://code.example.org/git", path: "team/repo" })
+    })
+
+    it("distinguishes registry ports, image tags, digests and unqualified Docker Hub paths", () => {
+        expect(parseContainerReference("nginx:alpine")).toMatchObject({ registry: "docker.io", image: "library/nginx", tag: "alpine" })
+        expect(parseContainerReference("localhost:5000/team/web@sha256:abc123")).toMatchObject({ registry: "localhost:5000", image: "team/web", digest: "sha256:abc123", tag: undefined })
+        expect(parseContainerReference("web", "registry.example.org")).toMatchObject({ image: "web", registry: "registry.example.org" })
+        expect(parseContainerReference("team/app:bad tag")).toBeNull()
+    })
+
+    it("retains explicitly disabled fallback and legacy GitLab prereleases without offering them for new channels", () => {
+        const values = createDefaultValues()
+        values.fallback_tags = true
+        const source = values.sources[0]
+        source.source_type = "gitlab"
+        source.source_config = { project: "123", fallback_tags: false }
+        source.release_channels[0].type = "prerelease"
+        const result = buildTrackerPayload(values, source.source_key).sources[0]
+        expect(result.source_config).toEqual({ project: "123", instance: "https://gitlab.com", fallback_tags: false })
+        expect(result.release_channels[0].type).toBe("prerelease")
+        expect(supportsReleaseTypeFilter("gitlab")).toBe(false)
+    })
+
+    it("keeps a disabled source as primary only when all are disabled, never for custom notes", () => {
+        const values = createDefaultValues()
+        values.sources[0].enabled = false
+        expect(getEffectivePrimarySourceKey(values)).toBe("source-1")
+        expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
+        values.sources.push({ ...values.sources[0], enabled: true, source_type: "helm", source_key: "chart" })
+        expect(getEffectivePrimarySourceKey(values)).toBe("chart")
+        expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
     })
 })
 

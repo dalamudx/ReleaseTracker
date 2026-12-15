@@ -1,6 +1,9 @@
 package recovery
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // EngineSnapshotValidation checks single-container metadata. A changed ID needs a live name check.
 func EngineSnapshotValidation(runtime string, ref, snapshot Object) (string, error) {
@@ -51,7 +54,7 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect, g
 		return "snapshot.create_config.image must match snapshot.image", nil
 	}
 	if pod, ok := snapshot["pod_id"].(string); !grouped && runtime == "podman" && ok && strings.TrimSpace(pod) != "" {
-		return "Podman container '" + text(snapshot["container_id"]) + "' is a member of pod '" + pod + "' and cannot be recreated independently", nil
+		return fmt.Sprintf("Podman container %q is a member of pod %q and cannot be recreated independently", text(snapshot["container_id"]), pod), nil
 	}
 	return "", nil
 }

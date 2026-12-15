@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -141,6 +141,9 @@ function renderExecutorsPage() {
   )
 }
 
+function confirmRun() {
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "executors.actions.runNow" }))
+}
 describe("ExecutorsPage run flow", () => {
   beforeEach(() => {
     vi.useRealTimers()
@@ -194,17 +197,30 @@ describe("ExecutorsPage run flow", () => {
     expect(deleteExecutorMock).not.toHaveBeenCalled()
   })
 
+  it("does not submit or start polling when the run is cancelled", async () => {
+    renderExecutorsPage()
+    fireEvent.click(await screen.findByRole("button", { name: "run executor 1" }))
+    expect(screen.getByRole("alertdialog")).toBeVisible()
+    expect(runExecutorMock).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "common.cancel" }))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(runExecutorMock).not.toHaveBeenCalled()
+    expect(toastLoadingMock).not.toHaveBeenCalled()
+    expect(getTaskMock).not.toHaveBeenCalled()
+  })
   it("deduplicates pending run clicks and allows retry after a failed submission", async () => {
     const request = deferred<{task_id: number; status: string}>()
     runExecutorMock.mockReturnValueOnce(request.promise).mockResolvedValue({task_id: 9, status: "queued"})
     renderExecutorsPage()
     const run = await screen.findByRole("button", {name: "run executor 1"})
     fireEvent.click(run)
+    confirmRun()
     fireEvent.click(run)
     expect(runExecutorMock).toHaveBeenCalledTimes(1)
     await act(async () => request.reject(new Error("network unavailable")))
     await waitFor(() => expect(toastErrorMock).toHaveBeenCalled())
     fireEvent.click(run)
+    confirmRun()
     await waitFor(() => expect(runExecutorMock).toHaveBeenCalledTimes(2))
   })
   it("offers edit and run actions from the selected history drawer", async () => {
@@ -213,6 +229,8 @@ describe("ExecutorsPage run flow", () => {
     fireEvent.click(await screen.findByRole("button", {name: "history executor 1"}))
     expect(screen.getByRole("button", {name: "common.edit"})).toBeEnabled()
     fireEvent.click(screen.getByRole("button", {name: "executors.actions.runNow"}))
+    expect(runExecutorMock).not.toHaveBeenCalled()
+    confirmRun()
     await waitFor(() => expect(runExecutorMock).toHaveBeenCalledWith(1))
   })
 
@@ -220,6 +238,7 @@ describe("ExecutorsPage run flow", () => {
     runExecutorMock.mockResolvedValue({task_id: 7, status: "queued"})
     renderExecutorsPage()
     fireEvent.click(await screen.findByRole("button", {name: "run executor 1"}))
+    confirmRun()
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalledWith("tasks.submitted:release-api:tasks.kind.deploy", {id: "executor-run-toast"}))
     expect(toastSuccessMock).not.toHaveBeenCalled()
   })
@@ -273,6 +292,7 @@ describe("ExecutorsPage run flow", () => {
     })
 
     fireEvent.click(screen.getByRole("button", { name: "run executor 1" }))
+    confirmRun()
 
     expect(runExecutorMock).toHaveBeenCalledWith(1)
     expect(toastLoadingMock).toHaveBeenCalledWith("executors.toasts.runSubmitting")
@@ -300,12 +320,14 @@ describe("ExecutorsPage run flow", () => {
     const run = await screen.findByRole("button", { name: "run executor 1" })
     vi.useFakeTimers()
     try {
-      await act(async () => { fireEvent.click(run) })
+      fireEvent.click(run)
+      await act(async () => { confirmRun() })
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
       expect(getTaskMock).toHaveBeenCalledWith(7)
       expect(getExecutorsMock).toHaveBeenCalledTimes(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(2000) })
-      await act(async () => { fireEvent.click(run) })
+      fireEvent.click(run)
+      await act(async () => { confirmRun() })
       await act(async () => oldPoll.resolve({ state: "succeeded" }))
       expect(getExecutorsMock).toHaveBeenCalledTimes(1)
       await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
@@ -331,6 +353,7 @@ describe("ExecutorsPage run flow", () => {
     vi.useFakeTimers()
     try {
       fireEvent.click(screen.getByRole("button", { name: "run executor 1" }))
+      confirmRun()
       await act(async () => {
         await Promise.resolve()
       })

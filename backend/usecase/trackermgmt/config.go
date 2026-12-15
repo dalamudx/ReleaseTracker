@@ -112,10 +112,16 @@ func optional(s *string) *string {
 	return &v
 }
 func normalizeChannels(cs []Channel, path string, source bool) error {
+	keys := map[string]bool{}
+	names := map[string]bool{}
 	for i := range cs {
 		c := &cs[i]
 		loc := fmt.Sprintf("%s[%d]", path, i)
 		c.Key = strings.TrimSpace(c.Key)
+		if source && (keys[c.Key] || names[c.Name]) {
+			return invalid(loc, "duplicate channel key or name")
+		}
+		keys[c.Key], names[c.Name] = true, true
 		if source && c.Key == "" {
 			return invalid(loc, "release_channel_key is required")
 		}
@@ -138,6 +144,15 @@ func normalizeChannels(cs []Channel, path string, source bool) error {
 	}
 	return nil
 }
+func AcceptsCredential(sourceType, credentialType string) bool {
+	if sourceType == "container" {
+		return credentialType == "docker" || credentialType == "github" || credentialType == "gitlab"
+	}
+	return sourceType == credentialType
+}
+func repositoryPart(s string) bool {
+	return s != "" && s != "." && s != ".." && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") == ""
+}
 func defaults() Notes {
 	return Notes{Source: "release_notes", Path: "CHANGELOG.md", Strategy: "default_branch", Extraction: "version_section"}
 }
@@ -151,6 +166,15 @@ func ParseConfig(body []byte) (Config, error) {
 	if c.Name == "" || c.Primary == "" || len(c.Sources) == 0 {
 		return c, invalid("body", "name, primary_changelog_source_key and sources are required")
 	}
+	if c.Interval < 1 || int64(c.Interval) > int64((1<<63-1)/time.Minute) {
+		return c, invalid("interval", "expected a positive number of minutes")
+	}
+	if c.Limit < 1 || c.Limit > 100 {
+		return c, invalid("fetch_limit", "expected 1 to 100")
+	}
+	if c.Timeout < 1 || c.Timeout > 180 {
+		return c, invalid("fetch_timeout", "expected 1 to 180 seconds")
+	}
 	if c.Sort == "published_at" {
 		c.Sort = "semver"
 	}
@@ -161,6 +185,7 @@ func ParseConfig(body []byte) (Config, error) {
 		return c, err
 	}
 	kinds := map[string]string{}
+	active := map[string]bool{}
 	for i := range c.Sources {
 		s := &c.Sources[i]
 		loc := fmt.Sprintf("sources[%d]", i)
@@ -172,6 +197,9 @@ func ParseConfig(body []byte) (Config, error) {
 		if s.Enabled == nil {
 			on := true
 			s.Enabled = &on
+		}
+		if *s.Enabled {
+			active[s.Key] = true
 		}
 		if s.Credential != nil {
 			s.Credential = optional(s.Credential)
@@ -214,6 +242,12 @@ func ParseConfig(body []byte) (Config, error) {
 		}
 		values := map[string]string{}
 		for k, r := range s.Config {
+			if k == "fallback_tags" && (s.Kind == "github" || s.Kind == "gitlab" || s.Kind == "gitea") {
+				if string(r) != "true" && string(r) != "false" {
+					return c, invalid(loc, "fallback_tags must be a boolean")
+				}
+				continue
+			}
 			var v string
 			if (!slices.Contains(required, k) && !slices.Contains(allowed, k)) || json.Unmarshal(r, &v) != nil || strings.TrimSpace(v) == "" {
 				return c, invalid(loc, "invalid source_config field")
@@ -229,14 +263,43 @@ func ParseConfig(body []byte) (Config, error) {
 		if m := values["fetch_mode"]; m != "" && m != "rest_first" && m != "graphql_first" {
 			return c, invalid(loc, "invalid fetch mode")
 		}
+		if s.Kind == "github" || s.Kind == "gitea" {
+			owner, repo, ok := strings.Cut(values["repo"], "/")
+			if !ok || !repositoryPart(owner) || !repositoryPart(repo) {
+				return c, invalid(loc+".source_config.repo", "expected owner/repository")
+			}
+		}
+		if s.Kind == "github" && s.Credential == nil && (values["fetch_mode"] == "graphql_first" || values["fetch_mode"] == "" && c.Mode == "graphql_first") {
+			return c, invalid(loc+".credential_name", "GitHub GraphQL requires a credential")
+		}
+		if s.Kind == "gitlab" {
+			for part := range strings.SplitSeq(values["project"], "/") {
+				if part == "" || part == "." || part == ".." || strings.ContainsAny(part, "?#:") {
+					return c, invalid(loc+".source_config.project", "expected a project ID or path")
+				}
+			}
+		}
+		if s.Kind == "container" {
+			host := strings.TrimSuffix(strings.TrimPrefix(values["registry"], "https://"), "/")
+			u, err := url.Parse("https://" + host)
+			if err != nil || u.Hostname() == "" || u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+				return c, invalid(loc+".source_config.registry", "expected a registry host and optional port")
+			}
+			image := strings.TrimPrefix(strings.TrimPrefix(values["image"], "https://"), host+"/")
+			for part := range strings.SplitSeq(image, "/") {
+				if !repositoryPart(part) {
+					return c, invalid(loc+".source_config.image", "expected an image path without tag or digest")
+				}
+			}
+		}
 		endpoint := values["instance"]
 		if s.Kind == "helm" {
 			endpoint = values["repo"]
 		}
-		if s.Credential != nil && endpoint != "" {
+		if endpoint != "" {
 			u, e := url.Parse(endpoint)
-			if e != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Fragment != "" {
-				return c, invalid(loc, "credentialed endpoint must use HTTPS")
+			if e != nil || (u.Scheme != "https" && (u.Scheme != "http" || s.Credential != nil)) || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+				return c, invalid(loc, "invalid repository URL; credentialed endpoints require HTTPS")
 			}
 		}
 		for _, t := range []*string{s.Created, s.Updated} {
@@ -248,6 +311,9 @@ func ParseConfig(body []byte) (Config, error) {
 				}
 			}
 		}
+	}
+	if len(active) > 0 && !active[c.Primary] {
+		return c, invalid("primary_changelog_source_key", "select an enabled source")
 	}
 	if kinds[c.Primary] == "" {
 		return c, invalid("primary_changelog_source_key", "unknown source")
@@ -263,6 +329,8 @@ func ParseConfig(body []byte) (Config, error) {
 	}
 	if n.Source == "release_notes" {
 		c.Notes = defaults()
+	} else if !active[val(n.Key)] {
+		return c, invalid("release_notes.changelog_source_key", "select an enabled source")
 	} else if n.Source != "custom_changelog" || !slices.Contains([]string{"github", "gitlab", "gitea"}, kinds[val(n.Key)]) || n.Path == "" || n.Strategy == "configured_ref" && n.Ref == nil || n.Extraction == "version_section_from_subheading" && n.Subheading == nil {
 		return c, invalid("release_notes", "invalid custom changelog configuration")
 	}

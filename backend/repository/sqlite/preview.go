@@ -32,6 +32,9 @@ var (
 // Only direct opens of legacy databases need the historical layout identifiers.
 const baselineVersions = "20000101000001 20260508152003 20260508153215 20260513000001 20260517000001 20260808000001 20260809000001 20260906000001 20260916000001 20260916000002 20260918000001 20260919000001 20260919000002 20260920000001 20260920000002 20260920000003 20260920000004 20260921000001 20260922000001 20260922000002 20260922000003 20261001000001 20261002000001 20261002000002 20261012000001 20261012000002"
 const indexedVersions = baselineVersions + " 20261020000001"
+const runNowVersions = indexedVersions + " 20261021000001"
+
+const currentLayout = "8cd427fd3fe874c675a4eb41f621262a60deebc0455c2d713237f728c784038d"
 
 var currentVersions = strings.Join(dbmate.Versions(), " ")
 
@@ -41,7 +44,7 @@ var layoutSQL string
 //go:embed invalid_history_merges.sql
 var invalidHistoryMergesSQL string
 
-func supportedLayout(ctx context.Context, db *sql.DB, legacy bool) bool {
+func supportedLayout(ctx context.Context, db *sql.DB, want string) bool {
 	rows, err := db.QueryContext(ctx, layoutSQL)
 	if err != nil {
 		return false
@@ -54,10 +57,6 @@ func supportedLayout(ctx context.Context, db *sql.DB, legacy bool) bool {
 			return false
 		}
 		h.Write([]byte(row + "\n"))
-	}
-	want := "a2cfd71430adcdf9df904980f09c39edeaf9354a266a19cbf4c3b735ef0e74a5"
-	if legacy {
-		want = "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
 	}
 	return rows.Err() == nil && hex.EncodeToString(h.Sum(nil)) == want
 }
@@ -128,18 +127,29 @@ func checkBaseline(ctx context.Context, db *sql.DB) error {
 
 func checkSchema(ctx context.Context, db *sql.DB, legacy *bool) error {
 	var versions, integrity string
-	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil || (versions != baselineVersions && versions != indexedVersions && versions != currentVersions) {
+	if err := db.QueryRowContext(ctx, `SELECT group_concat(version,' ') FROM (SELECT version FROM schema_migrations ORDER BY version)`).Scan(&versions); err != nil {
 		return errSchema
 	}
-	*legacy = versions != currentVersions
+	var layout string
+	switch versions {
+	case baselineVersions, indexedVersions:
+		layout = "05e67f9694022ecdf5a58ba2e5083373d4a09fb6722e8a9708f0f13919346901"
+	case runNowVersions:
+		layout = "a2cfd71430adcdf9df904980f09c39edeaf9354a266a19cbf4c3b735ef0e74a5"
+	case currentVersions:
+		layout = currentLayout
+	default:
+		return errSchema
+	}
+	*legacy = versions == baselineVersions || versions == indexedVersions
 	if err := db.QueryRowContext(ctx, `PRAGMA quick_check`).Scan(&integrity); err != nil || integrity != "ok" {
 		return errRelations
 	}
-	return checkLayoutAndRelations(ctx, db, *legacy)
+	return checkLayoutAndRelations(ctx, db, layout)
 }
 
-func checkLayoutAndRelations(ctx context.Context, db *sql.DB, legacy bool) error {
-	if !supportedLayout(ctx, db, legacy) {
+func checkLayoutAndRelations(ctx context.Context, db *sql.DB, layout string) error {
+	if !supportedLayout(ctx, db, layout) {
 		return errSchema
 	}
 	var broken bool

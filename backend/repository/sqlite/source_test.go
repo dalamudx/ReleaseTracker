@@ -52,6 +52,10 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 	if err != nil || count != 2 {
 		t.Fatal(count, err)
 	}
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.fallback_tags',json('false')) WHERE id=10`)
+	if override, err := q.DiscoverySource(ctx, 10); err != nil || override.FallbackTags {
+		t.Fatal("source should override inherited tag fallback", err)
+	}
 	oci, err := q.DiscoverySource(ctx, 11)
 	if err != nil || oci.AllowRedirects {
 		t.Fatal(err)

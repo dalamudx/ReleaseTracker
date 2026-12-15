@@ -34,9 +34,9 @@ export function ReleaseNotesModal({ release, open, onOpenChange }: ReleaseNotesM
     const releaseChannelLabel = getReleaseChannelBadgeText(release, t)
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent showCloseButton={false} className="max-w-4xl lg:max-w-6xl max-h-[85vh] flex flex-col">
-                <DialogHeader>
-                    <div className="center flex items-center gap-2 mb-3">
+            <DialogContent showCloseButton={false} className="flex max-h-[85vh] flex-col p-3 sm:max-w-[min(72rem,calc(100%-2rem))] sm:p-6">
+                <DialogHeader className="text-left">
+                    <div className="flex items-center gap-2 sm:mb-3">
                         <Badge variant="outline" className="text-sm px-2.5 py-0.5">
                             {release.tracker_name}
                         </Badge>
@@ -59,12 +59,12 @@ export function ReleaseNotesModal({ release, open, onOpenChange }: ReleaseNotesM
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex-1 min-h-0 mt-4 border rounded-md bg-muted/10 flex flex-col overflow-hidden">
+                <div className="flex-1 min-h-0 sm:mt-4 border rounded-md bg-muted/10 flex flex-col overflow-hidden">
                     <Suspense fallback={<ListSkeleton />}>
                         <ReleaseNotesBody release={release} />
                     </Suspense>
                 </div>
-                <DialogFooter className="mt-2">
+                <DialogFooter className="sm:mt-2">
                     <div className="flex w-full justify-between sm:justify-end gap-2">
                         <Button variant="outline" onClick={() => window.open(release.url, '_blank')}>
                             <ExternalLink className="h-4 w-4" />

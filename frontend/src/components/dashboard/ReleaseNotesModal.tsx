@@ -3,12 +3,38 @@ import remarkGfm from "remark-gfm"
 import remarkEmoji from "remark-emoji"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
-import { Children } from "react"
-import type { ComponentPropsWithoutRef, ReactNode } from "react"
+import { Children, type ReactNode } from "react"
+import { CircleAlert, Info, Lightbulb, MessageSquareWarning, TriangleAlert } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import type { ReleaseNotesSubject } from "@/api/types"
-type MarkdownCodeProps = ComponentPropsWithoutRef<"code"> & {
-    node?: unknown
+import "./releaseNotes.css"
+
+const githubAlerts = [
+    { marker: "NOTE", title: "Note", icon: Info, color: "text-info" },
+    { marker: "TIP", title: "Tip", icon: Lightbulb, color: "text-success" },
+    { marker: "IMPORTANT", title: "Important", icon: MessageSquareWarning, color: "text-violet-700 dark:text-violet-400" },
+    { marker: "WARNING", title: "Warning", icon: TriangleAlert, color: "text-warning" },
+    { marker: "CAUTION", title: "Caution", icon: CircleAlert, color: "text-destructive" },
+]
+
+function markGitHubAlerts(tree: MarkdownNode) {
+    for (const quote of tree.children ?? []) {
+        if (quote.type !== "blockquote" || !quote.children) continue
+        const paragraph = quote.children[0]
+        const first = paragraph?.children?.[0]
+        if (paragraph?.type !== "paragraph" || !paragraph.children || first?.type !== "text" || !first.value) continue
+
+        const marker = first.value.match(/^\[!(\w+)\][ \t]*(?:\r?\n|$)/)
+        const alert = githubAlerts.find(item => item.marker === marker?.[1].toUpperCase())
+        if (!marker || !alert) continue
+        const next = paragraph.children[1]
+        if (!marker[0].endsWith("\n") && next && next.type !== "break") continue
+
+        quote.data = { hProperties: { className: [alert.marker] } }
+        first.value = first.value.slice(marker[0].length)
+        if (!first.value) paragraph.children.splice(0, next?.type === "break" ? 2 : 1)
+        if (!paragraph.children.length) quote.children.shift()
+    }
 }
 
 type MarkdownTextNode = {
@@ -27,6 +53,7 @@ type MarkdownNode = {
     value?: string
     url?: string
     children?: MarkdownNode[]
+    data?: { hProperties: { className: string[] } }
 }
 
 type AutolinkPlatform = "github" | "gitlab" | "gitea"
@@ -67,6 +94,7 @@ const releaseNotesSanitizeSchema = {
         ...defaultSchema.attributes,
         a: [...(defaultSchema.attributes?.a ?? []), "target", "rel"],
         details: [...(defaultSchema.attributes?.details ?? []), "open"],
+        blockquote: [...(defaultSchema.attributes?.blockquote ?? []), ["className", ...githubAlerts.map(alert => alert.marker)]],
         img: [...(defaultSchema.attributes?.img ?? []), "src", "alt", "title", "width", "height"],
         th: [...(defaultSchema.attributes?.th ?? []), "colspan", "rowspan", "align"],
         td: [...(defaultSchema.attributes?.td ?? []), "colspan", "rowspan", "align"],
@@ -75,7 +103,7 @@ const releaseNotesSanitizeSchema = {
     },
 }
 
-const AUTOLINK_PATTERN = /(^|[\s([{])(@[a-zA-Z0-9._-]+|!(\d+)\b|[0-9a-f]{7,40}\b)/gi
+const AUTOLINK_PATTERN = /(^|[\s([{])(@[a-zA-Z0-9._-]+|!(\d+)\b|#(\d+)\b|[0-9a-f]{7,40}\b)/gi
 const GITHUB_BACKPORT_PREFIX_PATTERN = /\(#(\d+)\s+by\s+(@[a-zA-Z0-9-]+)\)\s+backported\s+by\s+(@[a-zA-Z0-9-]+)\s+in\s*/gi
 const GIT_FORGE_ASSIGNEE_PATTERN = /(assign(?:ed|eed) to )(@[a-zA-Z0-9._-]+)/gi
 
@@ -110,6 +138,7 @@ function buildSimpleAutolinkNodes(text: string, autolinkContext?: AutolinkContex
         const prefix = match[1] ?? ""
         const token = match[2]
         const bangReferenceNumber = match[3]
+        const issueReferenceNumber = match[4]
         const matchIndex = match.index ?? 0
         const tokenStart = matchIndex + prefix.length
         const tokenEnd = tokenStart + token.length
@@ -121,6 +150,10 @@ function buildSimpleAutolinkNodes(text: string, autolinkContext?: AutolinkContex
         if (token.startsWith("@")) {
             if (nextChar !== "/") {
                 replacement = createLinkNode(token, `${autolinkContext.origin}/${token.slice(1)}`)
+            }
+        } else if (issueReferenceNumber) {
+            if (autolinkContext.platform === "github") {
+                replacement = createLinkNode(token, `${autolinkContext.repoBase}/issues/${issueReferenceNumber}`)
             }
         } else if (bangReferenceNumber) {
             if (autolinkContext.platform === "gitlab") {
@@ -336,6 +369,7 @@ function transformMarkdownTextNodes(node: MarkdownNode, autolinkContext?: Autoli
 function remarkPlatformAutolinks(autolinkContext?: AutolinkContext) {
     return (tree: MarkdownNode) => {
         if (!autolinkContext) return
+        if (autolinkContext.platform === "github") markGitHubAlerts(tree)
         transformMarkdownTextNodes(tree, autolinkContext)
     }
 }
@@ -438,57 +472,42 @@ export default function ReleaseNotesBody({ release }: { release: ReleaseNotesSub
     const { t } = useTranslation()
     const autolinkContext = getAutolinkContext(release.url, release.tracker_type)
     return (
-        <>
-            <style dangerouslySetInnerHTML={{
-                __html: `
-                .markdown-content ul { list-style: disc !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; display: block !important; }
-                .markdown-content ol { list-style: decimal !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; display: block !important; }
-                .markdown-content li { display: list-item !important; margin-bottom: 0.5rem !important; color: inherit !important; }
-                .markdown-content h1, .markdown-content h2, .markdown-content h3, .markdown-content h4 { display: block !important; font-weight: bold !important; margin-top: 1.5rem !important; margin-bottom: 1rem !important; line-height: 1.3 !important; }
-                .markdown-content h1 { font-size: 1.5rem !important; border-bottom: 1px solid var(--border) !important; padding-bottom: 0.5rem !important; }
-                .markdown-content h2 { font-size: 1.25rem !important; border-bottom: 1px solid var(--border) !important; padding-bottom: 0.3rem !important; }
-                .markdown-content h3 { font-size: 1.1rem !important; }
-                .markdown-content p { display: block !important; margin-bottom: 1rem !important; line-height: 1.6 !important; }
-                .markdown-content pre { display: block !important; background: var(--muted) !important; padding: 1rem !important; border-radius: 0.5rem !important; overflow-x: auto !important; margin: 1rem 0 !important; border: 1px solid color-mix(in oklch, var(--border) 70%, transparent) !important; }
-                .markdown-content code { font-family: var(--font-mono) !important; font-size: 0.9em !important; }
-                /* Remove backticks added by prose by default */
-                .markdown-content code::before, .markdown-content code::after { content: none !important; }
-                .markdown-content :not(pre) > code { background: var(--muted) !important; padding: 0.2rem 0.4rem !important; border-radius: 0.25rem !important; border: 1px solid color-mix(in oklch, var(--border) 85%, transparent) !important; }
-                .markdown-content a { color: var(--primary) !important; text-decoration: underline !important; text-decoration-color: color-mix(in oklch, var(--primary) 45%, transparent) !important; text-underline-offset: 0.2em !important; font-weight: 600 !important; }
-                .markdown-content a:hover { text-decoration-color: var(--primary) !important; }
-                .markdown-content blockquote { border-left: 1px solid var(--border) !important; padding-left: 1rem !important; font-style: italic !important; color: var(--muted-foreground) !important; margin: 1rem 0 !important; }
-                .markdown-content img { max-width: 100% !important; border-radius: 0.375rem !important; margin: 1rem 0 !important; }
-                .markdown-content table { width: 100% !important; border-collapse: collapse !important; margin: 1rem 0 !important; font-size: 0.875rem !important; }
-                .markdown-content th, .markdown-content td { border: 1px solid var(--border) !important; padding: 0.5rem !important; text-align: left !important; }
-                .markdown-content th { background: var(--muted) !important; font-weight: 600 !important; }
-            `}} />
-            <div className="flex-1 overflow-y-auto p-4">
-                <div className="markdown-content text-sm leading-relaxed prose prose-sm dark:prose-invert max-w-none">
-                    <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkEmoji, [remarkPlatformAutolinks, autolinkContext]]}
-                        rehypePlugins={[rehypeRaw, [rehypeSanitize, releaseNotesSanitizeSchema]]}
-                        components={{
-                            a: ({ node, children, ...props }) => {
-                                void node
-                                return (
-                                    <a target="_blank" rel="noopener noreferrer" className="not-prose" {...props}>
-                                        {normalizeGitHubLinkLabel(children, props.href)}
-                                    </a>
-                                )
-                            },
-                            pre: ({ children, ...props }) => {
-                                return <pre className="not-prose" {...props}>{children}</pre>
-                            },
-                            code: ({ node, className, children, ...props }: MarkdownCodeProps) => {
-                                void node
-                                return <code className={className} {...props}>{children}</code>
-                            }
-                        }}
-                    >
-                        {release.body || t('dashboard.releaseNotes.noNotes')}
-                    </ReactMarkdown>
-                </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <div className="markdown-content text-sm text-foreground">
+                <ReactMarkdown
+                    remarkPlugins={[remarkGfm, remarkEmoji, [remarkPlatformAutolinks, autolinkContext]]}
+                    rehypePlugins={[rehypeRaw, [rehypeSanitize, releaseNotesSanitizeSchema]]}
+                    components={{
+                        a: ({ node, children, ...props }) => {
+                            void node
+                            return (
+                                <a {...props} target="_blank" rel="noopener noreferrer">
+                                    {normalizeGitHubLinkLabel(children, props.href)}
+                                </a>
+                            )
+                        },
+                        blockquote: ({ className, children }) => {
+                            const alert = githubAlerts.find(item => item.marker === className)
+                            if (!alert) return <blockquote>{children}</blockquote>
+                            return (
+                                <aside className={alert.color}>
+                                    <p className="flex items-center gap-2 font-semibold">
+                                        <alert.icon aria-hidden="true" size={16} />{alert.title}
+                                    </p>
+                                    <div className="text-foreground">{children}</div>
+                                </aside>
+                            )
+                        },
+                        table: ({ children }) => (
+                            <div className="overflow-x-auto">
+                                <table>{children}</table>
+                            </div>
+                        ),
+                    }}
+                >
+                    {release.body || t('dashboard.releaseNotes.noNotes')}
+                </ReactMarkdown>
             </div>
-        </>
+        </div>
     )
 }

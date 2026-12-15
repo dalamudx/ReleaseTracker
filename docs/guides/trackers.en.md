@@ -8,7 +8,9 @@ Trackers discover and filter versions; they do not modify services. Runtime upda
 
 ## Add version sources {#sources}
 
-Under **Trackers → Add**, choose an immutable tracker name and add one or more sources. The UI's “tracking channel” means a version source, not the release channel described below.
+Under **Trackers → Add tracker**, choose an immutable tracker name and add one or more version sources. Paste a Git repository URL or a full image reference. For a tagged image, choose an exact match for a specific channel or ignore the tag and keep the existing rules. A digest cannot be pinned as a tracking rule.
+
+Choose a primary source from the enabled sources. Editing preserves the existing primary selection. Saved source keys are read-only.
 
 | Source | Required information | Notes |
 | --- | --- | --- |
@@ -26,11 +28,19 @@ Each source supports `stable`, `prerelease`, `beta` and `canary` channels. The c
 
 | Setting | Rule |
 | --- | --- |
-| Release type | GitHub / GitLab / Gitea can filter Release or Pre-Release |
+| Release type | GitHub and Gitea support Release or Pre-Release filters. GitLab has no prerelease flag; use tag patterns instead |
 | Include pattern | Keep matching version tags; blank means unrestricted |
 | Exclude pattern | Remove matches after inclusion; exclusion takes precedence |
 
 For example, `^v?1\.2\.\d+$` selects three-part versions on the `1.2.x` line. Run a manual check and verify the tags before binding this channel to an executor.
+
+### Reuse and test matching rules
+
+Expand a release channel and select **Choose template**. Search built-in and custom templates by name, description or pattern. Applying a template copies only the include and exclude patterns, leaving the channel name and release type intact. Confirm before replacing existing rules.
+
+- **Save as template** saves the current rules with optional sample tags, one per line. Custom templates are shared within the instance and included in backups. Manage them under **System settings → Matching rule templates**. Editing or deleting a template does not change channels that used it.
+- **Test rules** uses the same backend regex engine as fetching. Each sample shows a match, an include miss or an exclusion, along with any `version` and `revision` captures. It does not contact the upstream service.
+- **Test source** contacts the upstream service with the draft settings and shows candidates for all enabled channels in one request to ReleaseTracker. It does not consult history, save configuration or releases, or trigger deployments.
 
 ## Fetching and latest detection {#fetching}
 
@@ -40,7 +50,7 @@ For example, `^v?1\.2\.\d+$` selects three-part versions on the `1.2.x` line. Ru
 | Fetch depth | Default 10 entries; increase for frequently updated projects |
 | Request timeout | Default 15 seconds; applies to source fetching, not runtime updates |
 | Version selection | Highest comparable version; Helm compares chart version, not appVersion |
-| Release fallback | Can fetch raw Git tags when upstream returns no releases |
+| Release fallback | Set per Git source. Try raw Git tags only after a successful release request with no matches across channels, not on request failure |
 
 If any source in a check fails, ReleaseTracker saves observations without publishing new deployment targets. The next successful check updates only the sources it covers.
 
@@ -83,7 +93,7 @@ History limits apply per source channel (e.g. 20 each); shared records count per
 
 ## Custom changelog {#changelog}
 
-Keep Release Notes when upstream already supplies them. Use a custom changelog only when notes live in a repository file; the tracker must include a GitHub, GitLab, or Gitea source.
+Keep Release Notes when upstream already supplies them. Use a custom changelog only when notes live in a repository file. Disabling the selected repository switches to another enabled Git source, or resets to Release Notes if none remain.
 
 | File layout | Path template | Extraction mode |
 | --- | --- | --- |

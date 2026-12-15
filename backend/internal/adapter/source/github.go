@@ -23,6 +23,7 @@ type GitHubRelease = discovery.Release
 type GitHub struct {
 	Repo, Mode, Token string
 	Transport         http.RoundTripper
+	Timeout           time.Duration
 }
 
 var errGitHubPayload = errors.New("github_invalid_response")
@@ -54,7 +55,11 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	if g.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+g.Token)
 	}
-	client := http.Client{Transport: g.Transport, Timeout: 15 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+	timeout := g.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	client := http.Client{Transport: g.Transport, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
 		if !githubOrigin(next.URL) || len(via) >= 10 {
 			return http.ErrUseLastResponse
 		}
@@ -275,6 +280,9 @@ func (g GitHub) graph(ctx context.Context, owner, name string, limit int, fallba
 	if err != nil {
 		return nil, err
 	}
+	if repo.Releases.Nodes == nil {
+		return nil, errGitHubPayload
+	}
 	rows := []GitHubRelease{}
 	for _, v := range repo.Releases.Nodes {
 		if v.TagName == "" || v.URL == "" {
@@ -297,6 +305,9 @@ func (g GitHub) graph(ctx context.Context, owner, name string, limit int, fallba
 	repo, err = fetch(tagsQuery)
 	if err != nil {
 		return nil, err
+	}
+	if repo.Refs.Nodes == nil {
+		return nil, errGitHubPayload
 	}
 	for _, v := range repo.Refs.Nodes {
 		if v.Name == "" {

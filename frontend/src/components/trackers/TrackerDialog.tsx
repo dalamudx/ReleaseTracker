@@ -4,6 +4,7 @@ import { useFieldArray, useForm, useWatch } from "react-hook-form"
 import { useTranslation } from "react-i18next"
 
 import { api } from "@/api/client"
+import { testRules } from "@/api/rule-templates"
 import type { ApiCredential, CreateTrackerRequest, ReleaseChannelInput } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
@@ -36,11 +37,10 @@ import {
     getEffectivePrimarySourceKey,
     getReleaseChannelIdentity,
     getRequiredConfigKeys,
+    getSupportedChangelogSources,
     RELEASE_CHANNEL_PRESETS,
     supportsReleaseTypeFilter,
-    trimOrUndefined,
     type TrackerFormValues,
-    validateRegexPattern,
 } from "./trackerDialogHelpers"
 
 interface TrackerDialogProps {
@@ -68,13 +68,10 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
     })
 
     const watchedTrackerChannels = useWatch({ control: form.control, name: "sources" })
-    const trackerChannelKeySignature = watchedTrackerChannels.map((channel) => channel.source_key ?? "").join("\u0000")
 
     useEffect(() => {
-        if (!open) {
-            void Promise.resolve().then(() => setExpandedReleaseChannels({}))
-            return
-        }
+        if (!open) return
+        let cancelled = false
 
         const loadData = async () => {
             try {
@@ -83,63 +80,45 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                     trackerName ? api.getTrackerConfig(trackerName) : Promise.resolve(null),
                 ])
 
+                if (cancelled) return
                 setCredentials(credentialsData.items)
                 setSourceListError(null)
                 setReleaseChannelListError(null)
                 setExpandedReleaseChannels({})
 
-                if (!trackerData) {
-                    form.reset(createDefaultValues())
-                    return
-                }
-
-                form.reset(buildTrackerFormValues(trackerData))
+                form.reset(trackerData ? buildTrackerFormValues(trackerData) : createDefaultValues())
             } catch (error) {
+                if (cancelled) return
                 console.error("Failed to load tracker dialog data", error)
                 toast.error(t("common.unexpectedError"))
             }
         }
 
         void loadData()
+        return () => { cancelled = true }
     }, [form, open, t, trackerName])
 
     useEffect(() => {
-        const effectivePrimaryChannelKey = getEffectivePrimarySourceKey({
-            ...form.getValues(),
-            sources: watchedTrackerChannels,
-        })
-
-        form.setValue("primary_changelog_source_key", effectivePrimaryChannelKey, {
-            shouldDirty: true,
-        })
-
         const values = form.getValues()
-        const effectiveChangelogSourceKey = getEffectiveCustomChangelogSourceKey({
-            sources: watchedTrackerChannels,
-            release_notes: values.release_notes,
-        })
-        if (effectiveChangelogSourceKey) {
-            form.setValue("release_notes.changelog_source_key", effectiveChangelogSourceKey, {
-                shouldDirty: true,
-            })
+        const primary = getEffectivePrimarySourceKey(values)
+        if (values.primary_changelog_source_key !== primary) form.setValue("primary_changelog_source_key", primary)
+        const custom = getEffectiveCustomChangelogSourceKey(values)
+        if (values.release_notes.changelog_source_key !== custom) form.setValue("release_notes.changelog_source_key", custom)
+        if (!custom && values.release_notes.source === "custom_changelog" && !getSupportedChangelogSources(values).length) {
+            form.setValue("release_notes.source", "release_notes")
         }
-    }, [form, trackerChannelKeySignature, watchedTrackerChannels])
+    }, [form, watchedTrackerChannels])
 
     const handleAddSource = () => {
-        const nextIndex = watchedTrackerChannels.length
-        const nextChannel = createDefaultSource(nextIndex)
-        trackerChannelsFieldArray.append(nextChannel)
-
-        if (watchedTrackerChannels.length === 0) {
-            form.setValue("primary_changelog_source_key", nextChannel.source_key)
-        }
+        const keys = watchedTrackerChannels.map(source => source.source_key.trim())
+        const savedKeys = form.formState.defaultValues?.sources?.map(source => source?.source_key ?? "") ?? []
+        trackerChannelsFieldArray.append(createDefaultSource(keys.length, [...keys, ...savedKeys]))
 
         setSourceListError(null)
     }
 
     const handleRemoveSource = (index: number) => {
         const currentChannels = form.getValues("sources")
-        const removedChannel = currentChannels[index]
 
         if (currentChannels.length <= 1) {
             setSourceListError(t("trackers.aggregate.validation.atLeastOneSource"))
@@ -147,11 +126,6 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
         }
 
         trackerChannelsFieldArray.remove(index)
-
-        if (removedChannel?.source_key === form.getValues("primary_changelog_source_key")) {
-            const remainingChannels = currentChannels.filter((_, currentIndex) => currentIndex !== index)
-            form.setValue("primary_changelog_source_key", remainingChannels[0]?.source_key ?? "")
-        }
     }
 
     const handleAddReleaseChannel = (trackerChannelIndex: number) => {
@@ -164,7 +138,11 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
             return
         }
 
-        const nextReleaseChannel = createDefaultReleaseChannel(nextPreset.name, "release", ownerChannelKey, currentChannels.length)
+        let keyIndex = currentChannels.length
+        let nextReleaseChannel = createDefaultReleaseChannel(nextPreset.name, "release", ownerChannelKey, keyIndex)
+        while (currentChannels.some(channel => channel.release_channel_key === nextReleaseChannel.release_channel_key)) {
+            nextReleaseChannel = createDefaultReleaseChannel(nextPreset.name, "release", ownerChannelKey, ++keyIndex)
+        }
         const nextChannels = [...currentChannels, nextReleaseChannel]
 
         form.setValue(`sources.${trackerChannelIndex}.release_channels`, nextChannels, {
@@ -240,6 +218,14 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                 seenSourceKeys.add(normalizedChannelKey)
             }
 
+            if (channel.source_type === "github" && (channel.source_config.fetch_mode ?? values.github_fetch_mode) === "graphql_first" && !channel.credential_name) {
+                form.setError(`sources.${index}.credential_name`, { message: t("trackerConfig.graphqlCredential") })
+                isValid = false
+            }
+            if (channel.source_type === "container" && (channel.pendingTag || channel.pendingDigest)) {
+                form.setError(`sources.${index}.source_config.image`, { message: t("trackerConfig.chooseFilter") })
+                isValid = false
+            }
             for (const configKey of getRequiredConfigKeys(channel.source_type)) {
                 const value = channel.source_config[configKey]?.trim()
                 if (!value) {
@@ -334,31 +320,6 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                     isValid = false
                 }
 
-                const includeRegexError = validateRegexPattern(
-                    trimOrUndefined(channel.include_pattern),
-                    t("trackers.aggregate.validation.invalidIncludePattern"),
-                    t("common.unexpectedError"),
-                )
-                if (includeRegexError) {
-                    form.setError(`sources.${trackerChannelIndex}.release_channels.${index}.include_pattern`, {
-                        type: "manual",
-                        message: includeRegexError,
-                    })
-                    isValid = false
-                }
-
-                const excludeRegexError = validateRegexPattern(
-                    trimOrUndefined(channel.exclude_pattern),
-                    t("trackers.aggregate.validation.invalidExcludePattern"),
-                    t("common.unexpectedError"),
-                )
-                if (excludeRegexError) {
-                    form.setError(`sources.${trackerChannelIndex}.release_channels.${index}.exclude_pattern`, {
-                        type: "manual",
-                        message: excludeRegexError,
-                    })
-                    isValid = false
-                }
             })
         })
 
@@ -370,13 +331,33 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
         return isValid
     }
 
+    const validatePatterns = async (sources: CreateTrackerRequest["sources"]) => {
+        for (const [sourceIndex, source] of sources.entries()) {
+            for (const [index, channel] of source.release_channels.entries()) {
+                const include_pattern = channel.include_pattern ?? ""
+                const exclude_pattern = channel.exclude_pattern ?? ""
+                if (!include_pattern && !exclude_pattern) continue
+                try {
+                    await testRules({ include_pattern, exclude_pattern, samples: [] })
+                } catch (error) {
+                    const response = (error as { response?: { status: number; data?: { code?: string } } })?.response
+                    const code = response?.data?.code
+                    if (response?.status !== 422 || (code !== "invalid_include_pattern" && code !== "invalid_exclude_pattern")) throw error
+                    const include = code === "invalid_include_pattern"
+                    form.setError(`sources.${sourceIndex}.release_channels.${index}.${include ? "include_pattern" : "exclude_pattern"}`, {
+                        message: t(include ? "trackers.aggregate.validation.invalidIncludePattern" : "trackers.aggregate.validation.invalidExcludePattern"),
+                    })
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
     const onSubmit = async (values: TrackerFormValues) => {
         form.clearErrors()
 
         const effectivePrimaryChannelKey = getEffectivePrimarySourceKey(values)
-        form.setValue("primary_changelog_source_key", effectivePrimaryChannelKey, {
-            shouldDirty: true,
-        })
 
         const normalizedValues = buildNormalizedTrackerFormValues(values, effectivePrimaryChannelKey)
         const sourcesAreValid = validateSources(normalizedValues)
@@ -391,6 +372,7 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
 
         setLoading(true)
         try {
+            if (!await validatePatterns(payload.sources)) return
             if (trackerName) {
                 await api.updateTracker(trackerName, payload)
             } else {
