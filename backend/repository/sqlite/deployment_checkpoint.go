@@ -145,6 +145,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 			resourceKey = s.ResourceKey
 		}
 		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf), resourceKey: resourceKey}
+		receipt.sameTagUpdate = ev.SameTagUpdate()
 		clock := q.now()
 		delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
 		if err != nil {

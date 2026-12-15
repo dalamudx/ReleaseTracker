@@ -19,6 +19,7 @@ type DeploymentWrite struct {
 	resourceKey         string
 	replicaSubmitted    bool
 	composeSubmitted    bool
+	sameTagUpdate       bool
 	dockerCandidate     string
 	podmanLineage       fields
 	dockerMaterial      [32]byte
@@ -216,6 +217,9 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			if len(sub.Target) == 0 {
 				target = baseline
 			}
+		}
+		if w.sameTagUpdate {
+			diagnostics["same_tag_update"] = true
 		}
 		// A confirmed submission still needs the binding transitions above, even without a probe.
 		if !enabled {

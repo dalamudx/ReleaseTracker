@@ -44,6 +44,14 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 			where += " AND " + effectiveState + " IN ('queued','awaiting_approval','running','retry_wait')"
 		case "completed":
 			where += " AND " + effectiveState + " IN ('succeeded','no_change','skipped','cancelled','superseded')"
+		case "approval":
+			where += " AND " + pendingApproval
+		case "unresolved":
+			where += " AND " + unresolvedExecution
+		case "attention":
+			where += " AND " + needsAttention
+		case "running":
+			where += " AND state='running'"
 		case "failed":
 			where += " AND " + effectiveState + " IN ('failed','needs_attention')"
 		default:

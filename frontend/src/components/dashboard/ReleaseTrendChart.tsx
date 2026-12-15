@@ -1,208 +1,61 @@
-import { useCallback, useMemo } from "react"
-import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from "recharts"
+import { useState } from "react"
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts"
 import { useTranslation } from "react-i18next"
-
-import {
-    Card,
-    CardContent,
-    CardDescription,
-    CardHeader,
-    CardTitle,
-} from "@/components/ui/card"
-import {
-    ChartContainer,
-    ChartLegend,
-    ChartLegendContent,
-    ChartTooltip,
-    ChartTooltipContent,
-} from "@/components/ui/chart"
-import type { ChartConfig } from "@/components/ui/chart"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart"
 import type { ReleaseStats } from "@/api/types"
-import { CHANNEL_LABELS } from "@/lib/channel"
-import { useDateFormatter } from "@/hooks/use-date-formatter"
+import { getChannelLabel } from "@/lib/channel"
 
-interface ReleaseTrendChartProps {
-    stats: ReleaseStats | null
-    loading: boolean
-}
+// Dates are calendar days in the instance timezone, not instants in the browser timezone.
+const dayLabel = (day: string) => day.slice(5).replace("-", "/")
 
-export function ReleaseTrendChart({ stats, loading }: ReleaseTrendChartProps) {
+export function ReleaseTrendChart({ stats }: { stats: ReleaseStats }) {
     const { t } = useTranslation()
-    const formatDate = useDateFormatter()
+    const [days, setDays] = useState(7)
+    const all = stats.daily_stats ?? []
+    const range = all.slice(-days)
+    const names = Array.from(new Set(all.flatMap(day => Object.keys(day.channels)))).sort()
+    const series = names.map((name, i) => ({
+        key: `channel_${i}`, name, label: getChannelLabel(name, t), color: `var(--chart-${i % 5 + 1})`,
+    })).filter(({ name }) => range.some(day => day.channels[name] > 0))
+    const config = Object.fromEntries(series.map(item => [item.key, item]))
+    const data = range.map(({ date, channels }) => ({
+        date, total: Object.values(channels).reduce((sum, count) => sum + count, 0),
+        ...Object.fromEntries(series.map(({ key, name }) => [key, channels[name] ?? 0])),
+    }))
+    const total = data.reduce((sum, day) => sum + day.total, 0)
+    const peak = data.reduce((best, day) => day.total > best.total ? day : best, { total: 0, date: "" })
 
-    const { stableKeys, keyToSafeKey } = useMemo(() => {
-        if (!stats?.daily_stats) return { stableKeys: [], keyToSafeKey: {} as Record<string, string> }
-
-        const uniqueOriginalKeys = new Set<string>()
-        stats.daily_stats.forEach((item) => {
-            if (item.channels) {
-                Object.keys(item.channels).forEach((k) => uniqueOriginalKeys.add(k))
-            }
-        })
-        const sorted = Array.from(uniqueOriginalKeys).sort()
-
-        const mapping: Record<string, string> = {}
-        sorted.forEach((originalKey, index) => {
-            mapping[originalKey] = `channel_${index}`
-        })
-
-        return { stableKeys: sorted, keyToSafeKey: mapping }
-    }, [stats])
-
-    const resolveLabel = useCallback(
-        (originalKey: string): string => {
-            const translationKey = CHANNEL_LABELS[originalKey]
-            if (translationKey) return t(translationKey)
-            if (!originalKey) return t("channel.unclassified")
-            return originalKey
-        },
-        [t],
-    )
-
-    const { chartData, chartConfig, channels, totalInRange, peakDay } = useMemo(() => {
-        const emptyResult = {
-            chartData: [],
-            chartConfig: {} as ChartConfig,
-            channels: [] as { key: string; name: string }[],
-            totalInRange: 0,
-            peakDay: null as null | { date: string; total: number },
-        }
-        if (stableKeys.length === 0 || !stats?.daily_stats) return emptyResult
-
-        const config: ChartConfig = {}
-        stableKeys.forEach((originalKey, index) => {
-            const safeKey = keyToSafeKey[originalKey]
-            const chartIndex = (index % 5) + 1
-            config[safeKey] = {
-                label: resolveLabel(originalKey),
-                color: `var(--chart-${chartIndex})`,
-            }
-        })
-
-        let rangeTotal = 0
-        let peak: { date: string; total: number } | null = null
-
-        const data = stats.daily_stats.map((item) => {
-            const row: Record<string, number | string> = { date: item.date }
-            stableKeys.forEach((k) => {
-                row[keyToSafeKey[k]] = 0
-            })
-
-            let dailyTotal = 0
-            if (item.channels) {
-                Object.entries(item.channels).forEach(([originalKey, count]) => {
-                    const safeKey = keyToSafeKey[originalKey]
-                    if (safeKey) {
-                        const numeric = Number(count) || 0
-                        row[safeKey] = ((row[safeKey] as number) || 0) + numeric
-                        dailyTotal += numeric
-                    }
-                })
-            }
-
-            rangeTotal += dailyTotal
-            if (!peak || dailyTotal > peak.total) {
-                peak = { date: item.date, total: dailyTotal }
-            }
-            return row
-        })
-
-        const mappedChannels = stableKeys.map((originalKey) => ({
-            key: keyToSafeKey[originalKey],
-            name: resolveLabel(originalKey),
-        }))
-
-        return {
-            chartData: data,
-            chartConfig: config,
-            channels: mappedChannels,
-            totalInRange: rangeTotal,
-            peakDay: peak,
-        }
-    }, [stableKeys, keyToSafeKey, stats, resolveLabel])
-
-    const hasData = chartData.length > 0 && channels.length > 0
-
-    return (
-        <Card className="glass-card flex min-w-0 flex-col shadow-sm xl:h-full xl:min-h-0">
-            <CardHeader className="flex-none p-3.5 pb-2">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div>
-                        <CardTitle className="text-sm font-semibold">{t("dashboard.releaseTrend.title")}</CardTitle>
-                        <CardDescription className="text-[11px]">{t("dashboard.releaseTrend.description")}</CardDescription>
-                    </div>
-                    {!loading && hasData ? (
-                        <div className="flex shrink-0 items-center gap-4 text-xs text-muted-foreground">
-                            <div className="text-right">
-                                <div className="text-[10px] uppercase tracking-wide">
-                                    {t("dashboard.releaseTrend.totalInRange")}
-                                </div>
-                                <div className="text-sm font-semibold text-foreground tabular-nums">
-                                    {totalInRange}
-                                </div>
-                            </div>
-                            {peakDay ? (
-                                <div className="text-right">
-                                    <div className="text-[10px] uppercase tracking-wide">
-                                        {t("dashboard.releaseTrend.peakDay")}
-                                    </div>
-                                    <div className="text-sm font-semibold text-foreground tabular-nums">
-                                        {formatDate(peakDay.date, "MM/dd")} · {peakDay.total}
-                                    </div>
-                                </div>
-                            ) : null}
-                        </div>
-                    ) : null}
+    return <Card className="glass-card min-w-0 gap-1 py-3">
+        <CardHeader className="gap-1 px-4">
+            <div className="flex flex-wrap items-center justify-between gap-1">
+                <CardTitle className="text-sm">{t("dashboard.releaseTrend.title")}</CardTitle>
+                <div className="flex gap-1">
+                    {[7, 30].map(n => <Button size="sm" key={n} variant={days === n ? "secondary" : "ghost"} aria-pressed={days === n} onClick={() => setDays(n)}>
+                        {t("dashboard.days", { count: n })}
+                    </Button>)}
                 </div>
-            </CardHeader>
-            <CardContent className="flex min-w-0 flex-col px-4 pb-4 pt-1 xl:min-h-0 xl:flex-1">
-                {loading ? (
-                    <div className="h-[300px] animate-pulse rounded-lg bg-muted/20 xl:min-h-0 xl:flex-1" />
-                ) : !hasData ? (
-                    <div className="flex min-h-[240px] flex-1 items-center justify-center text-sm text-muted-foreground">
-                        {t("common.noData")}
-                    </div>
-                ) : (
-                    <ChartContainer config={chartConfig} className="aspect-auto h-[300px] w-full sm:h-[340px] xl:h-full xl:min-h-[240px] xl:flex-1">
-                        <AreaChart
-                            accessibilityLayer
-                            data={chartData}
-                            margin={{ left: 12, right: 12, top: 12 }}
-                        >
-                            <CartesianGrid vertical={false} />
-                            <XAxis
-                                dataKey="date"
-                                tickLine={false}
-                                axisLine={false}
-                                tickMargin={8}
-                                tickFormatter={(value) => formatDate(value, "MM/dd")}
-                            />
-                            <YAxis
-                                tickLine={false}
-                                axisLine={false}
-                                tickMargin={8}
-                                width={30}
-                                allowDecimals={false}
-                            />
-                            <ChartTooltip cursor={false} content={<ChartTooltipContent indicator="dot" />} />
-
-                            {channels.map((channel) => (
-                                <Area
-                                    key={channel.key}
-                                    dataKey={channel.key}
-                                    name={channel.name}
-                                    type="monotone"
-                                    fill={`var(--color-${channel.key})`}
-                                    fillOpacity={0.18}
-                                    stroke={`var(--color-${channel.key})`}
-                                    strokeWidth={2.25}
-                                />
-                            ))}
-                            <ChartLegend content={<ChartLegendContent className="flex-wrap gap-x-3 gap-y-1" />} />
-                        </AreaChart>
-                    </ChartContainer>
-                )}
-            </CardContent>
-        </Card>
-    )
+            </div>
+            <div className="flex flex-wrap gap-x-4 text-xs text-muted-foreground" aria-live="polite">
+                <span>{t("dashboard.releaseTrend.totalInRange")} <strong className="text-foreground">{total}</strong></span>
+                {total > 0 && <span>{t("dashboard.releaseTrend.peakDay")} {dayLabel(peak.date)} · {peak.total}</span>}
+            </div>
+        </CardHeader>
+        <CardContent className="min-w-0 px-3">
+            {total > 0 ? <ChartContainer config={config} className="aspect-auto h-[204px] w-full">
+                <BarChart accessibilityLayer data={data} margin={{ top: 10, right: 8 }}>
+                    <CartesianGrid vertical={false} />
+                    <XAxis dataKey="date" axisLine={false} tickLine={false} tickFormatter={dayLabel} minTickGap={14} />
+                    <YAxis width={32} axisLine={false} tickLine={false} allowDecimals={false} />
+                    <ChartTooltip cursor={{ fill: "var(--muted)" }} content={<ChartTooltipContent indicator="dot" />} />
+                    {series.map(({ key }) => <Bar key={key} dataKey={key} stackId="releases" maxBarSize={36} fill={`var(--color-${key})`} isAnimationActive={false} />)}
+                </BarChart>
+            </ChartContainer> : <p className="py-10 text-center text-sm text-muted-foreground">{t("dashboard.noPublications")}</p>}
+            {series.length > 1 && <div className="flex flex-wrap justify-center gap-x-3 gap-y-1 text-xs">
+                {series.map(({ key, label, color }) => <span key={key} className="flex min-w-0 items-center gap-1"><span className="size-2 shrink-0 rounded-xs" style={{ backgroundColor: color }} /><span className="truncate" title={label}>{label}</span></span>)}
+            </div>}
+            {!!stats.unknown_published && <p className="mt-1 px-1 text-xs text-muted-foreground">{t("dashboard.unknownPublished", { count: stats.unknown_published })}</p>}
+        </CardContent>
+    </Card>
 }

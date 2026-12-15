@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { AggregateTracker } from "@/api/types"
@@ -74,7 +75,7 @@ describe("TrackersPage tracker invalidation", () => {
     const warn = vi.spyOn(console, "error").mockImplementation(() => {})
     try {
       deleteTrackerMock.mockRejectedValueOnce({ response: { status: 409, data: { executors: [{ id: 2, name: "chart" }, { id: 4, name: "web" }] } } })
-      render(<QueryClientProvider client={new QueryClient()}><TrackersPage /></QueryClientProvider>)
+      render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><TrackersPage /></MemoryRouter></QueryClientProvider>)
       fireEvent.click(screen.getByRole("button", { name: "delete tracker" }))
       fireEvent.click(screen.getByRole("button", { name: "common.confirm" }))
       await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith("tracker.errors.boundSources:chart (#2), web (#4)"))
@@ -85,7 +86,7 @@ describe("TrackersPage tracker invalidation", () => {
     checkTrackerMock.mockResolvedValue({task_id: 7, status: "queued"})
     const client = new QueryClient()
     const invalidate = vi.spyOn(client, "invalidateQueries")
-    render(<QueryClientProvider client={client}><TrackersPage /></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter><TrackersPage /></MemoryRouter></QueryClientProvider>)
     fireEvent.click(screen.getByRole("button", {name: "check tracker"}))
     await waitFor(() => expect(toastInfoMock).toHaveBeenCalledWith("tasks.submitted:qa-tracker:tasks.kind.fetch", {id: "tracker-check-toast"}))
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([["tasks", "page"], ["trackers"]])
@@ -110,7 +111,7 @@ describe("TrackersPage tracker invalidation", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <TrackersPage />
+        <MemoryRouter><TrackersPage /></MemoryRouter>
       </QueryClientProvider>,
     )
 
@@ -156,7 +157,7 @@ describe("TrackersPage tracker invalidation", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <TrackersPage />
+        <MemoryRouter><TrackersPage /></MemoryRouter>
       </QueryClientProvider>,
     )
 
@@ -174,7 +175,7 @@ describe("TrackersPage tracker invalidation", () => {
     checkTrackerMock.mockResolvedValue({ manual_check_outcome: "success" })
     const client = new QueryClient()
     const invalidate = vi.spyOn(client, "invalidateQueries")
-    render(<QueryClientProvider client={client}><TrackersPage /></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter><TrackersPage /></MemoryRouter></QueryClientProvider>)
     fireEvent.click(screen.getByRole("button", { name: "check tracker" }))
     await waitFor(() => expect(toastSuccessMock).toHaveBeenCalled())
     expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
@@ -192,7 +193,7 @@ describe("TrackersPage tracker invalidation", () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <TrackersPage />
+        <MemoryRouter><TrackersPage /></MemoryRouter>
       </QueryClientProvider>,
     )
 

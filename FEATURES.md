@@ -10,9 +10,9 @@
 
 ![Dashboard](docs/images/dashboard-overview-zh.png)
 
-系统整体状态与近期版本变化概览。
+「24 小时新增」按版本首次收录时间统计，点击可查看对应的历史记录。发布趋势按实例时区展示近 7 天或 30 天的上游发布数量，缺少发布时间的版本不计入趋势。点击「需要关注」中的项目可进入筛选后的列表；点击最近的部署或恢复记录可查看任务详情。
 
-Overview of system state and recent release activity.
+“New in 24 hours” counts versions first recorded in the last 24 hours and links to the matching history. The 7- or 30-day trend uses upstream publication dates in the instance time zone and excludes versions without a known publication time. Select an item under “Needs attention” to open the filtered list, or select a recent deployment or recovery to view the task.
 
 ## 追踪器 / Trackers
 

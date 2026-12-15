@@ -44,6 +44,7 @@ export interface ReleaseArtifactRevision {
 }
 
 export interface ReleaseHistoryParams {
+    recent?: boolean
     tracker?: string
     skip?: number
     limit?: number
@@ -408,7 +409,28 @@ export interface SourceReleaseObservationResponse {
     items: SourceReleaseObservationItem[]
 }
 
+export interface RecentExecution {
+    id: number
+    kind: 'deploy' | 'recover'
+    state: import('./task-types').TaskState | 'blocked'
+    target_label: string
+    updated_at: number
+    from_version?: string
+    to_version?: string
+    same_tag_update?: boolean
+}
+
 export interface ReleaseStats {
+    enabled_trackers: number
+    failed_trackers: number
+    total_executors: number
+    enabled_executors: number
+    pending_approvals: number
+    failed_executions: number
+    needs_attention: number
+    running_tasks: number
+    recent_executions: RecentExecution[]
+    unknown_published: number
     total_releases: number
     total_trackers: number
     latest_update: string | null

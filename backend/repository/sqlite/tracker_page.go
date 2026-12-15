@@ -12,13 +12,16 @@ type trackerPageRow struct {
 }
 
 // Count and names use the caller's same read snapshot. Search legacy JSON leaf values, not serialized keys.
-func trackerPage(ctx context.Context, tx *sql.Tx, skip, limit int, search string) ([]trackerPageRow, int, error) {
-	query := ` FROM aggregate_trackers t`
+func trackerPage(ctx context.Context, tx *sql.Tx, skip, limit int, search string, failed bool) ([]trackerPageRow, int, error) {
+	query := ` FROM aggregate_trackers t WHERE 1=1`
 	var args []any
 	if needle := strings.ToLower(strings.TrimSpace(search)); needle != "" {
-		query += ` WHERE lower(t.name) LIKE ? OR lower(coalesce(t.description,'')) LIKE ? OR EXISTS(SELECT 1 FROM aggregate_tracker_sources s LEFT JOIN json_tree(CASE WHEN json_valid(s.source_config) THEN s.source_config ELSE '{}' END) j ON true WHERE s.aggregate_tracker_id=t.id AND (lower(s.source_key) LIKE ? OR lower(s.source_type) LIKE ? OR (j.type NOT IN ('object','array','null') AND lower(CAST(j.value AS TEXT)) LIKE ?)))`
+		query += ` AND (lower(t.name) LIKE ? OR lower(coalesce(t.description,'')) LIKE ? OR EXISTS(SELECT 1 FROM aggregate_tracker_sources s LEFT JOIN json_tree(CASE WHEN json_valid(s.source_config) THEN s.source_config ELSE '{}' END) j ON true WHERE s.aggregate_tracker_id=t.id AND (lower(s.source_key) LIKE ? OR lower(s.source_type) LIKE ? OR (j.type NOT IN ('object','array','null') AND lower(CAST(j.value AS TEXT)) LIKE ?))))`
 		like := "%" + needle + "%"
 		args = []any{like, like, like, like, like}
+	}
+	if failed {
+		query += " AND " + failedTracker
 	}
 	var total int
 	if e := tx.QueryRowContext(ctx, `SELECT count(*)`+query, args...).Scan(&total); e != nil {

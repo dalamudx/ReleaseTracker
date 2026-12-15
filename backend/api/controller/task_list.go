@@ -73,7 +73,7 @@ func TaskList(reader tasklist.Reader) gin.HandlerFunc {
 		}
 		f.Before = integer("before", nil, nil)
 		f.State = value("state")
-		f.Category = literal("category", []string{"processing", "completed", "failed"})
+		f.Category = literal("category", []string{"processing", "completed", "failed", "approval", "unresolved", "attention", "running"})
 		f.Kind = literal("kind", []string{"fetch", "deploy", "recover"})
 		if n := integer("offset", &zero, nil); n != nil {
 			f.Offset = *n

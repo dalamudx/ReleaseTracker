@@ -90,7 +90,7 @@ func trackerRead(reader trackermgmt.Reader, history bool) gin.HandlerFunc {
 		case name != "":
 			result, e = reader.TrackerDetail(c.Request.Context(), name)
 		default:
-			result, e = reader.TrackerPage(c.Request.Context(), skip, limit, search)
+			result, e = reader.TrackerPage(c.Request.Context(), skip, limit, search, q.Get("failed") == "true")
 		}
 		trackerResult(c, result, e)
 	}

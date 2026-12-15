@@ -261,7 +261,7 @@ export const api = {
     recheckBaseline: (id: number) => apiClient.post(`/api/tasks/${id}/baseline/recheck`).then(res => res.data),
     resolveTask: (id: number) => apiClient.post(`/api/tasks/${id}/resolve`, { remote_stopped: true, state_verified: true }).then(res => res.data),
     getStats: () => apiClient.get<ReleaseStats>('/api/stats').then(res => res.data),
-    getTrackers: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+    getTrackers: (params?: { skip?: number, limit?: number, search?: string, failed?: boolean }, signal?: AbortSignal) =>
         apiClient.get<{ items: AggregateTracker[], total: number }>('/api/trackers', { params, signal }).then(res => res.data),
     getLatestCurrentReleases: (limit?: number) => {
         const config = limit !== undefined ? { params: { limit } } : undefined

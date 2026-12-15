@@ -67,6 +67,7 @@ func RegisterSPAListReads(r gin.IRoutes, store spaListStore, access identity.Acc
 			Limit:      trackerInt(q, "limit", 20, &issues),
 			Tracker:    strings.TrimSpace(q.Get("tracker")),
 			Search:     q.Get("search"),
+			Recent:     q.Get("recent") == "true",
 			SourceType: q.Get("source_type"),
 			Prerelease: historyPrerelease(q, &issues),
 			Channel:    lastQuery(q, "channel"),

@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react"
+import { useSearchParams } from "react-router"
 import {
     BookOpen,
     ExternalLink,
@@ -71,6 +72,12 @@ export default function HistoryPage() {
 
     const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
+    const [params, setParams] = useSearchParams()
+    const recent = params.get("recent") === "true"
+    const clearRecent = () => {
+        setParams(prev => { prev.delete("recent"); return prev }, { replace: true })
+        setPage(1)
+    }
     const [selectedTracker, setSelectedTracker] = useState<string>("all")
     const [selectedChannelType, setSelectedChannelType] = useState<TrackerSourceType | "all">("all")
     const [selectedChannel, setSelectedChannel] = useState<string>("all")
@@ -114,6 +121,7 @@ export default function HistoryPage() {
         limit: pageSize,
         skip,
         search: debouncedSearch || undefined,
+        recent: recent || undefined,
         tracker: selectedTracker !== "all" ? selectedTracker : undefined,
         prerelease: selectedReleaseType === "all" ? undefined : selectedReleaseType === "prerelease",
         channel: selectedChannel !== "all" ? selectedChannel : undefined,
@@ -123,7 +131,7 @@ export default function HistoryPage() {
     const releases = data?.items ?? []
     const total = data?.total ?? 0
 
-    const hasActiveFilters =
+    const hasActiveFilters = recent ||
         search !== "" ||
         selectedTracker !== "all" ||
         selectedChannelType !== "all" ||
@@ -132,6 +140,7 @@ export default function HistoryPage() {
 
     const handleResetFilters = () => {
         setSearch("")
+        if (recent) clearRecent()
         setSelectedTracker("all")
         setSelectedChannelType("all")
         setSelectedChannel("all")
@@ -269,6 +278,7 @@ export default function HistoryPage() {
                     </Select>
 
                     {/* 重置筛选按钮 */}
+                    {recent && <Button size="sm" variant="outline" onClick={clearRecent}>{t("dashboard.kpi.recentReleases")} <X /></Button>}
                     {hasActiveFilters ? (
                         <Button
                             variant="ghost"

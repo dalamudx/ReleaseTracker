@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router"
 import HistoryPage from "@/pages/History"
 import { useReleaseHistory } from "@/hooks/queries"
 import { SHARED_PAGE_SIZE_KEY } from "@/hooks/use-page-size"
@@ -82,7 +83,7 @@ describe("HistoryPage Filters and UI Interaction", () => {
     const queryClient = new QueryClient()
     render(
       <QueryClientProvider client={queryClient}>
-        <HistoryPage />
+        <MemoryRouter><HistoryPage /></MemoryRouter>
       </QueryClientProvider>
     )
 
@@ -116,7 +117,7 @@ describe("HistoryPage Filters and UI Interaction", () => {
       if (saved === null) localStorage.removeItem(SHARED_PAGE_SIZE_KEY)
       else localStorage.setItem(SHARED_PAGE_SIZE_KEY, saved)
     })
-    render(<QueryClientProvider client={new QueryClient()}><HistoryPage /></QueryClientProvider>)
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><HistoryPage /></MemoryRouter></QueryClientProvider>)
     const nextPage = () => fireEvent.click(screen.getByRole("button", { name: "pagination.nextPage" }))
     nextPage()
     expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 20 }))

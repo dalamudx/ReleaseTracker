@@ -18,7 +18,7 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   const url=new URL(route.request().url());const path=url.pathname
   const send=(data:unknown)=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)})
   if(path==="/api/auth/me")return send({id:1,username:"mobile-fixture",is_admin:true})
-  if(path==="/api/stats")return send({total_trackers:15,total_releases:45,recent_releases:6,latest_update:published,channel_stats:{stable:45},release_type_stats:{release:45},daily_stats:Array.from({length:7},(_,i)=>({date:`2026-09-${24+i}`,count:3,channels:{stable:i+1}}))})
+  if(path==="/api/stats")return send({total_trackers:15,enabled_trackers:12,total_executors:37,enabled_executors:23,total_releases:45,recent_releases:6,latest_update:published,channel_stats:{stable:45},release_type_stats:{release:45},daily_stats:Array.from({length:30},(_,i)=>({date:`2026-09-${String(i+1).padStart(2,"0")}`,channels:i<23?{preview:1}:{stable:i-22}})),unknown_published:2,failed_trackers:2,pending_approvals:1,needs_attention:1,failed_executions:1,running_tasks:1,recent_executions:[{id:227,kind:"recover",state:"succeeded",updated_at:1790000000,target_label:"nginx-recovery",from_version:"1.28",to_version:"1.27"},{id:228,kind:"deploy",state:"succeeded",updated_at:1790000000,target_label:"nginx-web",from_version:"nginx:stable",to_version:"nginx:stable",same_tag_update:true}]})
   if(path==="/api/releases/latest")return send(releases)
   if(path==="/api/releases")return send({items:releases,total:6})
   if(path==="/api/trackers")return send({items:trackers,total:15})
@@ -43,6 +43,53 @@ async function setup(page:Page,width:number,height:number,language="zh"){
  })
 }
 
+test("dashboard distinguishes initial errors, stale results and a successful empty response", async ({ page }) => {
+  await setup(page, 390, 844)
+  let fail = true
+  await page.route("**/api/stats", route => fail ? route.fulfill({ status: 503, json: {} }) : route.fallback())
+  await page.goto("/")
+  await expect(page.getByRole("alert").filter({ hasText: "数据加载失败" })).toBeVisible()
+  await expect(page.getByTestId("executors-total-count")).toHaveCount(0)
+  await expect(page.getByText("mobile-release-6", { exact: true })).toBeVisible()
+  fail = false
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("37")
+  await expect(page.getByText("同标签镜像更新 · nginx:stable")).toBeVisible()
+  fail = true
+  await page.getByRole("button", { name: "刷新", exact: true }).click()
+  await expect(page.getByText(/刷新失败，当前显示上次数据/)).toBeVisible()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("37")
+  await page.route("**/api/stats", route => route.fulfill({ json: { total_trackers: 0, enabled_trackers: 0, total_executors: 0, enabled_executors: 0, total_releases: 0, recent_releases: 0, recent_executions: [], daily_stats: [] } }))
+  await page.route("**/api/releases/latest*", route => route.fulfill({ json: [] }))
+  await page.getByRole("button", { name: "刷新", exact: true }).click()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("0")
+  await expect(page.getByText("需要关注")).toHaveCount(0)
+  await expect(page.getByText("暂无部署或恢复任务")).toBeVisible()
+  await expect(page.getByText("未找到发布版本")).toBeVisible()
+})
+
+test("dashboard drill-down links request matching list filters and open the selected execution", async ({ page }) => {
+  await setup(page, 1280, 800)
+  await page.route("**/api/tasks/227", route => route.fulfill({ json: { ...tasks[1], id: 227, target_label: "nginx-recovery", kind: "recover" } }))
+  for (const [path, query, endpoint] of [
+    ["history", "recent=true", "releases"], ["trackers", "failed=true", "trackers"],
+    ["tasks", "category=approval", "tasks"], ["tasks", "category=unresolved", "tasks"],
+    ["tasks", "category=attention", "tasks"], ["tasks", "category=running", "tasks"],
+  ]) {
+    await page.goto("/")
+    const requested = page.waitForRequest(req => {
+      const url = new URL(req.url())
+      return url.pathname === `/api/${endpoint}` && url.search.includes(query)
+    })
+    await page.locator(`main a[href="/${path}?${query}"]`).click()
+    await requested
+  }
+  await page.goto("/")
+  await page.getByRole("link", { name: /nginx-recovery/ }).click()
+  await expect(page).toHaveURL(/tasks\?task=227/)
+  await expect(page.getByText("nginx-recovery", { exact: true })).toBeVisible()
+})
+
 for(const size of [{width:390,height:640},{width:320,height:568},{width:768,height:1024},{width:844,height:390},{width:1280,height:800}]){
  test(`mobile dashboard and tracker data ${size.width}`,async({page},testInfo)=>{
   await setup(page,size.width,size.height);const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message))
@@ -60,7 +107,10 @@ for(const size of [{width:390,height:640},{width:320,height:568},{width:768,heig
   const svg=trend.locator(".recharts-surface")
   expect((await svg.boundingBox())!.height).toBeGreaterThanOrEqual(200)
   if(size.width>=1280)expect((await recent.boundingBox())!.x).toBeGreaterThanOrEqual((await trend.boundingBox())!.x+(await trend.boundingBox())!.width)
-  else expect((await recent.boundingBox())!.y).toBeGreaterThanOrEqual((await trend.boundingBox())!.y+(await trend.boundingBox())!.height)
+  else expect((await recent.boundingBox())!.y+(await recent.boundingBox())!.height).toBeLessThanOrEqual(trendBounds.y)
+  await trend.getByRole("button",{name:"30 天"}).click()
+  await expect(trend.getByText("51",{exact:true})).toBeVisible()
+  await expect(page.getByRole("link",{name:/nginx-recovery/})).toHaveAttribute("href","/tasks?task=227")
   const last=recent.getByText("mobile-release-6",{exact:true});await last.scrollIntoViewIfNeeded();await expect(last).toBeVisible()
   await page.screenshot({path:testInfo.outputPath("mobile-recent.png")})
   expect(await recent.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)

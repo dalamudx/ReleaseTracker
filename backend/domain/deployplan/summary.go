@@ -24,6 +24,30 @@ func (ev Evidence) OwnershipReason(installation, target string) string {
 	return ""
 }
 
+// SameTagUpdate reports a different artifact for an existing tag, not just equal version strings.
+func (ev Evidence) SameTagUpdate() bool {
+	services, _ := ev.Configuration["current_services"].(Object)
+	for _, proof := range ev.VersionEvidence {
+		target, _ := proof["target"].([]any)
+		ids, _ := proof["image_ids"].([]any)
+		if proof["same_artifact"] != false || len(ids) == 0 || len(target) != 2 {
+			continue
+		}
+		digest, _ := target[1].(string)
+		if canonicalImageID(digest) == "" {
+			continue
+		}
+		current, _ := ev.Configuration["current_image"].(string)
+		if service, ok := proof["service"].(string); ok {
+			current, _ = services[service].(string)
+		}
+		if tag := imageTag(current); tag != "" && tag == target[0] {
+			return true
+		}
+	}
+	return false
+}
+
 // PublicSummary allowlists review metadata; raw runtime configuration and version proofs stay private.
 // ConfigurationDiff must already be the adapter's sanitized public diff, not arbitrary runtime data.
 func PublicSummary(label string, p Object, ev Evidence) (Object, error) {

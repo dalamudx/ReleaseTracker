@@ -38,7 +38,7 @@ export const queryKeys = {
   latestCurrentReleases: ["releases", "latest-current"] as const,
 
   // Trackers
-  trackers: (params?: { skip?: number; limit?: number; search?: string }) =>
+  trackers: (params?: { skip?: number; limit?: number; search?: string; failed?: boolean }) =>
     ["trackers", params] as const,
   tracker: (name: string) => ["trackers", name] as const,
   trackerConfig: (name: string) => ["trackers", name, "config"] as const,
@@ -102,7 +102,8 @@ export function useStats() {
   return useQuery({
     queryKey: queryKeys.stats,
     queryFn: () => api.getStats(),
-    staleTime: 60_000, // Use cached data when switching pages within 1 minute
+    staleTime: 30_000,
+    refetchInterval: pollWhileAllowed(60_000),
     refetchOnWindowFocus: true,
   })
 }
@@ -111,13 +112,14 @@ export function useLatestCurrentReleases(limit: number = 6) {
   return useQuery({
     queryKey: [...queryKeys.latestCurrentReleases, limit],
     queryFn: () => api.getLatestCurrentReleases(limit),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: pollWhileAllowed(60_000),
   })
 }
 
 // ==================== Trackers ====================
 
-export function useTrackers(params?: { skip?: number; limit?: number; search?: string }, watchChecks = false) {
+export function useTrackers(params?: { skip?: number; limit?: number; search?: string; failed?: boolean }, watchChecks = false) {
   return useQuery({
     queryKey: queryKeys.trackers(params),
     queryFn: ({ signal }) => api.getTrackers(params, signal),
@@ -582,6 +584,7 @@ export function useCreateExecutor() {
     mutationFn: (data: CreateExecutorRequest) => api.createExecutor(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }
@@ -593,6 +596,7 @@ export function useUpdateExecutor() {
       api.updateExecutor(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }
@@ -603,6 +607,7 @@ export function useDeleteExecutor() {
     mutationFn: (id: number) => api.deleteExecutor(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }

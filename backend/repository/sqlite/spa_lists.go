@@ -127,30 +127,32 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 	const order = ` ORDER BY t.created_at DESC,t.id DESC`
 	var channels map[string][]historyChannel
 	var total int
-	if f.Channel == nil {
+	if f.Channel == nil && !f.Recent {
 		if err := tx.QueryRowContext(ctx, `SELECT count(*)`+query, args...).Scan(&total); err != nil {
 			return nil, err
 		}
 		query += order + ` LIMIT ? OFFSET ?`
 		args = append(args, limit, skip)
 	} else {
-		channels, err = r.historyChannels(ctx, f.Tracker)
-		if err != nil {
-			return nil, err
-		}
-		cols := channels[f.Tracker]
 		var selected *historyChannel
-		for i := range cols {
-			if cols[i].Key == *f.Channel {
-				selected = &cols[i]
-				break
+		if f.Channel != nil {
+			channels, err = r.historyChannels(ctx, f.Tracker)
+			if err != nil {
+				return nil, err
+			}
+			for _, col := range channels[f.Tracker] {
+				if col.Key == *f.Channel {
+					selected = &col
+					break
+				}
+			}
+			if selected == nil {
+				return nil, trackermgmt.ErrChannelNotFound
 			}
 		}
-		if selected == nil {
-			return nil, trackermgmt.ErrChannelNotFound
-		}
-		// Evaluate channel rules before paging, loading release notes only for the requested page.
-		rows, err := tx.QueryContext(ctx, `SELECT t.id,h.tag_name,h.prerelease`+query+order, args...)
+		// Apply the same local timestamp and channel rules before pagination as on the dashboard.
+		now := q.now()
+		rows, err := tx.QueryContext(ctx, `SELECT t.id,h.tag_name,h.prerelease,t.created_at`+query+order, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -160,12 +162,19 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 			var id int64
 			var tag string
 			var pre bool
-			if err := rows.Scan(&id, &tag, &pre); err != nil {
+			var created string
+			if err := rows.Scan(&id, &tag, &pre, &created); err != nil {
 				return nil, err
 			}
-			ok, err := aliasMatches(selected.channelColumn, selected.kind, tag, pre)
-			if err != nil {
-				return nil, err
+			if f.Recent && !recentlyCollected(created, now) {
+				continue
+			}
+			ok := true
+			if selected != nil {
+				ok, err = aliasMatches(selected.channelColumn, selected.kind, tag, pre)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if ok {
 				if total >= skip && len(ids) < limit {

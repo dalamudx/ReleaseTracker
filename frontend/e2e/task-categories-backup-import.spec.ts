@@ -7,7 +7,10 @@ for (const width of [390, 1280]) {
         const states = ["queued", "awaiting_approval", "running", "retry_wait", "succeeded", "no_change", "skipped", "cancelled", "superseded", "failed", "needs_attention"]
         const base = { kind: "fetch", attempts: 0, max_retries: 3, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, error_code: null, result: {}, target: {} }
         const rows = states.map((state, i) => ({ ...base, kind: i % 2 ? "deploy" : "fetch", id: 100 + i, state, target_label: `sample-${state}` }))
-        const groups: Record<string, string[]> = { processing: states.slice(0, 4), completed: states.slice(4, 9), failed: states.slice(9) }
+        const groups: Record<string, string[]> = {
+            processing: states.slice(0, 4), completed: states.slice(4, 9), failed: states.slice(9),
+            running: ["running"], approval: ["awaiting_approval"], unresolved: ["failed"], attention: ["needs_attention"],
+        }
         const requests: string[] = []
         await page.route(url => url.pathname.startsWith("/api/"), async route => {
             const url = new URL(route.request().url())
@@ -42,7 +45,7 @@ for (const width of [390, 1280]) {
         await kind.click()
         await page.getByRole("option", { name: "全部类型", exact: true }).click()
         await filter.click()
-        await expect(page.getByRole("option")).toHaveText(["全部状态", "处理中", "已完成", "失败"])
+        await expect(page.getByRole("option")).toHaveText(["全部状态", "处理中", "已完成", "失败", "执行中", "待审批", "未解决的失败", "需人工处理"])
         await page.getByRole("option", { name: "失败", exact: true }).click()
         await expect(page.getByText("sample-needs_attention", { exact: true })).toBeVisible()
         await expect(page.getByText("sample-queued", { exact: true })).toHaveCount(0)
@@ -50,7 +53,11 @@ for (const width of [390, 1280]) {
         await page.getByRole("option", { name: "已完成", exact: true }).click()
         await expect(page.getByText("sample-cancelled", { exact: true })).toBeVisible()
         await expect(page.getByText("sample-superseded", { exact: true })).toBeVisible()
-        expect(requests).toEqual(expect.arrayContaining(["processing", "failed", "completed"]))
+        await filter.click()
+        await page.getByRole("option", { name: "待审批", exact: true }).click()
+        await expect(page.getByText("sample-awaiting_approval", { exact: true })).toBeVisible()
+        await expect(page.getByTestId("task-summary")).toHaveCount(1)
+        expect(requests).toEqual(expect.arrayContaining(["processing", "failed", "completed", "approval"]))
         await filter.click()
         const allRequest = page.waitForRequest(request => {
             const url = new URL(request.url())

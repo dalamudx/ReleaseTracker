@@ -56,7 +56,7 @@ import {
     InputGroupText,
 } from "@/components/ui/input-group"
 
-const categories = ["processing", "completed", "failed"] as const
+const categories = ["processing", "completed", "failed", "running", "approval", "unresolved", "attention"] as const
 
 function getKindIcon(kind: QueueTask["kind"]) {
     switch (kind) {
@@ -725,11 +725,11 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
 export default function TasksPage() {
     const { t } = useTranslation()
-    const [params] = useSearchParams()
+    const [params, setParams] = useSearchParams()
     const taskParam = params.get("task") ?? ""
     const linkedTaskId = /^[1-9]\d*$/.test(taskParam) && Number.isSafeInteger(Number(taskParam)) ? Number(taskParam) : null
     const linkedTask = useQuery(taskDetailOptions(linkedTaskId))
-    const [state, setState] = useState("all")
+    const state = categories.find(value => value === params.get("category")) ?? "all"
     const [kind, setKind] = useState("all")
     const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize(undefined, 50)
@@ -814,7 +814,11 @@ export default function TasksPage() {
                     <Select
                         value={state}
                         onValueChange={(value) => {
-                            setState(value)
+                            setParams(prev => {
+                                if (value === "all") prev.delete("category")
+                                else prev.set("category", value)
+                                return prev
+                            }, { replace: true })
                             setPage(1)
                         }}
                     >

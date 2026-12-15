@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useSearchParams } from "react-router"
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react"
 import { Plus, RefreshCw, Search, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
@@ -66,6 +67,8 @@ export default function TrackersPage() {
     const { t } = useTranslation()
     const queryClient = useQueryClient()
 
+    const [params, setParams] = useSearchParams()
+    const failed = params.get("failed") === "true"
     const initialTrackerParam = getInitialTrackerSearchParam()
     const [dialogOpen, setDialogOpen] = useState(false)
     const [editingTracker, setEditingTracker] = useState<string | null>(null)
@@ -101,6 +104,7 @@ export default function TrackersPage() {
         skip,
         limit: pageSize,
         search: debouncedSearch || undefined,
+        failed: failed || undefined,
     }, true)
     const trackers = data?.items ?? []
     const total = data?.total ?? 0
@@ -261,6 +265,10 @@ export default function TrackersPage() {
                             ) : null}
                         </InputGroup>
                     </div>
+                    {failed && <Button size="sm" variant="outline" onClick={() => {
+                        setParams(prev => { prev.delete("failed"); return prev }, { replace: true })
+                        setPage(1)
+                    }}>{t("dashboard.failedChecks")} <X /></Button>}
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-center">
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">

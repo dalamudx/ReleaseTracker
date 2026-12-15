@@ -54,7 +54,7 @@ func main() {
 			panic(err)
 		}
 		defer q.Close()
-		tr, err := q.PreviewReader().TrackerPage(ctx, 0, 10, "")
+		tr, err := q.PreviewReader().TrackerPage(ctx, 0, 10, "", false)
 		if err != nil || tr["total"] != 1 {
 			panic(fmt.Sprintf("tracker mismatch: %v %v", tr, err))
 		}
