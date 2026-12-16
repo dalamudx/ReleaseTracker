@@ -38,6 +38,51 @@ func TestDownloadHelmChartVerifiesDigest(t *testing.T) {
 	}
 }
 
+func TestHelmReleaseAssetRedirect(t *testing.T) {
+	const archive = "verified archive"
+	sum := sha256.Sum256([]byte(archive))
+	digest := hex.EncodeToString(sum[:])
+	const asset = "https://release-assets.githubusercontent.com/package?signature=private"
+	for _, tc := range []struct {
+		name, location, body string
+		enabled, follow, ok  bool
+	}{
+		{"enabled", asset, archive, true, true, true},
+		{"disabled", asset, archive, false, false, false},
+		{"changed", asset, "changed", true, true, false},
+		{"untrusted", "https://release-assets.githubusercontent.com.example.org/pkg", archive, true, false, false},
+		{"downgrade", "http://release-assets.githubusercontent.com/pkg", archive, true, false, false},
+		{"userinfo", "https://user@release-assets.githubusercontent.com/pkg", archive, true, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := discovery.Source{Kind: "helm", Repo: "https://charts.example", Chart: "demo", AllowRedirects: tc.enabled}
+			followed := false
+			_, err := DownloadHelmChart(t.Context(), s, "1.0", digest, testTransport(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Host {
+				case "charts.example":
+					return response(200, "entries: {demo: [{version: '1.0', urls: ['https://github.com/org/repo/releases/download/v1/pkg.tgz']}]}"), nil
+				case "github.com":
+					res := response(302, `{"message":"private"}`)
+					res.Header.Set("Location", tc.location)
+					return res, nil
+				default:
+					followed = true
+					if r.URL.String() != asset || len(r.Header) != 0 {
+						t.Fatal("unexpected redirect destination or headers")
+					}
+					return response(200, tc.body), nil
+				}
+			}))
+			if followed != tc.follow || (err == nil) != tc.ok {
+				t.Fatal(followed, err)
+			}
+			if !followed && (err.Error() != "upstream_http_302" || classifiedFailure(err).Upstream != nil) {
+				t.Fatal("unexpected redirect diagnostic", err)
+			}
+		})
+	}
+}
+
 func TestHelmCredentials(t *testing.T) {
 	for _, token := range []string{"fixture", "name:abc:xyz"} {
 		s := discovery.Source{Kind: "helm", Repo: "https://chart.example", Chart: "demo", Limit: 1, Credential: &discovery.Credential{Token: token}}

@@ -22,7 +22,7 @@ type GitHubRelease = discovery.Release
 
 type GitHub struct {
 	Repo, Mode, Token, Instance string
-	TagsOnly                    bool
+	TagsOnly, AllowRedirects    bool
 	Transport                   http.RoundTripper
 	Timeout                     time.Duration
 }
@@ -58,7 +58,7 @@ func (g *githubClient) request(ctx context.Context, endpoint string, query any, 
 		method = http.MethodPost
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
-	if err != nil || !sameRegistryOrigin(g.api, req.URL) {
+	if err != nil || !sameHTTPSOrigin(g.api, req.URL) {
 		return errProviderURL
 	}
 	if query != nil {
@@ -73,12 +73,7 @@ func (g *githubClient) request(ctx context.Context, endpoint string, query any, 
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	client := http.Client{Transport: g.Transport, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if !sameRegistryOrigin(g.api, next.URL) || len(via) >= 10 {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
+	client := http.Client{Transport: g.Transport, Timeout: timeout, CheckRedirect: sourceRedirects(g.AllowRedirects)}
 	resp, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -205,7 +200,7 @@ func (g *githubClient) rest(ctx context.Context, limit int, tagsOnly bool, inclu
 	rows := []GitHubRelease{}
 	for _, v := range list {
 		link, err := url.Parse(v.Link)
-		if v.Tag == "" || err != nil || !sameRegistryOrigin(g.web, link) {
+		if v.Tag == "" || err != nil || !sameHTTPSOrigin(g.web, link) {
 			return nil, errGitHubPayload
 		}
 		r := release(v.Tag, v.Name, v.Link, v.Prerelease, v.Body, v.Published)
@@ -322,7 +317,7 @@ func (g *githubClient) graph(ctx context.Context, limit int, tagsOnly bool, incl
 	rows := []GitHubRelease{}
 	for _, v := range repo.Releases.Nodes {
 		link, err := url.Parse(v.URL)
-		if v.TagName == "" || err != nil || !sameRegistryOrigin(g.web, link) {
+		if v.TagName == "" || err != nil || !sameHTTPSOrigin(g.web, link) {
 			return nil, errGitHubPayload
 		}
 		r := release(v.TagName, v.Name, v.URL, v.IsPrerelease, v.Description, v.PublishedAt)

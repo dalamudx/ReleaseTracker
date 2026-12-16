@@ -15,7 +15,7 @@ Database backups include the configuration under **System Settings**. See [Track
 | Log level | `INFO` (`DEBUG/INFO/WARNING/ERROR`) | Read at service startup |
 | Fetch retry count | 3 (0–10) | Set when the task enters the queue. Use 0 to stop after the first failure |
 | Trusted IP ranges | Empty, IPv4 or IPv6 CIDRs | For outbound HTTPS notifications and HTTP health checks only. Enter the proxy’s fake-IP pool, e.g. `198.18.0.0/15`. Hostname verification still applies. Protected addresses are excluded. Clear and save to restore default checks |
-| OCI registry redirects | Disabled | Enable only if the registry requires redirects. Security checks still apply |
+| Source redirects | Disabled | Git, OCI registries and Helm share this setting. Allow up to five same-origin HTTPS redirects. Anonymous public GitHub release downloads may also redirect from `github.com` to `release-assets.githubusercontent.com`. Credentials never cross origins, and Chart digest checks still apply. Upgrades retain the previous OCI setting. |
 | Readiness defaults | See [Health checks](../guides/health-and-rollback.md#health-checks) | Used when an executor does not override them |
 | Release channel history | 20 (1–1000) | Counted separately for each channel of each source. Current targets and pending deployments or restores keep their records beyond the limit |
 | Executor runtime snapshots | 10; 1–1000 | Snapshots kept per executor; locked or claimed snapshots are protected, so the actual count may be higher |

@@ -49,6 +49,7 @@ import { usePageSize } from "@/hooks/use-page-size"
 import { usePagedSearch } from "@/hooks/use-paged-search"
 import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
+import { taskErrorLabel } from "@/lib/task-errors"
 import { cn } from "@/lib/utils"
 import { buildExecutorTargetDisplay, isHelmReleaseTarget } from "./executorSheetHelpers"
 
@@ -658,7 +659,9 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
                                                         className="min-w-0 whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
                                                         data-testid="executor-history-message"
                                                     >
-                                                        {entry.message}
+                                                        {status === "failed" && /^(deploy_failed|helm_chart_digest_mismatch|helm_chart_unavailable|upstream_http_\d{3})$/.test(entry.message)
+                                                            ? taskErrorLabel(t, entry.message)
+                                                            : entry.message}
                                                     </span>
                                                 </div>
                                             ) : (

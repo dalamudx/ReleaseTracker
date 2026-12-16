@@ -14,18 +14,18 @@ import (
 )
 
 const (
-	CORSOriginsKey          = "system.cors_origins"
-	ForwardedAllowIPsKey    = "system.forwarded_allow_ips"
-	FakeIPSettingKey        = "system.webhook_fake_ip_cidrs"
-	FetchRetryKey           = "system.fetch_retry_count"
-	TimezoneKey             = "system.timezone"
-	LogLevelKey             = "system.log_level"
-	BaseURLKey              = "system.base_url"
-	OCIRegistryRedirectsKey = "system.oci_registry_redirects_enabled"
-	ReleaseRetentionKey     = "system.release_history_retention_count"
-	SnapshotRetentionKey    = "system.executor_snapshot_retention_count"
-	BackupIntervalKey       = "system.backup_interval_hours"
-	BackupRetentionKey      = "system.backup_retention"
+	CORSOriginsKey       = "system.cors_origins"
+	ForwardedAllowIPsKey = "system.forwarded_allow_ips"
+	FakeIPSettingKey     = "system.webhook_fake_ip_cidrs"
+	FetchRetryKey        = "system.fetch_retry_count"
+	TimezoneKey          = "system.timezone"
+	LogLevelKey          = "system.log_level"
+	BaseURLKey           = "system.base_url"
+	SourceRedirectsKey   = "system.oci_registry_redirects_enabled" // Preserve existing settings and backups.
+	ReleaseRetentionKey  = "system.release_history_retention_count"
+	SnapshotRetentionKey = "system.executor_snapshot_retention_count"
+	BackupIntervalKey    = "system.backup_interval_hours"
+	BackupRetentionKey   = "system.backup_retention"
 )
 
 var (
@@ -319,9 +319,9 @@ func NormalizeSettingValue(key, value string) (string, error) {
 			return "", badSetting(err.Error())
 		}
 		return canon, nil
-	case OCIRegistryRedirectsKey:
+	case SourceRedirectsKey:
 		if value != norm || (norm != "true" && norm != "false") {
-			return "", badSetting("OCI registry redirects setting must be true or false")
+			return "", badSetting("Source redirects setting must be true or false")
 		}
 		return norm, nil
 	case SnapshotRetentionKey:

@@ -23,6 +23,25 @@ func response(status int, body string) *http.Response {
 }
 func stable(r GitHubRelease) bool { return !r.Prerelease }
 
+func TestGitHubSourceRedirectSetting(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		s := discovery.Source{Kind: "github", Repo: "org/demo", Mode: "rest_first", Limit: 1, AllowRedirects: enabled}
+		calls := 0
+		_, err := FetchGitHub(t.Context(), s, testTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if req.URL.Path == "/moved" {
+				return response(200, "[]"), nil
+			}
+			res := response(301, "")
+			res.Header.Set("Location", "/moved")
+			return res, nil
+		}), stable)
+		if (err == nil) != enabled || (calls == 2) != enabled {
+			t.Fatal(enabled, calls, err)
+		}
+	}
+}
+
 func TestGitHubReleasedConversations(t *testing.T) {
 	raw, err := os.ReadFile("../../../testdata/github/release.json")
 	if err != nil {

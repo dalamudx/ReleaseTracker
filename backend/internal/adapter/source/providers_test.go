@@ -102,11 +102,48 @@ func TestProviderReleasedConversations(t *testing.T) {
 	}
 }
 
+func TestSourceRedirectBoundaries(t *testing.T) {
+	for _, tc := range []struct {
+		name, location string
+		enabled        bool
+		wantCalls      int
+	}{
+		{"disabled with credentials", "/moved", false, 1},
+		{"credentialed asset", "https://release-assets.githubusercontent.com/object", true, 1},
+		{"loop", "/org/repo/releases/download/v1/item", true, 1},
+		{"limit", "/next/", true, 6},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := discovery.Source{Kind: "helm", AllowRedirects: tc.enabled, Credential: &discovery.Credential{Token: "fixture"}}
+			calls := 0
+			get, err := providerReader(t.Context(), s, "https://github.com", "", time.Second, testTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				if req.URL.Host != "github.com" || req.Header.Get("Authorization") == "" {
+					t.Fatal("unexpected request destination or credentials")
+				}
+				location := tc.location
+				if location == "/next/" {
+					location += strconv.Itoa(calls)
+				}
+				res := response(307, "")
+				res.Header.Set("Location", location)
+				return res, nil
+			}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = get("https://github.com/org/repo/releases/download/v1/item"); err == nil || calls != tc.wantCalls {
+				t.Fatal(calls, err)
+			}
+		})
+	}
+}
+
 func TestProviderRedirectAndPartialResult(t *testing.T) {
 	for _, kind := range []string{"gitlab", "gitea", "helm"} {
 		for _, location := range []string{"http://source.example/unsafe", "https://other.example/foreign", "https://source.example:444/foreign", "/ok"} {
 			t.Run(kind+"/"+location, func(t *testing.T) {
-				s := discovery.Source{Kind: kind, Repo: "team/demo", Project: "group/demo", Chart: "demo", Instance: "https://source.example", Limit: 1, Credential: &discovery.Credential{Token: "fixture"}}
+				s := discovery.Source{Kind: kind, Repo: "team/demo", Project: "group/demo", Chart: "demo", Instance: "https://source.example", Limit: 1, AllowRedirects: true, Credential: &discovery.Credential{Token: "fixture"}}
 				if kind == "helm" {
 					s.Repo = s.Instance
 				}

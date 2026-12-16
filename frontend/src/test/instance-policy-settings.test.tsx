@@ -58,7 +58,7 @@ vi.mock("@/hooks/queries", () => ({
     useUpdateSetting: () => ({ isPending: false, mutateAsync: updateSettingMock }),
 }))
 
-import { SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY, SystemSettingsPage } from "@/pages/SystemSettings"
+import { SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY, SystemSettingsPage } from "@/pages/SystemSettings"
 
 const label = (path: string) => `systemSettings.global.${path}.label`
 const metricsToken = "systemSettings.global.inbound.metricsToken"
@@ -401,11 +401,11 @@ describe("SystemSettingsPage instance policies", () => {
         expect(updateSettingMock).toHaveBeenCalledTimes(1)
     })
 
-    it("defaults registry redirects to off and skips unchanged saves", async () => {
+    it("defaults source redirects to off and skips unchanged saves", async () => {
         renderPage()
-        const toggle = screen.getByRole("switch", { name: label("ociRegistryRedirects") })
+        const toggle = screen.getByRole("switch", { name: label("sourceRedirects") })
         expect(toggle).not.toBeChecked()
-        expect(screen.getByText("systemSettings.global.ociRegistryRedirects.description")).toBeInTheDocument()
+        expect(screen.getByText("systemSettings.global.sourceRedirects.description")).toBeInTheDocument()
         const save = screen.getByRole("button", { name: "common.save" })
         fireEvent.click(save)
         await waitFor(() => expect(save).toBeEnabled())
@@ -416,10 +416,10 @@ describe("SystemSettingsPage instance policies", () => {
         expect(updateSettingMock).not.toHaveBeenCalled()
     })
 
-    it("saves the canonical true value when enabling registry redirects", async () => {
-        const key = SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY
+    it("saves the canonical true value when enabling source redirects", async () => {
+        const key = SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY
         renderPage([{ key, value: "false" }])
-        fireEvent.click(screen.getByRole("switch", { name: label("ociRegistryRedirects") }))
+        fireEvent.click(screen.getByRole("switch", { name: label("sourceRedirects") }))
         fireEvent.click(screen.getByRole("button", { name: "common.save" }))
         await waitFor(() => expect(updateSettingMock).toHaveBeenCalledWith({ key, value: "true" }))
     })
