@@ -56,6 +56,7 @@ import {
     InputGroupText,
 } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import {
     Select,
     SelectContent,
@@ -140,13 +141,15 @@ export function RepositoryWebhookSettings() {
     const { data: deliveries = [], isLoading: loadingDeliveries } = useRepositoryWebhookDeliveries(deliveryHook?.id ?? null)
 
     const repositorySources = useMemo(() => (trackerPage?.items ?? []).flatMap((tracker) => tracker.sources
-        .filter((source) => source.id && ["github", "gitlab", "gitea"].includes(source.source_type ?? source.channel_type))
+        .filter((source) => source.id && ["github", "gitlab", "gitea", "forgejo"].includes(source.source_type ?? source.channel_type))
         .map((source) => ({ tracker, source }))), [trackerPage?.items])
 
     const selected = repositorySources.find(({ source }) => source.id === form.tracker_source_id)
     const linkedSources = selected?.tracker.sources.filter((source) => source.id && ["container", "helm"].includes(source.source_type ?? source.channel_type)) ?? []
     const selectedType = selected?.source.source_type ?? selected?.source.channel_type
-    const providers: RepositoryWebhookProvider[] = selectedType === "gitea" ? ["gitea", "forgejo"] : selectedType ? [selectedType as RepositoryWebhookProvider] : ["github"]
+    const providers: RepositoryWebhookProvider[] = selectedType === "gitea" || (selectedType === "forgejo" && editing?.provider === "gitea")
+        ? ["gitea", "forgejo"]
+        : selectedType ? [selectedType as RepositoryWebhookProvider] : ["github"]
 
     const filteredHooks = useMemo(() => {
         if (!search.trim()) return hooks
@@ -323,7 +326,8 @@ export function RepositoryWebhookSettings() {
                                                 <span className="min-w-0 max-w-full break-all whitespace-normal font-medium sm:truncate">{hook.tracker_name}</span>
                                             </div>
                                             <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                                                <span>{hook.source_key} · {hook.provider}</span>
+                                                <SourceIcon type={hook.provider} className="size-3.5" />
+                                                <span>{hook.source_key}</span>
                                                 <Badge variant="outline" className="h-4 px-1 text-[10px] font-mono uppercase">
                                                     {hook.provider}
                                                 </Badge>
@@ -488,6 +492,7 @@ export function RepositoryWebhookSettings() {
                                                 .filter(({ source }) => editing || !hooks.some((hook) => hook.tracker_source_id === source.id))
                                                 .map(({ tracker, source }) => (
                                                     <SelectItem key={source.id} value={String(source.id)}>
+                                                        <SourceIcon type={source.source_type ?? source.channel_type} className="size-4" />
                                                         {tracker.name} / {source.source_key}
                                                     </SelectItem>
                                                 ))}

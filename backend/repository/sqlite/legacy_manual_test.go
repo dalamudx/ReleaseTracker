@@ -137,7 +137,7 @@ func TestReleasedManualImageRequests(t *testing.T) {
 func TestGitSourcesCannotAuthorizeDeployment(t *testing.T) {
 	q, _ := newTestQueue(t)
 	ctx := t.Context()
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'git','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(1,1,'repo','github','now','now');INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'offline','docker','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'legacy','docker',1,'git','manual','{"mode":"container"}','now','now')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'git','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(1,1,'repo','github','now','now');INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'offline','docker','{}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'legacy','docker',1,'git','manual','{"mode":"container"}','now','now')`)
 	req := taskReq("deploy", "offline", `{"executor_id":1,"manual":true,"targets":[{"tracker_name":"git","source_id":null,"channel":null,"target":["2.3.4",null],"chart_version":null,"chart_digest":null}]}`)
 	if _, err := q.Enqueue(ctx, req, time.Now()); !errors.Is(err, ErrImageSourceRequired) {
 		t.Fatal(err)
@@ -158,7 +158,7 @@ func TestManualImageAdmission(t *testing.T) {
 	now := time.Now()
 	a := "sha256:" + strings.Repeat("a", 64)
 	b := "sha256:" + strings.Repeat("b", 64)
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'legacy','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(1,1,'a','container','now','now'),(2,1,'b','container','now','now');INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'offline','docker','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'legacy','docker',1,'legacy','manual','{"mode":"container","container_name":"offline"}','now','now')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'legacy','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,created_at,updated_at) VALUES(1,1,'a','container','now','now'),(2,1,'b','container','now','now');INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'offline','docker','{}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'legacy','docker',1,'legacy','manual','{"mode":"container","container_name":"offline"}','now','now')`)
 	publish := func(id int64, digest string) {
 		t.Helper()
 		if err := q.transaction(ctx, func(tx *sql.Tx) error {

@@ -1,18 +1,18 @@
 ---
-title: Credentials and runtimes
+title: Credentials and deployment environments
 ---
 
-# Credentials and runtimes
+# Credentials and deployment environments
 
-Credentials hold authentication material; runtime connections hold platform addresses and reference credentials. Public version tracking needs neither. Running updates requires a working runtime connection or SSH host connection.
+Credentials hold authentication material; deployment environments hold platform addresses and reference credentials. Public version tracking needs neither. Running updates requires a working deployment environment.
 
 ## Source credentials {#credentials}
 
-Create the matching type under **Credentials** and reference it from a source or connection. Secrets are encrypted in the database; backups must include both the [database and system keys](../operations/backup-and-upgrade.md#backup).
+Create the matching type under **Credentials** and reference it from a source or deployment environment. Secrets are encrypted in the database; backups must include both the [database and system keys](../operations/backup-and-upgrade.md#backup).
 
 | Use | Credential material |
 | --- | --- |
-| GitHub / GitLab / Gitea | Access token with repository read permission |
+| GitHub / GitLab / Gitea / Forgejo / Gitee / GitCode / CNB | Access token with repository read permission |
 | Helm chart repository | Basic Auth username and password |
 | Private OCI registry | Username and password / PAT |
 | Docker / Podman | TLS CA, client certificate and private key when required |
@@ -20,7 +20,11 @@ Create the matching type under **Credentials** and reference it from a source or
 | Portainer | API key |
 | Host SSH | Private key (optionally with passphrase) or password |
 
-Credentialed GitLab, Gitea, Helm and custom changelog requests require HTTPS and reject cross-origin credential forwarding or HTTP downgrade. OCI redirects are controlled separately in [System settings](../reference/settings.md#global).
+GitLab, Gitea, Forgejo, Docker Registry and Helm credentials can be bound to an address. Include non-default ports and deployment prefixes. Existing unbound credentials keep working. Adding an address must match all existing source references. Changing a bound address requires a new token or password and must not conflict with existing sources.
+
+GitHub.com credentials also work with `ghcr.io`. GitLab.com uses `registry.gitlab.com`. To reuse a self-hosted GitLab token for images, specify the actual registry address in the credential; it is not inferred from the Git host. Create a separate GitHub Enterprise Server credential with the same HTTPS origin as the source. It cannot be shared with GitHub.com or another enterprise instance.
+
+Credentialed Git, Helm and custom changelog requests require HTTPS and reject cross-origin credential forwarding or HTTP downgrade. OCI redirects are controlled separately in [System settings](../reference/settings.md#global).
 
 ## Docker / Podman {#containers}
 
@@ -54,7 +58,7 @@ For Podman behind Portainer, endpoint identity binds to the route, host, storage
 
 Use SSH to update Compose-managed projects on a remote host without exposing the Docker API.
 
-1. Under **Credentials → SSH host connections**, enter host, port, user name and authentication (private key or password).
+1. Save an SSH key or password under **Credentials**. Go to **Deployment Environments → Add Deployment Environment**, choose **SSH**, enter the host, port and username, and select the saved credential.
 2. Click **Fetch host key**, compare it with the host's real fingerprint, **Confirm fingerprint**, then **Test connection**. A later key change is rejected.
 3. If the host is not directly reachable, choose another SSH connection with **Allow as proxy** enabled as a jump host (single hop).
 
@@ -62,7 +66,7 @@ The remote host needs `docker compose`, `docker-compose`, `podman compose` or `p
 
 ## Verify the connection {#verify}
 
-Select the connection while creating an executor and run target discovery. Confirm the target name, namespace or endpoint before binding a source. For failures, follow [connection troubleshooting](../reference/troubleshooting.md#connections). Never disable TLS verification to bypass certificate problems.
+Select the deployment environment while creating an executor and run target discovery. Confirm the target name, namespace or endpoint before binding a source. For failures, follow [connection troubleshooting](../reference/troubleshooting.md#connections). Never disable TLS verification to bypass certificate problems.
 
 ## Public registry read-only probe {#registry-probe}
 

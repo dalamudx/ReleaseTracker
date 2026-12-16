@@ -9,9 +9,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 )
 
@@ -88,7 +88,7 @@ type historyState struct {
 	images   recovery.Object
 }
 
-func readHistoryState(ctx context.Context, p ComposeProject, owner runtimeconn.SSHProjectOwner, names []string, fs *sftp.Client, c *Connection) (s historyState, e error) {
+func readHistoryState(ctx context.Context, p ComposeProject, owner deployenv.SSHProjectOwner, names []string, fs *sftp.Client, c *Connection) (s historyState, e error) {
 	if p.Discovery != "" {
 		observed := discoverProjects(c.probeCommand)
 		if p.verifyDiscovery(observed) != nil || observed.EngineKeys[p.engine()] != owner.RuntimeKey {
@@ -117,7 +117,7 @@ func readHistoryState(ctx context.Context, p ComposeProject, owner runtimeconn.S
 	return s, nil
 }
 
-func requireUnlocked(fs *sftp.Client, owner runtimeconn.SSHProjectOwner) error {
+func requireUnlocked(fs *sftp.Client, owner deployenv.SSHProjectOwner) error {
 	if _, e := fs.Lstat(owner.LockPath()); !errors.Is(e, os.ErrNotExist) {
 		return errProjectLock
 	}
@@ -125,9 +125,9 @@ func requireUnlocked(fs *sftp.Client, owner runtimeconn.SSHProjectOwner) error {
 }
 
 // CaptureHistorySnapshot is read-only. File restoration under an existing project lock is a separate operation.
-func CaptureHistorySnapshot(ctx context.Context, m runtimeconn.Material, jump *runtimeconn.Material, ref recovery.Object, want runtimeconn.SSHProjectOwner, names []string) (recovery.Object, error) {
+func CaptureHistorySnapshot(ctx context.Context, m deployenv.Material, jump *deployenv.Material, ref recovery.Object, want deployenv.SSHProjectOwner, names []string) (recovery.Object, error) {
 	var snapshot recovery.Object
-	_, e := inspectProject(ctx, m, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e := inspectProject(ctx, m, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if owner != want || requireUnlocked(fs, owner) != nil {
 			return errProjectLock
 		}

@@ -1,14 +1,14 @@
 package sshruntime
 
 import (
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"maps"
 	"path"
 	"slices"
 	"strings"
 )
 
-type ProjectItem = runtimeconn.ProjectItem
+type ProjectItem = deployenv.ProjectItem
 
 func hasControl(s string) bool { return strings.IndexFunc(s, func(r rune) bool { return r < 32 }) >= 0 }
 func splitPaths(s string) []string {

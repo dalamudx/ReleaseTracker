@@ -23,7 +23,7 @@ export function DashboardHeaderCards({ stats }: { stats?: ReleaseStats }) {
     const alerts = [
         { to: "/trackers?failed=true", label: t("dashboard.failedChecks"), count: stats?.failed_trackers },
         { to: "/tasks?category=approval", label: t("tasks.category.approval"), count: stats?.pending_approvals },
-        { to: "/tasks?category=unresolved", label: t("tasks.category.unresolved"), count: stats?.failed_executions },
+        { to: "/tasks?category=unresolved", label: t("tasks.category.unresolved"), count: stats?.failed_executions, processing: stats?.processing_failures },
         { to: "/tasks?category=attention", label: t("tasks.category.attention"), count: stats?.needs_attention },
     ].filter(item => item.count)
 
@@ -42,8 +42,10 @@ export function DashboardHeaderCards({ stats }: { stats?: ReleaseStats }) {
         {alerts.length > 0 && <section className="flex flex-wrap items-center gap-x-5 rounded-lg border border-warning/40 bg-warning/5 px-3 py-1 text-sm">
             <h2 className="flex min-h-8 items-center gap-2 font-medium"><TriangleAlert className="size-4 text-warning" />{t("dashboard.attention")}</h2>
             <div className="flex flex-wrap gap-x-4">
-                {alerts.map(({ to, label, count }) => <Link key={to} to={to} className="inline-flex min-h-9 items-center gap-1.5 hover:underline">
-                    {label} <strong className="tabular-nums">{count}</strong><ChevronRight className="size-3.5 text-muted-foreground" />
+                {alerts.map(({ to, label, count, processing }) => <Link key={to} to={to} className="inline-flex min-h-9 items-center gap-1.5 hover:underline">
+                    {label} <strong className="tabular-nums">{count}</strong>
+                    {!!processing && <span className="text-xs text-muted-foreground">{t("tasks.failure.processing", { total: processing })}</span>}
+                    <ChevronRight className="size-3.5 text-muted-foreground" />
                 </Link>)}
             </div>
         </section>}

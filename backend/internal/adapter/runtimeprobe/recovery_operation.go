@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"io"
 	"net/http"
 	"reflect"
@@ -35,7 +35,7 @@ type kubeRecovery struct {
 }
 
 func PrepareKubeRecovery(verify func(context.Context, int64, string, string, string) string) recovery.Prepare {
-	return func(ctx context.Context, m runtimeconn.Material, ref, snap recoveryObject) (recovery.Prepared, error) {
+	return func(ctx context.Context, m deployenv.Material, ref, snap recoveryObject) (recovery.Prepared, error) {
 		k, e := NewKubernetes(m)
 		if e != nil {
 			return nil, e

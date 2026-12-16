@@ -93,7 +93,7 @@ func (e *Engine) composeReview(ctx context.Context, ref map[string]any) (map[str
 			}
 		}
 	}
-	snap := map[string]any{"mode": "docker_compose", "runtime_type": kind, "project": project, "snapshots": orderedComposeMembers(rows)}
+	snap := map[string]any{"mode": "docker_compose", "deployment_environment_type": kind, "project": project, "snapshots": orderedComposeMembers(rows)}
 	if !podman {
 		snap["engine_identity"] = identity
 		if err := e.verifySnapshotDaemon(ctx, snap); err != nil {

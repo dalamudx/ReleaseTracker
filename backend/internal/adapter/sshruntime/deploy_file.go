@@ -3,7 +3,7 @@ package sshruntime
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"os"
 	"path"
@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func checkLockedInputs(fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string, inputs SourceInputs) error {
+func checkLockedInputs(fs *sftp.Client, p ComposeProject, owner deployenv.SSHProjectOwner, token string, inputs SourceInputs) error {
 	dir, e := fs.RealPath(p.Dir)
 	if e != nil || dir != owner.Directory {
 		return errProject
@@ -37,7 +37,7 @@ func checkLockedInputs(fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHP
 }
 
 // Install the reviewed file only. The caller owns the lock through subsequent service recreation and must retain it on an uncertain write.
-func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string, inputs SourceInputs, plan LiteralImagePlan, checkpoint func(context.Context) error) (err error) {
+func installReviewedFile(ctx context.Context, fs *sftp.Client, c *Connection, p ComposeProject, owner deployenv.SSHProjectOwner, token string, inputs SourceInputs, plan LiteralImagePlan, checkpoint func(context.Context) error) (err error) {
 	if checkpoint == nil || owner.Project != p.Project || !lockToken.MatchString(token) {
 		return errProjectLock
 	}

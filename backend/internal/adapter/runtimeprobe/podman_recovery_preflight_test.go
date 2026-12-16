@@ -18,7 +18,7 @@ func TestPodmanRecoveryPreflight(t *testing.T) {
 			config := map[string]any{"Labels": labels}
 			live := map[string]any{"Id": cid, "Name": "fixture", "Config": config}
 			ev := map[string]any{"schema": json.Number("1"), "config_observed": true, "image_id": image}
-			snap := map[string]any{"container_id": strings.Repeat("c", 64), "container_name": "fixture", "runtime_type": "podman", "create_config": map[string]any{}, "recovery_evidence": ev}
+			snap := map[string]any{"container_id": strings.Repeat("c", 64), "container_name": "fixture", "deployment_environment_type": "podman", "create_config": map[string]any{}, "recovery_evidence": ev}
 			switch c {
 			case "approved-unmanaged":
 				member["marker_state"] = "approved_unmanaged"

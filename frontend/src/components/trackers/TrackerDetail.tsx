@@ -23,6 +23,7 @@ import {
     mergeTrackerVersionViewModels,
 } from "@/components/trackers/canonicalReleaseMatrixModel"
 import { ReleaseNotesModal } from "@/components/dashboard/ReleaseNotesModalLazy"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -82,7 +83,7 @@ function mapContributionToReleaseNotesSubject(
         tag_name: contribution.tag_name,
         version: contribution.version,
         published_at: contribution.published_at,
-        url: contribution.changelog_url || contribution.url,
+        url: contribution.url,
         changelog_url: contribution.changelog_url,
         prerelease: contribution.prerelease,
         body: contribution.body,
@@ -333,6 +334,7 @@ export function TrackerDetail({
                             label={t("trackers.aggregate.detail.primarySource")}
                             value={primaryChannel?.source_key || "—"}
                             hint={getTrackerChannelTypeLabel(primaryChannel?.source_type, t)}
+                            sourceType={primaryChannel?.source_type}
                         />
                         <SummaryStat
                             label={t("trackers.aggregate.detail.sourceCount")}
@@ -374,7 +376,9 @@ export function TrackerDetail({
                         <CardContent className="grid gap-2.5 p-3.5 pt-0 sm:grid-cols-2">
                     {tracker.sources.map((channel) => {
                         const isPrimary = tracker.primary_changelog_source_key === channel.source_key
-                        const channelConfigEntries = getTrackerChannelConfigEntries(channel.source_config ?? {})
+                        const channelConfigEntries = getTrackerChannelConfigEntries(
+                            channel.source_config ?? channel.channel_config ?? {}, channel.source_type ?? channel.channel_type, tracker.fallback_tags,
+                        )
 
                         return (
                             <div
@@ -396,7 +400,8 @@ export function TrackerDetail({
                                                 </Badge>
                                             ) : null}
                                         </div>
-                                        <div className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                                        <div className="flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                                            <SourceIcon type={channel.source_type} className="size-3" />
                                             {getTrackerChannelTypeLabel(channel.source_type, t)}
                                         </div>
                                     </div>
@@ -529,7 +534,7 @@ export function TrackerDetail({
                                                                     })}
                                                                 </span>
                                                             </div>
-                                                            <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
+                                                            <div className="ml-auto flex min-w-0 max-w-[60%] flex-wrap items-center justify-end gap-2">
                                                                 {row.publishedAt && row.sourceTypeBadges.some((type) => type !== "container") ? (
                                                                     <span
                                                                         className="text-[11px] tabular-nums text-muted-foreground whitespace-nowrap"
@@ -538,13 +543,14 @@ export function TrackerDetail({
                                                                         {formatDate(row.publishedAt, "yyyy-MM-dd")}
                                                                     </span>
                                                                 ) : null}
-                                                                <div className="flex items-center gap-1">
+                                                                <div className="flex flex-wrap items-center justify-end gap-1">
                                                                     {row.sourceTypeBadges.map((sourceType) => (
                                                                         <Badge
                                                                             key={`${row.identityKey}-${sourceType}`}
                                                                             variant="outline"
                                                                             className="h-5 border-border/60 bg-background/80 text-[10px] uppercase tracking-wide"
                                                                         >
+                                                                            <SourceIcon type={sourceType} className="size-3" />
                                                                             {getTrackerChannelTypeLabel(sourceType, t)}
                                                                         </Badge>
                                                                     ))}
@@ -696,7 +702,8 @@ export function TrackerDetail({
                                                                                 variant="secondary"
                                                                                 className="max-w-full font-normal h-4.5 text-[10px] px-1.5 leading-none"
                                                                             >
-                                                                            <span className="truncate">
+                                                                                <SourceIcon type={sourceType} className="size-3" />
+                                                                                <span className="truncate">
                                                                                     {getTrackerChannelTypeLabel(sourceType, t)}
                                                                                 </span>
                                                                             </Badge>
@@ -813,10 +820,11 @@ interface SummaryStatProps {
     label: string
     value: string
     hint?: string
+    sourceType?: string
     mono?: boolean
 }
 
-function SummaryStat({ label, value, hint, mono }: SummaryStatProps) {
+function SummaryStat({ label, value, hint, sourceType, mono }: SummaryStatProps) {
     return (
         <div className="rounded-lg border border-border/60 bg-muted/10 p-2">
             <div>
@@ -830,8 +838,9 @@ function SummaryStat({ label, value, hint, mono }: SummaryStatProps) {
                     {value}
                 </div>
                 {hint ? (
-                    <div className="truncate text-[9px] uppercase text-muted-foreground leading-none mt-0.5" title={hint}>
-                        {hint}
+                    <div className="mt-0.5 flex items-center gap-1 text-[9px] uppercase text-muted-foreground leading-none" title={hint}>
+                        {sourceType && <SourceIcon type={sourceType} className="size-3" />}
+                        <span className="truncate">{hint}</span>
                     </div>
                 ) : null}
             </div>

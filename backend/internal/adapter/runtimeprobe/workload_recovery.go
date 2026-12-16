@@ -94,7 +94,7 @@ func imageRepository(s string) string {
 }
 func reviewWorkloadRecovery(ref WorkloadRef, live, snap recoveryObject) (RecoveryReview, error) {
 	bad := RecoveryReview{}
-	if snap["runtime_type"] != "kubernetes" || snap["mode"] != "kubernetes_workload" || snap["kind"] != ref.Kind || snap["namespace"] != ref.Namespace || snap["name"] != ref.Name {
+	if snap["deployment_environment_type"] != "kubernetes" || snap["mode"] != "kubernetes_workload" || snap["kind"] != ref.Kind || snap["namespace"] != ref.Namespace || snap["name"] != ref.Name {
 		return bad, ErrRecoverySnapshot
 	}
 	saved := obj(snap["workload"])

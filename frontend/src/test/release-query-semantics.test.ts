@@ -27,7 +27,7 @@ describe("release query semantics", () => {
         const params = { limit: 20, skip: 0, search: "production" }
         expect(queryKeys.trackers(params)).toEqual(["trackers", params])
         expect(queryKeys.notifiers(params)).toEqual(["notifiers", params])
-        expect(queryKeys.runtimeConnections(params)).toEqual(["runtime-connections", params])
+        expect(queryKeys.deploymentEnvironments(params)).toEqual(["deployment-environments", params])
         expect(queryKeys.executors(params)).toEqual(["executors", params])
 
         const getSpy = vi.spyOn(apiClient, "get").mockResolvedValue({
@@ -36,13 +36,13 @@ describe("release query semantics", () => {
         await Promise.all([
             api.getTrackers(params),
             api.getNotifiers(params),
-            api.getRuntimeConnections(params),
+            api.getDeploymentEnvironments(params),
             api.getExecutors(params),
         ])
 
         expect(getSpy).toHaveBeenCalledWith("/api/trackers", { params })
         expect(getSpy).toHaveBeenCalledWith("/api/notifiers", { params })
-        expect(getSpy).toHaveBeenCalledWith("/api/runtime-connections", { params })
+        expect(getSpy).toHaveBeenCalledWith("/api/deployment-environments", { params })
         expect(getSpy).toHaveBeenCalledWith("/api/executors", { params })
     })
 

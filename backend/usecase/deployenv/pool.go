@@ -1,16 +1,16 @@
-// Package runtimeconn borrows adapters for entire runtime operations, never individual HTTP requests.
-package runtimeconn
+// Package deployenv borrows adapters for entire runtime operations, never individual HTTP requests.
+package deployenv
 
 import (
 	"context"
 	"errors"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"io"
 	"sync"
 )
 
 var ErrStopped = errors.New("runtime_pool_stopped")
-var ErrRetired = errors.New("runtime_connection_retired")
+var ErrRetired = errors.New("deployment_environment_retired")
 var ErrOpen = errors.New("runtime_client_open_failed")
 var ErrClose = errors.New("runtime_client_close_failed")
 

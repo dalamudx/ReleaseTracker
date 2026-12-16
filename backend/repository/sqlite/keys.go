@@ -40,7 +40,7 @@ const keyInventory = `SELECT 'legacy',token FROM credentials
  UNION ALL SELECT 'legacy',client_secret FROM oauth_providers
  UNION ALL SELECT 'legacy',secret FROM repository_webhooks
  UNION ALL SELECT 'legacy',j.value FROM credentials c,json_tree(NULLIF(c.secrets,'')) j WHERE j.type='text'
- UNION ALL SELECT 'legacy',j.value FROM runtime_connections c,json_tree(NULLIF(c.secrets,'')) j WHERE j.type='text'
+ UNION ALL SELECT 'legacy',j.value FROM deployment_environments c,json_tree(NULLIF(c.secrets,'')) j WHERE j.type='text'
  UNION ALL SELECT 'metrics',value FROM settings WHERE key='system.metrics_token_digest'
  UNION ALL SELECT 'snapshot',snapshot_data FROM executor_snapshots`
 
@@ -56,12 +56,28 @@ func decryptFernet(token string, key *fernet.Key) ([]byte, error) {
 	}
 	return plain, nil
 }
-func checkPair(ctx context.Context, db *sql.DB, key *fernet.Key) error {
-	return checkPairMode(ctx, db, key, true)
+
+// Frozen previews and pre-upgrade checks must read the schema in the archive.
+func archivedEnvironmentNames(ctx context.Context, db *sql.DB) (bool, error) {
+	var archived bool
+	err := db.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM schema_migrations WHERE version='20261024000001')`).Scan(&archived)
+	return archived, err
 }
 
 func checkPairMode(ctx context.Context, db *sql.DB, key *fernet.Key, requireSample bool) error {
-	rows, err := db.QueryContext(ctx, keyInventory)
+	archived, err := archivedEnvironmentNames(ctx, db)
+	if err != nil {
+		return errSchema
+	}
+	return checkInventory(ctx, db, key, requireSample, archived)
+}
+
+func checkInventory(ctx context.Context, db *sql.DB, key *fernet.Key, requireSample, archived bool) error {
+	inventory := keyInventory
+	if archived {
+		inventory = strings.Replace(inventory, "deployment_environments", "runtime_connections", 1)
+	}
+	rows, err := db.QueryContext(ctx, inventory)
 	if err != nil {
 		return errSchema
 	}

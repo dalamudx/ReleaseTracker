@@ -7,9 +7,9 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"reflect"
 )
@@ -19,7 +19,7 @@ type RecoveryPreview = recovery.Preview
 type RecoveryReceipt = recovery.Receipt
 type recoveryInputs struct {
 	executor         deploymentSnapshot
-	material         runtimeconn.Material
+	material         deployenv.Material
 	snapshot         fields
 	image            *string
 	podmanGeneration int64
@@ -38,7 +38,7 @@ func (q *Queue) recoveryInputs(ctx context.Context, tx *sql.Tx, token string, ex
 }
 func (q *Queue) loadRecoveryInputs(ctx context.Context, tx *sql.Tx, executor, id int64) (v recoveryInputs, e error) {
 	var kind string
-	if e = tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&kind); e != nil {
+	if e = tx.QueryRowContext(ctx, `SELECT deployment_environment_type FROM executors WHERE id=?`, executor).Scan(&kind); e != nil {
 		return v, e
 	}
 	if kind == "kubernetes" || kind == "portainer" || kind == "ssh" {
@@ -96,7 +96,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 		return v, e
 	}
 	mode := objMode(v.executor.Executor["target_ref"])
-	if v.executor.Connection["enabled"] != true || v.executor.Executor["runtime_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" && mode != "helm_release" || kind == "portainer" && mode != "portainer_stack" {
+	if v.executor.Connection["enabled"] != true || v.executor.Executor["deployment_environment_type"] != kind || kind == "kubernetes" && mode != "kubernetes_workload" && mode != "helm_release" || kind == "portainer" && mode != "portainer_stack" {
 		return v, errSnapshotUnsupported
 	}
 	v.snapshot, e = q.recoverySnapshot(ctx, tx.QueryRowContext, executor, id)
@@ -139,7 +139,7 @@ func (q *Queue) loadReviewInputs(ctx context.Context, tx *sql.Tx, executor, id i
 	if e = tx.QueryRowContext(ctx, `SELECT image_at_capture FROM executor_snapshots WHERE id=? AND executor_id=?`, id, executor).Scan(&v.image); e != nil {
 		return v, e
 	}
-	v.material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, v.executor.Executor["runtime_connection_id"].(int64))
+	v.material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, v.executor.Executor["deployment_environment_id"].(int64))
 	return v, e
 }
 func objMode(v any) string { m, _ := v.(fields); return str(m["mode"]) }

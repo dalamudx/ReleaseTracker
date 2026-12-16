@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"reflect"
 	"slices"
@@ -40,7 +40,7 @@ func (q *Queue) ExecuteClaimedKubeRecovery(ctx context.Context, c Claim, prepare
 	})
 }
 
-func (q *Queue) ExecuteClaimedPodmanRecovery(ctx context.Context, c Claim, prepare func(context.Context, runtimeconn.Material, fields, fields, fields) (recovery.Prepared, error)) error {
+func (q *Queue) ExecuteClaimedPodmanRecovery(ctx context.Context, c Claim, prepare func(context.Context, deployenv.Material, fields, fields, fields) (recovery.Prepared, error)) error {
 	if prepare == nil {
 		return recovery.ErrReview
 	}
@@ -242,7 +242,7 @@ func (q *Queue) checkpointKubeRecovery(ctx context.Context, tx *sql.Tx, c Claim,
 			uid = str(base["helm_revision_uid"])
 			break
 		}
-		if base == nil || base["runtime_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
+		if base == nil || base["deployment_environment_type"] != "kubernetes" || base["mode"] != "kubernetes_workload" || base["kind"] != ref["kind"] || base["namespace"] != ref["namespace"] || base["name"] != ref["name"] {
 			return 0, errWriteBlocked
 		}
 		workload, _ := base["workload"].(fields)

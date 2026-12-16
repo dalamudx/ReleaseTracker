@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
@@ -46,18 +46,18 @@ func TestLiveReleasedSSHRecoveryPreflight(t *testing.T) {
 		t.Fatal(e)
 	}
 	execQueue(t, q, `UPDATE executor_service_bindings SET service='another' WHERE executor_id=?`, executor)
-	if _, e = q.PreviewSSHRecoveryTask(ctx, v.Tasks["restore_files"], func(context.Context, runtimeconn.Material, *runtimeconn.Material, fields, runtimeconn.SSHProjectOwner, fields, string) (runtimeconn.SSHRecoveryReview, error) {
+	if _, e = q.PreviewSSHRecoveryTask(ctx, v.Tasks["restore_files"], func(context.Context, deployenv.Material, *deployenv.Material, fields, deployenv.SSHProjectOwner, fields, string) (deployenv.SSHRecoveryReview, error) {
 		t.Fatal("changed binding reached SSH")
-		return runtimeconn.SSHRecoveryReview{}, nil
+		return deployenv.SSHRecoveryReview{}, nil
 	}); e == nil {
 		t.Fatal("old service accepted")
 	}
 	execQueue(t, q, `UPDATE executor_service_bindings SET service='web' WHERE executor_id=?`, executor)
 	called := 0
-	read := func(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, payload fields, action string) (runtimeconn.SSHRecoveryReview, error) {
+	read := func(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, payload fields, action string) (deployenv.SSHRecoveryReview, error) {
 		called++
 		execQueue(t, q, `UPDATE executor_snapshots SET locked=0 WHERE id=?`, v.Snapshot)
-		return runtimeconn.SSHRecoveryReview{FileChange: true}, nil
+		return deployenv.SSHRecoveryReview{FileChange: true}, nil
 	}
 	for range 2 {
 		if d, e := q.PreviewSSHRecoveryTask(ctx, v.Tasks["restore_files"], read); e == nil || d.FileChange || called != 1 {

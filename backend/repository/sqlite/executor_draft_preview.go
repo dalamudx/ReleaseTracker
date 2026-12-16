@@ -10,15 +10,15 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // ExecutorDraft holds private input to the deployment evidence readers, not an admitted task.
 type ExecutorDraft struct {
-	Material  runtimeconn.Material
-	Jump      *runtimeconn.Material
+	Material  deployenv.Material
+	Jump      *deployenv.Material
 	Ref       map[string]any
 	Bindings  deployplan.BoundServices
 	Chart     map[string]any
@@ -81,17 +81,17 @@ func (q *Queue) executorDraft(ctx context.Context, executorID *int64, cfg execut
 	if err = v.resolveTargets(ctx, tx, form); err != nil {
 		return v, err
 	}
-	if form.RuntimeType == "ssh" {
-		v.Material, v.Jump, err = q.sshMaterial(ctx, tx, form.RuntimeConnectionID)
+	if form.DeploymentEnvironmentType == "ssh" {
+		v.Material, v.Jump, err = q.sshMaterial(ctx, tx, form.DeploymentEnvironmentID)
 	} else {
-		v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, form.RuntimeConnectionID)
+		v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, form.DeploymentEnvironmentID)
 	}
 	if err != nil || v.Chart == nil || executorID == nil {
 		return v, err
 	}
 	// A receipt belongs to the persisted release, never to a new or rebound draft target.
 	var same bool
-	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executors WHERE id=? AND runtime_connection_id=? AND runtime_type='kubernetes' AND json_extract(target_ref,'$.mode')='helm_release' AND json_extract(target_ref,'$.namespace')=? AND json_extract(target_ref,'$.release_name')=? AND json_extract(target_ref,'$.chart_name')=?)`, *executorID, form.RuntimeConnectionID, v.Ref["namespace"], v.Ref["release_name"], v.Ref["chart_name"]).Scan(&same)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executors WHERE id=? AND deployment_environment_id=? AND deployment_environment_type='kubernetes' AND json_extract(target_ref,'$.mode')='helm_release' AND json_extract(target_ref,'$.namespace')=? AND json_extract(target_ref,'$.release_name')=? AND json_extract(target_ref,'$.chart_name')=?)`, *executorID, form.DeploymentEnvironmentID, v.Ref["namespace"], v.Ref["release_name"], v.Ref["chart_name"]).Scan(&same)
 	if err == nil && same {
 		v.Installed, err = installedHelmArtifact(ctx, tx.QueryRowContext, *executorID)
 	}

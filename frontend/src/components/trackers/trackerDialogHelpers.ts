@@ -6,8 +6,11 @@ import type {
     ChangelogRefStrategy,
     CreateTrackerRequest,
     GitHubFetchMode,
+    GitMode,
+    GitSourceType,
     ReleaseChannelInput,
     ReleaseNotesSource,
+    TrackerChannel,
     TrackerChannelType,
 } from "@/api/types"
 
@@ -27,16 +30,7 @@ export interface TrackerFormSource {
     source_type: TrackerChannelType
     enabled: boolean
     credential_name?: string | null
-    source_config: {
-        repo?: string
-        project?: string
-        instance?: string
-        chart?: string
-        image?: string
-        registry?: string
-        fallback_tags?: boolean
-        fetch_mode?: GitHubFetchMode
-    }
+    source_config: TrackerChannel["channel_config"]
     release_channels: ReleaseChannelInput[]
     source_rank: number
 }
@@ -80,15 +74,22 @@ export const RELEASE_TYPE_OPTIONS: Array<{ value: NonNullable<ReleaseChannelInpu
     { value: "prerelease", labelKey: "tracker.fields.preRelease" },
 ]
 
-export const SOURCE_TYPE_OPTIONS: Array<{ value: TrackerChannelType; labelKey: string }> = [
-    { value: "github", labelKey: "trackers.aggregate.detail.channelType.github" },
-    { value: "gitlab", labelKey: "trackers.aggregate.detail.channelType.gitlab" },
-    { value: "gitea", labelKey: "trackers.aggregate.detail.channelType.gitea" },
-    { value: "helm", labelKey: "trackers.aggregate.detail.channelType.helm" },
-    { value: "container", labelKey: "trackers.aggregate.detail.channelType.container" },
+export const REPO_PREFERRED_SOURCE_TYPES: TrackerChannelType[] = ["github", "gitlab", "gitea", "forgejo", "gitee", "gitcode", "cnb"]
+
+export const GIT_MODE_OPTIONS: Array<{ value: GitMode; labelKey: string }> = [
+    { value: "release_first", labelKey: "tracker.fields.gitModeOptions.release_first" },
+    { value: "releases", labelKey: "tracker.fields.gitModeOptions.releases" },
+    { value: "tags", labelKey: "tracker.fields.gitModeOptions.tags" },
 ]
 
-export const REPO_PREFERRED_SOURCE_TYPES: TrackerChannelType[] = ["github", "gitlab", "gitea"]
+export const FORGEJO_INSTANCES = ["https://codeberg.org", "https://code.forgejo.org", "https://git.disroot.org"]
+
+export function defaultGitInstance(type: TrackerChannelType) {
+    if (type === "forgejo") return FORGEJO_INSTANCES[0]
+    if (type === "gitea") return "https://gitea.com"
+    if (type === "gitlab") return "https://gitlab.com"
+    return ""
+}
 
 export const GITHUB_FETCH_MODE_OPTIONS: Array<{ value: GitHubFetchMode; labelKey: string }> = [
     { value: "rest_first", labelKey: "tracker.fields.githubFetchModeRest" },
@@ -192,11 +193,12 @@ export function normalizeSourceForForm(source: AggregateTracker["sources"][numbe
         source_config: {
             repo: source.source_config?.repo ?? source.channel_config?.repo ?? "",
             project: source.source_config?.project ?? source.channel_config?.project ?? "",
-            instance: source.source_config?.instance || source.channel_config?.instance || (type === "gitlab" ? "https://gitlab.com" : ""),
+            instance: source.source_config?.instance || source.channel_config?.instance || defaultGitInstance(type),
             chart: source.source_config?.chart ?? source.channel_config?.chart ?? "",
             image: source.source_config?.image ?? source.channel_config?.image ?? "",
             registry: source.source_config?.registry ?? source.channel_config?.registry ?? "",
             fetch_mode: source.source_config?.fetch_mode ?? source.channel_config?.fetch_mode,
+            git_mode: source.source_config?.git_mode ?? source.channel_config?.git_mode,
             fallback_tags: source.source_config?.fallback_tags ?? source.channel_config?.fallback_tags,
         },
     }
@@ -261,10 +263,23 @@ export function buildReleaseChannelPayload(
 }
 
 export function supportsReleaseTypeFilter(sourceType: TrackerChannelType): boolean {
-    return sourceType === "github" || sourceType === "gitea"
+    return sourceType !== "gitlab" && REPO_PREFERRED_SOURCE_TYPES.includes(sourceType)
 }
 
-export function getCredentialTypeFilter(sourceType: TrackerChannelType): string[] {
+export function githubOrigin(instance?: string): string | null {
+    const value = instance?.trim() || "https://github.com"
+    if (!/^https:\/\/[^/?#@\\\s]+\/?$/i.test(value) || /:\/?$/.test(value)) return null
+    const url = URL.parse(value)
+    return url && url.port !== "0" ? url.origin : null
+}
+
+export function getCredentialTypeFilter(sourceType: TrackerChannelType, instance?: string): string[] {
+    if (sourceType === "github") {
+        const origin = githubOrigin(instance)
+        if (!origin) return []
+        return [origin === "https://github.com" ? "github" : "github_enterprise"]
+    }
+    if (sourceType === "gitea" || sourceType === "forgejo") return ["gitea", "forgejo"]
     if (sourceType === "container") {
         return ["docker", "github", "gitlab"]
     }
@@ -367,12 +382,15 @@ export function getApiErrorDetailMessage(error: unknown): string | null {
 
 export function getRequiredConfigKeys(sourceType: TrackerChannelType): Array<"repo" | "chart" | "project" | "instance" | "image" | "registry"> {
     switch (sourceType) {
+        case "gitea":
+        case "forgejo":
+        case "gitcode":
+        case "gitee":
+        case "cnb":
         case "github":
             return ["repo"]
         case "gitlab":
             return ["project"]
-        case "gitea":
-            return ["instance", "repo"]
         case "helm":
             return ["repo", "chart"]
         case "container":
@@ -380,15 +398,36 @@ export function getRequiredConfigKeys(sourceType: TrackerChannelType): Array<"re
     }
 }
 
+const gitHosts = new Map<string, GitSourceType>([
+    ["gitea.com", "gitea"],
+    ["github.com", "github"], ["www.github.com", "github"], ["gitlab.com", "gitlab"],
+    ["gitee.com", "gitee"], ["gitcode.com", "gitcode"], ["atomgit.com", "gitcode"], ["cnb.cool", "cnb"],
+    ...FORGEJO_INSTANCES.map(url => [new URL(url).host, "forgejo"] as const),
+])
+
+export function gitUrl(raw: string) {
+    return URL.parse(raw.trim().replace(/^git@([^:]+):/, "https://$1/").replace(/^ssh:\/\/git@/, "https://"))
+}
+
+export function detectGitType(raw: string, current: TrackerChannelType) {
+    const url = gitUrl(raw)
+    return url && gitHosts.get(url.host) || current
+}
+
 export function parseGitLocation(type: TrackerChannelType, raw: string, instance?: string) {
-    const value = raw.trim().replace(/^git@([^:]+):/, "https://$1/").replace(/^ssh:\/\/git@/, "https://")
-    const url = URL.parse(value)
-    if (url && (!/^https?:$/.test(url.protocol) || (type === "github" && !/^(www\.)?github\.com$/i.test(url.hostname)))) return null
-    let path = (url?.pathname ?? value).replace(/^\/+|\/+$/g, "")
+    const url = gitUrl(raw)
+    const fixed = type === "gitee" || type === "gitcode" || type === "cnb"
+    if (url) {
+        if (!/^https?:$/.test(url.protocol) || url.username || url.password) return null
+        const detected = gitHosts.get(url.host)
+        if ((fixed || detected) && detected !== type) return null
+        if (type === "github" && url.protocol !== "https:") return null
+    }
+    let path = (url?.pathname ?? raw.trim()).replace(/^\/+|\/+$/g, "")
     let base = url?.origin
-    if (type === "gitlab") {
+    if (type === "gitlab" || type === "cnb") {
         path = path.split("/-/")[0]
-        const configured = instance && URL.parse(instance)
+        const configured = type === "gitlab" && instance && URL.parse(instance)
         if (configured && configured.origin === base && configured.pathname !== "/") {
             const prefix = configured.pathname.replace(/\/+$/, "")
             if (path.startsWith(prefix.slice(1) + "/")) {
@@ -397,15 +436,22 @@ export function parseGitLocation(type: TrackerChannelType, raw: string, instance
             }
         }
     } else if (url) {
-        const parts = path.split("/")
-        if (type === "gitea" && parts.length > 2) base += "/" + parts.splice(0, parts.length - 2).join("/")
-        path = parts.slice(0, 2).join("/")
+        if (type === "forgejo" || type === "gitea") {
+            const parts = path.split("/")
+            const view = parts.findIndex((part, index) => index >= 2 && ["releases", "src", "issues", "pulls", "tags"].includes(part))
+            if (view !== -1) parts.splice(view)
+            if (parts.length > 2) base += "/" + parts.splice(0, parts.length - 2).join("/")
+            path = parts.join("/")
+        } else {
+            path = path.split("/").slice(0, 2).join("/")
+        }
     }
     path = path.replace(/\.git$/i, "")
     const parts = path.split("/")
-    if (type !== "gitlab" && parts.length !== 2) return null
+    if (type === "cnb" ? parts.length < 2 : type !== "gitlab" && parts.length !== 2) return null
     if (parts.some(part => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return null
-    return { path, instance: type === "github" ? undefined : base }
+    if (type === "github" && url && gitHosts.get(url.host) === "github") base = ""
+    return { path, instance: fixed ? undefined : base }
 }
 
 export function parseContainerReference(raw: string, registry?: string) {
@@ -425,26 +471,20 @@ export function parseContainerReference(raw: string, registry?: string) {
 }
 
 export function buildSanitizedSourceConfig(source: TrackerFormSource, githubMode: GitHubFetchMode = "rest_first"): TrackerFormSource["source_config"] {
-    const { fallback_tags } = source.source_config
+    const { fallback_tags, git_mode, instance, repo, project, fetch_mode } = source.source_config
+    const strategy = git_mode ? { git_mode } : { fallback_tags }
     switch (source.source_type) {
         case "github":
-            return {
-                repo: trimOrUndefined(source.source_config.repo),
-                fallback_tags,
-                fetch_mode: source.source_config.fetch_mode ?? githubMode,
-            }
+            return { ...strategy, repo: trimOrUndefined(repo), instance: trimOrUndefined(instance), fetch_mode: fetch_mode ?? githubMode }
         case "gitlab":
-            return {
-                instance: trimOrUndefined(source.source_config.instance) ?? "https://gitlab.com",
-                fallback_tags,
-                project: trimOrUndefined(source.source_config.project),
-            }
+            return { ...strategy, project: trimOrUndefined(project), instance: trimOrUndefined(instance) ?? defaultGitInstance("gitlab") }
         case "gitea":
-            return {
-                instance: trimOrUndefined(source.source_config.instance),
-                fallback_tags,
-                repo: trimOrUndefined(source.source_config.repo),
-            }
+        case "forgejo":
+            return { ...strategy, repo: trimOrUndefined(repo), instance: trimOrUndefined(instance) || defaultGitInstance(source.source_type) }
+        case "gitee":
+        case "gitcode":
+        case "cnb":
+            return { ...strategy, repo: trimOrUndefined(repo) }
         case "helm":
             return {
                 repo: trimOrUndefined(source.source_config.repo),

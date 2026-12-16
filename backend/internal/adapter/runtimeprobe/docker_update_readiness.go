@@ -4,11 +4,11 @@ import (
 	"context"
 	"reflect"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // ReadDockerReplacement returns only the receipt-bound container on the original daemon.
-func ReadDockerReplacement(ctx context.Context, m runtimeconn.Material, point map[string]any) (map[string]any, error) {
+func ReadDockerReplacement(ctx context.Context, m deployenv.Material, point map[string]any) (map[string]any, error) {
 	if m.Kind != "docker" {
 		return nil, ErrWorkloadChanged
 	}

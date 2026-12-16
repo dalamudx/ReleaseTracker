@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/channelrule"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"io"
 	"net/url"
@@ -165,6 +166,9 @@ func normalizeChannels(cs []Channel, path string, source bool) error {
 	return nil
 }
 func AcceptsCredential(sourceType, credentialType string) bool {
+	if sourceType == "gitea" || sourceType == "forgejo" {
+		return credentialType == "gitea" || credentialType == "forgejo"
+	}
 	if sourceType == "container" {
 		return credentialType == "docker" || credentialType == "github" || credentialType == "gitlab"
 	}
@@ -243,13 +247,15 @@ func ParseConfig(body []byte) (Config, error) {
 		switch s.Kind {
 		case "github":
 			required = []string{"repo"}
-			allowed = []string{"fetch_mode"}
+			allowed = []string{"fetch_mode", "instance"}
 		case "gitlab":
 			required = []string{"project"}
 			allowed = []string{"instance"}
-		case "gitea":
+		case "gitea", "forgejo":
 			required = []string{"repo"}
 			allowed = []string{"instance"}
+		case "gitee", "gitcode", "cnb":
+			required = []string{"repo"}
 		case "helm":
 			required = []string{"repo", "chart"}
 		case "container":
@@ -260,9 +266,12 @@ func ParseConfig(body []byte) (Config, error) {
 		default:
 			return c, invalid(loc, "unsupported source type")
 		}
+		if discovery.IsGit(s.Kind) {
+			allowed = append(allowed, "git_mode")
+		}
 		values := map[string]string{}
 		for k, r := range s.Config {
-			if k == "fallback_tags" && (s.Kind == "github" || s.Kind == "gitlab" || s.Kind == "gitea") {
+			if k == "fallback_tags" && discovery.IsGit(s.Kind) {
 				if string(r) != "true" && string(r) != "false" {
 					return c, invalid(loc, "fallback_tags must be a boolean")
 				}
@@ -283,7 +292,27 @@ func ParseConfig(body []byte) (Config, error) {
 		if m := values["fetch_mode"]; m != "" && m != "rest_first" && m != "graphql_first" {
 			return c, invalid(loc, "invalid fetch mode")
 		}
-		if s.Kind == "github" || s.Kind == "gitea" {
+		if m := values["git_mode"]; m != "" && m != "release_first" && m != "releases" && m != "tags" {
+			return c, invalid(loc, "invalid git mode")
+		}
+		if s.Kind == "github" && values["instance"] != "" {
+			base, err := discovery.GitHubInstance(values["instance"])
+			if err != nil {
+				return c, invalid(loc+".source_config.instance", err.Error())
+			}
+			s.Config["instance"], _ = json.Marshal(base)
+		}
+		if s.Kind == "cnb" {
+			if !strings.Contains(values["repo"], "/") {
+				return c, invalid(loc+".source_config.repo", "expected an organization and repository")
+			}
+			for part := range strings.SplitSeq(values["repo"], "/") {
+				if !repositoryPart(part) {
+					return c, invalid(loc+".source_config.repo", "expected a repository path")
+				}
+			}
+		}
+		if discovery.IsGit(s.Kind) && s.Kind != "gitlab" && s.Kind != "cnb" {
 			owner, repo, ok := strings.Cut(values["repo"], "/")
 			if !ok || !repositoryPart(owner) || !repositoryPart(repo) {
 				return c, invalid(loc+".source_config.repo", "expected owner/repository")
@@ -351,7 +380,7 @@ func ParseConfig(body []byte) (Config, error) {
 		c.Notes = defaults()
 	} else if !active[val(n.Key)] {
 		return c, invalid("release_notes.changelog_source_key", "select an enabled source")
-	} else if n.Source != "custom_changelog" || !slices.Contains([]string{"github", "gitlab", "gitea"}, kinds[val(n.Key)]) || n.Path == "" || n.Strategy == "configured_ref" && n.Ref == nil || n.Extraction == "version_section_from_subheading" && n.Subheading == nil {
+	} else if n.Source != "custom_changelog" || !discovery.IsGit(kinds[val(n.Key)]) || n.Path == "" || n.Strategy == "configured_ref" && n.Ref == nil || n.Extraction == "version_section_from_subheading" && n.Subheading == nil {
 		return c, invalid("release_notes", "invalid custom changelog configuration")
 	}
 	return c, nil

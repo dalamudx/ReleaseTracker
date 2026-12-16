@@ -32,6 +32,8 @@ import { toast } from "sonner"
 import { api } from "@/api/client"
 import { isActiveTask, type DeploymentPlan, type QueueTask, type TaskState } from "@/api/task-types"
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
+import { queryKeys } from "@/hooks/queries"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select"
@@ -225,6 +227,59 @@ function DeploymentError({ message }: { message: string }) {
     </div>
 }
 
+function ResolveFailure({ task }: { task: QueueTask }) {
+    const { t } = useTranslation()
+    const cache = useQueryClient()
+    const [open, setOpen] = useState(false)
+    const [note, setNote] = useState("")
+    const resolve = useMutation({
+        mutationFn: () => api.resolveFailure(task.id, note.trim()),
+        onSuccess: () => {
+            setOpen(false)
+            toast.success(t("tasks.failure.resolved"))
+        },
+        onError: (error) => {
+            const status = (error as { response?: { status?: number } }).response?.status
+            toast.error(t(status === 409 ? "tasks.failure.changed" : "common.unexpectedError"))
+        },
+        onSettled: () => Promise.all([
+            cache.invalidateQueries({ queryKey: ["tasks"] }),
+            cache.invalidateQueries({ queryKey: queryKeys.stats }),
+        ]),
+    })
+    return (
+        <AlertDialog open={open} onOpenChange={next => {
+            if (resolve.isPending) return
+            if (next) setNote("")
+            setOpen(next)
+        }}>
+            <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm">{t("tasks.failure.resolve")}</Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+                <AlertDialogHeader className="min-w-0">
+                    <AlertDialogTitle className="[overflow-wrap:anywhere]">{t("tasks.failure.title", { name: task.target_label, id: task.id })}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("tasks.failure.description")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <label className="grid gap-2 text-sm font-medium">
+                    {t("tasks.failure.note")}
+                    <Textarea className="max-h-40 overflow-y-auto font-normal" value={note} onChange={event => setNote(event.target.value)} maxLength={500} disabled={resolve.isPending} />
+                </label>
+                <AlertDialogFooter>
+                    <AlertDialogCancel disabled={resolve.isPending}>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction disabled={resolve.isPending} onClick={event => {
+                        event.preventDefault()
+                        resolve.mutate()
+                    }}>
+                        {resolve.isPending && <Spinner className="size-4" />}
+                        {t("tasks.failure.resolve")}
+                    </AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
+    )
+}
+
 const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyOpen?: boolean }) {
     const { t, i18n } = useTranslation()
     const [open, setOpen] = useState(initiallyOpen)
@@ -293,6 +348,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         onError: () => toast.error(t("readiness.recheckFailed")),
     })
     const result = detail.data?.result ?? task.result
+    const resolution = task.result?.failure_resolution ?? result?.failure_resolution
     const fetchFailure = task.kind === "fetch" && (task.state === "failed" || task.state === "retry_wait")
         && Boolean(task.error_code || task.message || result?.source_failures?.length)
     const attempts = detail.data?.attempt_history ?? []
@@ -396,7 +452,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             if ((event.target as HTMLElement).closest("a,button")) return
                             setOpen((current) => !current)
                         }}
-                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_12.5rem_13rem_2rem]"
+                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_14rem_13rem_2rem]"
                     >
                         <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[760px]:flex-nowrap">
                             <Badge variant="outline" className="shrink-0 gap-1 px-2 py-0.5 text-xs font-medium">
@@ -410,12 +466,14 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             </Button>
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
                         </div>
-                        <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1 @[760px]:flex-nowrap">
+                        <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1">
                             {task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
                                 <Badge variant="info">{t("tasks.runNowPriority")}</Badge>
                             ) : (
                                 <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
                             )}
+                            {task.failure_status === "processing" && <Badge variant="info">{t("tasks.category.processing")}</Badge>}
+                            {resolution && <Badge variant="secondary">{t("tasks.failure.resolved")}</Badge>}
                             {showAttempts && (
                                 <span data-testid="task-summary-attempts" className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-warning">
                                     {t("tasks.attempts", { count: task.attempts, total: task.max_retries + 1 })}
@@ -588,6 +646,12 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
 
+                            {resolution && (
+                                <div className="min-w-0 space-y-1 text-xs [overflow-wrap:anywhere]">
+                                    <p className="text-muted-foreground">{t("tasks.failure.audit", { actor: resolution.actor, time: time(resolution.at) })}</p>
+                                    {resolution.note && <p className="whitespace-pre-wrap text-sm">{resolution.note}</p>}
+                                </div>
+                            )}
                             {task.run_now_requested_at != null && (
                                 <p className="break-words text-xs text-muted-foreground">
                                     {t("tasks.runNowAudit", { actor: task.run_now_requested_by, time: time(task.run_now_requested_at) })}
@@ -652,6 +716,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                         <p className="text-xs text-muted-foreground">{t("readiness.recheckHelp")}</p>
                                     </div>
                                 )}
+                                {task.failure_status && !resolution && <ResolveFailure task={task} />}
                                 {task.state === "needs_attention" && task.kind !== "fetch" && (
                                     <AlertDialog>
                                         <AlertDialogTrigger asChild>
@@ -848,7 +913,7 @@ export default function TasksPage() {
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">
                         {t("tasks.totalTasks", { count: total })}
                     </span>
-                    <AlertDialog open={clearOpen} onOpenChange={open => { if (!clearTasks.isPending) setClearOpen(open) }}>
+                    {state !== "unresolved" && <AlertDialog open={clearOpen} onOpenChange={open => { if (!clearTasks.isPending) setClearOpen(open) }}>
                         <AlertDialogTrigger asChild>
                             <Button variant="outline" size="sm" className="h-9 max-sm:has-[>svg]:px-2" disabled={clearTasks.isPending}>
                                 <ListX className="mr-1 hidden size-3.5 sm:block" aria-hidden="true" />
@@ -871,7 +936,7 @@ export default function TasksPage() {
                                 </AlertDialogAction>
                             </AlertDialogFooter>
                         </AlertDialogContent>
-                    </AlertDialog>
+                    </AlertDialog>}
 
                     <Button
                         variant="outline"
@@ -902,7 +967,7 @@ export default function TasksPage() {
                         {!tasks.isLoading && !tasks.isError && pageTasks.length === 0 && (
                             <div className="flex flex-col items-center justify-center gap-3 p-12 text-center">
                                 <Inbox className="size-6 text-muted-foreground" aria-hidden="true" />
-                                <p className="text-sm text-muted-foreground">{t(debouncedSearch ? "tasks.noMatching" : "tasks.empty")}</p>
+                                <p className="text-sm text-muted-foreground">{t(debouncedSearch || kind !== "all" ? "tasks.noMatching" : state === "unresolved" ? "tasks.failure.empty" : "tasks.empty")}</p>
                             </div>
                         )}
                         {pageTasks.filter(task => task.id !== linkedTaskId).map((task) => <TaskItem key={task.id} task={task} />)}

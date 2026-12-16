@@ -33,7 +33,7 @@ title: 系统设置
 
 版本历史和快照在启动后首次调度时清理，此后每小时清理一次。版本拉取后也会清理相应历史。调低保留数前先备份，保存后可点 **立即清理**。
 
-版本抓取、镜像仓库和运行时连接无需配置 fake-IP 网段。入站请求见[反向代理与子路径](../operations/reverse-proxy.md)，密钥轮换见[备份、升级与密钥](../operations/backup-and-upgrade.md#keys)。
+版本抓取、镜像仓库和部署环境无需配置 fake-IP 网段。入站请求见[反向代理与子路径](../operations/reverse-proxy.md)，密钥轮换见[备份、升级与密钥](../operations/backup-and-upgrade.md#keys)。
 
 ## 运行时超时与重试 {#operation-policy}
 

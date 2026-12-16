@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 	"os"
@@ -44,10 +44,10 @@ func TestLiveReleasedSSHTaskPreview(t *testing.T) {
 	defer q.Close()
 	for _, c := range cases {
 		var baseline fields
-		_, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, b deployplan.BoundServices) (runtimeconn.SSHSourceReview, error) {
+		_, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, func(ctx context.Context, m deployenv.Material, j *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, key []byte, b deployplan.BoundServices) (deployenv.SSHSourceReview, error) {
 			var err error
 			baseline, err = sshruntime.CaptureOwnedBaseline(ctx, m, j, ref, owner, key, b)
-			return runtimeconn.SSHSourceReview{}, err
+			return deployenv.SSHSourceReview{}, err
 		})
 		if e != nil {
 			t.Fatal("private baseline", e)

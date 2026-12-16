@@ -27,6 +27,7 @@ export function SourcePreview({ form, sourceIndex }: { form: UseFormReturn<Track
     const result = response?.key === key ? response : undefined
     const allDisabled = source.release_channels.length > 0 && !channels.length
     async function preview() {
+        if (!await form.trigger(`sources.${sourceIndex}.source_config`)) return
         const values = form.getValues()
         const payload = buildTrackerPayload({
             ...values, name: values.name.trim() || 'preview',

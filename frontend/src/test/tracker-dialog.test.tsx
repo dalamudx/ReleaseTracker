@@ -7,7 +7,7 @@ import { createDefaultSource, createDefaultValues, type TrackerFormValues } from
 
 vi.mock("@/api/client", () => ({
     apiClient: { post: vi.fn(), get: vi.fn().mockResolvedValue({ data: { items: [] } }) },
-    api: { getCredentials: vi.fn(), getTrackerConfig: vi.fn(), updateTracker: vi.fn(), getTrackerReleaseHistory: vi.fn() },
+    api: { getRepositoryDirectory: vi.fn(), getTrackerConfig: vi.fn(), updateTracker: vi.fn(), getTrackerReleaseHistory: vi.fn() },
 }))
 vi.mock("react-i18next", () => {
     const t = (key: string) => key
@@ -17,7 +17,7 @@ vi.mock("react-i18next", () => {
 beforeEach(() => {
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: vi.fn() })
     vi.stubGlobal("ResizeObserver", class { observe = vi.fn(); unobserve = vi.fn(); disconnect = vi.fn() })
-    vi.mocked(api.getCredentials).mockResolvedValue({ items: [], total: 0 })
+    vi.mocked(api.getRepositoryDirectory).mockResolvedValue({ items: [], addresses: [] })
 })
 afterEach(() => {
     vi.unstubAllGlobals()
@@ -45,6 +45,106 @@ async function select(label: string, option: string | RegExp) {
 }
 
 describe("tracker source editor", () => {
+    it("searches groups by instance and previews a pasted CNB repository with the selected mode and notes", async () => {
+        await edit({ release_notes: { ...createDefaultValues().release_notes, source: "custom_changelog" } })
+        fireEvent.click(screen.getByRole("combobox", { name: "trackers.aggregate.fields.sourceType" }))
+        expect(await screen.findByText("trackerConfig.artifacts")).toBeVisible()
+        fireEvent.change(screen.getByLabelText("trackerConfig.searchType"), { target: { value: "Codeberg" } })
+        await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1))
+        fireEvent.click(screen.getByRole("option", { name: "trackers.aggregate.detail.channelType.forgejo" }))
+        expect(screen.getByLabelText("tracker.fields.instanceUrl")).toHaveValue("https://codeberg.org")
+        fireEvent.keyDown(screen.getByLabelText("tracker.fields.instanceUrl"), { key: "ArrowDown" })
+        fireEvent.click(await screen.findByRole("option", { name: /code.forgejo.org/ }))
+        expect(screen.getByLabelText("tracker.fields.instanceUrl")).toHaveValue("https://code.forgejo.org")
+        fireEvent.paste(screen.getByLabelText("tracker.fields.repo"), { clipboardData: { getData: () => "https://cnb.cool/group/team/app.git" } })
+        expect(screen.queryByLabelText("tracker.fields.instanceUrl")).not.toBeInTheDocument()
+        expect(screen.getByLabelText("tracker.fields.repositoryPath")).toHaveValue("group/team/app")
+        await select("tracker.fields.gitMode", "tracker.fields.gitModeOptions.tags")
+        vi.mocked(apiClient.post).mockResolvedValueOnce({ data: { items: [], selected: "v1" } })
+        fireEvent.click(screen.getByRole("button", { name: "sourcePreview.run" }))
+        await screen.findByText("sourcePreview.selected")
+        expect(apiClient.post).toHaveBeenCalledWith("/api/trackers/source-preview", expect.objectContaining({
+            release_notes: expect.objectContaining({ source: "custom_changelog", changelog_source_key: "source-1" }),
+            sources: [expect.objectContaining({ source_type: "cnb", source_config: { repo: "group/team/app", git_mode: "tags" } })],
+        }))
+    })
+
+    it("rejects single-part CNB repositories for preview and save, but accepts two parts", async () => {
+        const source = createDefaultSource()
+        source.source_type = "cnb"
+        source.source_config = { repo: "single" }
+        await edit({ sources: [source] })
+        fireEvent.click(screen.getByRole("button", { name: "sourcePreview.run" }))
+        expect(await screen.findByText("trackerConfig.invalidRepo")).toBeVisible()
+        expect(apiClient.post).not.toHaveBeenCalled()
+        save()
+        await waitFor(() => expect(screen.getByDisplayValue("single")).toHaveFocus())
+        expect(api.updateTracker).not.toHaveBeenCalled()
+        fireEvent.change(screen.getByDisplayValue("single"), { target: { value: "org/project" } })
+        save()
+        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
+    })
+
+    it.each(["forgejo", "gitea"] as const)("accepts HTTP for %s only without credentials", async type => {
+        const source = createDefaultSource()
+        source.source_type = type
+        source.source_config = { instance: "http://example.test/git", repo: "org/project" }
+        source.credential_name = "internal"
+        vi.mocked(api.getRepositoryDirectory).mockResolvedValue({ items: [{ id: 1, name: "internal", type: "gitea" }], addresses: [] })
+        await edit({ sources: [source] })
+        save()
+        expect(await screen.findByText("trackerConfig.invalidGitInstance")).toBeVisible()
+        expect(api.updateTracker).not.toHaveBeenCalled()
+        await select("trackers.aggregate.fields.credential", "trackers.aggregate.fields.none")
+        save()
+        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
+        expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[0].source_config).toEqual(source.source_config)
+    })
+
+    it("retains a compatible credential on a Forgejo correction and a project change at the same address", async () => {
+        const source = createDefaultSource()
+        source.source_type = "gitea"
+        source.source_config = { repo: "org/project", instance: "https://codeberg.org", git_mode: "release_first" }
+        source.credential_name = "internal"
+        vi.mocked(api.getRepositoryDirectory).mockResolvedValue({ items: [{ id: 1, name: "internal", type: "gitea" }], addresses: [] })
+        await edit({ sources: [source] })
+        fireEvent.click(screen.getByRole("button", { name: "trackerConfig.switchToForgejo" }))
+        expect(screen.queryByText("trackerConfig.switchToForgejo")).not.toBeInTheDocument()
+        save()
+        await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
+        expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[0]).toMatchObject({
+            id: 41, source_type: "forgejo", source_config: source.source_config, credential_name: "internal",
+        })
+        fireEvent.change(screen.getByDisplayValue("org/project"), { target: { value: "org/another" } })
+        expect(screen.getByRole("combobox", { name: "trackers.aggregate.fields.credential" })).toHaveTextContent("internal")
+    })
+
+    it("clears credentials on an instance switch and filters Enterprise credentials by origin", async () => {
+        const source = createDefaultSource()
+        source.credential_name = "official"
+        source.source_config.repo = "a/b"
+        const instance = "https://enterprise.test:8443"
+        const common = { token: "", created_at: "" }
+        vi.mocked(api.getRepositoryDirectory).mockResolvedValue({ items: [
+            { ...common, id: 1, name: "official", type: "github" },
+            { ...common, id: 2, name: "matching", type: "github_enterprise", instance },
+            { ...common, id: 3, name: "unrelated", type: "github_enterprise", instance: "https://enterprise.test" },
+        ], addresses: [] })
+        await edit({ sources: [source] })
+        fireEvent.paste(screen.getByDisplayValue("a/b"), { clipboardData: { getData: () => `${instance}/a/b.git` } })
+        const credential = screen.getByRole("combobox", { name: "trackers.aggregate.fields.credential" })
+        expect(credential).toHaveTextContent("trackers.aggregate.fields.none")
+        fireEvent.click(credential)
+        const matching = await screen.findByRole("option", { name: /matching/ })
+        expect(screen.queryByRole("option", { name: /official|unrelated/ })).not.toBeInTheDocument()
+        fireEvent.click(matching)
+        fireEvent.change(screen.getByDisplayValue(instance), { target: { value: "https://another.test/path" } })
+        expect(credential).toHaveTextContent("trackers.aggregate.fields.none")
+        save()
+        expect(await screen.findByText("trackerConfig.invalidGitHubInstance")).toBeVisible()
+        expect(api.updateTracker).not.toHaveBeenCalled()
+    })
+
     it("tests both draft patterns against only this source's historical tags and clears stale results", async () => {
         await edit()
         fireEvent.change(screen.getByDisplayValue("source-1"), { target: { value: "renamed" } })
@@ -146,23 +246,23 @@ describe("tracker source editor", () => {
     it("inherits GitHub fetch mode and tag fallback, validates credentials and clears incompatible settings", async () => {
         await edit({ github_fetch_mode: "graphql_first", fallback_tags: true })
         expect(screen.getByRole("combobox", { name: "tracker.fields.githubFetchMode" })).toHaveTextContent("tracker.fields.githubFetchModeGraphql")
-        expect(screen.getByRole("switch", { name: "tracker.fields.fallbackTags" })).toBeChecked()
+        expect(screen.getByRole("combobox", { name: "tracker.fields.gitMode" })).toHaveTextContent("tracker.fields.gitModeOptions.release_first")
         save()
         expect(await screen.findByText("trackerConfig.graphqlCredential")).toBeVisible()
         expect(api.updateTracker).not.toHaveBeenCalled()
         await select("trackers.aggregate.fields.sourceType", "trackers.aggregate.detail.channelType.gitlab")
         expect(screen.getByDisplayValue("https://gitlab.com")).toBeVisible()
         fireEvent.paste(screen.getByLabelText("tracker.fields.projectId"), { clipboardData: { getData: () => "https://git.example.org/a/team/app.git" } })
-        fireEvent.click(screen.getByRole("switch", { name: "tracker.fields.fallbackTags" }))
+        await select("tracker.fields.gitMode", "tracker.fields.gitModeOptions.releases")
         save()
         await waitFor(() => expect(api.updateTracker).toHaveBeenCalledOnce())
-        expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[0].source_config).toEqual({ project: "a/team/app", instance: "https://git.example.org", fallback_tags: false })
+        expect(vi.mocked(api.updateTracker).mock.calls[0][1].sources[0].source_config).toEqual({ project: "a/team/app", instance: "https://git.example.org", git_mode: "releases" })
     })
 
     it("requires a decision on pasted tags and only applies the selected channel's exact rule", async () => {
         await edit()
         await select("trackers.aggregate.fields.sourceType", "trackers.aggregate.detail.channelType.container")
-        expect(screen.queryByText("tracker.fields.fallbackTags")).not.toBeInTheDocument()
+        expect(screen.queryByText("tracker.fields.gitMode")).not.toBeInTheDocument()
         fireEvent.click(screen.getByText("trackers.aggregate.labels.releaseChannelHeaderNoType"))
         fireEvent.change(screen.getByLabelText("trackers.aggregate.releaseChannels.fields.excludePattern"), { target: { value: "beta" } })
         const image = screen.getByLabelText("tracker.fields.image")

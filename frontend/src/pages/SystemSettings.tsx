@@ -1350,7 +1350,7 @@ export function SystemSettingsPage() {
             },
             {
                 label: t("systemSettings.securityKeys.summary.runtimeSecrets"),
-                value: inventory.runtime_connection_secrets,
+                value: inventory.deployment_environment_secrets,
             },
         ]
         : []

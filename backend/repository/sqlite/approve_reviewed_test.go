@@ -34,7 +34,7 @@ func TestReviewedApproval(t *testing.T) {
 	token := fixtureApprover(t, q)
 	ctx := t.Context()
 	now := time.Now()
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now');INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,max_retries,attempts,approval_pending,due_at,created_at,updated_at) VALUES(100,'deploy','deployment-mutations','fixture','fixture','queued','{"executor_id":1,"config_identity":"fixture","manual":true}',0,0,1,0,0,0)`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now');INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,max_retries,attempts,approval_pending,due_at,created_at,updated_at) VALUES(100,'deploy','deployment-mutations','fixture','fixture','queued','{"executor_id":1,"config_identity":"fixture","manual":true}',0,0,1,0,0,0)`)
 	p := fields{"executor_id": json.Number("1"), "config_identity": "fixture", "manual": true}
 	ev := deployplan.Evidence{Runtime: "fixture", Target: "fixture", Configuration: fields{"current_image": "nginx:1"}, Recovery: "container_config"}
 	r, e := deployplan.ReviewTask(100, p, ev)

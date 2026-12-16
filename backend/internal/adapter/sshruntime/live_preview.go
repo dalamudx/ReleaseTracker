@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"gopkg.in/yaml.v3"
 	"io"
@@ -13,7 +13,7 @@ import (
 )
 
 // PublicSourceReview deliberately omits staged files, process environment, and the raw Compose render.
-type PublicSourceReview = runtimeconn.SSHSourceReview
+type PublicSourceReview = deployenv.SSHSourceReview
 
 func readComposeRender(c *Connection, cwd string, args []string) (map[string]any, error) {
 	args = append(args, "config")
@@ -42,12 +42,12 @@ func readComposeRender(c *Connection, cwd string, args []string) (map[string]any
 	return rendered, nil
 }
 func quoteArg(v string) string { return "'" + strings.ReplaceAll(v, "'", `'"'"'`) + "'" }
-func PreviewOwnedSource(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
+func PreviewOwnedSource(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (PublicSourceReview, error) {
 	return reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, nil, nil)
 }
 
 // Admission collects private running-image evidence over the same pinned session as the file review. Do not expose it as the public preview response.
-func ReadOwnedAdmission(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
+func ReadOwnedAdmission(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
 	var ev deployplan.Evidence
 	_, e := reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, &ev, nil)
 	if e != nil {
@@ -55,9 +55,9 @@ func ReadOwnedAdmission(ctx context.Context, target runtimeconn.Material, jump *
 	}
 	return ev, nil
 }
-func reviewOwnedInputs(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence, visit func(*Connection, *sftp.Client, preparedSource) error) (PublicSourceReview, error) {
+func reviewOwnedInputs(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence, visit func(*Connection, *sftp.Client, preparedSource) error) (PublicSourceReview, error) {
 	var review PublicSourceReview
-	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		s := preparedSource{project: p, owner: owner}
 		e := s.read(ctx, target, ref, want, key, bindings, admission, fs, c)
 		review = s.review

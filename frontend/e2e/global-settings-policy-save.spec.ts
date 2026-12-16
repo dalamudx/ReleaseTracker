@@ -64,7 +64,7 @@ test("saves policy changes one at a time and reports invalid ranges", async ({ p
                         credentials_token: 0,
                         credentials_secrets: 0,
                         oauth_provider_client_secret: 0,
-                        runtime_connection_secrets: 0,
+                        deployment_environment_secrets: 0,
                     },
                 },
             })

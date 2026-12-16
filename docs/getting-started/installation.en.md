@@ -107,7 +107,7 @@ Start with the defaults. For public access or OIDC, set the public base URL (inc
 ## Next steps {#10-next-steps}
 
 - Tracking only: [Notifications](../guides/notifications.md).
-- Updating services: [Credentials and runtimes](../guides/runtime-connections.md) → [Executors](../guides/executors.md).
+- Updating services: [Credentials and deployment environments](../guides/deployment-environments.md) → [Executors](../guides/executors.md).
 - [Data directory and backups](../operations/backup-and-upgrade.md#backup){#5-data-directory-layout}.
 - [Reverse proxy and sub-paths](../operations/reverse-proxy.md){#6-reverse-proxy-optional-but-recommended}.
 - [Upgrade the instance](../operations/backup-and-upgrade.md#upgrade){#7-upgrades}.

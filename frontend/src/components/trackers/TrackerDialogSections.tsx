@@ -1,9 +1,11 @@
 import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-react"
 import type { UseFieldArrayReturn, UseFormReturn } from "react-hook-form"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
+import { normalizeAddress } from "@/components/credentials/repositoryAddresses"
 import { HeightTransition } from "@/components/ui/height-transition"
 
-import type { ApiCredential, ReleaseChannelInput, TrackerChannelType } from "@/api/types"
+import type { ReleaseChannelInput, TrackerChannelType } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -30,11 +32,12 @@ import { PatternField, RuleSummary } from "./RuleTemplates"
 import { ChannelRuleTest } from "./RuleTest"
 import { SourcePreview } from "./SourcePreview"
 import { TrackerDialogSourceConfigFields } from "./TrackerDialogSourceConfigFields"
-import { getCredentialTypeLabel } from "@/components/credentials/credentialTypeLabels"
+import { useRepositoryDirectory } from "@/hooks/queries"
 import {
     CHANGELOG_EXTRACTION_MODE_OPTIONS,
     CHANGELOG_REF_STRATEGY_OPTIONS,
-    getCredentialTypeFilter,
+    defaultGitInstance,
+    detectGitType,
     getReleaseChannelHeaderLabel,
     getReleaseChannelIdentity,
     getSupportedChangelogSources,
@@ -43,11 +46,11 @@ import {
     RELEASE_CHANNEL_PRESETS,
     REPO_PREFERRED_SOURCE_TYPES,
     RELEASE_TYPE_OPTIONS,
-    SOURCE_TYPE_OPTIONS,
     supportsReleaseTypeFilter,
     type TrackerFormValues,
 } from "./trackerDialogHelpers"
 import { getChannelLabel } from "@/lib/channel"
+import { SourceTypePicker } from "./SourceTypePicker"
 
 interface TrackerDialogIdentitySectionProps {
     form: UseFormReturn<TrackerFormValues>
@@ -119,7 +122,6 @@ interface TrackerDialogTrackerChannelsSectionProps {
     form: UseFormReturn<TrackerFormValues>
     trackerChannelsFieldArray: UseFieldArrayReturn<TrackerFormValues, "sources">
     watchedTrackerChannels: TrackerFormValues["sources"]
-    credentials: ApiCredential[]
     expandedReleaseChannels: Record<string, boolean>
     sourceListError: string | null
     releaseChannelListError: string | null
@@ -135,7 +137,6 @@ export function TrackerDialogTrackerChannelsSection({
     form,
     trackerChannelsFieldArray,
     watchedTrackerChannels,
-    credentials,
     expandedReleaseChannels,
     sourceListError,
     releaseChannelListError,
@@ -147,24 +148,32 @@ export function TrackerDialogTrackerChannelsSection({
     onClearReleaseChannelListError,
 }: TrackerDialogTrackerChannelsSectionProps) {
     const { t } = useTranslation()
+    const directory = useRepositoryDirectory()
 
-    function changeSourceType(index: number, type: TrackerChannelType) {
+    function changeSourceType(index: number, type: TrackerChannelType, location?: { path: string; instance?: string }) {
         const source = form.getValues(`sources.${index}`)
-        if (!type || type === source.source_type) return
-        const credential = credentials.find(item => item.name === source.credential_name)
-        const compatible = credential && getCredentialTypeFilter(type).includes(credential.type)
+        if (type === source.source_type) return
+        const previous = source.source_config
+        const compatible = (type === "gitea" || type === "forgejo") && (source.source_type === "gitea" || source.source_type === "forgejo")
+        const instance = location?.instance ?? (compatible && (previous.repo || source.credential_name) ? previous.instance || defaultGitInstance(source.source_type) : defaultGitInstance(type))
+        const path = location?.path ?? (compatible ? previous.repo : "")
+        const sameInstance = compatible && normalizeAddress(type, instance) === normalizeAddress(type, previous.instance || defaultGitInstance(source.source_type))
+        if (!sameInstance && source.credential_name) toast.info(t("repositoryAddress.cleared"))
+        const git = REPO_PREFERRED_SOURCE_TYPES.includes(type)
         const keepType = supportsReleaseTypeFilter(source.source_type) && supportsReleaseTypeFilter(type)
         form.clearErrors(`sources.${index}`)
         trackerChannelsFieldArray.update(index, {
             ...source,
             source_type: type,
             source_config: {
-                repo: "", chart: "", project: "", image: "", registry: "",
-                instance: type === "gitlab" ? "https://gitlab.com" : "",
+                repo: type === "gitlab" ? "" : path, chart: "", project: type === "gitlab" ? path : "", image: "",
+                registry: type === "container" ? "docker.io" : "",
+                instance,
                 fetch_mode: type === "github" ? form.getValues("github_fetch_mode") : undefined,
-                fallback_tags: REPO_PREFERRED_SOURCE_TYPES.includes(type) ? source.source_config.fallback_tags : undefined,
+                git_mode: git ? previous.git_mode : undefined,
+                fallback_tags: git ? previous.fallback_tags : undefined,
             },
-            credential_name: compatible ? source.credential_name : "",
+            credential_name: sameInstance ? source.credential_name : "",
             pendingTag: undefined,
             pendingDigest: undefined,
             release_channels: source.release_channels.map(channel => ({
@@ -212,12 +221,12 @@ export function TrackerDialogTrackerChannelsSection({
                 {sourceListError ? <p role="alert" className="text-destructive text-sm font-medium">{sourceListError}</p> : null}
                 {releaseChannelListError ? <p className="text-destructive text-sm font-medium">{releaseChannelListError}</p> : null}
 
+                {directory.isError && <p role="alert" className="text-sm text-destructive">{t("repositoryAddress.failed")}</p>}
                 {trackerChannelsFieldArray.fields.map((field, index) => {
                     const source = watchedTrackerChannels[index] ?? field
                     const channelType = source.source_type
                     const label = getTrackerSourceHeaderLabel(source, t)
-                    const typeLabel = SOURCE_TYPE_OPTIONS.find(option => option.value === channelType)?.labelKey
-                    const credentialOptions = credentials.filter((credential) => getCredentialTypeFilter(channelType).includes(credential.type))
+                    const { instance } = source.source_config
                     const releaseChannels = watchedTrackerChannels[index]?.release_channels ?? []
 
                     return (
@@ -225,7 +234,7 @@ export function TrackerDialogTrackerChannelsSection({
                             <div className="flex flex-col gap-3 border-b border-border/60 bg-muted/35 px-4 py-3 md:flex-row md:items-center md:justify-between">
                                 <div className="min-w-0">
                                     <div className="truncate text-sm font-semibold" title={label}>{label}</div>
-                                    <div className="mt-1 text-xs text-muted-foreground">{typeLabel ? t(typeLabel) : channelType}</div>
+                                    <div className="mt-1 text-xs text-muted-foreground">{t(`trackers.aggregate.detail.channelType.${channelType}`)}</div>
                                 </div>
 
                                 <div className="flex items-center gap-2">
@@ -256,7 +265,7 @@ export function TrackerDialogTrackerChannelsSection({
                             </div>
 
                             <div className="space-y-4 p-4">
-                                <div className="grid items-start gap-4 md:grid-cols-3">
+                                <div className="grid items-start gap-4 md:grid-cols-2">
                                     <FormField
                                         control={form.control}
                                         name={`sources.${index}.source_key`}
@@ -277,53 +286,33 @@ export function TrackerDialogTrackerChannelsSection({
                                         render={({ field: channelTypeField }) => (
                                             <FormItem className="w-full">
                                                 <FormLabel>{t("trackers.aggregate.fields.sourceType")}</FormLabel>
-                                                <Select value={channelTypeField.value} onValueChange={value => changeSourceType(index, value as TrackerChannelType)}>
-                                                    <FormControl>
-                                                        <SelectTrigger>
-                                                            <SelectValue />
-                                                        </SelectTrigger>
-                                                    </FormControl>
-                                                    <SelectContent>
-                                                        {SOURCE_TYPE_OPTIONS.map((option) => (
-                                                            <SelectItem key={option.value} value={option.value}>{t(option.labelKey)}</SelectItem>
-                                                        ))}
-                                                    </SelectContent>
-                                                </Select>
+                                                <SourceTypePicker<TrackerChannelType>
+                                                    value={channelTypeField.value}
+                                                    onChange={type => changeSourceType(index, type)}
+                                                    label={type => t(`trackers.aggregate.detail.channelType.${type}`)}
+                                                    groups={[
+                                                        { label: t("trackerConfig.gitSources"), items: REPO_PREFERRED_SOURCE_TYPES },
+                                                        { label: t("trackerConfig.artifacts"), items: ["container", "helm"] },
+                                                    ]}
+                                                />
                                                 <FormMessage />
                                             </FormItem>
                                         )}
                                     />
 
-                                    <FormField
-                                        control={form.control}
-                                        name={`sources.${index}.credential_name`}
-                                        render={({ field: credentialField }) => (
-                                            <FormItem className="w-full">
-                                                <FormLabel>{t("trackers.aggregate.fields.credential")}</FormLabel>
-                                                <Select value={credentialField.value || "none"} onValueChange={(value) => credentialField.onChange(value === "none" ? "" : value)}>
-                                                    <FormControl>
-                                                        <SelectTrigger>
-                                                            <SelectValue placeholder={t("trackers.aggregate.fields.credentialPlaceholder")} />
-                                                        </SelectTrigger>
-                                                    </FormControl>
-                                                    <SelectContent>
-                                                        <SelectItem value="none">{t("trackers.aggregate.fields.none")}</SelectItem>
-                                                        {credentialOptions.map((credential) => (
-                                                            <SelectItem key={credential.id} value={credential.name}>
-                                                                {credential.name} ({getCredentialTypeLabel(t, credential.type)})
-                                                            </SelectItem>
-                                                        ))}
-                                                    </SelectContent>
-                                                </Select>
-                                                <FormMessage />
-                                            </FormItem>
-                                        )}
-                                    />
                                 </div>
 
                                 <HeightTransition className="grid items-start gap-4 md:grid-cols-2">
-                                    <TrackerDialogSourceConfigFields form={form} index={index} channelType={channelType} />
+                                    <TrackerDialogSourceConfigFields form={form} index={index} channelType={channelType}
+                                        directory={directory.data}
+                                        onDetect={(type, location) => changeSourceType(index, type, location)} />
                                 </HeightTransition>
+                                {source.sourceId && channelType === "gitea" && instance && detectGitType(instance, channelType) === "forgejo" && (
+                                    <Button type="button" variant="link" className="h-auto max-w-full p-0 text-left whitespace-normal"
+                                        onClick={() => changeSourceType(index, "forgejo")}>
+                                        {t("trackerConfig.switchToForgejo")}
+                                    </Button>
+                                )}
                                 <SourcePreview form={form} sourceIndex={index} />
                             </div>
 
@@ -665,7 +654,7 @@ function TrackerDialogReleaseChannelPanel({
                 </div>
             )}
             {isReleaseChannelExpanded ? (
-                <div className="mt-3 grid min-w-0 gap-4 border-t pt-4 md:grid-cols-2">
+                <div className="@container/rules mt-3 grid min-w-0 gap-4 border-t pt-4 md:grid-cols-2">
                     <FormField
                         control={form.control}
                         name={`sources.${trackerChannelIndex}.release_channels.${releaseChannelIndex}.name`}

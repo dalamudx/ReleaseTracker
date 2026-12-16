@@ -8,7 +8,7 @@ func TestDockerSnapshotTargetValidation(t *testing.T) {
 		set        func(Object, Object)
 	}{
 		{"normalized name", "", func(ref, snap Object) { ref["container_name"] = "/fixture" }},
-		{"wrong runtime", "snapshot runtime_type does not match recovery runtime", func(ref, snap Object) { snap["runtime_type"] = "podman" }},
+		{"wrong runtime", "snapshot deployment_environment_type does not match recovery runtime", func(ref, snap Object) { snap["deployment_environment_type"] = "podman" }},
 		{"wrong target", "snapshot container name does not match recovery target", func(ref, snap Object) { ref["container_name"] = "other" }},
 		{"rename in create config", "snapshot create name does not match captured container name", func(ref, snap Object) { snap["create_config"].(Object)["name"] = "other" }},
 		{"image differs", "snapshot.create_config.image must match snapshot.image", func(ref, snap Object) { snap["create_config"].(Object)["image"] = "nginx:2" }},
@@ -18,7 +18,7 @@ func TestDockerSnapshotTargetValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ref := Object{"mode": "container", "container_name": "fixture"}
-			snap := Object{"runtime_type": "docker", "container_name": "fixture", "container_id": "old", "image": "nginx:1", "create_config": Object{"name": "fixture", "image": "nginx:1"}}
+			snap := Object{"deployment_environment_type": "docker", "container_name": "fixture", "container_id": "old", "image": "nginx:1", "create_config": Object{"name": "fixture", "image": "nginx:1"}}
 			tc.set(ref, snap)
 			msg, err := EngineSnapshotValidation("docker", ref, snap)
 			if tc.want == "inspect" && err == ErrReview {
@@ -34,7 +34,7 @@ func TestDockerSnapshotTargetValidation(t *testing.T) {
 func TestPodmanSnapshotQuotesIdentifiers(t *testing.T) {
 	ref := Object{"mode": "container", "container_name": "fixture"}
 	snap := Object{
-		"runtime_type": "podman", "container_name": "fixture", "image": "nginx:1",
+		"deployment_environment_type": "podman", "container_name": "fixture", "image": "nginx:1",
 		"container_id": "app'\"1", "pod_id": "pod\n2", "create_config": Object{"image": "nginx:1"},
 	}
 	msg, err := EngineSnapshotValidation("podman", ref, snap)

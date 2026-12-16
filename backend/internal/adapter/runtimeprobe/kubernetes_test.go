@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"io"
 	"k8s.io/client-go/rest"
 	"net/http"

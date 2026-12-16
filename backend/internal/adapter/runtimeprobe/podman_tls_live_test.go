@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // Forward authenticated reads to the isolated Podman Unix service.
@@ -66,7 +66,7 @@ func TestDedicatedPodmanMTLSInspect(t *testing.T) {
 		if mode == "untrusted-server" {
 			secrets["ca_cert"] = cert
 		}
-		e, err := NewEngine(runtimeconn.Material{Kind: "podman", Config: map[string]any{"socket": "tcp://" + addr.String(), "tls_verify": true}, Secrets: secrets})
+		e, err := NewEngine(deployenv.Material{Kind: "podman", Config: map[string]any{"socket": "tcp://" + addr.String(), "tls_verify": true}, Secrets: secrets})
 		if err != nil {
 			t.Fatal(err)
 		}

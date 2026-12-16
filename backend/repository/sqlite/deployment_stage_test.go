@@ -142,7 +142,7 @@ func stageFixture(t *testing.T) (*Queue, Claim, deployplan.Evidence) {
 	t.Helper()
 	q, _ := newTestQueue(t)
 	q.now = func() time.Time { return time.Unix(102, 0) }
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'manual','{}','now','now')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'manual','{}','now','now')`)
 	p := json.RawMessage(`{"executor_id":1,"config_identity":"fixture","manual":true,"selection_revision":7,"targets":[{"source_id":1,"channel":"stable","target":["1.1.0","sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]}]}`)
 	execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,max_retries,attempts,due_at,created_at,updated_at,owner,lease_until) VALUES(100,'deploy','fixture','fixture','fixture','running',?,0,0,0,0,0,'owner',500)`, string(p))
 	return q, Claim{ID: 100, Owner: "owner", Payload: p}, deployplan.Evidence{Runtime: "engine", Target: "container", Configuration: fields{"current_image": "nginx:1.0.0"}, Recovery: "container_config"}

@@ -3,7 +3,7 @@ package sshruntime
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"os"
 	"strings"
@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-func testForwardFiles(t *testing.T, fs *sftp.Client, c *Connection, p ComposeProject, owner runtimeconn.SSHProjectOwner, token string) {
+func testForwardFiles(t *testing.T, fs *sftp.Client, c *Connection, p ComposeProject, owner deployenv.SSHProjectOwner, token string) {
 	t.Helper()
 	ctx := t.Context()
 	oldRead, oldWrite := c.readTimeout, c.writeTimeout

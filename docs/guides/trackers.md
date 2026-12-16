@@ -16,11 +16,26 @@ title: 追踪器与版本规则
 | --- | --- | --- |
 | GitHub | `owner/repo` | 无凭证先选 REST 优先；GraphQL 优先需要 PAT |
 | GitLab | 项目 ID 或 `group/project` | 自托管填写实例 URL |
-| Gitea | `owner/repo`、实例 URL | 私有仓库需要令牌 |
+| Gitea | `owner/repo`、实例 URL（默认 `https://gitea.com`） | 私有仓库需要令牌 |
+| Forgejo | `owner/repo`、实例 URL（默认 `https://codeberg.org`） | 可选择 `https://code.forgejo.org` 或自建实例 |
+| Gitee / GitCode | `owner/repo` | 分别使用对应平台的令牌。只有创建时间时，不推断发布时间 |
+| CNB | `组织/仓库`，可包含子组织 | 若返回 401，请配置具备仓库读取权限的 CNB 令牌 |
 | Helm Chart | Chart 名称、仓库 URL | 私有仓库可使用 Basic Auth |
 | OCI 镜像 | 镜像名、Registry 地址 | 私有仓库需要匹配的凭证 |
 
-一个追踪器可同时追踪 GitHub Release、OCI 镜像和 Helm Chart。详情页合并展示相同版本，各来源独立筛选。容器执行器和分组服务绑定镜像来源及发布渠道，Helm 执行器绑定 Chart 来源。Git 发行版不能作为部署目标。凭证与 HTTPS 要求见[凭证与运行时连接](runtime-connections.md#credentials)。
+一个追踪器可同时追踪 GitHub Release、OCI 镜像和 Helm Chart。详情页合并展示相同版本，各来源独立筛选。容器执行器和分组服务绑定镜像来源及发布渠道，Helm 执行器绑定 Chart 来源。Git 发行版不能作为部署目标。凭证与 HTTPS 要求见[凭证与部署环境](deployment-environments.md#credentials)。
+
+实例地址、Registry 地址和 Chart 仓库 URL 支持输入或搜索。候选项合并内置地址、凭证关联地址和已保存来源的地址，可按域名或凭证名搜索。只输入域名时自动补充 `https://`；Registry 使用 `主机名[:端口]`，Helm 保留完整仓库路径。
+
+- 新增来源时可以先选凭证，选项会标出将切换到的实例。也可以先选地址，再选择匹配的凭证。选择地址不会自动使用凭证。
+- 点击「添加凭证」会带入当前平台和地址。保存后自动选中新凭证，不会同时保存追踪器。修改同一实例下的项目路径保留凭证；更换实例需重新选择。
+- 在仓库或项目字段粘贴完整 HTTPS 或 SSH 仓库地址可识别平台和路径。自建站点按已知实例的最长匹配路径识别；未知站点请先选择平台。GitHub Enterprise Server 使用 HTTPS 根地址（如 `https://git.example.org`），无需填写 `/api/v3`。
+
+Gitea 来源不会自动迁移。同一实例、同一仓库可在编辑时切换为 Forgejo，保留来源 ID、历史、渠道和原有回调协议。切换后请核对仓库端的回调设置。
+
+Gitee、GitCode 和 CNB 支持手动与定时检查，不提供仓库 Webhook。标签推送不代表发布成功。
+
+粘贴 `atomgit.com` 仓库地址时，系统会识别为 GitCode，使用 `api.gitcode.com` 获取版本和更新日志。私有仓库请配置该接口可用的 GitCode 凭证。
 
 ## 筛选发布渠道 {#channels}
 
@@ -28,7 +43,7 @@ title: 追踪器与版本规则
 
 | 设置 | 规则 |
 | --- | --- |
-| 发布类型 | GitHub 和 Gitea 可按 Release 或 Pre-Release 过滤。GitLab 不提供预发布标记，请用标签正则区分 |
+| 发布类型 | 除 GitLab 外，各 Git 平台可按 Release 或 Pre-Release 过滤。GitLab 和仅 Tag 来源请用标签正则区分预发布版本 |
 | 包含正则 | 只保留匹配的版本标签；留空不限制 |
 | 排除正则 | 在包含规则之后排除匹配标签；排除优先 |
 
@@ -50,7 +65,7 @@ title: 追踪器与版本规则
 | 单次拉取深度 | 默认 10 条；频繁发布的项目可适当增大 |
 | 请求超时 | 默认 15 秒；只影响版本抓取，不是运行时更新超时 |
 | 版本选择 | 按最高可比较版本选择；Helm 比较 Chart 版本，不是 appVersion |
-| Release 回退 | 按 Git 来源设置。成功读取 Release 但没有任何渠道匹配时，才尝试 Git Tag；请求失败不会触发回退 |
+| 版本获取方式 | 每个 Git 来源可选「仅 Release」「仅 Git Tag」或「优先 Release」。优先模式仅在成功读取 Release 且所有渠道都没有匹配时读取 Tag；请求失败不回退。旧来源保留原回退设置 |
 
 一次检查有来源失败时，只保存观测结果，不发布新部署目标。下次检查全部成功后，只更新该次检查覆盖的来源。
 

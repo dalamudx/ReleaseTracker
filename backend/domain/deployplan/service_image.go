@@ -2,7 +2,7 @@ package deployplan
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"regexp"
 	"strings"
 )
@@ -18,7 +18,7 @@ type SSHProofSubject struct {
 	Selected, Channel Object
 }
 type BoundServices map[string]ServiceCoordinate
-type SSHSourceRead func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any, runtimeconn.SSHProjectOwner, []byte, BoundServices) (runtimeconn.SSHSourceReview, error)
+type SSHSourceRead func(context.Context, deployenv.Material, *deployenv.Material, map[string]any, deployenv.SSHProjectOwner, []byte, BoundServices) (deployenv.SSHSourceReview, error)
 
 func (b BoundServices) Resolve(current map[string]string) (map[string]string, error) {
 	if len(b) == 0 {

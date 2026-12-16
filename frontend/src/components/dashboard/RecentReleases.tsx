@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { BookOpen, ChevronRight, Container, ExternalLink, GitBranch, GitFork, Github, Gitlab, ShipWheel } from "lucide-react"
+import { BookOpen, ChevronRight, ExternalLink } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatDistanceToNow } from "date-fns"
 import { enUS, zhCN } from "date-fns/locale"
@@ -14,11 +14,11 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { LatestCurrentReleaseSummary } from "@/api/types"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { ReleaseNotesModal } from "@/components/dashboard/ReleaseNotesModalLazy"
-import { getReleaseChannelDisplayLabel } from "@/components/dashboard/releaseNotesModalHelpers"
+import { getReleaseChannelDisplayLabel, getReleaseSourceUrl } from "@/components/dashboard/releaseNotesModalHelpers"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
 
-const sourceIcons: Record<string, typeof Github> = { github: Github, gitlab: Gitlab, gitea: GitFork, helm: ShipWheel, container: Container }
 
 interface RecentReleasesProps {
     releases: LatestCurrentReleaseSummary[]
@@ -45,10 +45,6 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
         return translated === key ? channelType : translated
     }
 
-    const resolveLinkTarget = (release: LatestCurrentReleaseSummary): string | undefined => {
-        const candidate = release.changelog_url ?? release.url
-        return typeof candidate === "string" && candidate.trim() ? candidate : undefined
-    }
 
     const formatRelative = (value: string): string => {
         try {
@@ -85,22 +81,22 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
                                 const sourceType = release.primary_source?.source_type
                                     ?? release.primary_source_type
                                     ?? release.tracker_type
-                                    ?? null
                                 const releaseChannelLabel = getReleaseChannelDisplayLabel(release, t)
                                 const sourceTypeLabel = getTrackerChannelTypeLabel(sourceType)
-                                const Icon = sourceIcons[sourceType ?? ""] ?? GitBranch
                                 const releaseTypeLabel = releaseChannelLabel && releaseChannelLabel !== t("channel.stable")
                                     ? releaseChannelLabel : release.prerelease ? t("channel.prerelease") : null
                                 const versionLabel = release.tag_name || release.version
                                 const relativePublished = (release.published_at ? formatRelative(release.published_at) : "—")
-                                const linkHref = resolveLinkTarget(release)
+                                const linkHref = getReleaseSourceUrl(release)
 
                                 return (
                                     <li
                                         key={`${release.tracker_release_history_id}-${release.published_at}`}
                                         className="grid min-h-16 max-h-[5.5rem] flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-center items-center gap-x-2 px-3 py-1.5 hover:bg-muted/30 @min-[24rem]/recent:px-4"
                                     >
-                                        <span title={sourceTypeLabel} role="img" aria-label={sourceTypeLabel} className="text-muted-foreground"><Icon className="size-4" /></span>
+                                        <span title={sourceTypeLabel} role="img" aria-label={sourceTypeLabel} className="text-muted-foreground">
+                                            <SourceIcon type={sourceType} />
+                                        </span>
                                         <Link to={`/trackers?tracker=${encodeURIComponent(release.tracker_name)}`}
                                             className="truncate text-sm font-medium hover:text-primary hover:underline" title={release.tracker_name}>
                                             {release.tracker_name}
@@ -115,7 +111,7 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
                                                 variant="ghost"
                                                 size="icon"
                                                 disabled={!release.body?.trim()}
-                                                onClick={() => handleViewNotes(release)}
+                                                onClick={() => handleViewNotes({ ...release, tracker_type: sourceType })}
                                                 title={t("dashboard.recentReleases.viewNotes")}
                                                 aria-label={t("dashboard.recentReleases.viewNotes")}
                                                 className="size-11 @min-[36rem]/recent:size-8"

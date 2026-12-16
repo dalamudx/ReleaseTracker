@@ -158,7 +158,7 @@ func TestFullServerStaticBasePathCSPHealthcheckAndGracefulShutdown(t *testing.T)
 	if tok == "" {
 		t.Fatalf("login response missing access_token: %+v", loginData)
 	}
-	for _, apiPath := range []string{"/api/auth/me", "/api/settings", "/api/trackers", "/api/executors", "/api/tasks", "/api/backups", "/api/credentials", "/api/notifiers", "/api/notification-templates", "/api/rule-templates", "/api/runtime-connections", "/api/webhooks/repositories", "/api/releases"} {
+	for _, apiPath := range []string{"/api/auth/me", "/api/settings", "/api/trackers", "/api/executors", "/api/tasks", "/api/backups", "/api/credentials", "/api/notifiers", "/api/notification-templates", "/api/rule-templates", "/api/deployment-environments", "/api/webhooks/repositories", "/api/releases"} {
 		req, _ := http.NewRequest(http.MethodGet, baseURL+apiPath, nil)
 		req.Header.Set("Authorization", "Bearer "+tok)
 		resp, err := client.Do(req)

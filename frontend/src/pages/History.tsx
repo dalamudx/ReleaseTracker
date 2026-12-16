@@ -46,8 +46,10 @@ import {
 import type { ReleaseHistoryItem, TrackerSourceType } from "@/api/types"
 import { buildReleaseIdentityPrefix } from "@/pages/historyHelpers"
 import { CopyableCode } from "@/components/common/CopyableCode"
+import { SourceIcon } from "@/components/common/SourceIcon"
+import { REPO_PREFERRED_SOURCE_TYPES } from "@/components/trackers/trackerDialogHelpers"
 import { ReleaseNotesModal } from "@/components/dashboard/ReleaseNotesModalLazy"
-import { getReleaseChannelDisplayLabel } from "@/components/dashboard/releaseNotesModalHelpers"
+import { getReleaseChannelDisplayLabel, getReleaseSourceUrl } from "@/components/dashboard/releaseNotesModalHelpers"
 import { getReleaseTypeLabel } from "@/lib/channel"
 import { useReleaseHistory, useTrackers } from "@/hooks/queries"
 import { DataPagination } from "@/components/common/DataPagination"
@@ -56,6 +58,8 @@ import { usePagedSearch } from "@/hooks/use-paged-search"
 import { ListSkeleton } from "@/components/common/ListSkeleton"
 
 // Source-type label resolution matches the other list pages.
+const historySourceTypes: TrackerSourceType[] = [...REPO_PREFERRED_SOURCE_TYPES, "container", "helm"]
+
 function getSourceTypeLabel(
     sourceType: TrackerSourceType | null | undefined,
     t: ReturnType<typeof useTranslation>["t"],
@@ -215,7 +219,6 @@ export default function HistoryPage() {
                         </SelectContent>
                     </Select>
 
-                    {/* 渠道类型过滤 (GitHub / GitLab / Gitea / Container / Helm) */}
                     <Select
                         value={selectedChannelType}
                         onValueChange={(val: TrackerSourceType | "all") => {
@@ -228,11 +231,12 @@ export default function HistoryPage() {
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem value="all">{t("history.filters.allChannelTypes")}</SelectItem>
-                            <SelectItem value="github">{t("trackers.aggregate.detail.channelType.github")}</SelectItem>
-                            <SelectItem value="gitea">{t("trackers.aggregate.detail.channelType.gitea")}</SelectItem>
-                            <SelectItem value="gitlab">{t("trackers.aggregate.detail.channelType.gitlab")}</SelectItem>
-                            <SelectItem value="container">{t("trackers.aggregate.detail.channelType.container")}</SelectItem>
-                            <SelectItem value="helm">{t("trackers.aggregate.detail.channelType.helm")}</SelectItem>
+                            {historySourceTypes.map((value) => (
+                                <SelectItem key={value} value={value}>
+                                    <SourceIcon type={value} />
+                                    {getSourceTypeLabel(value, t)}
+                                </SelectItem>
+                            ))}
                         </SelectContent>
                     </Select>
 
@@ -355,7 +359,7 @@ export default function HistoryPage() {
                                     const sourceTypeLabel = getSourceTypeLabel(sourceType, t)
                                     const releaseChannelLabel = getReleaseChannelDisplayLabel(release, t)
                                     const identityPrefix = buildReleaseIdentityPrefix(release)
-                                    const linkHref = release.changelog_url || release.url
+                                    const linkHref = getReleaseSourceUrl(release)
                                     const absolutePublished = (release.published_at ? formatDate(release.published_at) : "—")
                                     const relativePublished = (release.published_at ? formatRelative(release.published_at) : "—")
 
@@ -373,7 +377,8 @@ export default function HistoryPage() {
                                                     >
                                                         {release.tracker_name}
                                                     </div>
-                                                    <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
+                                                    <div className="flex items-center gap-1 text-[11px] uppercase tracking-wide text-muted-foreground">
+                                                        <SourceIcon type={sourceType} className="size-3" />
                                                         {sourceTypeLabel}
                                                     </div>
                                                 </div>
@@ -446,7 +451,7 @@ export default function HistoryPage() {
                                                                     size="icon"
                                                                     className="size-7"
                                                                     disabled={!release.body}
-                                                                    onClick={() => handleViewNotes(release)}
+                                                                    onClick={() => handleViewNotes({ ...release, tracker_type: sourceType })}
                                                                 >
                                                                     <BookOpen className="size-3.5" />
                                                                     <span className="sr-only">

@@ -118,6 +118,12 @@ func TestRuleTemplateBackupRestore(t *testing.T) {
 			want := []ruletemplates.Template{}
 			if schema != "current" {
 				requireDBMate(t)
+				_, downType := parseDbmateSections(t, "../../dbmate/migrations/20261025000001_deployment_environment_type.sql")
+				execQueue(t, q, downType)
+				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261025000001'`)
+				_, revert := parseDbmateSections(t, "../../dbmate/migrations/20261024000001_deployment_environments.sql")
+				execQueue(t, q, revert)
+				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261024000001'`)
 				_, down := parseDbmateSections(t, "../../dbmate/migrations/20261023000001_single_regex_templates.sql")
 				execQueue(t, q, down)
 				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261023000001'`)

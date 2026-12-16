@@ -130,7 +130,7 @@ func snapshotAuditReference(ctx context.Context, query func(context.Context, str
 	err = query(ctx, `SELECT h.id,h.identity_key FROM tracker_release_history h
  WHERE h.aggregate_tracker_id=? AND h.merged_into_tracker_release_history_id IS NULL
  AND (h.primary_source_release_history_id=? OR EXISTS(SELECT 1 FROM tracker_release_history_sources x WHERE x.tracker_release_history_id=h.id AND x.source_release_history_id=?))
- ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, tracker, *source, *source, rawVersion).Scan(&history, &key)
+ ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea','forgejo','gitee','gitcode','cnb')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, tracker, *source, *source, rawVersion).Scan(&history, &key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return source, nil, identity, nil
 	}

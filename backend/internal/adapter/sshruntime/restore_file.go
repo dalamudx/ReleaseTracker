@@ -3,7 +3,7 @@ package sshruntime
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"os"
 	"path"
@@ -11,7 +11,7 @@ import (
 )
 
 // Restore only the reviewed file, retaining its lock. The caller must supply a durable last-moment write checkpoint; this adapter alone does not authorize a task.
-func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, owner runtimeconn.SSHProjectOwner, snap recoveryFiles, checkpoint func(context.Context) error) (err error) {
+func restoreOwnedFile(ctx context.Context, fs *sftp.Client, p ComposeProject, owner deployenv.SSHProjectOwner, snap recoveryFiles, checkpoint func(context.Context) error) (err error) {
 	if checkpoint == nil {
 		return errRecoveryFiles
 	}

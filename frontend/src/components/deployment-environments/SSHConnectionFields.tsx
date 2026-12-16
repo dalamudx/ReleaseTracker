@@ -2,22 +2,22 @@ import { useEffect, useState } from 'react'
 import { useWatch, type UseFormReturn } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
-import type { ApiCredential, RuntimeConnection } from '@/api/types'
+import type { ApiCredential, DeploymentEnvironment } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { FormControl, FormDescription, FormField, FormItem, FormLabel, FormMessage } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Switch } from '@/components/ui/switch'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { buildPayload, type RuntimeConnectionFormValues } from './runtimeConnectionHelpers'
+import { buildPayload, type DeploymentEnvironmentFormValues } from './deploymentEnvironmentHelpers'
 
 export function SSHConnectionFields({ form, credentials, connection }: {
-    form: UseFormReturn<RuntimeConnectionFormValues>
+    form: UseFormReturn<DeploymentEnvironmentFormValues>
     credentials: ApiCredential[]
-    connection: RuntimeConnection | null
+    connection: DeploymentEnvironment | null
 }) {
     const { t } = useTranslation()
-    const [proxies, setProxies] = useState<RuntimeConnection[]>([])
+    const [proxies, setProxies] = useState<DeploymentEnvironment[]>([])
     const [busy, setBusy] = useState(false)
     const [message, setMessage] = useState('')
     const [error, setError] = useState('')
@@ -30,9 +30,9 @@ export function SSHConnectionFields({ form, credentials, connection }: {
     useEffect(() => {
         let cancelled = false
         async function load() {
-            const items: RuntimeConnection[] = []
+            const items: DeploymentEnvironment[] = []
             for (let skip = 0; ; skip += 100) {
-                const page = await api.getRuntimeConnections({skip, limit: 100})
+                const page = await api.getDeploymentEnvironments({skip, limit: 100})
                 items.push(...page.items)
                 if (!page.items.length || items.length >= page.total) break
             }

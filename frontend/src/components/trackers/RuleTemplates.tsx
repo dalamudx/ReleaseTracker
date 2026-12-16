@@ -165,7 +165,7 @@ export function PatternField({ value, onChange, label, placeholder, ...input }: 
         setPrevious(undo && value ? value : undefined)
         onChange(next)
     }
-    return <FormItem className="min-w-0 gap-1 md:col-span-2">
+    return <FormItem className="col-span-full min-w-0 self-start gap-1 @min-[38rem]/rules:col-span-1">
         <div className="flex flex-wrap items-center justify-between gap-x-1">
             <FormLabel>{label}</FormLabel>
             <div className="flex items-center">

@@ -5,8 +5,8 @@ const trackerNames = Array.from({length:15},(_,i)=>`mobile-nginx-${i+1}`)
 const source={id:1,source_key:"image",source_type:"container",source_config:{registry:"docker.io",image:"library/nginx"},enabled:true,source_rank:0,release_channels:[{release_channel_key:"stable",name:"stable",enabled:true,type:"release",last_version:"1.30.0",deploy_alias:"stable"}]}
 const trackers=trackerNames.map((name,i)=>({id:i+1,name,enabled:true,primary_changelog_source_key:"image",sources:[{...source,id:i+1}],channels:[],interval:360,fetch_limit:10,fetch_timeout:15,status:{last_check:published,last_version:"1.30.0",error:null,source_count:1,enabled_source_count:1,source_types:["container"]}}))
 const releases=Array.from({length:6},(_,i)=>({tracker_release_history_id:i+1,identity_key:`digest:${i}`,tracker_name:`mobile-release-${i+1}`,tracker_type:"container",primary_source_type:"container",primary_source:{source_key:"image",source_type:"container",source_release_history_id:i+1},name:"NGINX release",tag_name:`1.30.${i}-alpine-long-platform-release`,version:`1.30.${i}`,published_at:published,created_at:published,projected_at:published,url:"https://example.invalid/nginx",body:"# Release\n\nMobile release notes content.",prerelease:false,digest:"sha256:"+"a".repeat(64),channel_name:"stable",channel_keys:["stable"]}))
-const executors=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-executor-${i+1}`,runtime_type:"docker",runtime_connection_id:1,tracker_name:trackers[0].name,tracker_source_id:1,enabled:true,update_mode:"manual",image_selection_mode:"replace_tag_on_current_image",image_reference_mode:"tag",target_ref:{mode:"container",container_name:"isolated-nginx"},status:null}))
-const credentials=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-credential-${i+1}`,type:"github",description:"Isolated mobile layout example",created_at:published,runtime_connections_count:0}))
+const executors=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-executor-${i+1}`,deployment_environment_type:"docker",deployment_environment_id:1,tracker_name:trackers[0].name,tracker_source_id:1,enabled:true,update_mode:"manual",image_selection_mode:"replace_tag_on_current_image",image_reference_mode:"tag",target_ref:{mode:"container",container_name:"isolated-nginx"},status:null}))
+const credentials=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-credential-${i+1}`,type:"github",description:"Isolated mobile layout example",created_at:published,deployment_environments_count:0}))
 const runtimes=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-runtime-${i+1}`,type:"docker",enabled:true,config:{socket:"unix:///var/run/docker.sock"},secrets:{},endpoint:"unix:///var/run/docker.sock",description:"Isolated fixture only"}))
 const tasks=Array.from({length:8},(_,i)=>({id:i+1,kind:"fetch",state:i===0?"running":"succeeded",target_label:`mobile-task-${i+1}`,attempts:1,max_retries:3,due_at:1790000000,created_at:1790000000,updated_at:1790000000,result:{},target:{tracker_name:trackerNames[0]},error_code:null}))
 const notifiers=Array.from({length:8},(_,i)=>({id:`mobile-notifier-${i+1}`,name:`mobile-notifier-${i+1}`,type:"webhook",enabled:true,url:"https://example.invalid/hook",events:[],config:{},channel_names:[],tracker_names:[],template_id:null}))
@@ -30,10 +30,10 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   }
   if(path==="/api/executors")return send({items:executors,total:8})
   if(path==="/api/credentials")return send({items:credentials,total:8})
-  if(path==="/api/runtime-connections")return send({items:runtimes,total:8})
+  if(path==="/api/deployment-environments")return send({items:runtimes,total:8})
   if(path==="/api/tasks")return send(tasks)
   if(path==="/api/notifiers")return send({items:notifiers,total:8})
-  if(path==="/api/settings/security-keys")return send({jwt_secret:{configured:true,fingerprint:"fixture",active_sessions:1},encryption_key:{configured:true,fingerprint:"fixture",undecryptable_count:0,inventory:{credentials_token:0,credentials_secrets:0,oauth_provider_client_secret:0,runtime_connection_secrets:0}}})
+  if(path==="/api/settings/security-keys")return send({jwt_secret:{configured:true,fingerprint:"fixture",active_sessions:1},encryption_key:{configured:true,fingerprint:"fixture",undecryptable_count:0,inventory:{credentials_token:0,credentials_secrets:0,oauth_provider_client_secret:0,deployment_environment_secrets:0}}})
   if(path==="/api/webhooks/repositories")return send([{id:"mobile-repo-hook",tracker_name:trackerNames[0],tracker_source_id:1,source_key:"image",provider:"github",enabled:true,release_published:true,workflow_success:true,endpoint_url:"https://example.invalid/hook",secret_configured:true}])
   if(path==="/api/oidc-providers")return send([{id:1,name:"Mobile SSO",slug:"mobile-sso",issuer_url:`https://identity.example.invalid/application/${"a".repeat(48)}`,enabled:true}])
   if(path==="/api/oidc-providers/admin-binding")return send({bound:true,subject:"a".repeat(64),provider_id:1,provider_slug:"mobile-sso"})
@@ -177,7 +177,7 @@ test.describe("touch layouts", () => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await expect(actions).toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 640, height: 360 })
-    await page.goto("/runtime-connections")
+    await page.goto("/deployment-environments")
     await expect(page.getByText("mobile-runtime-1", { exact: true })).toBeVisible()
     await expect(actions).toBeInViewport({ ratio: 1 })
   })
@@ -238,7 +238,7 @@ for (const width of [320, 1280]) {
 
 for(const language of ["zh","en"]) for(const width of [320,390]) test(`audit remaining mobile pages ${language} ${width} with nonempty data`,async({page},testInfo)=>{
  await setup(page,width,640,language);const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));const reports=[]
- for(const [route,text] of [["/executors","mobile-executor-1"],["/tasks","mobile-task-1"],["/history","mobile-release-1"],["/credentials","mobile-credential-1"],["/runtime-connections","mobile-runtime-1"],["/webhooks","mobile-notifier-1"],["/settings",""]]){
+ for(const [route,text] of [["/executors","mobile-executor-1"],["/tasks","mobile-task-1"],["/history","mobile-release-1"],["/credentials","mobile-credential-1"],["/deployment-environments","mobile-runtime-1"],["/webhooks","mobile-notifier-1"],["/settings",""]]){
   await page.goto(route)
   if(text)await expect(page.getByText(text,{exact:true}).first()).toBeVisible()
   await expect(page.locator("main")).toBeVisible()

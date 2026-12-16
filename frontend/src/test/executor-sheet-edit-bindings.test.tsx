@@ -3,7 +3,7 @@ import { assertNoActWarnings } from "./assert-no-act-warnings"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import type { ExecutorConfig, TrackerStatus } from "@/api/types"
-import { createRuntimeConnection, createTracker as makeTracker } from "./factories"
+import { createDeploymentEnvironment, createTracker as makeTracker } from "./factories"
 import { ExecutorSheet } from "@/components/executors/ExecutorSheet"
 
 assertNoActWarnings()
@@ -25,7 +25,7 @@ const {
   discoverSSHComposeMock: vi.fn(),
   getExecutorConfigMock: vi.fn(),
   tMock: (key: string, options?: Record<string, unknown>) => {
-    if (key === "executors.discovery.runtimeSummary") {
+    if (key === "executors.discovery.deploymentEnvironmentSummary") {
       return `${String(options?.name)} (${String(options?.type)})`
     }
     if (key === "executors.target.serviceCountSummary") {
@@ -93,8 +93,8 @@ function createExecutorConfig(overrides: Partial<ExecutorConfig> = {}): Executor
   return {
     id: overrides.id ?? 5,
     name: overrides.name ?? "release-api-executor",
-    runtime_type: overrides.runtime_type ?? "docker",
-    runtime_connection_id: overrides.runtime_connection_id ?? 1,
+    deployment_environment_type: overrides.deployment_environment_type ?? "docker",
+    deployment_environment_id: overrides.deployment_environment_id ?? 1,
     tracker_name: overrides.tracker_name ?? "release-tracker",
     tracker_source_id: overrides.tracker_source_id ?? 9,
     channel_name: overrides.channel_name ?? "stable",
@@ -117,7 +117,7 @@ function editProps() {
   return {
     open: true,
     onOpenChange: vi.fn(),
-    runtimeConnections: [createRuntimeConnection()],
+    deploymentEnvironments: [createDeploymentEnvironment()],
     trackers: [createTracker()],
     systemTimezone: "UTC",
     onSuccess: vi.fn(),
@@ -193,7 +193,7 @@ describe("ExecutorSheet edit bindings", () => {
           open
           onOpenChange={vi.fn()}
           executorId={null}
-          runtimeConnections={[createRuntimeConnection({ id: 7, name: "example-ssh", type: "ssh" })]}
+          deploymentEnvironments={[createDeploymentEnvironment({ id: 7, name: "example-ssh", type: "ssh" })]}
           trackers={[createTracker()]}
           systemTimezone="UTC"
           onSuccess={vi.fn()}
@@ -224,7 +224,7 @@ describe("ExecutorSheet edit bindings", () => {
         open
         onOpenChange={vi.fn()}
         executorId={null}
-        runtimeConnections={[createRuntimeConnection({ id: 7, name: "example-ssh", type: "ssh" })]}
+        deploymentEnvironments={[createDeploymentEnvironment({ id: 7, name: "example-ssh", type: "ssh" })]}
         trackers={[createTracker()]}
         systemTimezone="UTC"
         onSuccess={vi.fn()}
@@ -249,8 +249,8 @@ describe("ExecutorSheet edit bindings", () => {
     getExecutorConfigMock.mockResolvedValue(createExecutorConfig({
       id: 12,
       name: "sample_canary",
-      runtime_type: "kubernetes",
-      runtime_connection_id: 3,
+      deployment_environment_type: "kubernetes",
+      deployment_environment_id: 3,
       tracker_name: "sample_canary",
       tracker_source_id: 40,
       target_ref: {
@@ -270,7 +270,7 @@ describe("ExecutorSheet edit bindings", () => {
         open
         onOpenChange={vi.fn()}
         executorId={12}
-        runtimeConnections={[createRuntimeConnection({ id: 3, name: "k3s", type: "kubernetes", config: { namespaces: ["apps"] } })]}
+        deploymentEnvironments={[createDeploymentEnvironment({ id: 3, name: "k3s", type: "kubernetes", config: { namespaces: ["apps"] } })]}
         trackers={[createTracker({
           name: "sample_canary",
           sources: [
@@ -323,7 +323,7 @@ describe("ExecutorSheet edit bindings", () => {
         open
         onOpenChange={vi.fn()}
         executorId={5}
-        runtimeConnections={[createRuntimeConnection()]}
+        deploymentEnvironments={[createDeploymentEnvironment()]}
         trackers={[createTracker()]}
         systemTimezone="UTC"
         onSuccess={vi.fn()}

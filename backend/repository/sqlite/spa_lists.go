@@ -9,8 +9,8 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/trackermgmt"
 )
 
-// ListRuntimeConnectionsPage returns paginated public runtime connection metadata (never secrets).
-func (q *Queue) ListRuntimeConnectionsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error) {
+// ListDeploymentEnvironmentsPage returns paginated public deployment environment metadata (never secrets).
+func (q *Queue) ListDeploymentEnvironmentsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error) {
 	if skip < 0 {
 		skip = 0
 	}
@@ -28,11 +28,11 @@ func (q *Queue) ListRuntimeConnectionsPage(ctx context.Context, skip, limit int,
 		args = append(args, like, like, like)
 	}
 	var total int
-	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM runtime_connections"+where, args...).Scan(&total); err != nil {
+	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM deployment_environments"+where, args...).Scan(&total); err != nil {
 		return nil, err
 	}
 	rows, err := q.db.QueryContext(ctx,
-		"SELECT id,name,type,enabled,config,description,credential_id,created_at,updated_at FROM runtime_connections"+where+" ORDER BY name ASC, id ASC LIMIT ? OFFSET ?",
+		"SELECT id,name,type,enabled,config,description,credential_id,created_at,updated_at FROM deployment_environments"+where+" ORDER BY name ASC, id ASC LIMIT ? OFFSET ?",
 		append(args, limit, skip)...,
 	)
 	if err != nil {
@@ -236,14 +236,14 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
 }
 
-// ExecutorRuntimeAndMode returns an executor's runtime_type and target_ref.mode for runtime dispatch.
-func (q *Queue) ExecutorRuntimeAndMode(ctx context.Context, executorID int64) (string, string, error) {
-	var rtType, targetRef string
-	if err := q.db.QueryRowContext(ctx, `SELECT runtime_type, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&rtType, &targetRef); err != nil {
+// ExecutorEnvironmentTypeAndMode returns an executor's deployment_environment_type and target_ref.mode for runtime dispatch.
+func (q *Queue) ExecutorEnvironmentTypeAndMode(ctx context.Context, executorID int64) (string, string, error) {
+	var envType, targetRef string
+	if err := q.db.QueryRowContext(ctx, `SELECT deployment_environment_type, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&envType, &targetRef); err != nil {
 		return "", "", err
 	}
 	var ref map[string]any
 	_ = json.Unmarshal([]byte(targetRef), &ref)
 	mode, _ := ref["mode"].(string)
-	return strings.TrimSpace(rtType), strings.TrimSpace(mode), nil
+	return strings.TrimSpace(envType), strings.TrimSpace(mode), nil
 }

@@ -2,10 +2,10 @@ import { useState } from "react"
 import { Plus, RefreshCw, Search, X } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import type { RuntimeConnection } from "@/api/types"
-import { RuntimeConnectionDialog } from "@/components/runtime-connections/RuntimeConnectionDialog"
+import type { DeploymentEnvironment } from "@/api/types"
+import { DeploymentEnvironmentDialog } from "@/components/deployment-environments/DeploymentEnvironmentDialog"
 
-import { RuntimeConnectionList } from "@/components/runtime-connections/RuntimeConnectionList"
+import { DeploymentEnvironmentList } from "@/components/deployment-environments/DeploymentEnvironmentList"
 import { Button } from "@/components/ui/button"
 import {
     InputGroup,
@@ -28,49 +28,49 @@ import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { usePageSize } from "@/hooks/use-page-size"
 import { usePagedSearch } from "@/hooks/use-paged-search"
 import {
-    useDeleteRuntimeConnection,
-    useRuntimeConnections,
+    useDeleteDeploymentEnvironment,
+    useDeploymentEnvironments,
 } from "@/hooks/queries"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 
-export default function RuntimeConnectionsPage() {
+export default function DeploymentEnvironmentsPage() {
     const { t } = useTranslation()
     const queryClient = useQueryClient()
     const [dialogOpen, setDialogOpen] = useState(false)
-    const [editingRuntimeConnection, setEditingRuntimeConnection] = useState<RuntimeConnection | null>(null)
+    const [editingDeploymentEnvironment, setEditingDeploymentEnvironment] = useState<DeploymentEnvironment | null>(null)
     const [deleteId, setDeleteId] = useState<number | null>(null)
     const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize()
 
     const skip = (page - 1) * pageSize
-    const { data, isLoading: loading, isError, isFetching, isPlaceholderData, refetch } = useRuntimeConnections({
+    const { data, isLoading: loading, isError, isFetching, isPlaceholderData, refetch } = useDeploymentEnvironments({
         skip,
         limit: pageSize,
         search: debouncedSearch || undefined,
     })
-    const runtimeConnections = data?.items ?? []
+    const deploymentEnvironments = data?.items ?? []
     const total = data?.total ?? 0
 
-    const deleteRuntimeConnection = useDeleteRuntimeConnection()
+    const deleteDeploymentEnvironment = useDeleteDeploymentEnvironment()
 
     const handleAdd = () => {
-        setEditingRuntimeConnection(null)
+        setEditingDeploymentEnvironment(null)
         setDialogOpen(true)
     }
 
-    const handleEdit = (runtimeConnection: RuntimeConnection) => {
-        setEditingRuntimeConnection(runtimeConnection)
+    const handleEdit = (deploymentEnvironment: DeploymentEnvironment) => {
+        setEditingDeploymentEnvironment(deploymentEnvironment)
         setDialogOpen(true)
     }
 
     const handleConfirmDelete = async () => {
         if (deleteId === null) return
         try {
-            await deleteRuntimeConnection.mutateAsync(deleteId)
+            await deleteDeploymentEnvironment.mutateAsync(deleteId)
             toast.success(t("common.deleted"))
         } catch (error) {
-            console.error("Failed to delete runtime connection", error)
+            console.error("Failed to delete deployment environment", error)
             toast.error(t("common.deleteFailed"))
         } finally {
             setDeleteId(null)
@@ -91,7 +91,7 @@ export default function RuntimeConnectionsPage() {
                                 </InputGroupText>
                             </InputGroupAddon>
                             <InputGroupInput
-                                placeholder={t("runtimeConnections.searchPlaceholder")}
+                                placeholder={t("deploymentEnvironments.searchPlaceholder")}
                                 value={search}
                                 onChange={(event) => setSearch(event.target.value)}
                             />
@@ -114,7 +114,7 @@ export default function RuntimeConnectionsPage() {
                 </div>
                 <div className="flex items-center gap-2 self-end sm:self-center">
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">
-                        {t("runtimeConnections.totalCount", { count: total })}
+                        {t("deploymentEnvironments.totalCount", { count: total })}
                     </span>
                     <Button
                         variant="outline"
@@ -128,7 +128,7 @@ export default function RuntimeConnectionsPage() {
                         <span className="sr-only">{t("common.refresh")}</span>
                     </Button>
                     <Button onClick={handleAdd} className="h-9 shadow-xs">
-                        <Plus className="h-4 w-4" /> {t("runtimeConnections.addNew")}
+                        <Plus className="h-4 w-4" /> {t("deploymentEnvironments.addNew")}
                     </Button>
                 </div>
             </div>
@@ -138,8 +138,8 @@ export default function RuntimeConnectionsPage() {
                     <QueryErrorState onRetry={() => void refetch()} />
                 ) : (
                     <>
-                <RuntimeConnectionList
-                    runtimeConnections={runtimeConnections}
+                <DeploymentEnvironmentList
+                    deploymentEnvironments={deploymentEnvironments}
                     loading={loading}
                     onEdit={handleEdit}
                     onDelete={setDeleteId}
@@ -156,11 +156,11 @@ export default function RuntimeConnectionsPage() {
                 )}
             </div>
 
-            <RuntimeConnectionDialog
+            <DeploymentEnvironmentDialog
                 open={dialogOpen}
                 onOpenChange={setDialogOpen}
-                runtimeConnection={editingRuntimeConnection}
-                onSuccess={() => queryClient.invalidateQueries({ queryKey: ["runtime-connections"] })}
+                deploymentEnvironment={editingDeploymentEnvironment}
+                onSuccess={() => queryClient.invalidateQueries({ queryKey: ["deployment-environments"] })}
             />
 
             <AlertDialog open={deleteId !== null} onOpenChange={(open) => !open && setDeleteId(null)}>
@@ -168,7 +168,7 @@ export default function RuntimeConnectionsPage() {
                     <AlertDialogHeader>
                         <AlertDialogTitle>{t("common.confirm")}</AlertDialogTitle>
                         <AlertDialogDescription>
-                            {t("runtimeConnections.deleteConfirm")}
+                            {t("deploymentEnvironments.deleteConfirm")}
                         </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>

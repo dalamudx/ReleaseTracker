@@ -6,8 +6,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // Podman uses the recorded member rather than the runtime's per-request daemon ID.
@@ -18,7 +18,7 @@ type podmanRecovery struct {
 	pending          string
 }
 
-func PreparePodmanRecovery(ctx context.Context, m runtimeconn.Material, ref, snap, member recovery.Object) (recovery.Prepared, error) {
+func PreparePodmanRecovery(ctx context.Context, m deployenv.Material, ref, snap, member recovery.Object) (recovery.Prepared, error) {
 	if m.Kind == "podman" && ref["mode"] == "docker_compose" {
 		rows, _ := member["members"].([]map[string]any)
 		if len(rows) == 0 {

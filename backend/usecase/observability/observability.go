@@ -55,6 +55,7 @@ type ReleaseStats struct {
 	EnabledExecutors int               `json:"enabled_executors"`
 	PendingApprovals int               `json:"pending_approvals"`
 	FailedExecutions int               `json:"failed_executions"`
+	FailuresInFlight int               `json:"processing_failures"`
 	NeedsAttention   int               `json:"needs_attention"`
 	RunningTasks     int               `json:"running_tasks"`
 	RecentExecutions []RecentExecution `json:"recent_executions"`

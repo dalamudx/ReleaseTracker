@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 type stackRecovery struct {
@@ -19,7 +19,7 @@ type stackRecovery struct {
 	attempted      bool
 }
 
-func PrepareStackRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot recovery.Object) (recovery.Prepared, error) {
+func PrepareStackRecovery(ctx context.Context, m deployenv.Material, ref, snapshot recovery.Object) (recovery.Prepared, error) {
 	if m.Kind != "portainer" || !recovery.SameStackTarget(ref, snapshot) {
 		return nil, ErrStack
 	}

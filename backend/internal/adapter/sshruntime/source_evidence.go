@@ -3,13 +3,13 @@ package sshruntime
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"path"
 )
 
-type SourceEvidence = runtimeconn.SSHSourceEvidence
+type SourceEvidence = deployenv.SSHSourceEvidence
 
 func (p ComposeProject) model() map[string]any {
 	var id any

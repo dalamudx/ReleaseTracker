@@ -8,14 +8,14 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 var helmEmbeddedSecret = regexp.MustCompile(`(?i)([a-z]+://[^/\s]*:[^/\s]*@|-----BEGIN .*PRIVATE KEY|Bearer\s+)`)
 
 // HelmAdmissionEvidence projects a verified native release; it does not establish receipt identity or authorize a Helm operation.
-func HelmAdmissionEvidence(m runtimeconn.Material, ref, snapshot, selected Object, currentDigest *string, markers []Object, key []byte) (Evidence, error) {
+func HelmAdmissionEvidence(m deployenv.Material, ref, snapshot, selected Object, currentDigest *string, markers []Object, key []byte) (Evidence, error) {
 	var zero Evidence
 	if m.Kind != "kubernetes" || ref["mode"] != "helm_release" || snapshot["mode"] != "helm_release" || snapshot["namespace"] != ref["namespace"] || snapshot["release_name"] != ref["release_name"] {
 		return zero, ErrEvidence
@@ -66,11 +66,11 @@ func HelmAdmissionEvidence(m runtimeconn.Material, ref, snapshot, selected Objec
 		return zero, e
 	}
 	identity := Object{"uid": nil, "members": []any{}}
-	for _, name := range strings.Fields("runtime_type mode container_id container_name pod_id endpoint_id stack_id stack_name engine_identity") {
+	for _, name := range strings.Fields("deployment_environment_type mode container_id container_name pod_id endpoint_id stack_id stack_name engine_identity") {
 		identity[name] = snapshot[name]
 	}
 	artifacts := Object{"recovery": snapshot["recovery_evidence"], "preserved_host_config": snapshot["host_config"], "pod_relation": snapshot["pod_relation_payload"], "images": nil, "members": []any{}}
-	stateHash, e := ProtectedState(key, Object{"configuration": observed, "identity": identity, "artifacts": artifacts})
+	stateHash, e := ProtectedState(key, Object{"configuration": observed, "identity": legacyjson.EnvironmentV1(identity, "members"), "artifacts": artifacts})
 	if e != nil {
 		return zero, e
 	}

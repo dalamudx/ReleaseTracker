@@ -18,6 +18,7 @@ type loginStore interface {
 type localAuthStore interface {
 	loginStore
 	ChangePassword(context.Context, string, string, string) error
+	UpdateProfile(context.Context, int64, identity.ProfileChange) (identity.Profile, error)
 }
 
 func requestLoginAudit(c *gin.Context) (*string, *string) {
@@ -136,6 +137,34 @@ func RegisterLogin(r gin.IRoutes, store localAuthStore, access identity.Access) 
 			return
 		}
 		c.JSON(403, gin.H{"detail": "Registration is disabled in single-admin mode"})
+	})
+	r.PATCH("/api/auth/me", func(c *gin.Context) {
+		user, ok := requireAdminForOIDC(c, access, true)
+		if !ok {
+			return
+		}
+		var in struct {
+			Email  *string `json:"email"`
+			Avatar *string `json:"avatar_png"`
+		}
+		if !decodeStrictJSONLimit(c, &in, 96<<10) {
+			return
+		}
+		change, err := identity.NewProfileChange(in.Email, in.Avatar)
+		if err != nil {
+			c.JSON(422, gin.H{"code": err.Error()})
+			return
+		}
+		profile, err := store.UpdateProfile(c.Request.Context(), user.ID, change)
+		switch {
+		case errors.Is(err, identity.ErrEmailTaken):
+			c.JSON(409, gin.H{"code": err.Error()})
+		case err != nil:
+			c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
+		default:
+			c.Header("Cache-Control", "no-store")
+			c.JSON(200, profile)
+		}
 	})
 	r.POST("/api/auth/change-password", func(c *gin.Context) {
 		token, ok := sessionToken(c, true)

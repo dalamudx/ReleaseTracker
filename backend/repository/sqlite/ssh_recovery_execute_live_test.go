@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
@@ -58,7 +58,7 @@ func exerciseSSHRecoveryTask(t *testing.T, action, status, locked string) {
 					execQueue(t, copy, `UPDATE tasks SET state='needs_attention',result='{"mutation_started":true}' WHERE id=?`, peer)
 				}
 				writes := 0
-				apply := func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, p fields, act string, checkpoint func(context.Context) error) error {
+				apply := func(ctx context.Context, m deployenv.Material, j *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, p fields, act string, checkpoint func(context.Context) error) error {
 					if mode == "rebind" {
 						execQueue(t, copy, `UPDATE executors SET description='fixture drift' WHERE id=(SELECT json_extract(payload,'$.executor_id') FROM tasks WHERE id=?)`, c.ID)
 					}

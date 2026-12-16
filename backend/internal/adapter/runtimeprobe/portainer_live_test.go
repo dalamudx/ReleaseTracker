@@ -3,8 +3,8 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"net/url"
 	"os"
@@ -42,7 +42,7 @@ func TestOwnedPortainerNative(t *testing.T) {
 	if e != nil || u.Hostname() != "127.0.0.1" || u.Scheme != "http" || u.Port() == "" {
 		t.Fatal("fixture must be loopback")
 	}
-	p, e := NewPortainer(runtimeconn.Material{Kind: "portainer", Config: map[string]any{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: map[string]any{"api_key": v.Key}})
+	p, e := NewPortainer(deployenv.Material{Kind: "portainer", Config: map[string]any{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: map[string]any{"api_key": v.Key}})
 	if e != nil {
 		t.Fatal(e)
 	}

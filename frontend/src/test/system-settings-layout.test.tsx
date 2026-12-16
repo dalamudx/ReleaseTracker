@@ -15,7 +15,7 @@ vi.mock("@/hooks/queries", () => ({
       jwt_secret: { fingerprint: "sha256:1111", active_sessions: 1 },
       encryption_key: {
         fingerprint: "sha256:2222",
-        inventory: { credentials_tokens: 0, credentials_secrets: 0, oidc_secrets: 0, runtime_connection_secrets: 0 },
+        inventory: { credentials_tokens: 0, credentials_secrets: 0, oidc_secrets: 0, deployment_environment_secrets: 0 },
         undecryptable_count: 0,
       },
     },

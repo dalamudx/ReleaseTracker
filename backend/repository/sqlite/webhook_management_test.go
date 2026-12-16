@@ -43,6 +43,8 @@ func TestManagementWebhookHTTP(t *testing.T) {
 			mac.Write([]byte(body))
 			req.Header.Set("X-Hub-Signature-256", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 			req.Header.Set("X-Github-Event", "workflow_run")
+			req.Header.Set("X-Forgejo-Signature", hex.EncodeToString(mac.Sum(nil)))
+			req.Header.Set("X-Forgejo-Event", "release")
 		}
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
@@ -105,6 +107,10 @@ func TestManagementWebhookHTTP(t *testing.T) {
 	eqQuery(t, q, "cancelled", `SELECT state FROM tasks WHERE dedupe_key='one'`)
 	forge := call("POST", path, `{"tracker_source_id":14,"provider":"forgejo","secret":"`+secret+`"}`, 201).(map[string]any)
 	call("PUT", path+"/"+forge["id"].(string), `{"tracker_source_id":14,"provider":"gitea"}`, 400)
+	execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,enabled,created_at,updated_at) VALUES(18,71,'codeberg','forgejo','{"repo":"org/repo"}',1,'now','now')`)
+	nativeForge := call("POST", path, `{"tracker_source_id":18,"provider":"forgejo","enabled":true,"release_published":true,"secret":"`+secret+`"}`, 201).(map[string]any)
+	const forgeEvent = `{"action":"published","release":{"tag_name":"v1"},"repository":{"html_url":"https://codeberg.org/org/repo"}}`
+	call("POST", "/api/webhooks/repository/"+nativeForge["id"].(string), forgeEvent, 202)
 	lab := call("POST", path, `{"tracker_source_id":15,"provider":"gitlab","auth_mode":"gitlab_token","secret":"`+secret+`"}`, 201).(map[string]any)
 	const signing = `{"tracker_source_id":15,"provider":"gitlab","auth_mode":"gitlab_signing"`
 	call("PUT", path+"/"+lab["id"].(string), signing+`}`, 400)

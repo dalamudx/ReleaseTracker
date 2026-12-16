@@ -8,7 +8,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
       localStorage.setItem("language", language)
     }, language)
     const executor = {
-      id: 1, name: "isolated-nginx-fixture", runtime_type: "docker", runtime_connection_id: 1,
+      id: 1, name: "isolated-nginx-fixture", deployment_environment_type: "docker", deployment_environment_id: 1,
       tracker_name: "isolated-source", enabled: true, update_mode: "manual",
       image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "tag",
       target_ref: { mode: "container", container_name: "isolated-nginx" },
@@ -27,7 +27,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
       if (path === "/api/executors") return send({ items: [executor], total: 1 })
       if (path === "/api/executors/1") return send({ ...executor, latest_run: null })
       if (path === "/api/executors/1/snapshots") return send({ items: [{
-        id: 42, executor_id: 1, run_id: null, runtime_type: "docker", trigger: "manual",
+        id: 42, executor_id: 1, run_id: null, deployment_environment_type: "docker", trigger: "manual",
         image_at_capture: "nginx:1.26", created_at: "2026-09-19T00:00:00Z",
         unredacted_persisted: true, integrity_status: "verified", locked: false, schema_version: 1,
       }], total: 1, page: 1, page_size: 10, snapshot_retention_cap: 10, latest_snapshot_id: 42 })
@@ -93,7 +93,7 @@ for (const scope of ["container_images", "workload_spec", "ssh_services"]) {
       image_digests: { proxy: `sha256:${"a".repeat(64)}` }, recovery_task_id: 52,
     }
     const executor = {
-      id: 1, name, runtime_type: ssh ? "ssh" : "kubernetes", runtime_connection_id: 1,
+      id: 1, name, deployment_environment_type: ssh ? "ssh" : "kubernetes", deployment_environment_id: 1,
       tracker_name: "isolated-source", enabled: true, update_mode: "manual",
       target_ref: ssh ? { mode: "ssh_compose", project: "proxy", working_dir: "/test" }
         : { mode: "kubernetes_workload", namespace: "test", kind: "Deployment", name: "proxy" },

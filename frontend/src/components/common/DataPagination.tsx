@@ -50,7 +50,7 @@ const DEFAULT_PAGE_SIZE_OPTIONS = [10, 15, 20, 30, 40, 50] as const
  * Shared pagination bar used across list pages.
  *
  * Replaces five near-identical copies of the same JSX previously duplicated
- * in Trackers, Executors, History, Credentials, and RuntimeConnections.
+ * in Trackers, Executors, History, Credentials, and DeploymentEnvironments.
  *
  * Layout:
  *   [ total items ] · · · [ rows-per-page ] [ ‹‹ ‹  page X of Y  › ›› ]

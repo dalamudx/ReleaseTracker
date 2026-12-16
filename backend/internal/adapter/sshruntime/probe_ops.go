@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 )
@@ -59,7 +59,7 @@ func DiscoverHostKey(ctx context.Context, host string, port int) (map[string]any
 }
 
 // TestConnection verifies SSH handshake and authentication using pinned host keys.
-func TestConnection(ctx context.Context, target runtimeconn.Material, proxy *runtimeconn.Material) (map[string]any, error) {
+func TestConnection(ctx context.Context, target deployenv.Material, proxy *deployenv.Material) (map[string]any, error) {
 	c, err := Connect(ctx, target, proxy)
 	if err != nil {
 		return nil, err
@@ -74,9 +74,9 @@ func TestConnection(ctx context.Context, target runtimeconn.Material, proxy *run
 }
 
 // AnalyzeComposeProject performs read-only Compose inspection over SSH without mutating remote files.
-func AnalyzeComposeProject(ctx context.Context, target runtimeconn.Material, proxy *runtimeconn.Material, ref map[string]any) (map[string]any, error) {
+func AnalyzeComposeProject(ctx context.Context, target deployenv.Material, proxy *deployenv.Material, ref map[string]any) (map[string]any, error) {
 	var out map[string]any
-	_, err := inspectProject(ctx, target, proxy, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, err := inspectProject(ctx, target, proxy, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		inputs, rendered, process, err := readOwnedRender(p, owner, owner, fs, c)
 		if err != nil {
 			return err

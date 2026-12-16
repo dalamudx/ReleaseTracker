@@ -48,7 +48,7 @@ func TestReleasedFetchSignedFlow(t *testing.T) {
 	if e := q.db.QueryRow(`SELECT h.id,i.id FROM repository_webhooks h JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id JOIN aggregate_trackers t ON t.id=s.aggregate_tracker_id JOIN aggregate_tracker_sources i ON i.aggregate_tracker_id=t.id AND i.source_type='container' WHERE t.name='hook-check'`).Scan(&hookID, &image); e != nil {
 		t.Fatal(e)
 	}
-	execQueue(t, q, `UPDATE tasks SET due_at=9999999999 WHERE state IN ('queued','retry_wait');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'hook-check',?,'stable',1,'immediate','{"mode":"container","container_name":"nginx"}','now','now')`, image)
+	execQueue(t, q, `UPDATE tasks SET due_at=9999999999 WHERE state IN ('queued','retry_wait');INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'hook-check',?,'stable',1,'immediate','{"mode":"container","container_name":"nginx"}','now','now')`, image)
 	route := gin.New()
 	route.POST("/api/webhooks/repository/:hook_id", controller.RepositoryWebhook(&hook.Receiver{Store: q}))
 	send := func(valid bool) int {

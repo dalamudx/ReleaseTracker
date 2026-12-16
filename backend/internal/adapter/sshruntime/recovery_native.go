@@ -1,14 +1,14 @@
 package sshruntime
 
 import (
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"path"
 	"strings"
 )
 
 // Explicit reconciliation checks the current configuration. No registry request, pull, up, unlock or deployment receipt is issued here.
-func checkRecoveryNative(c *Connection, fs *sftp.Client, p ComposeProject, owner, want runtimeconn.SSHProjectOwner, engine string, names map[string]any) error {
+func checkRecoveryNative(c *Connection, fs *sftp.Client, p ComposeProject, owner, want deployenv.SSHProjectOwner, engine string, names map[string]any) error {
 	if len(names) == 0 {
 		return errIdentity
 	}

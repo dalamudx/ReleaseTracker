@@ -3,19 +3,19 @@ package sshruntime
 import (
 	"context"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"path"
 	"strings"
 )
 
 // ReadProjectOwner inspects an explicitly configured project. Resolve directory symlinks on the target SFTP server, not relative to the ReleaseTracker process or the jump host.
-func ReadProjectOwner(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any) (runtimeconn.SSHProjectOwner, error) {
+func ReadProjectOwner(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any) (deployenv.SSHProjectOwner, error) {
 	return inspectProject(ctx, target, jump, ref, nil)
 }
 
-func inspectProject(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, inspect func(ComposeProject, runtimeconn.SSHProjectOwner, *sftp.Client, *Connection) error) (runtimeconn.SSHProjectOwner, error) {
-	return projectSession(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+func inspectProject(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, inspect func(ComposeProject, deployenv.SSHProjectOwner, *sftp.Client, *Connection) error) (deployenv.SSHProjectOwner, error) {
+	return projectSession(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if inspect == nil {
 			return nil
 		}
@@ -24,8 +24,8 @@ func inspectProject(ctx context.Context, target runtimeconn.Material, jump *runt
 }
 
 // Each read or mutation owns its deadline; the parent task owns the pinned session lifetime.
-func projectSession(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, visit func(ComposeProject, runtimeconn.SSHProjectOwner, *sftp.Client, *Connection) error) (runtimeconn.SSHProjectOwner, error) {
-	var zero runtimeconn.SSHProjectOwner
+func projectSession(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, visit func(ComposeProject, deployenv.SSHProjectOwner, *sftp.Client, *Connection) error) (deployenv.SSHProjectOwner, error) {
+	var zero deployenv.SSHProjectOwner
 	var p ComposeProject
 	raw, e := json.Marshal(ref)
 	if e != nil || ref["mode"] != "ssh_compose" || json.Unmarshal(raw, &p) != nil {
@@ -41,7 +41,7 @@ func projectSession(ctx context.Context, target runtimeconn.Material, jump *runt
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { _ = c.Close() })
 	defer stop()
-	var owner runtimeconn.SSHProjectOwner
+	var owner deployenv.SSHProjectOwner
 	var fs *sftp.Client
 	defer func() {
 		if fs != nil {
@@ -69,7 +69,7 @@ func projectSession(ctx context.Context, target runtimeconn.Material, jump *runt
 		if e != nil || !st.IsDir() {
 			return errIdentity
 		}
-		owner = runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: p.Project, Directory: dir}
+		owner = deployenv.SSHProjectOwner{RuntimeKey: key, Project: p.Project, Directory: dir}
 		return nil
 	})
 	if e != nil {

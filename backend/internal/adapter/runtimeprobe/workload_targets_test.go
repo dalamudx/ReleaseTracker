@@ -3,7 +3,7 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -103,7 +103,7 @@ func TestReleasedWorkloadTargets(t *testing.T) {
 				json.NewEncoder(w).Encode(map[string]any{"items": items})
 			}))
 			defer srv.Close()
-			k := Kubernetes{base: srv.URL, client: srv.Client(), namespaces: runtimeconn.ConfiguredNamespaces(tc.Config)}
+			k := Kubernetes{base: srv.URL, client: srv.Client(), namespaces: deployenv.ConfiguredNamespaces(tc.Config)}
 			metadataCalls := 0
 			items, err := k.WorkloadTargets(t.Context(), tc.Namespace, func(_ context.Context, ns, name string) map[string]string {
 				metadataCalls++

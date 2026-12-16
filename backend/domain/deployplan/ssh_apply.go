@@ -2,12 +2,12 @@ package deployplan
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // SSHDeploymentPoint is private worker evidence, never an API request or a write permit.
 type SSHDeploymentPoint struct {
-	Owner              runtimeconn.SSHProjectOwner
+	Owner              deployenv.SSHProjectOwner
 	Evidence           Evidence
 	Snapshot, Baseline Object
 	NoChange           bool
@@ -18,4 +18,4 @@ type SSHDeploymentResult struct {
 	Plan, ReadinessContext Object
 }
 
-type SSHDeploymentApply func(context.Context, runtimeconn.Material, *runtimeconn.Material, Object, runtimeconn.SSHProjectOwner, []byte, BoundServices, map[string]string, func(context.Context, SSHDeploymentPoint) error) (SSHDeploymentResult, error)
+type SSHDeploymentApply func(context.Context, deployenv.Material, *deployenv.Material, Object, deployenv.SSHProjectOwner, []byte, BoundServices, map[string]string, func(context.Context, SSHDeploymentPoint) error) (SSHDeploymentResult, error)

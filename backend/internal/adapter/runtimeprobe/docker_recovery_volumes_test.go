@@ -3,7 +3,7 @@ package runtimeprobe
 import (
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,7 +38,7 @@ func TestDockerLiveRecoveryVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}})
+	e, err := NewEngine(deployenv.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestDockerLiveRecoveryVolumes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snap := map[string]any{"runtime_type": "docker", "engine_identity": map[string]any{"kind": "docker", "schema": json.Number("1"), "daemon_id": id}, "create_config": map[string]any{"volumes": map[string]any{"fixture-data": map[string]any{"bind": "/data", "mode": "rw"}}}}
+	snap := map[string]any{"deployment_environment_type": "docker", "engine_identity": map[string]any{"kind": "docker", "schema": json.Number("1"), "daemon_id": id}, "create_config": map[string]any{"volumes": map[string]any{"fixture-data": map[string]any{"bind": "/data", "mode": "rw"}}}}
 	err = e.recoveryVolumes(t.Context(), snap)
 	if os.Getenv("RT_VOLUME_REMOVED") == "1" {
 		if !errors.Is(err, ErrMissing) {

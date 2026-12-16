@@ -161,15 +161,28 @@
       "security": "Security"
     },
     "fields": {
+      "email": "Email",
+      "avatar": "Avatar",
+      "zoom": "Zoom",
       "currentPassword": "Current Password",
       "newPassword": "New Password",
       "confirmPassword": "Confirm Password"
     },
     "actions": {
+      "changeAvatar": "Change avatar",
+      "removeAvatar": "Remove avatar",
+      "saveProfile": "Save changes",
       "updatePassword": "Update Password",
       "logout": "Log out"
     },
     "messages": {
+      "avatarHint": "PNG, JPEG or WebP, up to 2 MB",
+      "cropHint": "Drag the image or use the arrow keys to reposition it.",
+      "invalidAvatar": "Choose a valid PNG, JPEG or WebP image up to 2 MB.",
+      "invalidEmail": "Enter a valid email address.",
+      "emailTaken": "This email address is already in use.",
+      "profileUpdated": "Account updated",
+      "profileUpdateFailed": "Could not save your account. Please try again.",
       "passwordMismatch": "New password and confirmation do not match",
       "passwordLength": "At least 8 characters, up to 72 bytes",
       "passwordUpdated": "Password updated successfully",
@@ -252,8 +265,30 @@
     "warning": "Note: {{warning}}",
     "notes": "View release notes"
   },
+  "repositoryAddress": {
+    "suggestions": "Choose a repository address",
+    "official": "Built-in",
+    "usage": "Sources: {{count}}",
+    "unbound": "No address bound (keep current usage)",
+    "gitlabRegistry": "GitLab registry address (optional)",
+    "invalid": "Enter a valid HTTPS repository URL or hostname.",
+    "rotate": "Enter a new token or password to change the address.",
+    "paste": "You can paste a repository URL or SSH address.",
+    "switch": "Switch to {{address}}",
+    "cleared": "Repository address changed. Select a credential again.",
+    "failed": "Could not load repository addresses and credentials. Reopen the tracker to retry."
+  },
   "trackerConfig": {
     "graphqlCredential": "Select a GitHub credential to use the GraphQL API.",
+    "searchType": "Search types",
+    "switchToForgejo": "This instance runs Forgejo. Switch source type",
+    "noType": "No matching types",
+    "gitSources": "Git repositories",
+    "artifacts": "Images and charts",
+    "githubInstance": "Leave blank for GitHub.com. For Enterprise Server, enter the HTTPS address without a path.",
+    "invalidGitHubInstance": "Use an HTTPS address without a path, such as https://github.example.com:8443.",
+    "invalidRepo": "Enter a repository path with at least two segments, such as group/team/repo.",
+    "invalidGitInstance": "Enter an HTTP or HTTPS URL without user info, query, or fragment. Credentials require HTTPS.",
     "chooseFilter": "Choose how to handle the tag or digest in this image reference.",
     "digest": "Version sources track tags, not pinned digests. Continuing will ignore {{digest}}.",
     "pastedTag": "Found tag {{tag}}. Match it exactly in one channel or ignore it and keep the current rules.",
@@ -328,7 +363,7 @@
     "history": "Version History",
     "trackers": "Trackers",
     "executors": "Executors",
-    "runtimeConnections": "Runtime Connections",
+    "deploymentEnvironments": "Deployment Environments",
     "credentials": "Credentials",
     "notifications": "Notifications",
     "webhooks": "Webhooks",
@@ -618,7 +653,7 @@
       "releaseNotes": {
         "title": "Release notes",
         "description": "Use upstream release notes or a changelog from a repository source.",
-        "noRepositoryDescription": "Add a GitHub, GitLab, or Gitea source to use a custom changelog.",
+        "noRepositoryDescription": "Add a Git repository source to use a custom changelog.",
         "options": {
           "releaseNotes": "Use Release Notes",
           "customChangelog": "Use custom Changelog"
@@ -763,6 +798,10 @@
           "github": "GitHub",
           "gitlab": "GitLab",
           "gitea": "Gitea",
+          "forgejo": "Forgejo",
+          "gitee": "Gitee",
+          "gitcode": "GitCode / AtomGit",
+          "cnb": "CNB",
           "helm": "Helm",
           "container": "Container",
           "unknown": "Unknown"
@@ -774,7 +813,8 @@
           "chart": "Chart name",
           "image": "Image",
           "registry": "Registry",
-          "fetch_mode": "Fetch priority"
+          "fetch_mode": "Fetch priority",
+          "git_mode": "Version discovery"
         },
         "checkNow": "Check now"
       }
@@ -812,15 +852,15 @@
   },
   "executors": {
     "title": "Executor Management",
-    "description": "Connect tracked versions to your runtime targets.",
+    "description": "Bind tracked versions to deployment targets.",
     "addNew": "Add Executor",
-    "searchPlaceholder": "Search name, tracker, or runtime",
+    "searchPlaceholder": "Search name, tracker, or environment",
     "totalCount": "{{count}} executors",
     "deleteConfirm": "Are you sure you want to delete this executor?",
     "prerequisites": {
-      "runtime": {
-        "title": "Add a runtime connection before creating executors",
-        "description": "Add a runtime connection before selecting a target."
+      "deploymentEnvironment": {
+        "title": "Add a deployment environment before creating executors",
+        "description": "Add a deployment environment before selecting a target."
       },
       "tracker": {
         "title": "Add a tracker before creating executors",
@@ -828,16 +868,16 @@
       },
       "both": {
         "title": "Create the prerequisites before adding executors",
-        "description": "Add a runtime connection and a tracker first."
+        "description": "Add a deployment environment and a tracker first."
       },
       "actions": {
-        "runtimeConnections": "Open Runtime Connections",
+        "deploymentEnvironments": "Open Deployment Environments",
         "trackers": "Open Trackers"
       }
     },
     "table": {
       "name": "Name",
-      "runtime": "Runtime",
+      "deploymentEnvironment": "Deployment environment",
       "target": "Target",
       "tracker": "Tracker",
       "policy": "Policy",
@@ -862,11 +902,11 @@
     },
     "sections": {
       "targetSetup": "Basic information",
-      "targetSetupDesc": "Name the executor and choose a runtime connection before binding.",
+      "targetSetupDesc": "Name the executor and choose a deployment environment before binding.",
       "notes": "Notes",
       "notesDesc": "Optional notes for future operators.",
       "discovery": "Target discovery",
-      "discoveryDesc": "Discover live targets from the selected runtime, then choose one to bind.",
+      "discoveryDesc": "Discover targets in the selected deployment environment, then choose one to bind.",
       "targetSelection": "Current target",
       "targetSelectionDesc": "Complete discovery first, then select a target to continue to tracker binding.",
       "binding": "Target binding",
@@ -875,7 +915,7 @@
       "policy": "Update policy",
       "policyDesc": "Define when this executor can apply a newly tracked image.",
       "review": "Review and save",
-      "reviewDesc": "Confirm the runtime, target, and update policy before saving the executor."
+      "reviewDesc": "Confirm the deployment environment, target, and update policy before saving the executor."
     },
     "fields": {
       "name": "Executor name",
@@ -891,12 +931,12 @@
       "trackerSourceHint": "Choose the image source this executor follows.",
       "trackerSourceSingleHint": "This tracker has one available image source, so it is selected automatically.",
       "bindingUnavailable": "current binding unavailable",
-      "runtimeConnection": "Runtime connection",
-      "runtimeConnectionPlaceholder": "Select a runtime connection",
-      "runtimeConnectionDesc": "Used to discover targets and run updates.",
-      "runtimeSelectionHint": "Choose a runtime connection to discover targets.",
-      "runtimeType": "Runtime type",
-      "runtimeTypeDesc": "Derived from the selected connection.",
+      "deploymentEnvironment": "Deployment environment",
+      "deploymentEnvironmentPlaceholder": "Select a deployment environment",
+      "deploymentEnvironmentDesc": "Used to discover targets and run updates.",
+      "deploymentEnvironmentSelectionHint": "Choose a deployment environment to discover targets.",
+      "deploymentEnvironmentType": "Environment type",
+      "deploymentEnvironmentTypeDesc": "Determined by the selected deployment environment.",
       "descriptionPlaceholder": "Enter notes",
       "trackerFilteredHint": "Only trackers with an available image source and release channel are shown.",
       "enabled": "Enabled",
@@ -939,8 +979,8 @@
       "invalid": "Invalid"
     },
     "discovery": {
-      "runtimeSummary": "Discovering targets from {{name}} ({{type}}).",
-      "runtimeMissing": "Select a runtime connection first to enable discovery.",
+      "deploymentEnvironmentSummary": "Discovering targets from {{name}} ({{type}}).",
+      "deploymentEnvironmentMissing": "Select a deployment environment first to enable discovery.",
       "failed": "Target discovery failed.",
       "empty": "No targets were returned.",
       "selected": "Selected",
@@ -950,7 +990,7 @@
       "namespace": "Namespace",
       "namespacePlaceholder": "Select namespace",
       "namespaceRequired": "Select a namespace first.",
-      "namespaceHint": "Only namespaces allowed by this connection are shown.",
+      "namespaceHint": "Only namespaces allowed in this environment are shown.",
       "containerFixedHint": "Each executor binds to one container.",
       "kubernetesHint": "Kubernetes workloads are bound as one target; choose container bindings in the next step."
     },
@@ -969,7 +1009,7 @@
     },
     "review": {
       "name": "Executor",
-      "runtime": "Runtime",
+      "deploymentEnvironment": "Deployment environment",
       "tracker": "Tracker",
       "source": "Image source",
       "targetType": "Target type",
@@ -1034,8 +1074,8 @@
     },
     "validation": {
       "nameRequired": "Executor name is required.",
-      "runtimeRequired": "A runtime connection is required.",
-      "runtimeMismatch": "The selected runtime connection and runtime type must match.",
+      "deploymentEnvironmentRequired": "A deployment environment is required.",
+      "deploymentEnvironmentMismatch": "The selected deployment environment and environment type must match.",
       "trackerRequired": "A tracker binding is required.",
       "trackerSourceRequired": "This tracker has multiple image sources. Choose one.",
       "trackerSourceMissing": "The selected image source no longer exists. Please choose another one.",
@@ -1236,7 +1276,7 @@
       },
       "toasts": {
         "created": "Snapshot created",
-        "createFailed": "Could not create the snapshot. Check the runtime connection and try again.",
+        "createFailed": "Could not create the snapshot. Check the deployment environment and try again.",
         "deleteSuccess": "Snapshot deleted",
         "deleteFailed": "Failed to delete snapshot",
         "lockSuccess": "Snapshot locked",
@@ -1305,7 +1345,7 @@
     "sheet": {
       "addTitle": "Create Executor",
       "editTitle": "Edit Executor",
-      "description": "Choose a runtime target, bind release sources, and review deployment policies."
+      "description": "Choose a deployment target, bind release sources, and review deployment policies."
     },
     "days": {
       "monday": "Mon",
@@ -1318,15 +1358,15 @@
     },
     "refresh": "Refresh executors"
   },
-  "runtimeConnections": {
-    "title": "Runtime Connections",
-    "description": "Manage the connections your executors can use.",
-    "addNew": "Add Runtime Connection",
+  "deploymentEnvironments": {
+    "title": "Deployment Environments",
+    "description": "Manage deployment environments and their connection settings for executors.",
+    "addNew": "Add Deployment Environment",
     "searchPlaceholder": "Search name, type, or credential",
-    "totalCount": "{{count}} connections",
-    "deleteConfirm": "Delete this runtime connection?",
+    "totalCount": "{{count}} deployment environments",
+    "deleteConfirm": "Delete this deployment environment?",
     "toasts": {
-      "loadFailed": "Failed to load runtime connections"
+      "loadFailed": "Failed to load deployment environments"
     },
     "table": {
       "name": "Name",
@@ -1337,11 +1377,11 @@
       "actions": "Actions"
     },
     "dialog": {
-      "addTitle": "Add Runtime Connection",
-      "editTitle": "Edit Runtime Connection",
-      "description": "Add or update a connection for your runtime.",
-      "createSuccess": "Runtime connection created",
-      "updateSuccess": "Runtime connection updated",
+      "addTitle": "Add Deployment Environment",
+      "editTitle": "Edit Deployment Environment",
+      "description": "Configure how to connect and authenticate to this deployment environment.",
+      "createSuccess": "Deployment environment created",
+      "updateSuccess": "Deployment environment updated",
       "errors": {
         "kubeconfigRequiredForNamespaceDiscovery": "Select a Kubernetes credential, or enable in-cluster config before discovering namespaces.",
         "kubernetesCredentialRequired": "Select a Kubernetes credential, or enable in-cluster config before saving.",
@@ -1354,17 +1394,17 @@
         "connection": "Connection",
         "authentication": "Authentication",
         "containerDescription": "Set the Docker or Podman socket endpoint.",
-        "kubernetesDescription": "Choose a cluster context and the namespaces this connection can use.",
-        "portainerDescription": "Connect to Portainer and choose the endpoint this connection should use.",
+        "kubernetesDescription": "Choose a cluster context and the namespaces available in this environment.",
+        "portainerDescription": "Connect to Portainer and choose the endpoint for this environment.",
         "secretDescription": "Leave blank to keep the current {{type}}.",
         "kubernetesSecrets": "Leave secret fields blank to keep the current saved values.",
         "portainerSecrets": "Leave the API key blank to keep the current saved value."
       },
       "fields": {
-        "name": "Connection Name",
-        "type": "Runtime Type",
+        "name": "Environment Name",
+        "type": "Environment Type",
         "enabled": "Enabled",
-        "enabledDescription": "Disabled connections cannot be selected for new executors.",
+        "enabledDescription": "Disabled environments cannot be selected for new executors.",
         "socket": "Socket endpoint",
         "apiVersion": "API Version",
         "tlsVerify": "TLS Verify",
@@ -1389,7 +1429,7 @@
       },
       "placeholders": {
         "name": "e.g. prod-cluster",
-        "type": "Select runtime type",
+        "type": "Select environment type",
         "description": "Enter description",
         "socket": "unix:///var/run/docker.sock or tcp://host:2376",
         "apiVersion": "e.g. v1.46",
@@ -1444,7 +1484,7 @@
     },
     "categories": {
       "tracker": "Source services",
-      "runtime": "Runtime",
+      "runtime": "Deployment environment",
       "ssh": "SSH Host"
     },
     "table": {
@@ -1472,7 +1512,7 @@
     "references": {
       "blockedTitle": "Credential is in use",
       "blockedDescription": "Remove these references before deleting the credential.",
-      "runtimeConnections": "Runtime connections",
+      "deploymentEnvironments": "Deployment environments",
       "trackerSources": "Tracker sources",
       "trackers": "Legacy trackers"
     }
@@ -1523,8 +1563,13 @@
       "githubFetchModeDesc": "GraphQL requires a credential. Failed requests do not switch APIs.",
       "githubFetchModeGraphql": "GraphQL API",
       "githubFetchModeRest": "REST API",
-      "fallbackTags": "Read Git tags if no release matches",
-      "fallbackTagsDesc": "Read tags only if no release matches."
+      "repositoryPath": "Repository path",
+      "gitMode": "Version discovery",
+      "gitModeOptions": {
+        "release_first": "Releases first, then tags if no match",
+        "releases": "Releases only",
+        "tags": "Git tags only"
+      }
     },
     "errors": {
       "boundSources": "Cannot delete a source that is still in use. Rebind or remove these executor bindings first: {{executors}}.",
@@ -1548,6 +1593,11 @@
       "github": "GitHub",
       "gitlab": "GitLab",
       "gitea": "Gitea",
+      "forgejo": "Forgejo",
+      "gitee": "Gitee",
+      "gitcode": "GitCode",
+      "cnb": "CNB",
+      "github_enterprise": "GitHub Enterprise Server",
       "helm": "Helm Chart",
       "docker": "Container Registry",
       "docker_runtime": "Docker",
@@ -1565,6 +1615,12 @@
       "tokenPlaceholder_github": "e.g. ghp_xxxxxxxx (Personal Access Token)",
       "tokenPlaceholder_gitlab": "e.g. glpat-xxxxxxxx (Personal Access Token)",
       "tokenPlaceholder_gitea": "e.g. 1a2b3c... (Application Token)",
+      "tokenPlaceholder_forgejo": "Forgejo access token",
+      "tokenPlaceholder_gitee": "Gitee access token",
+      "tokenPlaceholder_gitcode": "GitCode access token",
+      "tokenPlaceholder_cnb": "CNB access token",
+      "enterpriseInstanceRequired": "Enter your Enterprise Server HTTPS address without a path. For GitHub.com, use a GitHub credential.",
+      "enterpriseTokenRequired": "Enter a new token when creating a credential or changing the instance.",
       "tokenPlaceholder_helm": "e.g. username:password",
       "tokenPlaceholder_docker": "e.g. username:password or registry token",
       "tokenUnchanged": "Leave blank to keep unchanged",
@@ -1783,6 +1839,17 @@
     "category": { "processing": "In progress", "completed": "Completed", "failed": "Failed", "running": "Running", "approval": "Awaiting approval", "unresolved": "Unresolved failures", "attention": "Action required" },
     "refresh": "Refresh tasks",
     "empty": "No tasks",
+    "failure": {
+      "processing": "{{total}} in progress",
+      "resolve": "Mark as resolved",
+      "resolved": "Alert resolved",
+      "title": "Mark failure #{{id}} for “{{name}}” as resolved?",
+      "description": "First confirm the issue has been addressed. This only clears the alert. It keeps the failure record and does not redeploy or unblock execution.",
+      "note": "Resolution note (optional)",
+      "audit": "{{actor}} marked this alert as resolved at {{time}}",
+      "changed": "This alert no longer needs attention. The list has been refreshed.",
+      "empty": "No unresolved failures"
+    },
     "latest": "Latest",
     "older": "Older",
     "notifications": "Task notifications",
@@ -1802,7 +1869,7 @@
     "totalTasks": "{{count}} tasks",
     "clearFinished": "Clear finished",
     "clearTitle": "Clear finished tasks?",
-    "clearDescription": "Removes only finished tasks from the queue. Execution and fetch history are kept.",
+    "clearDescription": "Hides finished tasks from the regular queue but keeps execution and fetch history. Unresolved failures remain available under their filter.",
     "clearConfirm": "Clear tasks",
     "cleared": "Finished tasks cleared",
     "clearFailed": "Failed to clear finished tasks",

@@ -4,8 +4,8 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/gin-gonic/gin"
 )
@@ -14,8 +14,8 @@ type executorCRUDStore interface {
 	CreateExecutor(ctx context.Context, in executormgmt.ExecutorInput) (map[string]any, error)
 	UpdateExecutor(ctx context.Context, id int64, in executormgmt.ExecutorInput) (map[string]any, error)
 	DeleteExecutor(ctx context.Context, id int64) (string, error)
-	AnalyzeSSHCompose(ctx context.Context, connID int64, target map[string]any, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
-	PreviewSSHExecutor(ctx context.Context, executorID int64, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
+	AnalyzeSSHCompose(ctx context.Context, connID int64, target map[string]any, analyze func(context.Context, deployenv.Material, *deployenv.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
+	PreviewSSHExecutor(ctx context.Context, executorID int64, analyze func(context.Context, deployenv.Material, *deployenv.Material, map[string]any) (map[string]any, error)) (map[string]any, error)
 	EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID int64, action string) (map[string]any, error)
 }
 
@@ -25,7 +25,7 @@ func RegisterExecutorCRUD(
 	store executorCRUDStore,
 	access identity.Access,
 	preview func(context.Context, *int64, executormgmt.ExecutorInput) (map[string]any, error),
-	sshAnalyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error),
+	sshAnalyze func(context.Context, deployenv.Material, *deployenv.Material, map[string]any) (map[string]any, error),
 ) {
 	r.POST("/api/executors", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
@@ -108,14 +108,14 @@ func RegisterExecutorCRUD(
 			return
 		}
 		var body struct {
-			RuntimeConnectionID int64          `json:"runtime_connection_id"`
-			Target              map[string]any `json:"target"`
+			DeploymentEnvironmentID int64          `json:"deployment_environment_id"`
+			Target                  map[string]any `json:"target"`
 		}
-		if err := c.ShouldBindJSON(&body); err != nil || body.RuntimeConnectionID <= 0 || body.Target == nil {
-			c.JSON(400, gin.H{"detail": "runtime_connection_id and target are required"})
+		if err := c.ShouldBindJSON(&body); err != nil || body.DeploymentEnvironmentID <= 0 || body.Target == nil {
+			c.JSON(400, gin.H{"detail": "deployment_environment_id and target are required"})
 			return
 		}
-		out, err := store.AnalyzeSSHCompose(c.Request.Context(), body.RuntimeConnectionID, body.Target, sshAnalyze)
+		out, err := store.AnalyzeSSHCompose(c.Request.Context(), body.DeploymentEnvironmentID, body.Target, sshAnalyze)
 		if err != nil {
 			writeCRUDError(c, err)
 			return

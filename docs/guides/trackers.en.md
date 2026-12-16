@@ -16,11 +16,26 @@ Choose a primary source from the enabled sources. Source keys must be unique wit
 | --- | --- | --- |
 | GitHub | `owner/repo` | Start with REST-first without credentials; GraphQL-first requires a PAT |
 | GitLab | Project ID or `group/project` | Set the instance URL for self-hosted GitLab |
-| Gitea | `owner/repo`, instance URL | Private repositories require a token |
+| Gitea | `owner/repo`, instance URL (default `https://gitea.com`) | Private repositories require a token |
+| Forgejo | `owner/repo`, instance URL (default `https://codeberg.org`) | Choose `https://code.forgejo.org` or a self-hosted instance |
+| Gitee / GitCode | `owner/repo` | Use a token for the selected service. Creation time is not treated as publication time |
+| CNB | `organization/repo`, including nested organizations | For a 401 response, configure a CNB token with repository read access |
 | Helm chart | Chart name, repository URL | Private repositories can use Basic Auth |
 | OCI image | Image name, registry address | Private registries require matching credentials |
 
-A tracker can combine GitHub releases, OCI images and Helm charts. The detail page groups matching versions across sources. Each source applies its own filters. Bind container executors and individual group services to an image source and channel, and Helm executors to a chart source. Git releases cannot serve as deployment targets. See [Credentials and runtimes](runtime-connections.md#credentials) for authentication and HTTPS requirements.
+A tracker can combine GitHub releases, OCI images and Helm charts. The detail page groups matching versions across sources. Each source applies its own filters. Bind container executors and individual group services to an image source and channel, and Helm executors to a chart source. Git releases cannot serve as deployment targets. See [Credentials and runtimes](deployment-environments.md#credentials) for authentication and HTTPS requirements.
+
+Type or search for an instance URL, registry or chart repository. Suggestions combine built-in addresses, credential addresses and saved sources. Search by host or credential name. A bare hostname defaults to HTTPS. Registries use `host[:port]`; Helm keeps the full repository path.
+
+- On a new source, choose a credential first to fill in its address. The option shows which instance it will switch to. Alternatively, choose an address to filter credentials. Selecting an address does not enable authentication.
+- **Add Credential** uses the current provider and address. Saving selects the new credential without saving the tracker. Changing the project on the same instance keeps the credential; switching instances clears it.
+- Paste an HTTPS or SSH URL into the repository or project field to detect its provider and path. Known self-hosted instances use the longest matching base path. For unknown hosts, choose the platform first. GitHub Enterprise Server takes an HTTPS origin such as `https://git.example.org`, without `/api/v3`.
+
+Gitea sources are not migrated automatically. Switching between Gitea and Forgejo for the same instance and repository preserves the source ID, history, channels and existing webhook protocol. Check the repository's webhook settings after switching.
+
+Gitee, GitCode and CNB support scheduled and manual checks, not repository webhooks. A tag push does not confirm a release.
+
+Pasting an `atomgit.com` repository URL selects GitCode. Releases, tags and changelogs are read from `api.gitcode.com`. For private repositories, use a GitCode credential valid for that API.
 
 ## Filter release channels {#channels}
 
@@ -28,7 +43,7 @@ Each source supports `stable`, `prerelease`, `beta` and `canary` channels. The c
 
 | Setting | Rule |
 | --- | --- |
-| Release type | GitHub and Gitea support Release or Pre-Release filters. GitLab has no prerelease flag; use tag patterns instead |
+| Release type | Git platforms except GitLab can filter releases by prerelease status. Use tag patterns for GitLab and tag-only sources |
 | Include pattern | Keep matching version tags; blank means unrestricted |
 | Exclude pattern | Remove matches after inclusion; exclusion takes precedence |
 
@@ -50,7 +65,7 @@ Expand a channel and click **Choose template** next to **Include regex** or **Ex
 | Fetch depth | Default 10 entries; increase for frequently updated projects |
 | Request timeout | Default 15 seconds; applies to source fetching, not runtime updates |
 | Version selection | Highest comparable version; Helm compares chart version, not appVersion |
-| Release fallback | Set per Git source. Try raw Git tags only after a successful release request with no matches across channels, not on request failure |
+| Version discovery | Choose releases only, Git tags only, or releases first per source. Releases first reads tags only after a successful release request with no matches across any channel, never after a request failure. Existing sources retain their fallback settings |
 
 If any source in a check fails, ReleaseTracker saves observations without publishing new deployment targets. The next successful check updates only the sources it covers.
 

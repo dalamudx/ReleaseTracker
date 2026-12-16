@@ -1,8 +1,8 @@
 import type {
-    CreateRuntimeConnectionRequest,
-    RuntimeConnection,
-    RuntimeConnectionType,
-    UpdateRuntimeConnectionRequest,
+    CreateDeploymentEnvironmentRequest,
+    DeploymentEnvironment,
+    DeploymentEnvironmentType,
+    UpdateDeploymentEnvironmentRequest,
 } from "@/api/types"
 
 export type ConnectionSummary = {
@@ -10,9 +10,9 @@ export type ConnectionSummary = {
     secondary?: string
 }
 
-export type RuntimeConnectionFormValues = {
+export type DeploymentEnvironmentFormValues = {
     name: string
-    type: RuntimeConnectionType
+    type: DeploymentEnvironmentType
     enabled: boolean
     description: string
     credential_id: string
@@ -33,19 +33,19 @@ export type RuntimeConnectionFormValues = {
     ssh_allow_proxy?: boolean
 }
 
-export function buildConnectionSummary(runtimeConnection: RuntimeConnection): ConnectionSummary {
-    const config = runtimeConnection.config ?? {}
-    if (runtimeConnection.type === "ssh") {
+export function buildConnectionSummary(deploymentEnvironment: DeploymentEnvironment): ConnectionSummary {
+    const config = deploymentEnvironment.config ?? {}
+    if (deploymentEnvironment.type === "ssh") {
         return { primary: `${stringifyValue(config.username)}@${stringifyValue(config.host)}:${config.port ?? 22}`,
             secondary: config.proxy_connection_id ? `SSH → #${config.proxy_connection_id}` : undefined }
     }
 
-    if (runtimeConnection.type === 'kubernetes') {
-        const label = buildConnectionLabel(runtimeConnection)
+    if (deploymentEnvironment.type === 'kubernetes') {
+        const label = buildConnectionLabel(deploymentEnvironment)
         return { primary: label }
     }
 
-    if (runtimeConnection.type === 'portainer') {
+    if (deploymentEnvironment.type === 'portainer') {
         const baseUrl = stringifyValue(config.base_url)
         const endpointId = stringifyNumericValue(config.endpoint_id)
         const endpointName = stringifyValue(config.endpoint_name)
@@ -69,12 +69,12 @@ export function buildConnectionSummary(runtimeConnection: RuntimeConnection): Co
     }
 }
 
-export function buildConnectionLabel(runtimeConnection: RuntimeConnection): string {
-    const config = runtimeConnection.config ?? {}
-    if (runtimeConnection.type === "ssh") return buildConnectionSummary(runtimeConnection).primary
+export function buildConnectionLabel(deploymentEnvironment: DeploymentEnvironment): string {
+    const config = deploymentEnvironment.config ?? {}
+    if (deploymentEnvironment.type === "ssh") return buildConnectionSummary(deploymentEnvironment).primary
 
-    if (runtimeConnection.type === 'kubernetes') {
-        const endpoint = stringifyValue(runtimeConnection.endpoint)
+    if (deploymentEnvironment.type === 'kubernetes') {
+        const endpoint = stringifyValue(deploymentEnvironment.endpoint)
         const context = stringifyValue(config.context)
         const inCluster = config.in_cluster === true
 
@@ -89,7 +89,7 @@ export function buildConnectionLabel(runtimeConnection: RuntimeConnection): stri
         return context || '—'
     }
 
-    if (runtimeConnection.type === 'portainer') {
+    if (deploymentEnvironment.type === 'portainer') {
         const baseUrl = stringifyValue(config.base_url)
         const endpointId = stringifyNumericValue(config.endpoint_id)
         const endpointName = stringifyValue(config.endpoint_name)
@@ -102,7 +102,7 @@ export function buildConnectionLabel(runtimeConnection: RuntimeConnection): stri
     return [socket, apiVersion].filter(Boolean).join(' / ') || '—'
 }
 
-export function buildPayload(values: RuntimeConnectionFormValues): CreateRuntimeConnectionRequest {
+export function buildPayload(values: DeploymentEnvironmentFormValues): CreateDeploymentEnvironmentRequest {
     const config: Record<string, unknown> = {}
     if (values.type === 'ssh') {
         config.host = (values.ssh_host || '').trim()
@@ -142,8 +142,8 @@ export function buildPayload(values: RuntimeConnectionFormValues): CreateRuntime
     }
 }
 
-export function buildUpdatePayload(payload: CreateRuntimeConnectionRequest): UpdateRuntimeConnectionRequest {
-    const updatePayload: UpdateRuntimeConnectionRequest = {
+export function buildUpdatePayload(payload: CreateDeploymentEnvironmentRequest): UpdateDeploymentEnvironmentRequest {
+    const updatePayload: UpdateDeploymentEnvironmentRequest = {
         name: payload.name,
         type: payload.type,
         enabled: payload.enabled,

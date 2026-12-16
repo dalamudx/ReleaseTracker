@@ -2,7 +2,7 @@ import { ListSkeleton } from "@/components/common/ListSkeleton"
 import { CircleCheck, CircleSlash, Edit, MoreHorizontal, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
-import type { RuntimeConnection } from "@/api/types"
+import type { DeploymentEnvironment } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -21,21 +21,21 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import { cn } from "@/lib/utils"
-import { buildConnectionSummary } from "./runtimeConnectionHelpers"
+import { buildConnectionSummary } from "./deploymentEnvironmentHelpers"
 
-interface RuntimeConnectionListProps {
-    runtimeConnections: RuntimeConnection[]
+interface DeploymentEnvironmentListProps {
+    deploymentEnvironments: DeploymentEnvironment[]
     loading: boolean
-    onEdit: (runtimeConnection: RuntimeConnection) => void
+    onEdit: (deploymentEnvironment: DeploymentEnvironment) => void
     onDelete: (id: number) => void
 }
 
-export function RuntimeConnectionList({
-    runtimeConnections,
+export function DeploymentEnvironmentList({
+    deploymentEnvironments,
     loading,
     onEdit,
     onDelete,
-}: RuntimeConnectionListProps) {
+}: DeploymentEnvironmentListProps) {
     const { t } = useTranslation()
 
     return (
@@ -43,15 +43,15 @@ export function RuntimeConnectionList({
             <Table className="table-fixed md:table-auto" containerClassName="overflow-visible">
                 <TableHeader className="sticky top-0 z-10 bg-background">
                     <TableRow>
-                        <TableHead className="md:min-w-[12rem]">{t("runtimeConnections.table.name")}</TableHead>
-                        <TableHead className="hidden md:table-cell">{t("runtimeConnections.table.type")}</TableHead>
-                        <TableHead className="hidden min-w-[16rem] md:table-cell">{t("runtimeConnections.table.endpoint")}</TableHead>
+                        <TableHead className="md:min-w-[12rem]">{t("deploymentEnvironments.table.name")}</TableHead>
+                        <TableHead className="hidden md:table-cell">{t("deploymentEnvironments.table.type")}</TableHead>
+                        <TableHead className="hidden min-w-[16rem] md:table-cell">{t("deploymentEnvironments.table.endpoint")}</TableHead>
                         <TableHead className="hidden md:table-cell">
-                            {t("runtimeConnections.table.secrets")}
+                            {t("deploymentEnvironments.table.secrets")}
                         </TableHead>
-                        <TableHead className="hidden md:table-cell">{t("runtimeConnections.table.status")}</TableHead>
+                        <TableHead className="hidden md:table-cell">{t("deploymentEnvironments.table.status")}</TableHead>
                         <TableHead className="w-20 text-right md:w-[1%]">
-                            {t("runtimeConnections.table.actions")}
+                            {t("deploymentEnvironments.table.actions")}
                         </TableHead>
                     </TableRow>
                 </TableHeader>
@@ -62,47 +62,47 @@ export function RuntimeConnectionList({
                                 <ListSkeleton />
                             </TableCell>
                         </TableRow>
-                    ) : runtimeConnections.length === 0 ? (
+                    ) : deploymentEnvironments.length === 0 ? (
                         <TableRow>
                             <TableCell colSpan={6} className="h-24 text-center text-sm text-muted-foreground">
                                 {t("common.noData")}
                             </TableCell>
                         </TableRow>
                     ) : (
-                        runtimeConnections.map((runtimeConnection) => {
-                            const connectionSummary = buildConnectionSummary(runtimeConnection)
-                            const credentialName = runtimeConnection.credential_name
+                        deploymentEnvironments.map((deploymentEnvironment) => {
+                            const connectionSummary = buildConnectionSummary(deploymentEnvironment)
+                            const credentialName = deploymentEnvironment.credential_name
 
                             return (
                                 <TableRow
-                                    key={runtimeConnection.id}
+                                    key={deploymentEnvironment.id}
                                     className="transition-colors hover:bg-muted/40"
                                 >
                                     <TableCell className="py-3 align-middle">
                                         <div className="min-w-0 space-y-1">
                                             <div
                                                 className="truncate font-medium text-foreground"
-                                                title={runtimeConnection.name}
+                                                title={deploymentEnvironment.name}
                                             >
-                                                {runtimeConnection.name}
+                                                {deploymentEnvironment.name}
                                             </div>
-                                            {runtimeConnection.description ? (
+                                            {deploymentEnvironment.description ? (
                                                 <div
                                                     className="line-clamp-1 text-xs text-muted-foreground"
-                                                    title={runtimeConnection.description}
+                                                    title={deploymentEnvironment.description}
                                                 >
-                                                    {runtimeConnection.description}
+                                                    {deploymentEnvironment.description}
                                                 </div>
                                             ) : null}
                                             <div className="flex min-w-0 flex-wrap items-center gap-1.5 md:hidden">
                                                 <Badge variant="outline" className="h-4 px-1.5 text-[9px] font-medium uppercase">
-                                                    {runtimeConnection.type}
+                                                    {deploymentEnvironment.type}
                                                 </Badge>
-                                                <span className={cn("text-[10px]", runtimeConnection.enabled ? "text-success" : "text-muted-foreground")}>
-                                                    {runtimeConnection.enabled ? t("common.enabled") : t("common.disabled")}
+                                                <span className={cn("text-[10px]", deploymentEnvironment.enabled ? "text-success" : "text-muted-foreground")}>
+                                                    {deploymentEnvironment.enabled ? t("common.enabled") : t("common.disabled")}
                                                 </span>
                                                 <span className="max-w-full truncate font-mono text-[10px] text-muted-foreground" title={connectionSummary.primary}>
-                                                    {`${t("runtimeConnections.table.endpoint")}: ${connectionSummary.primary}`}
+                                                    {`${t("deploymentEnvironments.table.endpoint")}: ${connectionSummary.primary}`}
                                                 </span>
                                             </div>
                                         </div>
@@ -114,7 +114,7 @@ export function RuntimeConnectionList({
                                             variant="outline"
                                             className="border-border/60 bg-muted/30 px-1.5 text-[10px] font-medium uppercase"
                                         >
-                                            {runtimeConnection.type}
+                                            {deploymentEnvironment.type}
                                         </Badge>
                                     </TableCell>
 
@@ -162,18 +162,18 @@ export function RuntimeConnectionList({
                                         <div
                                             className={cn(
                                                 "flex items-center gap-1.5 text-xs",
-                                                runtimeConnection.enabled
+                                                deploymentEnvironment.enabled
                                                     ? "text-foreground"
                                                     : "text-muted-foreground",
                                             )}
                                         >
-                                            {runtimeConnection.enabled ? (
+                                            {deploymentEnvironment.enabled ? (
                                                 <CircleCheck className="h-4 w-4 text-primary" />
                                             ) : (
                                                 <CircleSlash className="h-4 w-4 text-muted-foreground/60" />
                                             )}
                                             <span>
-                                                {runtimeConnection.enabled
+                                                {deploymentEnvironment.enabled
                                                     ? t("common.enabled")
                                                     : t("common.disabled")}
                                             </span>
@@ -190,14 +190,14 @@ export function RuntimeConnectionList({
                                                 </Button>
                                             </DropdownMenuTrigger>
                                             <DropdownMenuContent align="end">
-                                                <DropdownMenuItem onClick={() => onEdit(runtimeConnection)}>
+                                                <DropdownMenuItem onClick={() => onEdit(deploymentEnvironment)}>
                                                     <Edit className="h-4 w-4" />
                                                     {t("common.edit")}
                                                 </DropdownMenuItem>
                                                 <DropdownMenuSeparator />
                                                 <DropdownMenuItem
                                                     className="text-destructive focus:text-destructive"
-                                                    onClick={() => onDelete(runtimeConnection.id)}
+                                                    onClick={() => onDelete(deploymentEnvironment.id)}
                                                 >
                                                     <Trash2 className="h-4 w-4" />
                                                     {t("common.delete")}

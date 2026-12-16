@@ -1,13 +1,13 @@
 package sshruntime
 
 import (
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"reflect"
 	"strings"
 )
 
-func readOwnedRender(p ComposeProject, owner, want runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) (before SourceInputs, rendered map[string]any, process map[string]string, e error) {
+func readOwnedRender(p ComposeProject, owner, want deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) (before SourceInputs, rendered map[string]any, process map[string]string, e error) {
 	e = func() error {
 		var e error
 		before, e = readProjectInputs(p, owner, want, fs)

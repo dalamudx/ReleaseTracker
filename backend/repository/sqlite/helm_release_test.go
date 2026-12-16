@@ -48,9 +48,9 @@ func TestHelmReleaseQueue(t *testing.T) {
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(9,'helm-fixture','kubernetes_runtime','',?,'2026-01-01','2026-01-01')`, string(sec))
 	cfg, _ := json.Marshal(fields{"namespace": ns})
 	ref, _ := json.Marshal(fields{"mode": "helm_release", "chart_name": "rt-chart", "namespace": ns, "release_name": "fixture", "workloads": []any{}})
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,9,'2026-01-01','2026-01-01')`, string(cfg))
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,9,'2026-01-01','2026-01-01')`, string(cfg))
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'helm','chart','{"repo":"https://fixture.invalid/charts","chart":"rt-chart"}','2026-01-01','2026-01-01')`)
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',10,'stable',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(ref))
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',10,'stable',1,'immediate',?,'{"readiness_enabled":true}','2026-01-01','2026-01-01')`, string(ref))
 	archive, e := os.ReadFile(filepath.Join(dir, "rt-chart-1.1.0.tgz"))
 	if e != nil {
 		t.Fatal(e)

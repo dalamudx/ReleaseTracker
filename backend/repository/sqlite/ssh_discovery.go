@@ -5,39 +5,39 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"reflect"
 )
 
-func (q *Queue) DiscoverSSHProjects(ctx context.Context, token string, body []byte, read runtimeconn.SSHDiscoveryRead) (runtimeconn.ProjectDiscovery, error) {
-	var zero runtimeconn.ProjectDiscovery
-	var target runtimeconn.Material
-	var jump *runtimeconn.Material
-	load := func(tx *sql.Tx) (runtimeconn.Material, *runtimeconn.Material, error) {
+func (q *Queue) DiscoverSSHProjects(ctx context.Context, token string, body []byte, read deployenv.SSHDiscoveryRead) (deployenv.ProjectDiscovery, error) {
+	var zero deployenv.ProjectDiscovery
+	var target deployenv.Material
+	var jump *deployenv.Material
+	load := func(tx *sql.Tx) (deployenv.Material, *deployenv.Material, error) {
 		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
-			return runtimeconn.Material{}, nil, e
+			return deployenv.Material{}, nil, e
 		}
 		var v map[string]json.RawMessage
 		var id json.Number
-		if json.Unmarshal(body, &v) != nil || len(v) != 1 || json.Unmarshal(v["runtime_connection_id"], &id) != nil {
-			return runtimeconn.Material{}, nil, runtimeconn.ErrDiscoverRequest
+		if json.Unmarshal(body, &v) != nil || len(v) != 1 || json.Unmarshal(v["deployment_environment_id"], &id) != nil {
+			return deployenv.Material{}, nil, deployenv.ErrDiscoverRequest
 		}
 		n, e := id.Int64()
 		if e != nil || n <= 0 {
-			return runtimeconn.Material{}, nil, runtimeconn.ErrDiscoverRequest
+			return deployenv.Material{}, nil, deployenv.ErrDiscoverRequest
 		}
 		var kind string
 		var enabled bool
-		e = tx.QueryRowContext(ctx, `SELECT type,enabled FROM runtime_connections WHERE id=?`, n).Scan(&kind, &enabled)
+		e = tx.QueryRowContext(ctx, `SELECT type,enabled FROM deployment_environments WHERE id=?`, n).Scan(&kind, &enabled)
 		if errors.Is(e, sql.ErrNoRows) {
-			return runtimeconn.Material{}, nil, runtimeconn.ErrConnectionMissing
+			return deployenv.Material{}, nil, deployenv.ErrConnectionMissing
 		}
 		if e != nil {
-			return runtimeconn.Material{}, nil, e
+			return deployenv.Material{}, nil, e
 		}
 		if kind != "ssh" || !enabled {
-			return runtimeconn.Material{}, nil, runtimeconn.ErrSSHRequired
+			return deployenv.Material{}, nil, deployenv.ErrSSHRequired
 		}
 		return q.sshMaterial(ctx, tx, n)
 	}
@@ -45,11 +45,11 @@ func (q *Queue) DiscoverSSHProjects(ctx context.Context, token string, body []by
 		return zero, e
 	}
 	if read == nil {
-		return zero, runtimeconn.ErrDiscoverFailed
+		return zero, deployenv.ErrDiscoverFailed
 	}
 	v, e := read(ctx, target, jump)
 	if e != nil {
-		return zero, runtimeconn.ErrDiscoverFailed
+		return zero, deployenv.ErrDiscoverFailed
 	}
 	e = q.transaction(ctx, func(tx *sql.Tx) error {
 		m, j, e := load(tx)
@@ -57,13 +57,13 @@ func (q *Queue) DiscoverSSHProjects(ctx context.Context, token string, body []by
 			return e
 		}
 		if !reflect.DeepEqual(target, m) || !reflect.DeepEqual(jump, j) {
-			return runtimeconn.ErrDiscoverFailed
+			return deployenv.ErrDiscoverFailed
 		}
 		for i := range v.Items {
 			item := &v.Items[i]
 			key := v.EngineKeys[item.Engine]
-			var owner runtimeconn.ProjectOwner
-			e := tx.QueryRowContext(ctx, `SELECT id,name FROM (SELECT e.id,e.name,0 AS priority FROM ssh_compose_ownership o JOIN executors e ON e.id=o.executor_id WHERE o.runtime_key=? AND o.runtime_key<>'' AND o.project=? UNION ALL SELECT id,name,1 FROM executors WHERE runtime_type='ssh' AND runtime_connection_id=? AND json_extract(target_ref,'$.project')=?) ORDER BY priority,id LIMIT 1`, key, item.Project, m.ID, item.Project).Scan(&owner.ID, &owner.Name)
+			var owner deployenv.ProjectOwner
+			e := tx.QueryRowContext(ctx, `SELECT id,name FROM (SELECT e.id,e.name,0 AS priority FROM ssh_compose_ownership o JOIN executors e ON e.id=o.executor_id WHERE o.runtime_key=? AND o.runtime_key<>'' AND o.project=? UNION ALL SELECT id,name,1 FROM executors WHERE deployment_environment_type='ssh' AND deployment_environment_id=? AND json_extract(target_ref,'$.project')=?) ORDER BY priority,id LIMIT 1`, key, item.Project, m.ID, item.Project).Scan(&owner.ID, &owner.Name)
 			item.Owner = nil
 			item.Verified = key != ""
 			if e == nil {

@@ -4,11 +4,13 @@ title: Executors and update policies
 
 # Executors and update policies
 
-Executors bind a source's release channel to a running service. First verify [version filtering](trackers.md#verify), [runtime connectivity](runtime-connections.md#verify), and the target's [support status](../reference/support.md#runtimes).
+Executors bind a source's release channel to a running service. First verify [version filtering](trackers.md#verify), [deployment environment access](deployment-environments.md#verify), and the target's [support status](../reference/support.md#runtimes).
+
+The executor uses the selected deployment environment’s type. When creating or editing an executor via the API, set `deployment_environment_type` to the type of the environment identified by `deployment_environment_id`. Upgrades preserve existing bindings.
 
 ## Create and bind {#bindings}
 
-1. Create an executor, pick a runtime connection, and discover targets.
+1. Create an executor, pick a deployment environment, and discover targets.
 2. Bind enabled sources and channels: containers and Compose groups use OCI image sources, Helm releases use Helm chart sources, and Git releases cannot be bound directly.
 3. Start in manual mode and verify the target version before enabling automatic updates.
 
@@ -19,7 +21,7 @@ Executors bind a source's release channel to a running service. First verify [ve
 
 ## Remote Compose targets (via SSH) {#ssh-compose}
 
-Select an [SSH host connection](runtime-connections.md#ssh) to discover remote Compose projects, or enter the working directory, Compose files (in load order), env files, and profiles manually. Click **Analyze** to inspect the project, Compose CLI, and image sources read-only.
+Select an [SSH deployment environment](deployment-environments.md#ssh) to discover remote Compose projects, or enter the working directory, Compose files (in load order), env files, and profiles manually. Click **Analyze** to inspect the project, Compose CLI, and image sources read-only.
 
 | Write strategy | Behavior |
 | --- | --- |

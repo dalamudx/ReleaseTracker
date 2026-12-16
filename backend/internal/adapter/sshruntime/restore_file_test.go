@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"os"
 	"path/filepath"
@@ -29,13 +29,13 @@ func TestOwnedFileRestore(t *testing.T) {
 		t.Fatal("fixture")
 	}
 	id := int64(1)
-	m := runtimeconn.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": v.Target, "host_key": v.TargetPin}, Secrets: map[string]any{"auth_method": "password", "password": "target-only"}}
+	m := deployenv.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": v.Target, "host_key": v.TargetPin}, Secrets: map[string]any{"auth_method": "password", "password": "target-only"}}
 	ref := map[string]any{"mode": "ssh_compose", "tool": "docker_compose", "working_dir": "/fileonly", "project": "fileonly", "write_strategy": "source", "config_files": []string{"compose.yml"}}
 	owner, e := ReadProjectOwner(t.Context(), m, nil, ref)
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, e = inspectProject(t.Context(), m, nil, ref, func(p ComposeProject, actual runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e = inspectProject(t.Context(), m, nil, ref, func(p ComposeProject, actual deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if actual != owner {
 			return errProject
 		}

@@ -7,13 +7,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // CaptureEngineSnapshot reads immutable IDs twice; a display tag never proves a local image exists.
-func CaptureEngineSnapshot(ctx context.Context, m runtimeconn.Material, ref recovery.Object) (recovery.Object, error) {
+func CaptureEngineSnapshot(ctx context.Context, m deployenv.Material, ref recovery.Object) (recovery.Object, error) {
 	if m.Kind != "docker" && m.Kind != "podman" {
 		return nil, ErrResponse
 	}

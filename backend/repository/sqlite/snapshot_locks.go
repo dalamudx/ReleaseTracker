@@ -15,7 +15,7 @@ func (q *Queue) SetSnapshotLocked(ctx context.Context, token string, executor, s
 			return e
 		}
 		var kind string
-		e := tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&kind)
+		e := tx.QueryRowContext(ctx, `SELECT deployment_environment_type FROM executors WHERE id=?`, executor).Scan(&kind)
 		if errors.Is(e, sql.ErrNoRows) {
 			return taskmgmt.ErrExecutorMissing
 		}

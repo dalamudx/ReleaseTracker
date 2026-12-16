@@ -33,7 +33,7 @@
   },
   "encryption": {
     "title": "Encryption key",
-    "description": "Encrypts credentials, OIDC client secrets, and runtime connection secrets stored in the database.",
+    "description": "Encrypts credentials, OIDC client secrets, and deployment environment secrets stored in the database.",
     "rotateTitle": "Rotate encryption key",
     "rotateDescription": "Existing encrypted data will be re-encrypted with the new Fernet key.",
     "warning": "Rotation aborts if any Fernet-looking value cannot be decrypted with the current key.",

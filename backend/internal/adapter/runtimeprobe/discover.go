@@ -2,7 +2,7 @@ package runtimeprobe
 
 import (
 	"context"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // Discover runs a form preview. It owns this short-lived client, never an executor's pooled client.

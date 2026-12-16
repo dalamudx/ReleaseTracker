@@ -57,11 +57,11 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	sec, _ := json.Marshal(map[string]string{"kubeconfig": string(secret)})
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'fixture','kubernetes_runtime','',?,'2026-01-01','2026-01-01')`, string(sec))
 	cfg, _ := json.Marshal(fields{"namespace": ns})
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,?,99,'2026-01-01','2026-01-01')`, string(cfg))
 	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: kind}
 	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": kind, "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5}','2026-01-01','2026-01-01')`, string(refJSON))
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5}','2026-01-01','2026-01-01')`, string(refJSON))
 	if kind == "Deployment" {
 		start := time.Now().UTC().Add(3 * time.Hour)
 		execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window=json_object('start_time',?,'end_time',?) WHERE id=1`, start.Format("15:04"), start.Add(time.Hour).Format("15:04"))
@@ -149,7 +149,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	if json.Unmarshal(refJSON, &expectedRef) != nil {
 		t.Fatal("invalid expected target")
 	}
-	verifyRuntimeTargetHTTP(t, q, token, []fields{{"runtime_type": "kubernetes", "name": strings.ToLower(kind) + "/fixture", "image": src, "target_ref": expectedRef}})
+	verifyRuntimeTargetHTTP(t, q, token, []fields{{"deployment_environment_type": "kubernetes", "name": strings.ToLower(kind) + "/fixture", "image": src, "target_ref": expectedRef}})
 	recoveryID, earlier := fixtureRecoveryPreview(t, q, token)
 	var planID int64
 	if e = q.db.QueryRow(`SELECT max(id) FROM deployment_plans WHERE task_id=?`, cid).Scan(&planID); e != nil {

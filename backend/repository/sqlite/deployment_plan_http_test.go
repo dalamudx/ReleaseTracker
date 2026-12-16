@@ -98,7 +98,7 @@ func TestDeploymentPlanHTTP(t *testing.T) {
 				case "binding-changed":
 					execQueue(t, q, `UPDATE executors SET channel_name='other'`)
 				case "credential-changed":
-					execQueue(t, q, `UPDATE runtime_connections SET config='{"socket":"unix:///changed.sock"}'`)
+					execQueue(t, q, `UPDATE deployment_environments SET config='{"socket":"unix:///changed.sock"}'`)
 				case "late-write-failure":
 					execQueue(t, q, `CREATE TRIGGER fail_plan_read BEFORE UPDATE ON deployment_plans BEGIN SELECT RAISE(ABORT,'private-runtime-token'); END`)
 				}

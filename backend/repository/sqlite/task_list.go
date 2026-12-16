@@ -10,7 +10,7 @@ import (
 )
 
 const effectiveState = `CASE WHEN approval_pending=1 AND state='queued' THEN 'awaiting_approval' ELSE state END`
-const publicTaskColumns = `id,kind,target_label,` + effectiveState + `,max_retries,attempts,due_at,created_at,updated_at,error_code,message,result,cleared_at,approval_pending,payload`
+const publicTaskColumns = `id,kind,target_label,` + effectiveState + `,max_retries,attempts,due_at,created_at,updated_at,error_code,message,result,cleared_at,approval_pending,payload,coalesce(` + failureStatus + `,'')`
 
 func (p *Preview) taskColumns(args []any) (string, []any) {
 	if p.legacy {
@@ -25,6 +25,26 @@ func (p *Preview) taskColumns(args []any) (string, []any) {
 
 func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.Item, int, error) {
 	where := "cleared_at IS NULL"
+	if f.Category != nil {
+		switch *f.Category {
+		case "processing":
+			where += " AND " + effectiveState + " IN ('queued','awaiting_approval','running','retry_wait')"
+		case "completed":
+			where += " AND " + effectiveState + " IN ('succeeded','no_change','skipped','cancelled','superseded')"
+		case "approval":
+			where += " AND " + pendingApproval
+		case "unresolved":
+			where = unresolvedExecution // Clearing the queue does not acknowledge failures.
+		case "attention":
+			where += " AND " + needsAttention
+		case "running":
+			where += " AND state='running'"
+		case "failed":
+			where += " AND " + effectiveState + " IN ('failed','needs_attention')"
+		default:
+			return nil, 0, errors.New("invalid category")
+		}
+	}
 	var args []any
 	if f.Before != nil {
 		where += " AND id<?"
@@ -37,26 +57,6 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 	if f.Kind != nil {
 		where += " AND kind=?"
 		args = append(args, *f.Kind)
-	}
-	if f.Category != nil {
-		switch *f.Category {
-		case "processing":
-			where += " AND " + effectiveState + " IN ('queued','awaiting_approval','running','retry_wait')"
-		case "completed":
-			where += " AND " + effectiveState + " IN ('succeeded','no_change','skipped','cancelled','superseded')"
-		case "approval":
-			where += " AND " + pendingApproval
-		case "unresolved":
-			where += " AND " + unresolvedExecution
-		case "attention":
-			where += " AND " + needsAttention
-		case "running":
-			where += " AND state='running'"
-		case "failed":
-			where += " AND " + effectiveState + " IN ('failed','needs_attention')"
-		default:
-			return nil, 0, errors.New("invalid category")
-		}
 	}
 	if term := strings.ToLower(strings.TrimSpace(f.Search)); term != "" {
 		where += " AND (instr(lower(target_label),?)>0 OR instr(kind,?)>0 OR instr(" + effectiveState + ",?)>0 OR instr(lower(message),?)>0 OR instr(lower(error_code),?)>0 OR instr(CAST(id AS TEXT),?)>0)"
@@ -90,7 +90,7 @@ func (p *Preview) ListTasks(ctx context.Context, f tasklist.Filter) ([]tasklist.
 func scanPublicTask(row interface{ Scan(...any) error }) (v tasklist.Item, err error) {
 	var result sql.NullString
 	var payload []byte
-	if err = row.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload, &v.CanRunNow, &v.RunNowRequestedAt, &v.RunNowRequestedBy); err != nil {
+	if err = row.Scan(&v.ID, &v.Kind, &v.Label, &v.State, &v.MaxRetries, &v.Attempts, &v.DueAt, &v.CreatedAt, &v.UpdatedAt, &v.ErrorCode, &v.Message, &result, &v.ClearedAt, &v.ApprovalPending, &payload, &v.FailureStatus, &v.CanRunNow, &v.RunNowRequestedAt, &v.RunNowRequestedBy); err != nil {
 		return v, err
 	}
 	if result.String != "" {

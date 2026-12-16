@@ -19,7 +19,7 @@ func (q *Queue) PreviewDiscoverySource(ctx context.Context, c uc.Config) (discov
 	if err != nil {
 		return discovery.Source{}, err
 	}
-	if draft.Credential != nil && !uc.AcceptsCredential(s.Kind, kind.String) {
+	if draft.Credential != nil && !name.Valid {
 		return discovery.Source{}, &uc.Invalid{Path: "credential_name", Problem: "missing or incompatible source credential"}
 	}
 	s.CredentialName = name.String
@@ -31,5 +31,5 @@ func (q *Queue) PreviewDiscoverySource(ctx context.Context, c uc.Config) (discov
 	if err != nil {
 		return discovery.Source{}, err
 	}
-	return q.configureSource(s, string(config), string(notes), c.Timeout, name, token, secrets)
+	return q.configureSource(s, string(config), string(notes), c.Timeout, name, kind, token, secrets)
 }

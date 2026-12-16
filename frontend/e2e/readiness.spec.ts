@@ -21,7 +21,7 @@ for (const width of [1280, 390]) {
     const errors: string[] = []
     page.on("pageerror", error => errors.push(error.message))
     const task = { id: 71, kind: "deploy", state: "running", target_label: "service-a deployment", attempts: 1, max_retries: 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, result: { phase: "health_checking", health_check: health("pending") }, target: {}, attempt_history: [], triggers: [] }
-    const executor = { id: 1, name: "service-a executor", runtime_type: "docker", runtime_connection_id: 1, tracker_name: "sample-tracker", tracker_source_id: 9, channel_name: "stable", enabled: true, update_mode: "manual", target_ref: { mode: "container", container_name: "service-a" }, status: { last_result: "health_checking" } }
+    const executor = { id: 1, name: "service-a executor", deployment_environment_type: "docker", deployment_environment_id: 1, tracker_name: "sample-tracker", tracker_source_id: 9, channel_name: "stable", enabled: true, update_mode: "manual", target_ref: { mode: "container", container_name: "service-a" }, status: { last_result: "health_checking" } }
     await page.route(url => url.pathname.startsWith("/api/"), async route => {
       const path = new URL(route.request().url()).pathname
       let data: unknown = { items: [], total: 0 }
@@ -78,14 +78,14 @@ for (const width of [1280, 390]) {
     await page.addInitScript(() => { document.cookie = "releasetracker-csrf=fixture-csrf; path=/"; localStorage.setItem("language", "en") })
     const errors: string[] = []
     page.on("pageerror", error => errors.push(error.message))
-    let config: Record<string, unknown> = { id: 1, name: "service-a executor", runtime_type: "docker", runtime_connection_id: 1, tracker_name: "sample-tracker", tracker_source_id: 9, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", current_image: image, target_ref: { mode: "container", container_id: "fixture-container", container_name: "service-a" }, service_bindings: [] }
+    let config: Record<string, unknown> = { id: 1, name: "service-a executor", deployment_environment_type: "docker", deployment_environment_id: 1, tracker_name: "sample-tracker", tracker_source_id: 9, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", current_image: image, target_ref: { mode: "container", container_id: "fixture-container", container_name: "service-a" }, service_bindings: [] }
     const payloads: Record<string, unknown>[] = []
     await page.route(url => url.pathname.startsWith("/api/"), async route => {
       const path = new URL(route.request().url()).pathname
       let data: unknown = { items: [], total: 0 }
       if (path === "/api/auth/me") data = { id: 1, username: "fixture-admin", is_admin: true }
       if (path === "/api/tasks" || path === "/api/settings") data = []
-      if (path === "/api/runtime-connections") data = { items: [{ id: 1, name: "fixture-runtime", type: "docker", enabled: true, config: {}, secrets: {} }], total: 1 }
+      if (path === "/api/deployment-environments") data = { items: [{ id: 1, name: "fixture-runtime", type: "docker", enabled: true, config: {}, secrets: {} }], total: 1 }
       if (path === "/api/trackers") data = { items: [{ id: 1, name: "sample-tracker", enabled: true, sources: [{ id: 9, source_key: "image", source_type: "container", channel_key: "image", channel_type: "container", enabled: true, source_config: { image }, channel_config: { image }, release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true }] }] }], total: 1 }
       if (path === "/api/executors") data = { items: [config], total: 1 }
       if (path === "/api/executors/1" && route.request().method() === "PUT") { const payload = route.request().postDataJSON(); payloads.push(payload); config = { ...config, ...payload }; data = config }

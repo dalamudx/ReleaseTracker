@@ -1,5 +1,5 @@
 
-import type { User } from "@/api/types"
+import type { ProfileChange, User } from "@/api/types"
 
 export type AuthUser = User
 
@@ -18,6 +18,7 @@ export interface AuthContextType {
     isLoading: boolean
     login: (data: LoginData) => Promise<void>
     setup: (data: SetupData) => Promise<void>
+    updateProfile: (data: ProfileChange) => Promise<void>
     logout: () => void
     isAuthenticated: boolean
 }

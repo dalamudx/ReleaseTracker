@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"time"
 
@@ -114,11 +115,11 @@ func getCredentialReferencesQuery(ctx context.Context, db interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, c credentials.Credential) (credentials.References, error) {
 	refs := credentials.References{
-		RuntimeConnections:      []map[string]any{},
+		DeploymentEnvironments:  []map[string]any{},
 		AggregateTrackerSources: []map[string]any{},
 		Trackers:                []map[string]any{},
 	}
-	if rows, err := db.QueryContext(ctx, `SELECT id,name,type FROM runtime_connections WHERE credential_id=? ORDER BY name`, c.ID); err == nil {
+	if rows, err := db.QueryContext(ctx, `SELECT id,name,type FROM deployment_environments WHERE credential_id=? ORDER BY name`, c.ID); err == nil {
 		for rows.Next() {
 			var id int64
 			var name, typ string
@@ -126,7 +127,7 @@ func getCredentialReferencesQuery(ctx context.Context, db interface {
 				rows.Close()
 				return refs, err
 			}
-			refs.RuntimeConnections = append(refs.RuntimeConnections, map[string]any{"id": id, "name": name, "type": typ})
+			refs.DeploymentEnvironments = append(refs.DeploymentEnvironments, map[string]any{"id": id, "name": name, "type": typ})
 		}
 		rows.Close()
 	}
@@ -162,7 +163,7 @@ func (q *Queue) GetCredentialReferences(ctx context.Context, c credentials.Crede
 	return getCredentialReferencesQuery(ctx, q.db, c)
 }
 
-func (q *Queue) GetRuntimeConnectionCountsByCredentialIDs(ctx context.Context, ids []int64) (map[int64]int, error) {
+func (q *Queue) GetDeploymentEnvironmentCountsByCredentialIDs(ctx context.Context, ids []int64) (map[int64]int, error) {
 	out := map[int64]int{}
 	if len(ids) == 0 {
 		return out, nil
@@ -173,7 +174,7 @@ func (q *Queue) GetRuntimeConnectionCountsByCredentialIDs(ctx context.Context, i
 		ph[i] = "?"
 		args[i] = id
 	}
-	rows, err := q.db.QueryContext(ctx, `SELECT credential_id,COUNT(*) FROM runtime_connections WHERE credential_id IN (`+strings.Join(ph, ",")+`) GROUP BY credential_id`, args...)
+	rows, err := q.db.QueryContext(ctx, `SELECT credential_id,COUNT(*) FROM deployment_environments WHERE credential_id IN (`+strings.Join(ph, ",")+`) GROUP BY credential_id`, args...)
 	if err != nil {
 		return out, nil
 	}
@@ -194,6 +195,9 @@ func (q *Queue) CreateCredential(ctx context.Context, c credentials.Credential) 
 		return 0, credentials.BadInput("Invalid credential type")
 	}
 	credentials.NormalizeTokenSecret(&c)
+	if err := credentials.ValidateRepository(&c, nil); err != nil {
+		return 0, err
+	}
 	if c.Type == "ssh" {
 		if err := credentials.ValidateSSHSecrets(c.Secrets); err != nil {
 			return 0, err
@@ -283,6 +287,15 @@ func (q *Queue) UpdateCredential(ctx context.Context, id int64, patch credential
 					delete(merged, "password")
 				}
 				nextSecrets = merged
+			} else if credentials.HasInstance(existing.Type) || existing.Type == "github" {
+				nextSecrets = make(map[string]any, len(existing.Secrets)+len(patch.Secrets))
+				maps.Copy(nextSecrets, existing.Secrets)
+				maps.Copy(nextSecrets, patch.Secrets)
+				if instance, changed := patch.Secrets["instance"].(string); existing.Type == "gitlab" && changed && patch.Secrets["registry"] == nil {
+					if base, err := credentials.RepositoryBase("gitlab", instance, true); err == nil && base != existing.Secrets["instance"] {
+						delete(nextSecrets, "registry")
+					}
+				}
 			} else {
 				nextSecrets = patch.Secrets
 			}
@@ -300,6 +313,9 @@ func (q *Queue) UpdateCredential(ctx context.Context, id int64, patch credential
 			Description: nextDesc,
 		}
 		credentials.NormalizeTokenSecret(&next)
+		if err := credentials.ValidateRepository(&next, &existing); err != nil {
+			return err
+		}
 		if next.Type == "ssh" {
 			if err := credentials.ValidateSSHSecrets(next.Secrets); err != nil {
 				return err
@@ -316,6 +332,11 @@ func (q *Queue) UpdateCredential(ctx context.Context, id int64, patch credential
 		encSecBytes, err := json.Marshal(encSecObj)
 		if err != nil {
 			return err
+		}
+		if credentials.HasInstance(next.Type) && patch.HasSecrets && next.Secrets["instance"] != nil {
+			if err := q.checkCredentialReferences(ctx, tx, next, string(encSecBytes)); err != nil {
+				return err
+			}
 		}
 		now := time.Now().Local().Format("2006-01-02T15:04:05.000000")
 		if _, err := tx.ExecContext(ctx, `UPDATE credentials SET type=?,token=?,secrets=?,description=?,updated_at=? WHERE id=?`,

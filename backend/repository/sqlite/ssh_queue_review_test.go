@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"os"
 	"path/filepath"
 	"testing"
@@ -34,7 +34,7 @@ func TestReleasedSSHQueueReview(t *testing.T) {
 	for _, c := range cases {
 		calls := 0
 		drift := false
-		read := func(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (runtimeconn.SSHSourceReview, error) {
+		read := func(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (deployenv.SSHSourceReview, error) {
 			calls++
 			if target.Kind != "ssh" || len(key) == 0 || owner.Project != ref["project"] {
 				t.Fatal("misrouted task preview")
@@ -46,7 +46,7 @@ func TestReleasedSSHQueueReview(t *testing.T) {
 			if drift {
 				execQueue(t, q, `UPDATE tasks SET state='superseded' WHERE id=?`, c.Task)
 			}
-			return runtimeconn.SSHSourceReview{Summary: fields{"fixture": true}}, nil
+			return deployenv.SSHSourceReview{Summary: fields{"fixture": true}}, nil
 		}
 		if v, e := q.PreviewSSHSourceTask(t.Context(), c.Executor, c.Task, read); e != nil || v.Summary == nil {
 			t.Fatal("valid read-only preview", e)

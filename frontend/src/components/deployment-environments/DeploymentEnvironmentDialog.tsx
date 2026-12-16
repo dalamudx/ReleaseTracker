@@ -7,8 +7,8 @@ import { api } from "@/api/client"
 import type {
     ApiCredential,
     PortainerEndpointDiscoveryItem,
-    RuntimeConnection,
-    RuntimeConnectionType,
+    DeploymentEnvironment,
+    DeploymentEnvironmentType,
 } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
@@ -51,15 +51,15 @@ import { Textarea } from "@/components/ui/textarea"
 import {
     buildPayload,
     buildUpdatePayload,
-    type RuntimeConnectionFormValues,
-} from "./runtimeConnectionHelpers"
+    type DeploymentEnvironmentFormValues,
+} from "./deploymentEnvironmentHelpers"
 import { toast } from "sonner"
 import { SSHConnectionFields } from './SSHConnectionFields'
 
-interface RuntimeConnectionDialogProps {
+interface DeploymentEnvironmentDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
-    runtimeConnection: RuntimeConnection | null
+    deploymentEnvironment: DeploymentEnvironment | null
     /**
      * Optional hook invoked after a successful create/update so the caller can
      * invalidate any cached queries. Prefer invalidating the React Query cache
@@ -68,7 +68,7 @@ interface RuntimeConnectionDialogProps {
     onSuccess?: () => void | Promise<void>
 }
 
-const DEFAULT_VALUES: RuntimeConnectionFormValues = {
+const DEFAULT_VALUES: DeploymentEnvironmentFormValues = {
     name: "",
     type: "docker",
     enabled: true,
@@ -86,7 +86,7 @@ const DEFAULT_VALUES: RuntimeConnectionFormValues = {
     ssh_host: '', ssh_port: '22', ssh_username: '', ssh_host_key: '', ssh_proxy_id: '', ssh_allow_proxy: false,
 }
 
-export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection, onSuccess }: RuntimeConnectionDialogProps) {
+export function DeploymentEnvironmentDialog({ open, onOpenChange, deploymentEnvironment, onSuccess }: DeploymentEnvironmentDialogProps) {
     const { t } = useTranslation()
     const [loading, setLoading] = useState(false)
     const [discoveringNamespaces, setDiscoveringNamespaces] = useState(false)
@@ -96,7 +96,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
     const [credentials, setCredentials] = useState<ApiCredential[]>([])
     const dialogContentRef = useRef<HTMLDivElement | null>(null)
 
-    const form = useForm<RuntimeConnectionFormValues>({
+    const form = useForm<DeploymentEnvironmentFormValues>({
         defaultValues: DEFAULT_VALUES,
     })
 
@@ -114,37 +114,37 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
             .then((result) => setCredentials(result.items))
             .catch(reportCredentialLoadError)
 
-        if (!runtimeConnection) {
+        if (!deploymentEnvironment) {
             form.reset(DEFAULT_VALUES)
             return
         }
 
         form.reset({
             ...DEFAULT_VALUES,
-            name: runtimeConnection.name,
-            type: runtimeConnection.type,
-            enabled: runtimeConnection.enabled,
-            description: runtimeConnection.description || "",
-            credential_id: runtimeConnection.credential_id ? String(runtimeConnection.credential_id) : "",
-            socket: getStringValue(runtimeConnection.config.socket) || getStringValue(runtimeConnection.config.host),
-            tls_verify: runtimeConnection.config.tls_verify === true,
-            api_version: getStringValue(runtimeConnection.config.api_version),
-            context: getStringValue(runtimeConnection.config.context),
-            namespaces: getArrayStringValues(runtimeConnection.config.namespaces).length > 0
-                ? getArrayStringValues(runtimeConnection.config.namespaces)
-                : (getStringValue(runtimeConnection.config.namespace) ? [getStringValue(runtimeConnection.config.namespace)] : []),
-            in_cluster: runtimeConnection.config.in_cluster === true,
-            base_url: getStringValue(runtimeConnection.config.base_url),
-            endpoint_id: stringifyInteger(runtimeConnection.config.endpoint_id),
-            endpoint_name: getStringValue(runtimeConnection.config.endpoint_name),
-            ssh_host: getStringValue(runtimeConnection.config.host),
-            ssh_port: stringifyInteger(runtimeConnection.config.port) || '22',
-            ssh_username: getStringValue(runtimeConnection.config.username),
-            ssh_host_key: getStringValue(runtimeConnection.config.host_key),
-            ssh_proxy_id: stringifyInteger(runtimeConnection.config.proxy_connection_id),
-            ssh_allow_proxy: runtimeConnection.config.allow_proxy === true,
+            name: deploymentEnvironment.name,
+            type: deploymentEnvironment.type,
+            enabled: deploymentEnvironment.enabled,
+            description: deploymentEnvironment.description || "",
+            credential_id: deploymentEnvironment.credential_id ? String(deploymentEnvironment.credential_id) : "",
+            socket: getStringValue(deploymentEnvironment.config.socket) || getStringValue(deploymentEnvironment.config.host),
+            tls_verify: deploymentEnvironment.config.tls_verify === true,
+            api_version: getStringValue(deploymentEnvironment.config.api_version),
+            context: getStringValue(deploymentEnvironment.config.context),
+            namespaces: getArrayStringValues(deploymentEnvironment.config.namespaces).length > 0
+                ? getArrayStringValues(deploymentEnvironment.config.namespaces)
+                : (getStringValue(deploymentEnvironment.config.namespace) ? [getStringValue(deploymentEnvironment.config.namespace)] : []),
+            in_cluster: deploymentEnvironment.config.in_cluster === true,
+            base_url: getStringValue(deploymentEnvironment.config.base_url),
+            endpoint_id: stringifyInteger(deploymentEnvironment.config.endpoint_id),
+            endpoint_name: getStringValue(deploymentEnvironment.config.endpoint_name),
+            ssh_host: getStringValue(deploymentEnvironment.config.host),
+            ssh_port: stringifyInteger(deploymentEnvironment.config.port) || '22',
+            ssh_username: getStringValue(deploymentEnvironment.config.username),
+            ssh_host_key: getStringValue(deploymentEnvironment.config.host_key),
+            ssh_proxy_id: stringifyInteger(deploymentEnvironment.config.proxy_connection_id),
+            ssh_allow_proxy: deploymentEnvironment.config.allow_proxy === true,
         })
-    }, [open, runtimeConnection, form])
+    }, [open, deploymentEnvironment, form])
 
     const selectedType = useWatch({ control: form.control, name: 'type' })
     const useInClusterAuth = useWatch({ control: form.control, name: 'in_cluster' })
@@ -174,7 +174,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
         }
     }, [open])
 
-    const onSubmit = async (values: RuntimeConnectionFormValues) => {
+    const onSubmit = async (values: DeploymentEnvironmentFormValues) => {
         const validationError = validateRuntimeCredentialSelection(values)
         if (validationError) {
             toast.error(t(validationError))
@@ -186,19 +186,19 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
         try {
             const payload = buildPayload(values)
 
-            if (runtimeConnection) {
+            if (deploymentEnvironment) {
                 const updatePayload = buildUpdatePayload(payload)
-                await api.updateRuntimeConnection(runtimeConnection.id, updatePayload)
-                toast.success(t('runtimeConnections.dialog.updateSuccess'))
+                await api.updateDeploymentEnvironment(deploymentEnvironment.id, updatePayload)
+                toast.success(t('deploymentEnvironments.dialog.updateSuccess'))
             } else {
-                await api.createRuntimeConnection(payload)
-                toast.success(t('runtimeConnections.dialog.createSuccess'))
+                await api.createDeploymentEnvironment(payload)
+                toast.success(t('deploymentEnvironments.dialog.createSuccess'))
             }
 
             await onSuccess?.()
             onOpenChange(false)
         } catch (error: unknown) {
-            console.error('Failed to save runtime connection', error)
+            console.error('Failed to save deployment environment', error)
             const detail = (error as { response?: { data?: { detail?: string } } })?.response?.data?.detail
             toast.error(detail || t('common.unexpectedError'))
         } finally {
@@ -210,7 +210,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
         const values = form.getValues()
         const hasSelectedCredential = Boolean(values.credential_id.trim())
         if (!values.in_cluster && !hasSelectedCredential) {
-            toast.error(t('runtimeConnections.dialog.errors.kubeconfigRequiredForNamespaceDiscovery'))
+            toast.error(t('deploymentEnvironments.dialog.errors.kubeconfigRequiredForNamespaceDiscovery'))
             return
         }
 
@@ -219,7 +219,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
         try {
             const payload = buildPayload(values)
             const result = await api.discoverKubernetesNamespaces({
-                ...(runtimeConnection ? { id: runtimeConnection.id } : {}),
+                ...(deploymentEnvironment ? { id: deploymentEnvironment.id } : {}),
                 ...payload,
             })
             setDiscoveredNamespaces(result.items)
@@ -235,11 +235,11 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
     const handleDiscoverPortainerEndpoints = async () => {
         const values = form.getValues()
         if (!values.base_url.trim()) {
-            toast.error(t('runtimeConnections.dialog.errors.portainerBaseUrlRequiredForEndpointDiscovery'))
+            toast.error(t('deploymentEnvironments.dialog.errors.portainerBaseUrlRequiredForEndpointDiscovery'))
             return
         }
         if (!values.credential_id.trim()) {
-            toast.error(t('runtimeConnections.dialog.errors.portainerCredentialRequiredForEndpointDiscovery'))
+            toast.error(t('deploymentEnvironments.dialog.errors.portainerCredentialRequiredForEndpointDiscovery'))
             return
         }
 
@@ -248,7 +248,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
         try {
             const payload = buildPayload(values)
             const result = await api.discoverPortainerEndpoints({
-                ...(runtimeConnection ? { id: runtimeConnection.id } : {}),
+                ...(deploymentEnvironment ? { id: deploymentEnvironment.id } : {}),
                 ...payload,
             })
             setDiscoveredPortainerEndpoints(result.items)
@@ -276,9 +276,9 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
             <DialogContent ref={dialogContentRef} className="max-h-[90vh] overflow-y-auto sm:max-w-[760px] lg:max-w-[880px]">
                 <DialogHeader>
                     <DialogTitle>
-                        {runtimeConnection ? t('runtimeConnections.dialog.editTitle') : t('runtimeConnections.dialog.addTitle')}
+                        {deploymentEnvironment ? t('deploymentEnvironments.dialog.editTitle') : t('deploymentEnvironments.dialog.addTitle')}
                     </DialogTitle>
-                    <DialogDescription className="sr-only">{t("runtimeConnections.dialog.description")}</DialogDescription>
+                    <DialogDescription className="sr-only">{t("deploymentEnvironments.dialog.description")}</DialogDescription>
                 </DialogHeader>
 
                 <Form {...form}>
@@ -289,9 +289,9 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
                                 name="name"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>{t('runtimeConnections.dialog.fields.name')}</FormLabel>
+                                        <FormLabel>{t('deploymentEnvironments.dialog.fields.name')}</FormLabel>
                                         <FormControl>
-                                            <Input placeholder={t('runtimeConnections.dialog.placeholders.name')} {...field} />
+                                            <Input placeholder={t('deploymentEnvironments.dialog.placeholders.name')} {...field} />
                                         </FormControl>
                                         <FormMessage />
                                     </FormItem>
@@ -303,11 +303,11 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
                                 name="type"
                                 render={({ field }) => (
                                     <FormItem>
-                                        <FormLabel>{t('runtimeConnections.dialog.fields.type')}</FormLabel>
-                                        <Select value={field.value} onValueChange={(value) => field.onChange(value as RuntimeConnectionType)}>
+                                        <FormLabel>{t('deploymentEnvironments.dialog.fields.type')}</FormLabel>
+                                        <Select value={field.value} onValueChange={(value) => field.onChange(value as DeploymentEnvironmentType)}>
                                             <FormControl>
                                                 <SelectTrigger>
-                                                    <SelectValue placeholder={t('runtimeConnections.dialog.placeholders.type')} />
+                                                    <SelectValue placeholder={t('deploymentEnvironments.dialog.placeholders.type')} />
                                                 </SelectTrigger>
                                             </FormControl>
                                             <SelectContent>
@@ -331,7 +331,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
                                 <FormItem>
                                     <FormLabel>{t('common.description')}</FormLabel>
                                     <FormControl>
-                                        <Textarea placeholder={t('runtimeConnections.dialog.placeholders.description')} {...field} />
+                                        <Textarea placeholder={t('deploymentEnvironments.dialog.placeholders.description')} {...field} />
                                     </FormControl>
                                     <FormMessage />
                                 </FormItem>
@@ -344,8 +344,8 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
                             render={({ field }) => (
                                 <FormItem className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2.5">
                                     <div className="space-y-1">
-                                        <FormLabel>{t('runtimeConnections.dialog.fields.enabled')}</FormLabel>
-                                        <FormDescription>{t('runtimeConnections.dialog.fields.enabledDescription')}</FormDescription>
+                                        <FormLabel>{t('deploymentEnvironments.dialog.fields.enabled')}</FormLabel>
+                                        <FormDescription>{t('deploymentEnvironments.dialog.fields.enabledDescription')}</FormDescription>
                                     </div>
                                     <FormControl>
                                         <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -355,7 +355,7 @@ export function RuntimeConnectionDialog({ open, onOpenChange, runtimeConnection,
                         />
 
                         {selectedType === 'ssh' ? (
-                            <SSHConnectionFields form={form} credentials={credentials} connection={runtimeConnection} />
+                            <SSHConnectionFields form={form} credentials={credentials} connection={deploymentEnvironment} />
                         ) : selectedType === 'kubernetes' ? (
                             <KubernetesFields
                                 form={form}
@@ -394,7 +394,7 @@ function ContainerRuntimeFields({
     form,
     credentials,
 }: {
-    form: UseFormReturn<RuntimeConnectionFormValues>
+    form: UseFormReturn<DeploymentEnvironmentFormValues>
     credentials: ApiCredential[]
 }) {
     const { t } = useTranslation()
@@ -403,7 +403,7 @@ function ContainerRuntimeFields({
         <div className="space-y-5">
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 space-y-1">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.connection')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.connection')}</h3>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -412,11 +412,11 @@ function ContainerRuntimeFields({
                         name="socket"
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t('runtimeConnections.dialog.fields.socket')}</FormLabel>
+                                <FormLabel>{t('deploymentEnvironments.dialog.fields.socket')}</FormLabel>
                                 <FormControl>
-                                    <Input placeholder={t('runtimeConnections.dialog.placeholders.socket')} {...field} />
+                                    <Input placeholder={t('deploymentEnvironments.dialog.placeholders.socket')} {...field} />
                                 </FormControl>
-                                <FormDescription>{t('runtimeConnections.dialog.hints.socket')}</FormDescription>
+                                <FormDescription>{t('deploymentEnvironments.dialog.hints.socket')}</FormDescription>
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -429,9 +429,9 @@ function ContainerRuntimeFields({
                         name="api_version"
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t('runtimeConnections.dialog.fields.apiVersion')}</FormLabel>
+                                <FormLabel>{t('deploymentEnvironments.dialog.fields.apiVersion')}</FormLabel>
                                 <FormControl>
-                                    <Input placeholder={t('runtimeConnections.dialog.placeholders.apiVersion')} {...field} />
+                                    <Input placeholder={t('deploymentEnvironments.dialog.placeholders.apiVersion')} {...field} />
                                 </FormControl>
                                 <FormMessage />
                             </FormItem>
@@ -444,8 +444,8 @@ function ContainerRuntimeFields({
                         render={({ field }) => (
                             <FormItem className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2.5">
                                 <div className="space-y-1">
-                                    <FormLabel>{t('runtimeConnections.dialog.fields.tlsVerify')}</FormLabel>
-                                    <FormDescription>{t('runtimeConnections.dialog.hints.tlsVerify')}</FormDescription>
+                                    <FormLabel>{t('deploymentEnvironments.dialog.fields.tlsVerify')}</FormLabel>
+                                    <FormDescription>{t('deploymentEnvironments.dialog.hints.tlsVerify')}</FormDescription>
                                 </div>
                                 <FormControl>
                                     <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -458,12 +458,12 @@ function ContainerRuntimeFields({
 
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 space-y-1">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.authentication')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.authentication')}</h3>
                 </div>
 
                 <RuntimeCredentialField
                     form={form}
-                    runtimeType={form.watch('type')}
+                    deploymentEnvironmentType={form.watch('type')}
                     credentials={credentials}
                 />
             </div>
@@ -478,7 +478,7 @@ function PortainerFields({
     discoveredEndpoints,
     onDiscoverEndpoints,
 }: {
-    form: UseFormReturn<RuntimeConnectionFormValues>
+    form: UseFormReturn<DeploymentEnvironmentFormValues>
     credentials: ApiCredential[]
     discoveringEndpoints: boolean
     discoveredEndpoints: PortainerEndpointDiscoveryItem[]
@@ -494,7 +494,7 @@ function PortainerFields({
         <div className="space-y-5">
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 flex items-center justify-between gap-3">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.connection')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.connection')}</h3>
                     <Button
                         type="button"
                         variant="outline"
@@ -507,7 +507,7 @@ function PortainerFields({
                         ) : (
                             <RefreshCw className="h-4 w-4" />
                         )}
-                        {t('runtimeConnections.dialog.actions.discoverPortainerEndpoints')}
+                        {t('deploymentEnvironments.dialog.actions.discoverPortainerEndpoints')}
                     </Button>
                 </div>
 
@@ -517,11 +517,11 @@ function PortainerFields({
                         name="base_url"
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t('runtimeConnections.dialog.fields.baseUrl')}</FormLabel>
+                                <FormLabel>{t('deploymentEnvironments.dialog.fields.baseUrl')}</FormLabel>
                                 <FormControl>
-                                    <Input placeholder={t('runtimeConnections.dialog.placeholders.baseUrl')} {...field} />
+                                    <Input placeholder={t('deploymentEnvironments.dialog.placeholders.baseUrl')} {...field} />
                                 </FormControl>
-                                <FormDescription>{t('runtimeConnections.dialog.hints.baseUrl')}</FormDescription>
+                                <FormDescription>{t('deploymentEnvironments.dialog.hints.baseUrl')}</FormDescription>
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -532,7 +532,7 @@ function PortainerFields({
                         name="endpoint_id"
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t('runtimeConnections.dialog.fields.endpointName')}</FormLabel>
+                                <FormLabel>{t('deploymentEnvironments.dialog.fields.endpointName')}</FormLabel>
                                 <Select value={field.value} onValueChange={(value) => {
                                     field.onChange(value)
                                     const selectedEndpoint = endpointOptions.find((endpoint) => String(endpoint.id) === value)
@@ -540,13 +540,13 @@ function PortainerFields({
                                 }}>
                                     <FormControl>
                                         <SelectTrigger>
-                                            <SelectValue placeholder={t('runtimeConnections.dialog.placeholders.endpointName')} />
+                                            <SelectValue placeholder={t('deploymentEnvironments.dialog.placeholders.endpointName')} />
                                         </SelectTrigger>
                                     </FormControl>
                                     <SelectContent>
                                         {endpointOptions.length === 0 ? (
                                             <SelectItem value="__empty" disabled>
-                                                {t('runtimeConnections.dialog.empty.portainerEndpoints')}
+                                                {t('deploymentEnvironments.dialog.empty.portainerEndpoints')}
                                             </SelectItem>
                                         ) : endpointOptions.map((endpoint) => (
                                             <SelectItem key={endpoint.id} value={String(endpoint.id)}>
@@ -555,7 +555,7 @@ function PortainerFields({
                                         ))}
                                     </SelectContent>
                                 </Select>
-                                <FormDescription>{t('runtimeConnections.dialog.hints.endpointName')}</FormDescription>
+                                <FormDescription>{t('deploymentEnvironments.dialog.hints.endpointName')}</FormDescription>
                                 <FormMessage />
                             </FormItem>
                         )}
@@ -565,12 +565,12 @@ function PortainerFields({
 
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 space-y-1">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.authentication')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.authentication')}</h3>
                 </div>
 
                 <RuntimeCredentialField
                     form={form}
-                    runtimeType="portainer"
+                    deploymentEnvironmentType="portainer"
                     credentials={credentials}
                 />
             </div>
@@ -586,7 +586,7 @@ function KubernetesFields({
     onDiscoverNamespaces,
     dialogContentRef,
 }: {
-    form: UseFormReturn<RuntimeConnectionFormValues>
+    form: UseFormReturn<DeploymentEnvironmentFormValues>
     credentials: ApiCredential[]
     discoveringNamespaces: boolean
     discoveredNamespaces: string[]
@@ -601,7 +601,7 @@ function KubernetesFields({
         <div className="space-y-5">
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 space-y-1">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.connection')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.connection')}</h3>
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -610,9 +610,9 @@ function KubernetesFields({
                         name="context"
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t('runtimeConnections.dialog.fields.context')}</FormLabel>
+                                <FormLabel>{t('deploymentEnvironments.dialog.fields.context')}</FormLabel>
                                 <FormControl>
-                                    <Input placeholder={t('runtimeConnections.dialog.placeholders.context')} {...field} />
+                                    <Input placeholder={t('deploymentEnvironments.dialog.placeholders.context')} {...field} />
                                 </FormControl>
                                 <FormMessage />
                             </FormItem>
@@ -624,11 +624,11 @@ function KubernetesFields({
                 <div className="mt-4 rounded-lg border border-border/50 px-3 py-3">
                     <div className="flex items-center justify-between gap-3">
                         <div className="space-y-1">
-                            <FormLabel>{t('runtimeConnections.dialog.fields.namespaces')}</FormLabel>
-                            <FormDescription>{t('runtimeConnections.dialog.hints.namespaces')}</FormDescription>
+                            <FormLabel>{t('deploymentEnvironments.dialog.fields.namespaces')}</FormLabel>
+                            <FormDescription>{t('deploymentEnvironments.dialog.hints.namespaces')}</FormDescription>
                         </div>
                         <Button type="button" variant="outline" size="sm" onClick={() => void onDiscoverNamespaces()} disabled={discoveringNamespaces}>
-                            {discoveringNamespaces ? t('common.loading') : t('runtimeConnections.dialog.actions.discoverNamespaces')}
+                            {discoveringNamespaces ? t('common.loading') : t('deploymentEnvironments.dialog.actions.discoverNamespaces')}
                         </Button>
                     </div>
 
@@ -653,7 +653,7 @@ function KubernetesFields({
                                             ))}
                                         </ComboboxChips>
                                         <ComboboxContent container={dialogContentRef} anchor={namespaceAnchor} align="start" sideOffset={8} className="w-[min(40rem,calc(100vw-4rem))] max-w-[calc(100vw-4rem)]">
-                                            <ComboboxEmpty>{t('runtimeConnections.dialog.empty.namespaceSearch')}</ComboboxEmpty>
+                                            <ComboboxEmpty>{t('deploymentEnvironments.dialog.empty.namespaceSearch')}</ComboboxEmpty>
                                             <ComboboxList className="max-h-[min(22rem,calc(100vh-14rem))] overscroll-contain">
                                                 {[...new Set([...field.value, ...discoveredNamespaces])].map((namespace) => (
                                                     <ComboboxItem key={namespace} value={namespace}>
@@ -664,7 +664,7 @@ function KubernetesFields({
                                         </ComboboxContent>
                                     </Combobox>
                                 ) : (
-                                    <div className="text-sm text-muted-foreground">{t('runtimeConnections.dialog.empty.namespaces')}</div>
+                                    <div className="text-sm text-muted-foreground">{t('deploymentEnvironments.dialog.empty.namespaces')}</div>
                                 )}
                                 <FormMessage />
                             </FormItem>
@@ -679,8 +679,8 @@ function KubernetesFields({
                         render={({ field }) => (
                             <FormItem className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2.5">
                                 <div className="space-y-1">
-                                    <FormLabel>{t('runtimeConnections.dialog.fields.inCluster')}</FormLabel>
-                                    <FormDescription>{t('runtimeConnections.dialog.hints.inCluster')}</FormDescription>
+                                    <FormLabel>{t('deploymentEnvironments.dialog.fields.inCluster')}</FormLabel>
+                                    <FormDescription>{t('deploymentEnvironments.dialog.hints.inCluster')}</FormDescription>
                                 </div>
                                 <FormControl>
                                     <Switch checked={field.value} onCheckedChange={field.onChange} />
@@ -693,12 +693,12 @@ function KubernetesFields({
 
             <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                 <div className="mb-4 space-y-1">
-                    <h3 className="text-sm font-semibold">{t('runtimeConnections.dialog.sections.authentication')}</h3>
+                    <h3 className="text-sm font-semibold">{t('deploymentEnvironments.dialog.sections.authentication')}</h3>
                 </div>
 
                 <RuntimeCredentialField
                     form={form}
-                    runtimeType="kubernetes"
+                    deploymentEnvironmentType="kubernetes"
                     credentials={credentials}
                     disabled={useInClusterAuth}
                 />
@@ -757,17 +757,17 @@ function parsePositiveInteger(value: string): number | null {
     return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null
 }
 
-function validateRuntimeCredentialSelection(values: RuntimeConnectionFormValues): string | null {
+function validateRuntimeCredentialSelection(values: DeploymentEnvironmentFormValues): string | null {
     const hasCredential = Boolean(values.credential_id.trim())
 
     if (values.type === 'kubernetes' && !values.in_cluster && !hasCredential) {
-        return 'runtimeConnections.dialog.errors.kubernetesCredentialRequired'
+        return 'deploymentEnvironments.dialog.errors.kubernetesCredentialRequired'
     }
 
     if (values.type === 'ssh' && !hasCredential) return 'ssh.credentialRequired'
 
     if (values.type === 'portainer' && !hasCredential) {
-        return 'runtimeConnections.dialog.errors.portainerCredentialRequired'
+        return 'deploymentEnvironments.dialog.errors.portainerCredentialRequired'
     }
 
     return null
@@ -775,18 +775,18 @@ function validateRuntimeCredentialSelection(values: RuntimeConnectionFormValues)
 
 function RuntimeCredentialField({
     form,
-    runtimeType,
+    deploymentEnvironmentType,
     credentials,
     disabled = false,
 }: {
-    form: UseFormReturn<RuntimeConnectionFormValues>
-    runtimeType: RuntimeConnectionType
+    form: UseFormReturn<DeploymentEnvironmentFormValues>
+    deploymentEnvironmentType: DeploymentEnvironmentType
     credentials: ApiCredential[]
     disabled?: boolean
 }) {
     const { t } = useTranslation()
     const compatibleCredentials = credentials.filter((credential) =>
-        credentialTypeMatchesRuntime(credential.type, runtimeType),
+        credentialTypeMatchesRuntime(credential.type, deploymentEnvironmentType),
     )
 
     return (
@@ -795,15 +795,15 @@ function RuntimeCredentialField({
             name="credential_id"
             render={({ field }) => (
                 <FormItem>
-                    <FormLabel>{t('runtimeConnections.dialog.fields.credential')}</FormLabel>
+                    <FormLabel>{t('deploymentEnvironments.dialog.fields.credential')}</FormLabel>
                     <Select value={field.value || "none"} onValueChange={(value) => field.onChange(value === "none" ? "" : value)} disabled={disabled}>
                         <FormControl>
                             <SelectTrigger>
-                                <SelectValue placeholder={t('runtimeConnections.dialog.placeholders.credential')} />
+                                <SelectValue placeholder={t('deploymentEnvironments.dialog.placeholders.credential')} />
                             </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                            <SelectItem value="none">{t('runtimeConnections.dialog.fields.noCredential')}</SelectItem>
+                            <SelectItem value="none">{t('deploymentEnvironments.dialog.fields.noCredential')}</SelectItem>
                             {compatibleCredentials.map((credential) => (
                                 <SelectItem key={credential.id} value={String(credential.id)}>
                                     {credential.name}
@@ -811,7 +811,7 @@ function RuntimeCredentialField({
                             ))}
                         </SelectContent>
                     </Select>
-                    <FormDescription>{t('runtimeConnections.dialog.hints.credential')}</FormDescription>
+                    <FormDescription>{t('deploymentEnvironments.dialog.hints.credential')}</FormDescription>
                     <FormMessage />
                 </FormItem>
             )}
@@ -820,17 +820,17 @@ function RuntimeCredentialField({
 }
 
 
-function credentialTypeMatchesRuntime(type: ApiCredential['type'], runtimeType: RuntimeConnectionType): boolean {
-    if (runtimeType === 'docker') {
+function credentialTypeMatchesRuntime(type: ApiCredential['type'], deploymentEnvironmentType: DeploymentEnvironmentType): boolean {
+    if (deploymentEnvironmentType === 'docker') {
         return type === 'docker_runtime'
     }
-    if (runtimeType === 'podman') {
+    if (deploymentEnvironmentType === 'podman') {
         return type === 'podman_runtime' || type === 'docker_runtime'
     }
-    if (runtimeType === 'kubernetes') {
+    if (deploymentEnvironmentType === 'kubernetes') {
         return type === 'kubernetes_runtime'
     }
-    if (runtimeType === 'portainer') {
+    if (deploymentEnvironmentType === 'portainer') {
         return type === 'portainer_runtime'
     }
     return false

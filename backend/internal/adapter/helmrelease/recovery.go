@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
@@ -52,7 +52,7 @@ type helmRecovery struct {
 }
 
 // ReadRecovery builds a live diff and review fingerprint for a Helm release snapshot rollback.
-func ReadRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
+func ReadRecovery(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
 	op, err := PrepareRecovery(ctx, m, ref, snap)
 	if err != nil {
 		return recovery.Comparison{}, err
@@ -62,7 +62,7 @@ func ReadRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recover
 }
 
 // PrepareRecovery opens a Helm release and prepares an immutable rollback against the saved revision.
-func PrepareRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
+func PrepareRecovery(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
 	target, saved, err := parseHelmSnapshot(ref, snap)
 	if err != nil {
 		return nil, err
@@ -89,15 +89,15 @@ func (h *helmRecovery) Baseline() recovery.Object { return h.before.RecoverySnap
 
 func (s Snapshot) RecoverySnapshot() recovery.Object {
 	return recovery.Object{
-		"mode":              "helm_release",
-		"runtime_type":      "kubernetes",
-		"namespace":         s.Target.Namespace,
-		"release_name":      s.Target.Name,
-		"chart_name":        s.Facts.Chart,
-		"chart_version":     s.Facts.Version,
-		"app_version":       s.Facts.AppVersion,
-		"revision":          s.Facts.Revision,
-		"helm_revision_uid": s.Facts.RecordUID,
+		"mode":                        "helm_release",
+		"deployment_environment_type": "kubernetes",
+		"namespace":                   s.Target.Namespace,
+		"release_name":                s.Target.Name,
+		"chart_name":                  s.Facts.Chart,
+		"chart_version":               s.Facts.Version,
+		"app_version":                 s.Facts.AppVersion,
+		"revision":                    s.Facts.Revision,
+		"helm_revision_uid":           s.Facts.RecordUID,
 		"helm_configuration": recovery.Object{
 			"schema":   1,
 			"values":   s.Values,
@@ -137,7 +137,7 @@ func (h *helmRecovery) Verify(ctx context.Context, _ recovery.Object) (bool, err
 }
 
 // DeploymentReadiness verifies that a submitted Helm release upgrade has converged to the recorded revision.
-func DeploymentReadiness(ctx context.Context, m runtimeconn.Material, cfg, v readiness.Object) (readiness.Object, error) {
+func DeploymentReadiness(ctx context.Context, m deployenv.Material, cfg, v readiness.Object) (readiness.Object, error) {
 	ref, _ := cfg["target_ref"].(map[string]any)
 	ns, _ := ref["namespace"].(string)
 	name, _ := ref["release_name"].(string)

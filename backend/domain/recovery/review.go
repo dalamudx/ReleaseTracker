@@ -31,7 +31,7 @@ func NewComparison(uid string, current, desired Object) Comparison {
 	if uid == "" {
 		return Comparison{}
 	}
-	identity := LiveIdentity(Object{"mode": "kubernetes_workload", "runtime_type": "kubernetes"}, uid)
+	identity := LiveIdentity(Object{"mode": "kubernetes_workload", "deployment_environment_type": "kubernetes"}, uid)
 	return Comparison{identity, current, desired}
 }
 
@@ -41,11 +41,11 @@ func NewHelmComparison(ref Object, revisionUID string, current, desired Object) 
 		return Comparison{}
 	}
 	identity := LiveIdentity(Object{
-		"mode":         "helm_release",
-		"runtime_type": "kubernetes",
-		"namespace":    ref["namespace"],
-		"release_name": ref["release_name"],
-		"chart_name":   ref["chart_name"],
+		"mode":                        "helm_release",
+		"deployment_environment_type": "kubernetes",
+		"namespace":                   ref["namespace"],
+		"release_name":                ref["release_name"],
+		"chart_name":                  ref["chart_name"],
 	}, revisionUID)
 	// Keep private Helm documents opaque: even keys can contain sensitive data.
 	project := func(in Object) Object {
@@ -270,13 +270,13 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 	if len(key) == 0 || id <= 0 || c.identity == nil || c.current == nil || c.desired == nil {
 		return Diff{Scope: "workload_spec", Lines: []Line{}}, ErrReview
 	}
-	d := configurationDiff(c.current, c.desired, c.identity["runtime_type"] != "kubernetes")
-	if executor["runtime_type"] == "portainer" || c.identity["runtime_type"] == "portainer" {
-		if executor["runtime_type"] != "portainer" || !c.coversBoundStack(executor) {
+	d := configurationDiff(c.current, c.desired, c.identity["deployment_environment_type"] != "kubernetes")
+	if executor["deployment_environment_type"] == "portainer" || c.identity["deployment_environment_type"] == "portainer" {
+		if executor["deployment_environment_type"] != "portainer" || !c.coversBoundStack(executor) {
 			return Diff{}, ErrReview
 		}
 		d.Scope = "stack_configuration"
-	} else if c.identity["runtime_type"] == "ssh" {
+	} else if c.identity["deployment_environment_type"] == "ssh" {
 		d.Scope = "ssh_services"
 	} else if c.identity["mode"] == "docker_compose" {
 		d.Scope = "compose_configuration"
@@ -288,7 +288,11 @@ func (c Comparison) Review(key []byte, executor, conn, snap Object, id int64) (D
 	if d.Truncated {
 		return d, nil
 	}
-	binding := Object{"executor": executor, "connection": conn, "snapshot_id": id, "snapshot": snap, "live_identity": c.identity, "current": c.current, "desired": c.desired}
+	binding := Object{
+		"executor": legacyjson.ExecutorV1(executor), "connection": conn, "snapshot_id": id,
+		"snapshot": legacyjson.EnvironmentV1(snap, "snapshots"), "live_identity": legacyjson.EnvironmentV1(c.identity, "members"),
+		"current": c.current, "desired": c.desired,
+	}
 	raw, e := legacyjson.SnapshotBytes(binding)
 	if e != nil {
 		return Diff{}, ErrReview

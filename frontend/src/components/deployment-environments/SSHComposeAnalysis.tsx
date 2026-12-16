@@ -1,7 +1,7 @@
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { api } from '@/api/client'
-import type { RuntimeConnection } from '@/api/types'
+import type { DeploymentEnvironment } from '@/api/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 type Analysis = Awaited<ReturnType<typeof api.analyzeSSHCompose>>
 const lines = (value: string) => value.split('\n').map(v => v.trim()).filter(Boolean)
 
-export function SSHComposeAnalysis({connection, disabled}: {connection: Partial<RuntimeConnection>; disabled: boolean}) {
+export function SSHComposeAnalysis({connection, disabled}: {connection: Partial<DeploymentEnvironment>; disabled: boolean}) {
     const { t } = useTranslation()
     const id = useId()
     const [directory, setDirectory] = useState('')

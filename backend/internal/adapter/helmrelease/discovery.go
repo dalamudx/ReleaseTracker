@@ -3,14 +3,14 @@ package helmrelease
 import (
 	"context"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"k8s.io/apimachinery/pkg/util/validation"
 	"regexp"
 )
 
 // DiscoveryMetadata is optional display data, never an installation receipt or authorization to write.
-func DiscoveryMetadata(ctx context.Context, m runtimeconn.Material, ns, name string) map[string]string {
+func DiscoveryMetadata(ctx context.Context, m deployenv.Material, ns, name string) map[string]string {
 	if len(name) > 53 || len(validation.IsDNS1123Subdomain(name)) != 0 {
 		return nil
 	}

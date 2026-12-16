@@ -12,7 +12,7 @@ func FetchGitHub(ctx context.Context, s discovery.Source, transport http.RoundTr
 	if s.Kind != "github" {
 		return nil, errors.New("wrong_source_type")
 	}
-	g := GitHub{Repo: s.Repo, Mode: s.Mode, Transport: transport, Timeout: s.Timeout}
+	g := GitHub{Repo: s.Repo, Mode: s.Mode, Instance: s.Instance, TagsOnly: s.TagsOnly, Transport: transport, Timeout: s.Timeout}
 	if s.Credential != nil {
 		g.Token = s.Credential.Token
 	}

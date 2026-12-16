@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import type { TFunction } from "i18next"
 
 import type { TrackerCurrentMatrixRow, TrackerCurrentSourceContribution } from "@/api/types"
-import { getReleaseChannelBadgeText, getReleaseChannelDisplayLabel } from "@/components/dashboard/releaseNotesModalHelpers"
+import { getReleaseChannelBadgeText, getReleaseChannelDisplayLabel, getReleaseSourceUrl } from "@/components/dashboard/releaseNotesModalHelpers"
 import { getPreferredTrackerCurrentContributionForRow } from "@/components/trackers/canonicalReleaseMatrixModel"
 
 function buildContribution(overrides: Partial<TrackerCurrentSourceContribution>): TrackerCurrentSourceContribution {
@@ -28,14 +28,22 @@ function buildContribution(overrides: Partial<TrackerCurrentSourceContribution>)
     }
 }
 
+it("prefers the changelog for external navigation and falls back to a usable release URL", () => {
+    const url = "https://cnb.cool/team/sub/app/-/tree/v1"
+    const changelog_url = "https://example.com/CHANGELOG.md#v1"
+    expect(getReleaseSourceUrl({ url, changelog_url })).toBe(changelog_url)
+    expect(getReleaseSourceUrl({ url, changelog_url: "javascript:void(0)" })).toBe(url)
+    expect(getReleaseSourceUrl({ url: "https://user@example.com/repo", changelog_url: "not a URL" })).toBeUndefined()
+})
+
 describe("getPreferredTrackerCurrentContributionForRow", () => {
-    it("prefers repo-backed contribution with notes for mixed-source current rows", () => {
+    it.each(["github", "forgejo", "gitee", "gitcode", "cnb"] as const)("prefers %s over newer non-repo notes", (source_type) => {
         const row: Pick<TrackerCurrentMatrixRow, "source_contributions"> = {
             source_contributions: [
                 buildContribution({
                     source_release_history_id: 1,
                     published_at: "2026-01-03T00:00:00Z",
-                    body: null,
+                    body: "image notes",
                     source_key: "image",
                     source_type: "container",
                 }),
@@ -44,7 +52,7 @@ describe("getPreferredTrackerCurrentContributionForRow", () => {
                     published_at: "2026-01-01T00:00:00Z",
                     body: "repo notes",
                     source_key: "repo",
-                    source_type: "github",
+                    source_type,
                 }),
                 buildContribution({
                     source_release_history_id: 3,

@@ -109,7 +109,11 @@ func validateOptOIDCURL(v *string, field string) (*string, error) {
 }
 
 func decodeStrictJSON(c *gin.Context, dst any) bool {
-	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32768))
+	return decodeStrictJSONLimit(c, dst, 32768)
+}
+
+func decodeStrictJSONLimit(c *gin.Context, dst any, limit int64) bool {
+	d := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
 	d.DisallowUnknownFields()
 	err := d.Decode(dst)
 	var large *http.MaxBytesError

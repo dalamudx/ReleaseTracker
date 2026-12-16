@@ -1,25 +1,25 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '@/api/client'
-import type { RuntimeConnection } from '@/api/types'
-import { RuntimeConnectionDialog } from '@/components/runtime-connections/RuntimeConnectionDialog'
-import { buildPayload } from '@/components/runtime-connections/runtimeConnectionHelpers'
+import type { DeploymentEnvironment } from '@/api/types'
+import { DeploymentEnvironmentDialog } from '@/components/deployment-environments/DeploymentEnvironmentDialog'
+import { buildPayload } from '@/components/deployment-environments/deploymentEnvironmentHelpers'
 
 vi.mock('@/api/client', () => ({api: {
-    getCredentials: vi.fn(), getRuntimeConnections: vi.fn(), discoverSSHHostKey: vi.fn(), testSSHConnection: vi.fn(),
-    updateRuntimeConnection: vi.fn(), analyzeSSHCompose: vi.fn(),
+    getCredentials: vi.fn(), getDeploymentEnvironments: vi.fn(), discoverSSHHostKey: vi.fn(), testSSHConnection: vi.fn(),
+    updateDeploymentEnvironment: vi.fn(), analyzeSSHCompose: vi.fn(),
 }}))
 vi.mock('sonner', () => ({toast: {success: vi.fn(), error: vi.fn()}}))
 vi.mock('react-i18next', () => {
     const t = (key: string) => key
     return {useTranslation: () => ({t})}
 })
-const connection: RuntimeConnection = {id: 1, name: 'ssh-host', type: 'ssh', enabled: true,
+const connection: DeploymentEnvironment = {id: 1, name: 'ssh-host', type: 'ssh', enabled: true,
     config: {host: 'host.example', port: 22, username: 'deploy', allow_proxy: false, host_key: ''},
     credential_id: 3, secrets: {}}
 
 function show(config = connection) {
-    render(<RuntimeConnectionDialog open onOpenChange={vi.fn()} runtimeConnection={config} onSuccess={vi.fn()} />)
+    render(<DeploymentEnvironmentDialog open onOpenChange={vi.fn()} deploymentEnvironment={config} onSuccess={vi.fn()} />)
 }
 
 describe('SSH connection management', () => {
@@ -30,7 +30,7 @@ describe('SSH connection management', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         vi.mocked(api.getCredentials).mockResolvedValue({items: [{id: 3, name: 'ssh-key', type: 'ssh', token: '', created_at: '', secrets: {private_key: '****'}}], total: 1})
-        vi.mocked(api.getRuntimeConnections).mockResolvedValue({items: [], total: 0})
+        vi.mocked(api.getDeploymentEnvironments).mockResolvedValue({items: [], total: 0})
     })
     it('requires explicit host-key confirmation before enabling a test', async () => {
         vi.mocked(api.discoverSSHHostKey).mockResolvedValue({host_key: 'ssh-ed25519 test-public-key', fingerprint: 'SHA256:test', verified: false})
@@ -52,12 +52,12 @@ describe('SSH connection management', () => {
     })
     it('prevents a proxy from selecting another proxy and lists affected connections', async () => {
         show({...connection, config: {...connection.config, allow_proxy: true}, proxy_dependents: [{id: 2, name: 'dependent-host'}]})
-        await waitFor(() => expect(api.getRuntimeConnections).toHaveBeenCalled())
+        await waitFor(() => expect(api.getDeploymentEnvironments).toHaveBeenCalled())
         expect(screen.getByRole('combobox', {name: 'ssh.proxy'})).toBeDisabled()
         expect(screen.getByRole('switch', {name: 'ssh.allowProxy'})).toBeDisabled()
         expect(screen.getByText(/dependent-host/)).toBeInTheDocument()
     })
-    it('keeps Compose discovery out of runtime connection management', async () => {
+    it('keeps Compose discovery out of deployment environment management', async () => {
         show({...connection, config: {...connection.config, host_key: 'ssh-ed25519 existing'}})
         await waitFor(() => expect(api.getCredentials).toHaveBeenCalled())
         expect(screen.queryByText('ssh.composeTitle')).not.toBeInTheDocument()

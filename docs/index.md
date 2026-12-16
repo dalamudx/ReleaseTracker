@@ -18,7 +18,7 @@ ReleaseTracker 追踪 Git 发行版、容器镜像和 Helm Chart。只想收到�
 | 追踪器 | 组织同一个项目的一个或多个版本来源 |
 | 版本来源 | 提供版本的 Git 仓库、Helm Chart 或 OCI 镜像仓库 |
 | 发布渠道 | 用发布状态和版本规则筛选来源中的版本 |
-| 运行时连接 | 访问 Docker、Podman、Portainer、Kubernetes 或 SSH 主机的连接 |
+| 部署环境 | 访问 Docker、Podman、Portainer、Kubernetes 或 SSH 主机的连接 |
 | 执行器 | 将容器镜像或 Helm Chart 的发布渠道绑定到目标，按策略更新 |
 | 通知器 | 把版本和执行事件发送到 Webhook、企业微信、飞书、Telegram 等渠道 |
 
@@ -29,7 +29,7 @@ ReleaseTracker 追踪 Git 发行版、容器镜像和 Helm Chart。只想收到�
 | 我想…… | 文档 |
 | --- | --- |
 | 筛选版本、配置 Changelog 或仓库 Webhook | [追踪器与版本规则](guides/trackers.md) |
-| 接入私有来源、容器平台或 SSH 主机 | [凭证与运行时连接](guides/runtime-connections.md) |
+| 接入私有来源、容器平台或 SSH 主机 | [凭证与部署环境](guides/deployment-environments.md) |
 | 配置自动更新、维护窗口和部署确认 | [执行器与更新策略](guides/executors.md) |
 | 验证更新结果或回滚 | [健康检查与回滚](guides/health-and-rollback.md) |
 | 接收版本和执行事件、自定义消息模板 | [消息通知](guides/notifications.md) |

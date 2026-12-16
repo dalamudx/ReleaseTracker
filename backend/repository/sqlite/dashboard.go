@@ -21,13 +21,29 @@ const awaitingReview = `(` + effectiveState + `)='awaiting_approval'`
 const pendingApproval = execution + ` AND ` + awaitingReview + ` AND NOT ` + blockedPlan
 const needsAttention = execution + ` AND (state='needs_attention' OR (` + awaitingReview + ` AND ` + blockedPlan + `))`
 
-// A later execution supersedes an old failure even if the newer task was cleared from the queue.
-const unresolvedExecution = `state='failed' AND ` + execution + ` AND NOT EXISTS (
-	SELECT 1 FROM tasks newer WHERE newer.kind IN ('deploy','recover') AND newer.id>tasks.id
-	AND json_extract(newer.payload,'$.executor_id') IS NOT NULL
-	AND json_extract(newer.payload,'$.executor_id')=json_extract(tasks.payload,'$.executor_id')
-	AND newer.state NOT IN ('cancelled','skipped','superseded')
+// A recheck only settles an incident when it updates the original deployment.
+// Rank actual attempts, not enqueue order or timestamps changed by later bookkeeping.
+const unresolvedExecution = `state='failed' AND kind IN ('deploy','recover') AND json_extract(result,'$.failure_resolution') IS NULL AND id IN (
+	SELECT id FROM (
+		SELECT t.id, row_number() OVER (PARTITION BY json_extract(t.payload,'$.executor_id')
+			ORDER BY coalesce(a.started_at,t.created_at) DESC,a.id DESC,t.id DESC) AS position
+		FROM tasks t
+		LEFT JOIN task_attempts a ON a.task_id=t.id AND a.attempt=t.attempts
+		WHERE t.kind IN ('deploy','recover') AND t.state IN ('failed','succeeded')
+		AND json_extract(t.payload,'$.executor_id') IN (SELECT id FROM executors WHERE enabled=1)
+		AND json_extract(t.payload,'$.action') IS NOT 'readiness_recheck'
+	) WHERE position=1
 )`
+
+const failureProcessing = `EXISTS (
+	SELECT 1 FROM tasks active WHERE active.kind IN ('deploy','recover') AND active.state IN ('queued','running','retry_wait')
+	AND active.approval_pending=0 AND json_extract(active.payload,'$.executor_id') IS NOT NULL
+	AND json_extract(active.payload,'$.executor_id')=json_extract(tasks.payload,'$.executor_id')
+	AND (json_extract(active.payload,'$.action') IS NOT 'readiness_recheck' OR json_extract(active.payload,'$.observation_task_id')=tasks.id
+		OR json_extract(tasks.result,'$.run_id')=(SELECT json_extract(result,'$.run_id') FROM tasks WHERE id=json_extract(active.payload,'$.observation_task_id')))
+)`
+
+const failureStatus = `CASE WHEN ` + unresolvedExecution + ` THEN CASE WHEN ` + failureProcessing + ` THEN 'processing' ELSE 'open' END END`
 
 func dashboardActivity(ctx context.Context, tx *sql.Tx) (observability.ReleaseStats, error) {
 	s := observability.ReleaseStats{RecentExecutions: []observability.RecentExecution{}}
@@ -40,8 +56,13 @@ func dashboardActivity(ctx context.Context, tx *sql.Tx) (observability.ReleaseSt
 		return s, err
 	}
 	err = tx.QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE `+pendingApproval+`),count(*) FILTER (WHERE `+needsAttention+`),
-		count(*) FILTER (WHERE `+unresolvedExecution+`),count(*) FILTER (WHERE state='running')
-		FROM tasks WHERE cleared_at IS NULL AND state IN ('queued','awaiting_approval','needs_attention','failed','running')`).Scan(&s.PendingApprovals, &s.NeedsAttention, &s.FailedExecutions, &s.RunningTasks)
+		count(*) FILTER (WHERE state='running') FROM tasks
+		WHERE cleared_at IS NULL AND state IN ('queued','awaiting_approval','needs_attention','running')`).Scan(&s.PendingApprovals, &s.NeedsAttention, &s.RunningTasks)
+	if err != nil {
+		return s, err
+	}
+	err = tx.QueryRowContext(ctx, `SELECT count(*),count(*) FILTER (WHERE `+failureProcessing+`)
+		FROM tasks WHERE `+unresolvedExecution).Scan(&s.FailedExecutions, &s.FailuresInFlight)
 	if err != nil {
 		return s, err
 	}

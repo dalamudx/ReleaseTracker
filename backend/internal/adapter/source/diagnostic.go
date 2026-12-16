@@ -20,9 +20,9 @@ func responseDiagnostic(r *http.Response, secrets ...string) *discovery.Upstream
 		return d.Public()
 	}
 	var payload struct {
-		Message, Error string
-		Description    string `json:"error_description"`
-		Errors         []struct{ Code, Message string }
+		Message, Error, ErrMsg string
+		Description            string `json:"error_description"`
+		Errors                 []struct{ Code, Message string }
 	}
 	if json.Unmarshal(body, &payload) != nil {
 		if strings.HasPrefix(r.Header.Get("Content-Type"), "text/plain") && !strings.ContainsAny(string(body), "{}[]") {
@@ -31,7 +31,7 @@ func responseDiagnostic(r *http.Response, secrets ...string) *discovery.Upstream
 	} else if len(payload.Errors) > 0 {
 		d.Code, d.Message = payload.Errors[0].Code, payload.Errors[0].Message
 	} else {
-		for _, message := range []string{payload.Message, payload.Description, payload.Error} {
+		for _, message := range []string{payload.Message, payload.ErrMsg, payload.Description, payload.Error} {
 			if message != "" {
 				d.Message = message
 				break

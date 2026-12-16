@@ -5,13 +5,13 @@ import (
 	"maps"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // Select every bound replica in dependency order, without touching the engine.
 func composeUpdateMembers(kind string, project map[string]any, bindings deployplan.BoundServices) ([]dockerComposeMember, error) {
-	if kind != "docker" && kind != "podman" || project["runtime_type"] != kind || project["mode"] != "docker_compose" || text(project["project"]) == "" || len(bindings) == 0 {
+	if kind != "docker" && kind != "podman" || project["deployment_environment_type"] != kind || project["mode"] != "docker_compose" || text(project["project"]) == "" || len(bindings) == 0 {
 		return nil, ErrResponse
 	}
 	var pod string
@@ -62,7 +62,7 @@ func composeUpdateMembers(kind string, project map[string]any, bindings deploypl
 }
 
 // SubmitDockerCompose derives the write set from database bindings and checkpoints the group before pulling images.
-func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string, string) error) error {
+func SubmitDockerCompose(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string, string) error) error {
 	if m.Kind != "docker" || point == nil {
 		return ErrResponse
 	}
@@ -71,14 +71,14 @@ func SubmitDockerCompose(ctx context.Context, m runtimeconn.Material, ref map[st
 	}, record)
 }
 
-func SubmitPodmanCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
+func SubmitPodmanCompose(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
 	if m.Kind != "podman" {
 		return ErrResponse
 	}
 	return submitNativeCompose(ctx, m, ref, key, bindings, owner, point, record)
 }
 
-func submitNativeCompose(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
+func submitNativeCompose(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
 	if ref["mode"] != "docker_compose" || point == nil || record == nil {
 		return ErrResponse
 	}

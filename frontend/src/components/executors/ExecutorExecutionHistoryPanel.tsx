@@ -328,11 +328,11 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
     }, [executor?.id, page, pageSize, refreshKey, debouncedSearch, status, t])
 
     const targetLabel = useMemo(
-        () => (executor ? buildExecutorTargetDisplay(executor.runtime_type, executor.target_ref, t) : null),
+        () => (executor ? buildExecutorTargetDisplay(executor.deployment_environment_type, executor.target_ref, t) : null),
         [executor, t],
     )
     const targetKindLabel = targetLabel
-        ? targetLabel.badges.find((badge) => badge !== executor?.runtime_type) ?? targetLabel.badges[0]
+        ? targetLabel.badges.find((badge) => badge !== executor?.deployment_environment_type) ?? targetLabel.badges[0]
         : null
     const historyValueKind = executor && isHelmReleaseTarget(executor.target_ref) ? "version" : "image"
 
@@ -367,8 +367,8 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
             {/* Unified Executor Target & Config Card */}
             {(() => {
                 const targetRef = (executor.target_ref ?? {}) as Record<string, unknown>
-                const runtimeUpper = (executor.runtime_type || "").toUpperCase()
-                const connectionName = executor.runtime_connection_name?.trim() || ""
+                const runtimeUpper = (executor.deployment_environment_type || "").toUpperCase()
+                const connectionName = executor.deployment_environment_name?.trim() || ""
                 const connectionValue = connectionName ? `${runtimeUpper} · ${connectionName}` : runtimeUpper || "—"
 
                 const targetKind = targetKindLabel || targetLabel?.badges[0] || runtimeUpper
@@ -425,7 +425,7 @@ function ExecutionHistory({ executor, refreshKey }: ExecutorExecutionHistoryPane
                 const metadataFields = [
                     {
                         key: "connection",
-                        label: t("executors.fields.runtimeConnection"),
+                        label: t("executors.fields.deploymentEnvironment"),
                         value: connectionValue,
                         mono: false,
                     },

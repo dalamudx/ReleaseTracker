@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"testing"
 )
 
@@ -12,7 +12,7 @@ func testKubeQueueEvidence(t *testing.T, q *Queue, executor, task int64) {
 	t.Helper()
 	ctx := t.Context()
 	calls := 0
-	read := func(_ context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	read := func(_ context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		calls++
 		if m.Kind != "kubernetes" || ref["mode"] != "kubernetes_workload" || len(key) == 0 || len(b) != 2 {
 			t.Fatal("missing persisted input")
@@ -32,7 +32,7 @@ func testKubeQueueEvidence(t *testing.T, q *Queue, executor, task int64) {
 		{`UPDATE executor_service_bindings SET service='changed-'||service WHERE executor_id=?`, `UPDATE executor_service_bindings SET service=substr(service,9) WHERE executor_id=?`},
 		{`UPDATE executors SET enabled=0 WHERE id=?`, `UPDATE executors SET enabled=1 WHERE id=?`},
 	} {
-		v, e := q.ReviewKubeDeploymentTask(ctx, executor, task, func(ctx context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+		v, e := q.ReviewKubeDeploymentTask(ctx, executor, task, func(ctx context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 			v, e := read(ctx, m, ref, key, b)
 			execQueue(t, q, change.apply, executor)
 			return v, e
@@ -43,7 +43,7 @@ func testKubeQueueEvidence(t *testing.T, q *Queue, executor, task int64) {
 		}
 	}
 	failure := errors.New("fixture-read-failed")
-	v, e = q.ReviewKubeDeploymentTask(ctx, executor, task, func(context.Context, runtimeconn.Material, fields, []byte, deployplan.BoundServices) (deployplan.Evidence, error) {
+	v, e = q.ReviewKubeDeploymentTask(ctx, executor, task, func(context.Context, deployenv.Material, fields, []byte, deployplan.BoundServices) (deployplan.Evidence, error) {
 		return deployplan.Evidence{Runtime: "partial"}, failure
 	})
 	if !errors.Is(e, failure) || v.Runtime != "" {

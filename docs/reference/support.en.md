@@ -41,7 +41,7 @@ See [Health checks and rollback](../guides/health-and-rollback.md) for operating
 
 | Area | Support / limits |
 | --- | --- |
-| Version sources | GitHub, GitLab, Gitea, Helm charts and OCI registries. Only chart and container image sources can be bound to executors |
+| Version sources | GitHub, GitLab, Gitea, Forgejo, Gitee, GitCode, CNB, Helm charts and OCI registries. Only chart and container image sources can be bound to executors |
 | Repository webhooks | Release and successful Actions events from GitHub, GitLab, Gitea and Forgejo; they only trigger refreshes |
 | Release channels | `stable`, `prerelease`, `beta`, `canary` |
 | Version filters | Include / exclude regexes match tags, not release bodies or authors |

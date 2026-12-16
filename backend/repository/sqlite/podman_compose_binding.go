@@ -14,7 +14,7 @@ import (
 // The released lineage covers every replica, including unbound services that must not change.
 func bindPodmanCompose(ctx context.Context, tx *sql.Tx, executor int64, ref, snap fields, owner map[string]string, stamp float64) (fields, error) {
 	project := str(ref["project"])
-	if project == "" || ref["mode"] != "docker_compose" || snap["runtime_type"] != "podman" || snap["mode"] != ref["mode"] || snap["project"] != project {
+	if project == "" || ref["mode"] != "docker_compose" || snap["deployment_environment_type"] != "podman" || snap["mode"] != ref["mode"] || snap["project"] != project {
 		return nil, errWriteBlocked
 	}
 	var services []string

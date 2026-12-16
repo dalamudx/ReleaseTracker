@@ -6,7 +6,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"golang.org/x/crypto/ssh"
 	"net"
 	"strconv"
@@ -45,7 +45,7 @@ func number(v any) (int64, bool) {
 	}
 	return 0, false
 }
-func prepare(m runtimeconn.Material) (Peer, error) {
+func prepare(m deployenv.Material) (Peer, error) {
 	var p Peer
 	if m.Kind != "ssh" || m.ID <= 0 || m.CredentialID == nil || *m.CredentialID <= 0 {
 		return p, ErrConfig
@@ -206,7 +206,7 @@ func dial(ctx context.Context, p Peer, connect func(context.Context, string, str
 	}
 	return ssh.NewClient(wire, channels, requests), nil
 }
-func Connect(ctx context.Context, target runtimeconn.Material, proxy *runtimeconn.Material) (*Connection, error) {
+func Connect(ctx context.Context, target deployenv.Material, proxy *deployenv.Material) (*Connection, error) {
 	t, e := prepare(target)
 	if e != nil {
 		return nil, e

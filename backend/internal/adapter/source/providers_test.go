@@ -49,6 +49,9 @@ func TestProviderReleasedConversations(t *testing.T) {
 			case "gitlab/denied_fallback":
 				c.Calls = c.Calls[:1]
 				c.Rows, wantFailure = nil, true
+			case "gitea/release":
+				// The legacy target_commitish "abc" is not a full commit ID.
+				c.Rows[0].Commit = nil
 			case "gitea/failed_tags":
 				c.Rows, wantFailure = nil, true
 			}

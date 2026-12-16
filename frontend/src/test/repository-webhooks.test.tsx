@@ -61,7 +61,8 @@ describe("RepositoryWebhookSettings", () => {
     it("shows repository identity, both event types, endpoint and safe edit form", () => {
         render(<RepositoryWebhookSettings />)
         expect(screen.getByText("sample")).toBeInTheDocument()
-        expect(screen.getByText("upstream · github")).toBeInTheDocument()
+        expect(screen.getByText("upstream")).toBeInTheDocument()
+        expect(screen.getByText("github")).toBeInTheDocument()
         expect(screen.getAllByText("webhooks.repository.release")).toHaveLength(2)
         expect(screen.getAllByText("webhooks.repository.workflow")).toHaveLength(2)
         expect(screen.getByText("https://tracker.test/api/webhooks/repository/hook-id")).toBeInTheDocument()

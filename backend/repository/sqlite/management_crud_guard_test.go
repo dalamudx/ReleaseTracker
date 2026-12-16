@@ -9,8 +9,8 @@ import (
 
 func TestManagementResolveTaskRollback(t *testing.T) {
 	q, _ := newTestQueue(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now');
-		INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now');
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now');
+		INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now');
 		INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at) VALUES(1,1,'running','now','now');
 		INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,result,max_retries,attempts,approval_pending,due_at,created_at,updated_at) VALUES(1,'deploy','fixture','one','fixture','needs_attention','{"executor_id":1}','{"run_id":9007199254740993}',0,1,0,0,0,0)`)
 	check := func(conflict bool) {
@@ -41,22 +41,22 @@ func TestManagementResolveTaskRollback(t *testing.T) {
 
 func TestManagementDeleteConnectionChecksReferences(t *testing.T) {
 	q, _ := newTestQueue(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'jump','ssh','{}','now','now'),(2,'host','ssh','{"proxy_connection_id":1}','now','now')`)
-	if _, err := q.DeleteRuntimeConnection(t.Context(), 1); !errors.Is(err, executormgmt.ErrConflict) {
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'jump','ssh','{}','now','now'),(2,'host','ssh','{"proxy_connection_id":1}','now','now')`)
+	if _, err := q.DeleteDeploymentEnvironment(t.Context(), 1); !errors.Is(err, executormgmt.ErrConflict) {
 		t.Fatal(err)
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET config='invalid' WHERE id=2`)
-	if _, err := q.DeleteRuntimeConnection(t.Context(), 1); err == nil || errors.Is(err, executormgmt.ErrConflict) {
+	execQueue(t, q, `UPDATE deployment_environments SET config='invalid' WHERE id=2`)
+	if _, err := q.DeleteDeploymentEnvironment(t.Context(), 1); err == nil || errors.Is(err, executormgmt.ErrConflict) {
 		t.Fatalf("proxy query error lost: %v", err)
 	}
-	eqQuery(t, q, "jump", `SELECT name FROM runtime_connections WHERE id=1`)
-	execQueue(t, q, `UPDATE runtime_connections SET config='{}' WHERE id=2;
-		INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','ssh',1,'fixture',0,'immediate','{}','now','now')`)
-	if _, err := q.DeleteRuntimeConnection(t.Context(), 1); !errors.Is(err, executormgmt.ErrConflict) {
+	eqQuery(t, q, "jump", `SELECT name FROM deployment_environments WHERE id=1`)
+	execQueue(t, q, `UPDATE deployment_environments SET config='{}' WHERE id=2;
+		INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','ssh',1,'fixture',0,'immediate','{}','now','now')`)
+	if _, err := q.DeleteDeploymentEnvironment(t.Context(), 1); !errors.Is(err, executormgmt.ErrConflict) {
 		t.Fatal(err)
 	}
 	execQueue(t, q, `DELETE FROM executors WHERE id=1`)
-	if name, err := q.DeleteRuntimeConnection(t.Context(), 1); err != nil || name != "jump" {
+	if name, err := q.DeleteDeploymentEnvironment(t.Context(), 1); err != nil || name != "jump" {
 		t.Fatal(name, err)
 	}
 }

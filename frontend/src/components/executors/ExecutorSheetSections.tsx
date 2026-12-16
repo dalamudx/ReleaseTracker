@@ -6,7 +6,7 @@ import type { UseFormReturn } from "react-hook-form"
 import type { ReactNode } from "react"
 import { useTranslation } from "react-i18next"
 
-import type { RuntimeConnection, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
+import type { DeploymentEnvironment, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -115,11 +115,11 @@ function renderDiscoveryTargetCard(
     t: ReturnType<typeof useTranslation>["t"],
 ) {
     const selected = JSON.stringify(target.target_ref) === JSON.stringify(selectedTargetRef)
-    const targetDisplay = buildExecutorTargetDisplay(target.runtime_type, target.target_ref, t)
+    const targetDisplay = buildExecutorTargetDisplay(target.deployment_environment_type, target.target_ref, t)
 
     return (
         <div
-            key={`${target.runtime_type}-${target.name}-${JSON.stringify(target.target_ref)}`}
+            key={`${target.deployment_environment_type}-${target.name}-${JSON.stringify(target.target_ref)}`}
             className={`flex h-full flex-col rounded-xl border p-3 transition-all ${selected ? "border-primary bg-primary/5 shadow-sm" : "border-border/60 bg-background"}`}
         >
             <div className="flex items-start justify-between gap-3">
@@ -275,8 +275,8 @@ interface ExecutorSheetStepTabsProps {
 interface ExecutorSheetRuntimeSectionProps {
     connectionLocked?: boolean
     form: UseFormReturn<ExecutorFormValues>
-    enabledRuntimeConnections: RuntimeConnection[]
-    handleSelectRuntimeConnection: (value: string) => void
+    enabledDeploymentEnvironments: DeploymentEnvironment[]
+    handleSelectDeploymentEnvironment: (value: string) => void
 }
 
 interface ExecutorSheetBindingSectionProps {
@@ -287,7 +287,7 @@ interface ExecutorSheetBindingSectionProps {
     effectiveTrackerSourceId: string
     selectedTrackerBindableSources: TrackerStatus["sources"]
     scopedReleaseChannels: NonNullable<TrackerStatus["sources"][number]["release_channels"]>
-    runtimeType: ExecutorFormValues["runtime_type"]
+    deploymentEnvironmentType: ExecutorFormValues["deployment_environment_type"]
     selectedTargetRef: Record<string, unknown>
     serviceBindings: ExecutorServiceBindingFormValue[]
     currentImages?: Record<string, string | null> | null
@@ -302,9 +302,9 @@ interface ExecutorSheetBindingSectionProps {
 interface ExecutorSheetTargetSectionProps {
     executorId?: number | null
     form: UseFormReturn<ExecutorFormValues>
-    runtimeType: ExecutorFormValues["runtime_type"]
-    selectedRuntimeConnection: RuntimeConnection | null
-    enabledRuntimeConnections: RuntimeConnection[]
+    deploymentEnvironmentType: ExecutorFormValues["deployment_environment_type"]
+    selectedDeploymentEnvironment: DeploymentEnvironment | null
+    enabledDeploymentEnvironments: DeploymentEnvironment[]
     discovering: boolean
     discoveryMessage: string | null
     selectedTargetRef: Record<string, unknown>
@@ -313,7 +313,7 @@ interface ExecutorSheetTargetSectionProps {
     selectedDiscoveryNamespace?: string
     onDiscoverTargets: () => void
     onSelectDiscoveryNamespace?: (namespace: string) => void
-    onSelectRuntimeConnection: (value: string) => void
+    onSelectDeploymentEnvironment: (value: string) => void
     onSelectTarget: (target: RuntimeTargetDiscoveryItem) => void
     onSSHChange?: (target: import("@/api/types").ExecutorTargetRef) => void
     onSSHReadinessChange?: (ready: boolean) => void
@@ -332,7 +332,7 @@ interface ExecutorSheetReviewSectionProps {
     reviewItems: ExecutorReviewItem[]
     trackers: TrackerStatus[]
     serviceBindings: ExecutorServiceBindingFormValue[]
-    runtimeType: ExecutorFormValues["runtime_type"]
+    deploymentEnvironmentType: ExecutorFormValues["deployment_environment_type"]
     selectedTargetRef: Record<string, unknown>
     imageSelectionMode: ExecutorFormValues["image_selection_mode"]
     imageReferenceMode: ExecutorFormValues["image_reference_mode"]
@@ -463,8 +463,8 @@ export function ExecutorSheetStepTabs({ step, onStepChange }: ExecutorSheetStepT
 
 export function ExecutorSheetRuntimeSection({
     form,
-    enabledRuntimeConnections,
-    handleSelectRuntimeConnection,
+    enabledDeploymentEnvironments,
+    handleSelectDeploymentEnvironment,
     connectionLocked = false,
 }: ExecutorSheetRuntimeSectionProps) {
     const { t } = useTranslation()
@@ -492,19 +492,19 @@ export function ExecutorSheetRuntimeSection({
                     />
                     <FormField
                         control={form.control}
-                        name="runtime_connection_id"
-                        rules={{ required: t("executors.validation.runtimeRequired") }}
+                        name="deployment_environment_id"
+                        rules={{ required: t("executors.validation.deploymentEnvironmentRequired") }}
                         render={({ field }) => (
                             <FormItem>
-                                <FormLabel>{t("executors.fields.runtimeConnection")}</FormLabel>
-                                <Select value={field.value} onValueChange={handleSelectRuntimeConnection} disabled={connectionLocked}>
+                                <FormLabel>{t("executors.fields.deploymentEnvironment")}</FormLabel>
+                                <Select value={field.value} onValueChange={handleSelectDeploymentEnvironment} disabled={connectionLocked}>
                                     <FormControl>
                                         <SelectTrigger>
-                                            <SelectValue placeholder={t("executors.fields.runtimeConnectionPlaceholder")} />
+                                            <SelectValue placeholder={t("executors.fields.deploymentEnvironmentPlaceholder")} />
                                         </SelectTrigger>
                                     </FormControl>
                                     <SelectContent>
-                                        {enabledRuntimeConnections.map((connection) => (
+                                        {enabledDeploymentEnvironments.map((connection) => (
                                             <SelectItem key={connection.id} value={String(connection.id)}>
                                                 {connection.name} ({connection.type}){connection.enabled ? '' : ` · ${t('executors.fields.bindingUnavailable')}`}
                                             </SelectItem>
@@ -554,7 +554,7 @@ export function ExecutorSheetBindingSection({
     effectiveTrackerSourceId,
     selectedTrackerBindableSources,
     scopedReleaseChannels,
-    runtimeType,
+    deploymentEnvironmentType,
     selectedTargetRef,
     serviceBindings,
     currentImages,
@@ -566,8 +566,8 @@ export function ExecutorSheetBindingSection({
     onRemoveServiceBinding,
 }: ExecutorSheetBindingSectionProps) {
     const { t } = useTranslation()
-    const selectedTargetDisplay = buildExecutorTargetDisplay(runtimeType, selectedTargetRef, t)
-    const hasSelectedTarget = formatTargetRef(runtimeType, selectedTargetRef) !== "-"
+    const selectedTargetDisplay = buildExecutorTargetDisplay(deploymentEnvironmentType, selectedTargetRef, t)
+    const hasSelectedTarget = formatTargetRef(deploymentEnvironmentType, selectedTargetRef) !== "-"
     const isGroupedBindingTarget = usesGroupedServiceBindings(selectedTargetRef)
     // Runtime evidence is display-only; never write it back into the target form.
     const groupedServiceOptions = getGroupedBindingServiceOptions(currentImages ? {
@@ -731,9 +731,9 @@ export function ExecutorSheetBindingSection({
 
 export function ExecutorSheetTargetSection({
     form,
-    runtimeType,
-    selectedRuntimeConnection,
-    enabledRuntimeConnections,
+    deploymentEnvironmentType,
+    selectedDeploymentEnvironment,
+    enabledDeploymentEnvironments,
     discovering,
     discoveryMessage,
     selectedTargetRef,
@@ -742,20 +742,20 @@ export function ExecutorSheetTargetSection({
     selectedDiscoveryNamespace = "",
     onDiscoverTargets,
     onSelectDiscoveryNamespace = () => undefined,
-    onSelectRuntimeConnection,
+    onSelectDeploymentEnvironment,
     onSelectTarget,
     onSSHChange,
     onSSHReadinessChange,
     executorId = null,
 }: ExecutorSheetTargetSectionProps) {
     const { t } = useTranslation()
-    const selectedTargetDisplay = buildExecutorTargetDisplay(runtimeType, selectedTargetRef, t)
-    const hasSelectedTarget = formatTargetRef(runtimeType, selectedTargetRef) !== "-"
+    const selectedTargetDisplay = buildExecutorTargetDisplay(deploymentEnvironmentType, selectedTargetRef, t)
+    const hasSelectedTarget = formatTargetRef(deploymentEnvironmentType, selectedTargetRef) !== "-"
 
-    if (runtimeType === "ssh" && selectedRuntimeConnection && onSSHChange) {
+    if (deploymentEnvironmentType === "ssh" && selectedDeploymentEnvironment && onSSHChange) {
         return <div className="space-y-4">
-            <ExecutorSheetRuntimeSection connectionLocked={executorId !== null} form={form} enabledRuntimeConnections={enabledRuntimeConnections} handleSelectRuntimeConnection={onSelectRuntimeConnection} />
-            <SSHComposeTargetFields executorId={executorId} key={selectedRuntimeConnection.id} connection={selectedRuntimeConnection} value={selectedTargetRef} onChange={onSSHChange} onReadinessChange={onSSHReadinessChange} />
+            <ExecutorSheetRuntimeSection connectionLocked={executorId !== null} form={form} enabledDeploymentEnvironments={enabledDeploymentEnvironments} handleSelectDeploymentEnvironment={onSelectDeploymentEnvironment} />
+            <SSHComposeTargetFields executorId={executorId} key={selectedDeploymentEnvironment.id} connection={selectedDeploymentEnvironment} value={selectedTargetRef} onChange={onSSHChange} onReadinessChange={onSSHReadinessChange} />
         </div>
     }
 
@@ -763,8 +763,8 @@ export function ExecutorSheetTargetSection({
         <div className="space-y-4">
             <ExecutorSheetRuntimeSection
                 form={form}
-                enabledRuntimeConnections={enabledRuntimeConnections}
-                handleSelectRuntimeConnection={onSelectRuntimeConnection}
+                enabledDeploymentEnvironments={enabledDeploymentEnvironments}
+                handleSelectDeploymentEnvironment={onSelectDeploymentEnvironment}
             />
 
             <div className="space-y-4 rounded-xl border border-border/60 bg-muted/20 p-4">
@@ -794,14 +794,14 @@ export function ExecutorSheetTargetSection({
                     ) : null}
                 </div>
 
-                {(runtimeType === "docker" || runtimeType === "podman") && selectedTargetDisplay.kind === "container" && (
+                {(deploymentEnvironmentType === "docker" || deploymentEnvironmentType === "podman") && selectedTargetDisplay.kind === "container" && (
                     <p className="text-xs text-muted-foreground">{t("executors.discovery.containerFixedHint")}</p>
                 )}
 
                 <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
                     <div className="text-sm font-medium text-foreground">{t("executors.sections.discovery")}</div>
                     <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] lg:min-w-[360px] lg:items-end">
-                        {selectedRuntimeConnection?.type === "kubernetes" ? (
+                        {selectedDeploymentEnvironment?.type === "kubernetes" ? (
                             <Select value={selectedDiscoveryNamespace} onValueChange={onSelectDiscoveryNamespace} disabled={configuredDiscoveryNamespaces.length <= 1}>
                                 <SelectTrigger>
                                     <SelectValue placeholder={t("executors.discovery.namespacePlaceholder")} />
@@ -815,7 +815,7 @@ export function ExecutorSheetTargetSection({
                                 </SelectContent>
                             </Select>
                         ) : <div className="hidden sm:block" />}
-                        <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={onDiscoverTargets} disabled={discovering || !selectedRuntimeConnection}>
+                        <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={onDiscoverTargets} disabled={discovering || !selectedDeploymentEnvironment}>
                             {discovering ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
                             {t("executors.actions.discover")}
                         </Button>
@@ -1011,7 +1011,7 @@ export function ExecutorSheetReviewSection({
     reviewItems,
     trackers,
     serviceBindings,
-    runtimeType,
+    deploymentEnvironmentType,
     selectedTargetRef,
     imageSelectionMode,
     imageReferenceMode,
@@ -1026,7 +1026,7 @@ export function ExecutorSheetReviewSection({
         ...selectedTargetRef,
         services: Object.entries(currentImages).map(([service, image]) => ({ service, image })),
     } : selectedTargetRef
-    const targetDisplay = buildExecutorTargetDisplay(runtimeType, displayTargetRef, t)
+    const targetDisplay = buildExecutorTargetDisplay(deploymentEnvironmentType, displayTargetRef, t)
     const hiddenReviewItems = new Set([
         t("executors.review.serviceBindings"),
         t("executors.review.targetType"),

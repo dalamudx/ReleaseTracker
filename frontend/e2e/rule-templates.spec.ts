@@ -41,9 +41,17 @@ for (const [language, width] of [['zh', 390], ['en', 1280]] as const) {
         const choose = page.getByRole('button', { name: zh ? /选择模板/ : /Choose template/ })
         const search = page.getByRole('searchbox')
         await expect(include).toHaveValue('^v')
-        const bounds = await include.boundingBox()
-        expect(bounds?.width).toBeGreaterThan(width < 640 ? width - 140 : 600)
-        expect((await exclude.boundingBox())!.y).toBeGreaterThan(bounds!.y)
+        const left = (await include.boundingBox())!
+        const right = (await exclude.boundingBox())!
+        expect(right.width).toBeCloseTo(left.width, 0)
+        if (width < 640) {
+            expect(left.width).toBeGreaterThan(width - 140)
+            expect(right.y).toBeGreaterThan(left.y + left.height)
+        } else {
+            expect(left.width).toBeGreaterThan(300)
+            expect(right.x).toBeGreaterThan(left.x + left.width)
+            expect(right.y).toBeCloseTo(left.y, 0)
+        }
         await choose.first().click()
         const options = page.locator('button[data-template]')
         await options.first().hover()

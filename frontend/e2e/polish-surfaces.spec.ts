@@ -9,16 +9,16 @@ type Surface = {
 
 const surfaces: Surface[] = [
     { route: "/credentials", mode: "light", width: 390, screenshot: "/tmp/rt-polish-credentials-mobile-light.png" },
-    { route: "/runtime-connections", mode: "dark", width: 390, screenshot: "/tmp/rt-polish-runtime-mobile-dark.png" },
+    { route: "/deployment-environments", mode: "dark", width: 390, screenshot: "/tmp/rt-polish-runtime-mobile-dark.png" },
 ]
 
 const credentials = [
-    { id: 1, name: "example-source-token", type: "github", description: "Source repository access", created_at: "2026-09-20T10:00:00Z", runtime_connections_count: 0 },
-    { id: 2, name: "example-cluster-token", type: "kubernetes_runtime", description: "Example cluster access", created_at: "2026-09-19T10:00:00Z", runtime_connections_count: 3 },
-    { id: 3, name: "example-host-key", type: "ssh", description: "Example SSH host", created_at: "2026-09-18T10:00:00Z", runtime_connections_count: 1 },
+    { id: 1, name: "example-source-token", type: "github", description: "Source repository access", created_at: "2026-09-20T10:00:00Z", deployment_environments_count: 0 },
+    { id: 2, name: "example-cluster-token", type: "kubernetes_runtime", description: "Example cluster access", created_at: "2026-09-19T10:00:00Z", deployment_environments_count: 3 },
+    { id: 3, name: "example-host-key", type: "ssh", description: "Example SSH host", created_at: "2026-09-18T10:00:00Z", deployment_environments_count: 1 },
 ]
 
-const runtimeConnections = [
+const deploymentEnvironments = [
     { id: 1, name: "example-container-runtime", type: "docker", enabled: true, endpoint: "unix:///var/run/docker.sock", description: "Local example runtime", config: { endpoint: "unix:///var/run/docker.sock" }, secrets: {}, credential_id: 1, credential_name: "example-source-token" },
     { id: 2, name: "example-remote-host", type: "ssh", enabled: false, endpoint: "ssh://host.example.test:22", description: "Example remote host", config: { host: "host.example.test", port: 22 }, secrets: {}, credential_id: 3, credential_name: "example-host-key" },
 ]
@@ -36,7 +36,7 @@ async function prepare(page: Page, mode: "light" | "dark", width: number) {
         if (path === "/api/auth/me") body = { id: 1, username: "example-admin", is_admin: true }
         else if (path === "/api/tasks") body = []
         else if (path === "/api/credentials") body = { items: credentials, total: credentials.length }
-        else if (path === "/api/runtime-connections") body = { items: runtimeConnections, total: runtimeConnections.length }
+        else if (path === "/api/deployment-environments") body = { items: deploymentEnvironments, total: deploymentEnvironments.length }
         else if (path === "/api/settings") body = []
         await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) })
     })

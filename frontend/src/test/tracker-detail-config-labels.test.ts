@@ -8,6 +8,15 @@ const labels: Record<string, string> = {
 const t = ((key: string) => labels[key] ?? key) as Parameters<typeof getTrackerChannelConfigValueLabel>[2]
 
 describe("tracker detail labels and release times", () => {
+  it.each(["release_first", "releases", "tags"])("uses the Git mode label for %s", (mode) => {
+    expect(getTrackerChannelConfigValueLabel("git_mode", mode, t)).toBe(`tracker.fields.gitModeOptions.${mode}`)
+  })
+  it("shows the effective Git mode without exposing legacy flags", () => {
+    expect(getTrackerChannelConfigEntries({ fallback_tags: true, git_mode: "tags" }, "cnb")).toEqual([["git_mode", "tags"]])
+    expect(getTrackerChannelConfigEntries({ fallback_tags: false }, "github", true)).toEqual([["git_mode", "releases"]])
+    expect(getTrackerChannelConfigEntries({}, "gitee", true)).toEqual([["git_mode", "release_first"]])
+    expect(getTrackerChannelConfigEntries({}, "helm", true)).toEqual([])
+  })
   it("preserves GitHub labels", () => {
     expect(getTrackerChannelConfigValueLabel("fetch_mode", "rest_first", t)).toBe("REST 优先")
     expect(getTrackerChannelConfigValueLabel("fetch_mode", "graphql_first", t)).toBe("GraphQL 优先")

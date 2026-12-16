@@ -16,8 +16,8 @@ func ValidateEngineCompose(runtime string, ref, snap Object) string {
 		return "snapshot.mode must be docker_compose"
 	case ref["mode"] != "docker_compose" || text(ref["project"]) == "":
 		return "target_ref.project must be a non-empty string"
-	case (runtime != "docker" && runtime != "podman") || snap["runtime_type"] != runtime:
-		return "snapshot runtime_type does not match recovery runtime"
+	case (runtime != "docker" && runtime != "podman") || snap["deployment_environment_type"] != runtime:
+		return "snapshot deployment_environment_type does not match recovery runtime"
 	case snap["project"] != text(ref["project"]):
 		return "snapshot.project must match target_ref.project"
 	case text(snap["image"]) == "":

@@ -9,5 +9,5 @@ func NewSSHComparison(evidence Object, current, desired map[string]string) Compa
 		}
 		return Object{"compose": Object{"services": services}}
 	}
-	return Comparison{Object{"runtime_type": "ssh", "mode": "ssh_compose", "evidence": evidence}, project(current), project(desired)}
+	return Comparison{Object{"deployment_environment_type": "ssh", "mode": "ssh_compose", "evidence": evidence}, project(current), project(desired)}
 }

@@ -60,7 +60,7 @@ func checkedContainer(container, ref, snapshot map[string]any) (map[string]any, 
 func (e *Engine) verifySnapshotDaemon(ctx context.Context, snapshot map[string]any) error {
 	identity := obj(snapshot["engine_identity"])
 	expected := text(identity["daemon_id"])
-	if snapshot["runtime_type"] != "docker" || !daemonID.MatchString(expected) || identity["kind"] != "docker" || len(identity) != 3 || identity["schema"] != json.Number("1") {
+	if snapshot["deployment_environment_type"] != "docker" || !daemonID.MatchString(expected) || identity["kind"] != "docker" || len(identity) != 3 || identity["schema"] != json.Number("1") {
 		return ErrResponse
 	}
 	id, err := e.DockerDaemonID(ctx)

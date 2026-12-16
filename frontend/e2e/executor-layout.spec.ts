@@ -9,12 +9,12 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     }, language)
     const errors: string[] = []
     page.on("pageerror", error => errors.push(error.message))
-    const common = {runtime_connection_id: 1, tracker_name: "release-tracker", tracker_source_id: 1, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", runtime_connection_name: "prod-connection-" + "x".repeat(60), status: {last_result: "success", last_run_at: "2026-09-19T12:00:00Z"}}
+    const common = {deployment_environment_id: 1, tracker_name: "release-tracker", tracker_source_id: 1, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", deployment_environment_name: "prod-connection-" + "x".repeat(60), status: {last_result: "success", last_run_at: "2026-09-19T12:00:00Z"}}
     const executors = [
-      {...common, id: 1, name: "release-api-" + "long-name-".repeat(12), runtime_type: "docker", description: "Production API", target_ref: {mode: "container", container_id: "abc123", container_name: "release-api"}},
-      {...common, id: 2, name: "SSH project", runtime_type: "ssh", compose_ownership: "verification_required", invalid_config_error: "Ownership must be confirmed", target_ref: {mode: "ssh_compose", project: "app", working_dir: "/data/" + "long-path/".repeat(20), config_files: ["compose.yml"], env_files: [], profiles: [], services: [{service: "api"}, {service: "web"}], tool: "podman-compose", write_strategy: "source"}},
-      {...common, id: 3, name: "Helm disabled", runtime_type: "kubernetes", enabled: false, target_ref: {mode: "helm_release", namespace: "apps", release_name: "certd", chart_name: "certd-chart", service_count: 2}},
-      {...common, id: 4, name: "Portainer stack", runtime_type: "portainer", status: {last_result: "failed", last_run_at: "2026-09-19T12:00:00Z"}, target_ref: {mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone", service_count: 3}},
+      {...common, id: 1, name: "release-api-" + "long-name-".repeat(12), deployment_environment_type: "docker", description: "Production API", target_ref: {mode: "container", container_id: "abc123", container_name: "release-api"}},
+      {...common, id: 2, name: "SSH project", deployment_environment_type: "ssh", compose_ownership: "verification_required", invalid_config_error: "Ownership must be confirmed", target_ref: {mode: "ssh_compose", project: "app", working_dir: "/data/" + "long-path/".repeat(20), config_files: ["compose.yml"], env_files: [], profiles: [], services: [{service: "api"}, {service: "web"}], tool: "podman-compose", write_strategy: "source"}},
+      {...common, id: 3, name: "Helm disabled", deployment_environment_type: "kubernetes", enabled: false, target_ref: {mode: "helm_release", namespace: "apps", release_name: "certd", chart_name: "certd-chart", service_count: 2}},
+      {...common, id: 4, name: "Portainer stack", deployment_environment_type: "portainer", status: {last_result: "failed", last_run_at: "2026-09-19T12:00:00Z"}, target_ref: {mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone", service_count: 3}},
     ]
     let runCount = 0
     let deleteCount = 0
@@ -28,7 +28,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
       if (path === "/api/settings") return send([])
       if (path === "/api/tasks") return send([])
       if (path === "/api/tasks/7") return send({id: 7, state: "succeeded"})
-      if (path === "/api/runtime-connections") return send({items: [{id: 1, name: "prod", type: "docker", enabled: true, config: {}, secrets: {}}], total: 1})
+      if (path === "/api/deployment-environments") return send({items: [{id: 1, name: "prod", type: "docker", enabled: true, config: {}, secrets: {}}], total: 1})
       if (path === "/api/trackers") return send({items: [{id: 1, name: "release-tracker", sources: [], enabled: true}], total: 1})
       if (path === "/api/executors") {
         const query = url.searchParams.get("search")
@@ -157,7 +157,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await expect(page.getByRole("alertdialog")).toBeVisible()
     await page.getByRole("alertdialog").getByRole("button", {name: language === "zh" ? "取消" : "Cancel", exact: true}).click()
     expect(deleteCount).toBe(0)
-    const search = page.getByRole("textbox", {name: language === "zh" ? "搜索名称、追踪器或运行时" : "Search name, tracker, or runtime", exact: true})
+    const search = page.getByRole("textbox", {name: language === "zh" ? "搜索名称、追踪器或环境" : "Search name, tracker, or environment", exact: true})
     const placeholderFit = await search.evaluate((input: HTMLInputElement) => {
         const style = getComputedStyle(input)
         const ctx = document.createElement("canvas").getContext("2d")!

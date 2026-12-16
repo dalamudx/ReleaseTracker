@@ -2,10 +2,10 @@ package deployplan
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
-type HelmTakeoverRead func(context.Context, runtimeconn.Material, Object) (HelmTakeoverLive, error)
+type HelmTakeoverRead func(context.Context, deployenv.Material, Object) (HelmTakeoverLive, error)
 
 // HelmTakeoverLive is trusted, freshly read material, not HTTP input. Never expose raw values, manifests, credentials or their unkeyed hashes in the preview.
 type HelmTakeoverLive struct {

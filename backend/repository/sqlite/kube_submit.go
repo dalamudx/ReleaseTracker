@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
@@ -168,7 +168,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 	}
 	var executor int64
 	var snap deploymentSnapshot
-	var mat runtimeconn.Material
+	var mat deployenv.Material
 	var selected fields
 	var installed deployplan.HelmArtifact
 	var payload fields
@@ -189,7 +189,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		if e != nil {
 			return e
 		}
-		if snap.Executor["runtime_type"] != "kubernetes" || objMode(snap.Executor["target_ref"]) != "helm_release" {
+		if snap.Executor["deployment_environment_type"] != "kubernetes" || objMode(snap.Executor["target_ref"]) != "helm_release" {
 			return errSnapshotUnsupported
 		}
 		targets, _ := payload["targets"].([]any)
@@ -209,7 +209,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		if e != nil {
 			return e
 		}
-		connID, ok := snap.Executor["runtime_connection_id"].(int64)
+		connID, ok := snap.Executor["deployment_environment_id"].(int64)
 		if !ok {
 			return errWriteBlocked
 		}

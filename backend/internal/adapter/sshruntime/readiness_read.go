@@ -2,16 +2,16 @@ package sshruntime
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"reflect"
 	"strings"
 )
 
 // ReadOwnedNativeState does not calculate a new deployment target or execute Compose up.
-func ReadOwnedNativeState(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, names []string) (map[string]any, error) {
+func ReadOwnedNativeState(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, names []string) (map[string]any, error) {
 	var result map[string]any
-	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		before, rendered, _, e := readOwnedRender(p, owner, want, fs, c)
 		if e != nil {
 			return e

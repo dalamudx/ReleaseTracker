@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"github.com/gin-gonic/gin"
 	"net/http/httptest"
@@ -31,12 +31,12 @@ func TestLiveReleasedSSHDiscoveryHTTP(t *testing.T) {
 	defer q.Close()
 	token := fixtureApprover(t, q)
 	var id, owner int64
-	if e = q.db.QueryRow(`SELECT runtime_connection_id,id FROM executors WHERE name='rt-owned-0'`).Scan(&id, &owner); e != nil {
+	if e = q.db.QueryRow(`SELECT deployment_environment_id,id FROM executors WHERE name='rt-owned-0'`).Scan(&id, &owner); e != nil {
 		t.Fatal(e)
 	}
 	router := gin.New()
 	calls := 0
-	controller.RegisterSSHDiscovery(router, q, func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material) (runtimeconn.ProjectDiscovery, error) {
+	controller.RegisterSSHDiscovery(router, q, func(ctx context.Context, m deployenv.Material, j *deployenv.Material) (deployenv.ProjectDiscovery, error) {
 		calls++
 		return sshruntime.DiscoverProjects(ctx, m, j)
 	})
@@ -51,13 +51,13 @@ func TestLiveReleasedSSHDiscoveryHTTP(t *testing.T) {
 		}
 		return w
 	}
-	body := fmt.Sprintf(`{"runtime_connection_id":%d}`, id)
+	body := fmt.Sprintf(`{"deployment_environment_id":%d}`, id)
 	req(body, "invalid", 401, 0)
-	req(`{"runtime_connection_id":1,"host":"127.0.0.1"}`, token, 422, 0)
-	req(`{"runtime_connection_id":99999999}`, token, 404, 0)
+	req(`{"deployment_environment_id":1,"host":"127.0.0.1"}`, token, 422, 0)
+	req(`{"deployment_environment_id":99999999}`, token, 404, 0)
 	check := func(n int) {
 		w := req(body, token, 200, n)
-		var v runtimeconn.ProjectDiscovery
+		var v deployenv.ProjectDiscovery
 		if e := json.Unmarshal(w.Body.Bytes(), &v); e != nil || len(v.Items) != 1 || !v.Items[0].Verified || v.Items[0].Owner == nil || v.Items[0].Owner.ID != owner || v.Items[0].Project != "rt-owned-0" || !v.ReadOnly || len(v.Tools) != 4 || strings.Contains(w.Body.String(), "isolated-daemon") || strings.Contains(w.Body.String(), "target-only") {
 			t.Fatal("wrong or private discovery response")
 		}
@@ -65,7 +65,7 @@ func TestLiveReleasedSSHDiscoveryHTTP(t *testing.T) {
 	check(1)
 	execQueue(t, q, `DELETE FROM ssh_compose_ownership WHERE executor_id=?`, owner)
 	check(2)
-	execQueue(t, q, `UPDATE runtime_connections SET enabled=0 WHERE id=?`, id)
+	execQueue(t, q, `UPDATE deployment_environments SET enabled=0 WHERE id=?`, id)
 	req(body, token, 400, 2)
 	execQueue(t, q, `DELETE FROM sessions`)
 	req(body, token, 401, 2)

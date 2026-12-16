@@ -1,14 +1,15 @@
 package deployplan
 
 import (
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"reflect"
 )
 
 // StackAdmissionEvidence binds declarations and native observations. Only selected service images may change in the proposed document.
-func StackAdmissionEvidence(m runtimeconn.Material, ref, observed, desired, live, overrides, inventory Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {
+func StackAdmissionEvidence(m deployenv.Material, ref, observed, desired, live, overrides, inventory Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {
 	var zero Evidence
 	if m.Kind != "portainer" || ref["mode"] != "portainer_stack" || len(live) == 0 || len(targets) == 0 {
 		return zero, ErrEvidence
@@ -47,9 +48,9 @@ func StackAdmissionEvidence(m runtimeconn.Material, ref, observed, desired, live
 	if e != nil {
 		return zero, e
 	}
-	identity := Object{"runtime_type": "portainer", "mode": nil, "container_id": nil, "container_name": nil, "pod_id": nil, "stack_id": ref["stack_id"], "stack_name": ref["stack_name"], "endpoint_id": ref["endpoint_id"], "engine_identity": nil, "uid": nil, "members": []any{}}
+	identity := Object{"deployment_environment_type": "portainer", "mode": nil, "container_id": nil, "container_name": nil, "pod_id": nil, "stack_id": ref["stack_id"], "stack_name": ref["stack_name"], "endpoint_id": ref["endpoint_id"], "engine_identity": nil, "uid": nil, "members": []any{}}
 	artifacts := Object{"recovery": inventory, "preserved_host_config": nil, "pod_relation": nil, "images": nil, "members": []any{}}
-	state, e := ProtectedState(key, Object{"configuration": observed, "identity": identity, "artifacts": artifacts, "native_configuration": live})
+	state, e := ProtectedState(key, Object{"configuration": observed, "identity": legacyjson.EnvironmentV1(identity, "members"), "artifacts": artifacts, "native_configuration": live})
 	if e != nil {
 		return zero, e
 	}

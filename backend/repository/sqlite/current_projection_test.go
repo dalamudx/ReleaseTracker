@@ -21,7 +21,7 @@ func TestScopedContainerPublication(t *testing.T) {
 	for _, s := range []int64{10, 11, 12} {
 		execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(?,71,?,'container',json_object('registry','registry.example','image',?), '2026-01-01','2026-01-01')`, s, fmt.Sprint(s), fmt.Sprintf("scope/app%d", s))
 	}
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'offline','docker',0,'{"socket":"unix:///no-runtime-here/docker.sock"}','2026-01-01','2026-01-01'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'offline','docker',1,'scope','immediate','{"mode":"docker_compose","project":"offline"}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'offline','docker',0,'{"socket":"unix:///no-runtime-here/docker.sock"}','2026-01-01','2026-01-01'); INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'offline','docker',1,'scope','immediate','{"mode":"docker_compose","project":"offline"}','2026-01-01','2026-01-01')`)
 	for i, svc := range []string{"c", "a", "b"} {
 		execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,?,?,'stable','2026-01-01','2026-01-01')`, svc, []int{12, 10, 11}[i])
 	}

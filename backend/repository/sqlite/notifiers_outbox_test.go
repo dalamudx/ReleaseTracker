@@ -122,22 +122,22 @@ func TestOutboxesDedupeRetryBudgetCrashRestartAndNonBlockingTx(t *testing.T) {
 
 	// 1. Business transaction writes executor intent without waiting on blocked delivery.
 	blockOnSend.Store(true)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}','2026-01-01','2026-01-01')`)
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','docker',1,'tr',1,'immediate','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','docker',1,'tr',1,'immediate','{}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,from_version,to_version,status,started_at,created_at) VALUES(42,1,'1.0','2.0','success','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')`)
 
 	txStart := time.Now()
 	err = q.transaction(t.Context(), func(tx *sql.Tx) error {
 		payload := map[string]any{
-			"entity":        "executor_run",
-			"run_id":        42,
-			"executor_id":   1,
-			"executor_name": "ex",
-			"tracker_name":  "tr",
-			"runtime_type":  "docker",
-			"status":        "success",
-			"from_version":  "1.0",
-			"to_version":    "2.0",
+			"entity":                      "executor_run",
+			"run_id":                      42,
+			"executor_id":                 1,
+			"executor_name":               "ex",
+			"tracker_name":                "tr",
+			"deployment_environment_type": "docker",
+			"status":                      "success",
+			"from_version":                "1.0",
+			"to_version":                  "2.0",
 		}
 		if err := WriteExecutorNotificationIntentTx(t.Context(), tx, payload, false, "UTC", now); err != nil {
 			return err

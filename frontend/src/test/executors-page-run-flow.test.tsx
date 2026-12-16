@@ -3,8 +3,8 @@ import { MemoryRouter } from "react-router"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { ExecutorListItem, ExecutorTargetRef, RuntimeConnection, RuntimeType, TrackerStatus } from "@/api/types"
-import { createReleaseExecutor as createExecutor, createRuntimeConnection, createTracker } from "./factories"
+import type { ExecutorListItem, ExecutorTargetRef, DeploymentEnvironment, DeploymentEnvironmentType, TrackerStatus } from "@/api/types"
+import { createReleaseExecutor as createExecutor, createDeploymentEnvironment, createTracker } from "./factories"
 
 const {
   deleteExecutorMock,
@@ -12,7 +12,7 @@ const {
   getExecutorMock,
   getExecutorsMock,
   getSettingsMock,
-  getRuntimeConnectionsMock,
+  getDeploymentEnvironmentsMock,
   getTrackersMock,
   runExecutorMock,
   tMock,
@@ -26,7 +26,7 @@ const {
   getExecutorMock: vi.fn(),
   getExecutorsMock: vi.fn(),
   getSettingsMock: vi.fn(),
-  getRuntimeConnectionsMock: vi.fn(),
+  getDeploymentEnvironmentsMock: vi.fn(),
   getTrackersMock: vi.fn(),
   runExecutorMock: vi.fn(),
   tMock: (key: string, options?: { count?: number; name?: string; operation?: string }) => key === "tasks.submitted" ? `${key}:${options?.name}:${options?.operation}` : options?.count == null ? key : `${key}:${options.count}`,
@@ -43,7 +43,7 @@ vi.mock("@/api/client", () => ({
     getExecutor: getExecutorMock,
     getExecutors: getExecutorsMock,
     getSettings: getSettingsMock,
-    getRuntimeConnections: getRuntimeConnectionsMock,
+    getDeploymentEnvironments: getDeploymentEnvironmentsMock,
     getTrackers: getTrackersMock,
     runExecutor: runExecutorMock,
   },
@@ -152,7 +152,7 @@ describe("ExecutorsPage run flow", () => {
     getExecutorMock.mockReset()
     getExecutorsMock.mockReset().mockResolvedValue({ items: [createExecutor()], total: 1 })
     getSettingsMock.mockReset().mockResolvedValue([])
-    getRuntimeConnectionsMock.mockReset().mockResolvedValue({ items: [createRuntimeConnection()], total: 1 })
+    getDeploymentEnvironmentsMock.mockReset().mockResolvedValue({ items: [createDeploymentEnvironment()], total: 1 })
     getTrackersMock.mockReset().mockResolvedValue({ items: [createTracker({ name: "release-tracker" })], total: 1 })
     runExecutorMock.mockReset()
     toastErrorMock.mockReset()
@@ -245,11 +245,11 @@ describe("ExecutorsPage run flow", () => {
 
   it("does not flash prerequisite prompts while initial executor data is loading", async () => {
     const executorsRequest = deferred<{ items: ExecutorListItem[]; total: number }>()
-    const runtimeConnectionsRequest = deferred<{ items: RuntimeConnection[]; total: number }>()
+    const deploymentEnvironmentsRequest = deferred<{ items: DeploymentEnvironment[]; total: number }>()
     const trackersRequest = deferred<{ items: TrackerStatus[]; total: number }>()
     const settingsRequest = deferred<[]>()
     getExecutorsMock.mockReturnValue(executorsRequest.promise)
-    getRuntimeConnectionsMock.mockReturnValue(runtimeConnectionsRequest.promise)
+    getDeploymentEnvironmentsMock.mockReturnValue(deploymentEnvironmentsRequest.promise)
     getTrackersMock.mockReturnValue(trackersRequest.promise)
     getSettingsMock.mockReturnValue(settingsRequest.promise)
 
@@ -257,7 +257,7 @@ describe("ExecutorsPage run flow", () => {
 
     expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "true")
     expect(screen.queryByText("executors.prerequisites.both.title")).not.toBeInTheDocument()
-    expect(screen.queryByText("executors.prerequisites.runtime.title")).not.toBeInTheDocument()
+    expect(screen.queryByText("executors.prerequisites.deploymentEnvironment.title")).not.toBeInTheDocument()
     expect(screen.queryByText("executors.prerequisites.tracker.title")).not.toBeInTheDocument()
 
     await act(async () => {
@@ -269,10 +269,10 @@ describe("ExecutorsPage run flow", () => {
     expect(screen.queryByText("executors.prerequisites.both.title")).not.toBeInTheDocument()
 
     await act(async () => {
-      runtimeConnectionsRequest.resolve({ items: [], total: 0 })
+      deploymentEnvironmentsRequest.resolve({ items: [], total: 0 })
       trackersRequest.resolve({ items: [], total: 0 })
       settingsRequest.resolve([])
-      await Promise.all([runtimeConnectionsRequest.promise, trackersRequest.promise, settingsRequest.promise])
+      await Promise.all([deploymentEnvironmentsRequest.promise, trackersRequest.promise, settingsRequest.promise])
     })
 
     expect(await screen.findByText("executors.prerequisites.both.title")).toBeInTheDocument()
@@ -406,13 +406,13 @@ describe("ExecutorsPage run flow", () => {
       mode: "ssh_compose", project: "web", working_dir: "/web", config_files: [], env_files: [], profiles: [],
       tool: "docker_compose", write_strategy: "source",
     } },
-  ] satisfies Array<{ runtime: RuntimeType; target: ExecutorTargetRef }>)(
+  ] satisfies Array<{ runtime: DeploymentEnvironmentType; target: ExecutorTargetRef }>)(
     "$runtime $target.mode: opens snapshot history",
     async ({ runtime, target }) => {
-      const connection = createRuntimeConnection({ type: runtime, name: `${runtime}-prod` })
-      const executor = createExecutor({ runtime_type: runtime, runtime_connection_name: connection.name, target_ref: target })
+      const connection = createDeploymentEnvironment({ type: runtime, name: `${runtime}-prod` })
+      const executor = createExecutor({ deployment_environment_type: runtime, deployment_environment_name: connection.name, target_ref: target })
       getExecutorsMock.mockResolvedValue({ items: [executor], total: 1 })
-      getRuntimeConnectionsMock.mockResolvedValue({ items: [connection], total: 1 })
+      getDeploymentEnvironmentsMock.mockResolvedValue({ items: [connection], total: 1 })
       renderExecutorsPage()
       await waitFor(() => expect(screen.getByTestId("executor-list")).toHaveAttribute("data-loading", "false"))
       fireEvent.click(screen.getByRole("button", { name: `history executor ${executor.id}` }))

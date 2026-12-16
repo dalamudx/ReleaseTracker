@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 )
 
-func (q *Queue) captureSSHSnapshot(ctx context.Context, executor int64, m runtimeconn.Material, ref fields) (fields, error) {
+func (q *Queue) captureSSHSnapshot(ctx context.Context, executor int64, m deployenv.Material, ref fields) (fields, error) {
 	load := func() (host sshOwnerInputs, err error) {
 		err = q.transaction(ctx, func(tx *sql.Tx) error {
 			var e error

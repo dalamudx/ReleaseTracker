@@ -84,13 +84,13 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		if diagnostics == nil {
 			diagnostics = fields{}
 		}
-		kind := str(cfg["runtime_type"])
+		kind := str(cfg["deployment_environment_type"])
 		if current && status == "success" && (kind == "docker" || kind == "podman") && ref["mode"] == "container" {
 			// Fence a rebind between the last successful probe and this commit.
 			var valid int
 			key := "$." + kind + "_submission"
 			var candidate *string
-			e := tx.QueryRowContext(ctx, `SELECT json_type(t.payload,?) IS NULL OR (e.enabled=1 AND e.runtime_type=? AND e.runtime_connection_id=? AND json_extract(e.target_ref,'$.mode')='container' AND json_extract(e.target_ref,'$.container_id')=json_extract(t.payload,?) AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=?),json_extract(t.payload,?) FROM tasks t JOIN executors e ON e.id=? WHERE t.id=?`, key, kind, cfg["runtime_connection_id"], key+".candidate_id", str(ref["container_name"]), key+".candidate_id", executor, original).Scan(&valid, &candidate)
+			e := tx.QueryRowContext(ctx, `SELECT json_type(t.payload,?) IS NULL OR (e.enabled=1 AND e.deployment_environment_type=? AND e.deployment_environment_id=? AND json_extract(e.target_ref,'$.mode')='container' AND json_extract(e.target_ref,'$.container_id')=json_extract(t.payload,?) AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=?),json_extract(t.payload,?) FROM tasks t JOIN executors e ON e.id=? WHERE t.id=?`, key, kind, cfg["deployment_environment_id"], key+".candidate_id", str(ref["container_name"]), key+".candidate_id", executor, original).Scan(&valid, &candidate)
 			if e != nil {
 				return e
 			}
@@ -265,7 +265,7 @@ func (r runSettlement) save(ctx context.Context, tx *sql.Tx, now time.Time) erro
 		return e
 	}
 	services, _ := diagnostics["services"].([]any)
-	meta := fields{"executor_id": executor, "executor_name": cfg["name"], "runtime_type": cfg["runtime_type"], "target_mode": ref["mode"], "run_id": run, "from_version": r.from, "to_version": r.to, "started_at": beg}
+	meta := fields{"executor_id": executor, "executor_name": cfg["name"], "deployment_environment_type": cfg["deployment_environment_type"], "target_mode": ref["mode"], "run_id": run, "from_version": r.from, "to_version": r.to, "started_at": beg}
 	if r.recheck {
 		meta["entity"] = "executor_health_recheck"
 		meta["status"] = "readiness_recheck_failed"

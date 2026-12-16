@@ -3,9 +3,9 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"maps"
 	"reflect"
 	"slices"
@@ -14,7 +14,7 @@ import (
 
 // StackAdmissionReader borrows one client for the whole read; it cannot submit a Stack update.
 func StackAdmissionReader(clients *pool.Pool[*Portainer], executor int64) deployplan.ServiceAdmissionRead {
-	return func(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
+	return func(ctx context.Context, m deployenv.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
 		var ev deployplan.Evidence
 		err := clients.UseReviewed(ctx, executor, m, func(ctx context.Context, p *Portainer) error {
 			var err error
@@ -26,7 +26,7 @@ func StackAdmissionReader(clients *pool.Pool[*Portainer], executor int64) deploy
 }
 
 // SubmitStackDeployment uses only the queue-selected coordinates. It does not settle the task on HTTP acknowledgement.
-func SubmitStackDeployment(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint) error {
+func SubmitStackDeployment(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint) error {
 	if checkpoint == nil {
 		return ErrStack
 	}
@@ -35,7 +35,7 @@ func SubmitStackDeployment(ctx context.Context, m runtimeconn.Material, ref map[
 }
 
 // SubmitStackReplica submits only the reviewed native member. There is no Stack PUT fallback.
-func SubmitStackReplica(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) error {
+func SubmitStackReplica(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) error {
 	if candidate == nil || checkpoint == nil {
 		return ErrStack
 	}
@@ -43,7 +43,7 @@ func SubmitStackReplica(ctx context.Context, m runtimeconn.Material, ref map[str
 	return err
 }
 
-func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
+func stackAdmission(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	p, e := NewPortainer(m)
 	if e != nil {
@@ -53,7 +53,7 @@ func stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]
 	return p.stackAdmission(ctx, m, ref, key, bindings, owner, checkpoint, candidate)
 }
 
-func (p *Portainer) stackAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
+func (p *Portainer) stackAdmission(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, checkpoint deployplan.StackCheckpoint, candidate func(context.Context, string) error) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	r := StackRef{portainerID(ref["endpoint_id"]), portainerID(ref["stack_id"]), text(ref["stack_name"])}
 	s, e := p.ReviewStackImages(ctx, r, nil)

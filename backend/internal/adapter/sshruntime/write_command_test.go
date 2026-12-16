@@ -5,7 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"golang.org/x/crypto/ssh"
 	"testing"
 	"time"
@@ -27,7 +27,7 @@ func TestSSHWritePolicy(t *testing.T) {
 		seconds int
 	}{{"default", nil, 90}, {"minimum", 1, 1}, {"maximum", 600, 600}, {"zero", 0, 0}, {"excess", 601, 0}, {"bool", true, 0}, {"string", "90", 0}, {"float", 90.0, 0}} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := runtimeconn.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "fixture.invalid", "port": 22, "username": "fixture", "host_key": string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}, Secrets: map[string]any{"auth_method": "password", "password": "fixture"}}
+			m := deployenv.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "fixture.invalid", "port": 22, "username": "fixture", "host_key": string(ssh.MarshalAuthorizedKey(signer.PublicKey()))}, Secrets: map[string]any{"auth_method": "password", "password": "fixture"}}
 			if tc.value != nil {
 				m.Config["operation_policy"] = map[string]any{"write_timeout_seconds": tc.value}
 			}

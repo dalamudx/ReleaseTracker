@@ -8,6 +8,14 @@ ReleaseTracker has one stable administrator identity, with no registration, mult
 
 For first login, see [Installation and first run](../getting-started/installation.md).
 
+## Account information {#profile}
+
+Open the user menu in the sidebar and select **User Settings → Account**. The username is read-only. Changing or clearing your email does not affect sign-in or OIDC binding.
+
+Select **Change avatar** and choose a PNG, JPEG or WebP image up to 2 MB. Drag the image or use the arrow keys to reposition it, and adjust the zoom slider to preview the crop. Select **Save changes** to apply it. To return to your username initial, select **Remove avatar** and save.
+
+Only the cropped 128 × 128 image leaves your browser. The server validates and re-encodes it as PNG. The avatar is stored in the instance database and included in instance backups and restores. No additional volume is needed.
+
 ## Local password recovery {#password-recovery}
 
 If you forgot the password or the old default is disabled, run this on the host:

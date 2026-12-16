@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"reflect"
 )
 
@@ -69,8 +69,8 @@ func (q *Queue) loadSSHRecovery(ctx context.Context, tx *sql.Tx, task int64) (v 
 }
 
 // PreviewSSHRecoveryTask checks the requested locked snapshot, paired key and current connection both before and after SSH. Never mark a recovery complete here.
-func (q *Queue) PreviewSSHRecoveryTask(ctx context.Context, task int64, read runtimeconn.SSHRecoveryRead) (runtimeconn.SSHRecoveryReview, error) {
-	var zero runtimeconn.SSHRecoveryReview
+func (q *Queue) PreviewSSHRecoveryTask(ctx context.Context, task int64, read deployenv.SSHRecoveryRead) (deployenv.SSHRecoveryReview, error) {
+	var zero deployenv.SSHRecoveryReview
 	if read == nil {
 		return zero, errSSHOwner
 	}

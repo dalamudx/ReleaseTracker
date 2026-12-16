@@ -1,4 +1,5 @@
 import { ListSkeleton } from "@/components/common/ListSkeleton"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { Edit, Loader2, MoreHorizontal, Play, Trash2 } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
@@ -120,6 +121,7 @@ export function TrackerList({
                                                                 variant="secondary"
                                                                 className="h-4 rounded px-1 text-[9px] font-medium leading-none"
                                                             >
+                                                                <SourceIcon type={channelType} className="size-3" />
                                                                 {t(`trackers.aggregate.detail.channelType.${channelType}`)}
                                                             </Badge>
                                                         ))}

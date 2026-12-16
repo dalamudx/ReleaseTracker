@@ -1,20 +1,20 @@
 package deployplan
 
 import (
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"reflect"
 )
 
 // ComposeAdmissionEvidence projects private group configuration, proposing image changes only for selected services.
-func ComposeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {
+func ComposeAdmissionEvidence(m deployenv.Material, ref, snapshot Object, targets map[string]string, markers, proofs []Object, key []byte) (Evidence, error) {
 	kind := m.Kind
 	project, _ := ref["project"].(string)
 	if ref["mode"] != "docker_compose" || len(targets) == 0 {
 		return Evidence{}, ErrEvidence
 	}
 	members, ok := snapshot["snapshots"].([]any)
-	if !ok || len(members) == 0 || project == "" || (kind != "docker" && kind != "podman") || snapshot["mode"] != "docker_compose" || snapshot["runtime_type"] != kind || snapshot["project"] != project {
+	if !ok || len(members) == 0 || project == "" || (kind != "docker" && kind != "podman") || snapshot["mode"] != "docker_compose" || snapshot["deployment_environment_type"] != kind || snapshot["project"] != project {
 		return Evidence{}, ErrEvidence
 	}
 	containers := Object{}
@@ -29,7 +29,7 @@ func ComposeAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, targ
 		service, _ := row["compose_service"].(string)
 		image, _ := row["image"].(string)
 		cfg, _ := row["create_config"].(Object)
-		if row["runtime_type"] != kind || row["compose_project"] != project || name == "" || containers[name] != nil || id == "" || ids[id] || service == "" || image == "" || cfg == nil || row["snapshots"] != nil {
+		if row["deployment_environment_type"] != kind || row["compose_project"] != project || name == "" || containers[name] != nil || id == "" || ids[id] || service == "" || image == "" || cfg == nil || row["snapshots"] != nil {
 			return Evidence{}, ErrEvidence
 		}
 		relation, _ := row["pod_relation_payload"].(Object)

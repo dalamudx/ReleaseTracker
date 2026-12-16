@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import { buildPayload, buildUpdatePayload } from "@/components/runtime-connections/runtimeConnectionHelpers"
+import { buildPayload, buildUpdatePayload } from "@/components/deployment-environments/deploymentEnvironmentHelpers"
 
 function createBaseValues() {
     return {
@@ -21,7 +21,7 @@ function createBaseValues() {
     }
 }
 
-describe("runtime connection dialog payload helpers", () => {
+describe("deployment environment dialog payload helpers", () => {
     it("serializes valid portainer payload with a credential reference", () => {
         const payload = buildPayload({
             ...createBaseValues(),

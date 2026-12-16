@@ -3,8 +3,8 @@ package sshruntime
 import (
 	"context"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"maps"
 	"reflect"
@@ -21,7 +21,7 @@ func (p ComposeProject) engine() string {
 	return "docker"
 }
 
-func projectReader(c *Connection, owner runtimeconn.SSHProjectOwner) func([]string) (string, error) {
+func projectReader(c *Connection, owner deployenv.SSHProjectOwner) func([]string) (string, error) {
 	return func(args []string) (string, error) {
 		for i, a := range args {
 			args[i] = quoteArg(a)
@@ -48,12 +48,12 @@ func (p ComposeProject) recreateHelp(read func([]string) (string, error)) (strin
 }
 
 // ApplyOwnedDeployment submits only bound services. An acknowledged up is not readiness success.
-func ApplyOwnedDeployment(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, checkpoint func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
+func ApplyOwnedDeployment(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, checkpoint func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
 	var result deployplan.SSHDeploymentResult
 	if checkpoint == nil {
 		return result, errProject
 	}
-	_, err := projectSession(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) (err error) {
+	_, err := projectSession(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) (err error) {
 		if owner != want {
 			return errProject
 		}

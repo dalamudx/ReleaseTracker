@@ -8,6 +8,9 @@ import {
     parseContainerReference,
     parseGitLocation,
     supportsReleaseTypeFilter,
+    detectGitType,
+    getCredentialTypeFilter,
+    githubOrigin,
     getEffectiveCustomChangelogSourceKey,
     getSupportedChangelogSources,
 } from "@/components/trackers/trackerDialogHelpers"
@@ -96,6 +99,44 @@ describe("tracker source normalization", () => {
         expect(parseGitLocation("gitea", "https://code.example.org/git/team/repo.git")).toEqual({ instance: "https://code.example.org/git", path: "team/repo" })
     })
 
+    it.each([
+        ["gitee", "https://gitee.com/team/repo/releases/tag/v1", "team/repo"],
+        ["gitcode", "git@gitcode.com:org/name.git", "org/name"],
+        ["gitcode", "https://atomgit.com/mindspore/mindspore", "mindspore/mindspore"],
+        ["cnb", "https://cnb.cool/org/sub/name/-/releases?x=1", "org/sub/name"],
+    ] as const)("recognizes %s and only sends supported Git fields", (type, url, repo) => {
+        expect(detectGitType(url, "github")).toBe(type)
+        expect(parseGitLocation(type, url)).toEqual({ path: repo, instance: undefined })
+        expect(parseGitLocation(type, "https://other.example.org/group/team")).toBeNull()
+        const values = createDefaultValues()
+        const source = values.sources[0]
+        source.source_type = type
+        source.source_config = { repo, instance: "https://wrong.test", project: "1", fetch_mode: "graphql_first", git_mode: "tags", fallback_tags: true }
+        expect(buildTrackerPayload(values, "source-1").sources[0].source_config).toEqual({ repo, git_mode: "tags" })
+        expect(getSupportedChangelogSources(values)).toEqual([source])
+        expect(getCredentialTypeFilter(type)).toEqual([type])
+        expect(supportsReleaseTypeFilter(type)).toBe(true)
+    })
+
+    it("keeps GitHub Server origins distinct from GitHub.com and rejects invalid addresses", () => {
+        const instance = "https://enterprise.test:8443"
+        expect(parseGitLocation("github", `${instance}/org/repo.git`)).toEqual({ path: "org/repo", instance })
+        expect(getCredentialTypeFilter("github", instance)).toEqual(["github_enterprise"])
+        expect(getCredentialTypeFilter("github", "https://GITHUB.com:443/")).toEqual(["github"])
+        for (const value of ["http://server.test", "https://server.test/api/v3", "https://user@server.test", "https://server.test:0", "https://server.test?x"]) {
+            expect(githubOrigin(value)).toBeNull()
+            expect(getCredentialTypeFilter("github", value)).toEqual([])
+        }
+    })
+
+    it.each(["forgejo", "gitea"] as const)("keeps %s subpaths for anonymous HTTP links and ignores release suffixes", type => {
+        const instance = "http://git.example.test/base"
+        for (const suffix of [".git", "/releases", "/releases/tag/v2"]) {
+            expect(parseGitLocation(type, `${instance}/org/repo${suffix}`)).toEqual({ path: "org/repo", instance })
+        }
+        expect(getCredentialTypeFilter(type)).toEqual(["gitea", "forgejo"])
+    })
+
     it("distinguishes registry ports, image tags, digests and unqualified Docker Hub paths", () => {
         expect(parseContainerReference("nginx:alpine")).toMatchObject({ registry: "docker.io", image: "library/nginx", tag: "alpine" })
         expect(parseContainerReference("localhost:5000/team/web@sha256:abc123")).toMatchObject({ registry: "localhost:5000", image: "team/web", digest: "sha256:abc123", tag: undefined })
@@ -145,7 +186,7 @@ describe("getSupportedChangelogSources", () => {
         expect(supported).toHaveLength(0)
     })
 
-    it("returns only github/gitlab/gitea sources", () => {
+    it("returns only enabled Git sources", () => {
         const values = createDefaultValues()
         values.sources = [
             {

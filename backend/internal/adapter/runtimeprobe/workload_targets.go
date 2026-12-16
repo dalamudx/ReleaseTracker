@@ -3,7 +3,7 @@ package runtimeprobe
 import (
 	"context"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"regexp"
 	"slices"
 	"strings"
@@ -17,15 +17,15 @@ func (k *Kubernetes) targetNamespace(requested *string) (string, error) {
 	if ns == "" {
 		switch len(k.namespaces) {
 		case 0:
-			return "", runtimeconn.ErrNoConfiguredNamespace
+			return "", deployenv.ErrNoConfiguredNamespace
 		case 1:
 			ns = k.namespaces[0]
 		default:
-			return "", runtimeconn.ErrSelectNamespace
+			return "", deployenv.ErrSelectNamespace
 		}
 	}
 	if !slices.Contains(k.namespaces, ns) || len(ns) > 63 || !label.MatchString(ns) {
-		return "", runtimeconn.ErrOutsideNamespace
+		return "", deployenv.ErrOutsideNamespace
 	}
 	return ns, nil
 }
@@ -82,7 +82,7 @@ func (k *Kubernetes) WorkloadTargets(ctx context.Context, requested *string, met
 				image = services[0]["image"]
 			}
 			ref := map[string]any{"mode": "kubernetes_workload", "namespace": ns, "kind": kind, "name": m.Name, "services": services, "service_count": len(services)}
-			ordinary = append(ordinary, map[string]any{"runtime_type": "kubernetes", "name": strings.ToLower(kind) + "/" + m.Name, "target_ref": ref, "image": image})
+			ordinary = append(ordinary, map[string]any{"deployment_environment_type": "kubernetes", "name": strings.ToLower(kind) + "/" + m.Name, "target_ref": ref, "image": image})
 		}
 	}
 	slices.SortFunc(keys, func(a, b releaseKey) int {
@@ -124,7 +124,7 @@ func (k *Kubernetes) WorkloadTargets(ctx context.Context, requested *string, met
 				ref[field] = value
 			}
 		}
-		out = append(out, map[string]any{"runtime_type": "kubernetes", "name": "helm/" + key.name, "target_ref": ref, "image": nil})
+		out = append(out, map[string]any{"deployment_environment_type": "kubernetes", "name": "helm/" + key.name, "target_ref": ref, "image": nil})
 	}
 	return append(out, ordinary...), nil
 }

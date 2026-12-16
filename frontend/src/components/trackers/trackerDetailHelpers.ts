@@ -1,25 +1,26 @@
 import type { useTranslation } from "react-i18next"
+import type { TrackerSourceType } from "@/api/types"
+import { GIT_MODE_OPTIONS, GITHUB_FETCH_MODE_OPTIONS, REPO_PREFERRED_SOURCE_TYPES } from "./trackerDialogHelpers"
 
 export function getTrackerChannelConfigValueLabel(
     key: string,
     value: unknown,
     t: ReturnType<typeof useTranslation>["t"],
 ): string {
-    if (key === "fetch_mode") {
-        if (value === "rest_first") {
-            return t("tracker.fields.githubFetchModeRest")
-        }
-        if (value === "graphql_first") {
-            return t("tracker.fields.githubFetchModeGraphql")
-        }
+    if (key === "git_mode" || key === "fetch_mode") {
+        const options = key === "git_mode" ? GIT_MODE_OPTIONS : GITHUB_FETCH_MODE_OPTIONS
+        const option = options.find((entry) => entry.value === value)
+        if (option) return t(option.labelKey)
     }
-
-
     return String(value)
 }
 
-export function getTrackerChannelConfigEntries(config: Record<string, unknown>) {
-    return Object.entries(config).filter(([key, value]) => key !== "published_at_mode" && Boolean(value))
+export function getTrackerChannelConfigEntries(config: Record<string, unknown>, type?: TrackerSourceType, fallbackTags?: boolean) {
+    const entries = Object.entries(config).filter(([key, value]) => key !== "published_at_mode" && key !== "fallback_tags" && Boolean(value))
+    if (type && REPO_PREFERRED_SOURCE_TYPES.includes(type) && !config.git_mode) {
+        entries.push(["git_mode", (config.fallback_tags ?? fallbackTags) ? "release_first" : "releases"])
+    }
+    return entries
 }
 
 type ArtifactTimeFields = {

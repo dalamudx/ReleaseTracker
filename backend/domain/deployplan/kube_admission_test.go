@@ -2,7 +2,8 @@ package deployplan
 
 import (
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"os"
 	"reflect"
 	"strings"
@@ -12,9 +13,9 @@ import (
 func TestKubeAdmissionBoundary(t *testing.T) {
 	ref := Object{"mode": "kubernetes_workload", "namespace": "fixture", "kind": "Deployment", "name": "fixture"}
 	var snapshot Object
-	json.Unmarshal([]byte(`{"mode":"kubernetes_workload","runtime_type":"kubernetes","namespace":"fixture","kind":"Deployment","name":"fixture","containers":{"a":"nginx:1","b":"nginx:1"},"recovery_scope":"workload_spec","workload":{"metadata":{"uid":"uid"},"api_spec":{"template":{"spec":{"containers":[{"name":"a","image":"nginx:1","imagePullPolicy":"Never"},{"name":"b","image":"nginx:1","imagePullPolicy":"Never"}]}}}},"artifact_evidence":{"status":"verified","images":{"containers":{"a":"nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","b":"nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}`), &snapshot)
+	json.Unmarshal([]byte(`{"mode":"kubernetes_workload","deployment_environment_type":"kubernetes","namespace":"fixture","kind":"Deployment","name":"fixture","containers":{"a":"nginx:1","b":"nginx:1"},"recovery_scope":"workload_spec","workload":{"metadata":{"uid":"uid"},"api_spec":{"template":{"spec":{"containers":[{"name":"a","image":"nginx:1","imagePullPolicy":"Never"},{"name":"b","image":"nginx:1","imagePullPolicy":"Never"}]}}}},"artifact_evidence":{"status":"verified","images":{"containers":{"a":"nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","b":"nginx@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}}}`), &snapshot)
 	before, _ := json.Marshal(snapshot)
-	material := runtimeconn.Material{Kind: "kubernetes", Config: Object{"in_cluster": true}}
+	material := deployenv.Material{Kind: "kubernetes", Config: Object{"in_cluster": true}}
 	proofs := []Object{{"service": "b", "same_artifact": false}}
 	read := func(target string) (Evidence, error) {
 		return KubeAdmissionEvidence(material, ref, snapshot, map[string]string{"b": target}, []Object{}, proofs, []byte("key"))
@@ -95,12 +96,15 @@ func TestReleasedKubeAdmission(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.Label, func(t *testing.T) {
+			if !legacyjson.UpgradeSnapshot(c.Snapshot) {
+				t.Fatal("ambiguous archived environment type")
+			}
 			before, _ := json.Marshal(c.Snapshot)
 			if strings.HasSuffix(c.Label, "/refresh") {
 				// The released version predates the explicit Never-to-Always binding policy.
 				c.Ref["allow_never_pull_override"] = true
 			}
-			ev, e := KubeAdmissionEvidence(runtimeconn.Material{Kind: "kubernetes", Config: c.Config}, c.Ref, c.Snapshot, c.Targets, c.Markers, c.Proofs, []byte(c.Key))
+			ev, e := KubeAdmissionEvidence(deployenv.Material{Kind: "kubernetes", Config: c.Config}, c.Ref, c.Snapshot, c.Targets, c.Markers, c.Proofs, []byte(c.Key))
 			if e != nil {
 				t.Fatal(e)
 			}

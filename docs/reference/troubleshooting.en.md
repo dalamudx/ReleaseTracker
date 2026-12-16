@@ -36,7 +36,7 @@ For Git sources, check release and tag fallback. For images, compare tags in **O
 2. Check executor and runtime status, manual mode, the maintenance window and the deployed version.
 3. Check the task queue and execution history for active runs, pending approvals and skip reasons. See [Execution policies](../guides/executors.md#policies).
 
-## Runtime connection or discovery failure {#connections}
+## Deployment environment or discovery failure {#connections}
 
 | Target | Check first |
 | --- | --- |
@@ -46,7 +46,7 @@ For Git sources, check release and tag fallback. For images, compare tags in **O
 | Portainer | API key, Endpoint ID, platform availability, stack type |
 | SSH | Host key fingerprint changes, authentication, jump host, remote Compose tool and file permissions |
 
-See [Credentials and runtimes](../guides/runtime-connections.md) for configuration.
+See [Credentials and deployment environments](../guides/deployment-environments.md) for configuration.
 
 ## Health-check failure {#health}
 

@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"math"
 	"reflect"
 	"strconv"
@@ -37,7 +37,7 @@ type Submission struct {
 
 func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Submission) error {
 	var point, row fields
-	var dockerMaterial runtimeconn.Material
+	var dockerMaterial deployenv.Material
 	if w.composeSubmitted {
 		var e error
 		point, row, dockerMaterial, e = q.composeNativeRead(ctx, w.task, w.executor, w.run)
@@ -139,7 +139,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			if e != nil || s.Identity != p["config_identity"] {
 				return errPayloadChanged
 			}
-			m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+			m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 			if e != nil || !reflect.DeepEqual(m, dockerMaterial) {
 				return errPayloadChanged
 			}

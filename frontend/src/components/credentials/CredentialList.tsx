@@ -22,6 +22,7 @@ import {
     TableRow,
 } from "@/components/ui/table"
 import type { ApiCredential } from "@/api/types"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { getCredentialTypeLabel } from "./credentialTypeLabels"
 
 interface CredentialListProps {
@@ -31,11 +32,11 @@ interface CredentialListProps {
     onDelete: (id: number) => void
 }
 
-// Runtime connections and trackers reuse the sidebar icons so the column reads at a glance.
+// Deployment environments and trackers reuse the sidebar icons so the column reads at a glance.
 function getCredentialReferenceGroups(cred: ApiCredential, t: ReturnType<typeof useTranslation>["t"]) {
-    const counts = cred.reference_counts ?? { runtime_connections: cred.runtime_connections_count ?? 0 }
+    const counts = cred.reference_counts ?? { deployment_environments: cred.deployment_environments_count ?? 0 }
     return [
-        { key: "runtime", Icon: Plug2, label: t("credentials.references.runtimeConnections"), count: counts.runtime_connections ?? 0 },
+        { key: "runtime", Icon: Plug2, label: t("credentials.references.deploymentEnvironments"), count: counts.deployment_environments ?? 0 },
         {
             key: "trackers",
             Icon: Boxes,
@@ -84,6 +85,7 @@ export function CredentialList({ credentials, loading, onEdit, onDelete }: Crede
                     ) : (
                         credentials.map((cred) => {
                             const referenceGroups = getCredentialReferenceGroups(cred, t)
+                            const address = typeof cred.secrets?.instance === "string" ? cred.secrets.instance : ""
                             return (
                                 <TableRow key={cred.id} className="transition-colors hover:bg-muted/40">
                                     <TableCell className="py-3 align-middle">
@@ -95,7 +97,9 @@ export function CredentialList({ credentials, loading, onEdit, onDelete }: Crede
                                                 <div className="truncate font-medium text-foreground" title={cred.name}>
                                                     {cred.name}
                                                 </div>
+                                                {address && <div className="mt-0.5 max-w-52 truncate text-xs text-muted-foreground" title={address}>{address}</div>}
                                                 <Badge variant="outline" className="mt-0.5 h-4 px-1.5 text-[9px] sm:hidden">
+                                                    <SourceIcon type={cred.type} />
                                                     {getCredentialTypeLabel(t, cred.type)}
                                                 </Badge>
                                             </div>
@@ -107,6 +111,7 @@ export function CredentialList({ credentials, loading, onEdit, onDelete }: Crede
                                             variant="outline"
                                             className="border-border/60 bg-muted/30 px-2 py-0.5 text-xs font-medium"
                                         >
+                                            <SourceIcon type={cred.type} />
                                             {getCredentialTypeLabel(t, cred.type)}
                                         </Badge>
                                     </TableCell>

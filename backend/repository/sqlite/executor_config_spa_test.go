@@ -17,8 +17,8 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend/api/route"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/gin-gonic/gin"
@@ -41,11 +41,11 @@ func TestExecutorConfigSPA(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET config=json_object('socket',?) WHERE id=1`, "tcp://localhost:"+u.Port())
+	execQueue(t, q, `UPDATE deployment_environments SET config=json_object('socket',?) WHERE id=1`, "tcp://localhost:"+u.Port())
 	router, access := managementSPARouter(q)
 	controller.RegisterExecutorConfiguration(router, q, runtimeprobe.ConfigurationImages)
 	controller.RegisterExecutorHistoryWrites(router, q)
-	for path, name := range map[string]string{"/api/settings": "settings", "/api/runtime-connections": "connections"} {
+	for path, name := range map[string]string{"/api/settings": "settings", "/api/deployment-environments": "connections"} {
 		router.GET(path, controller.ReadAccess(access, true), func(c *gin.Context) { c.File(filepath.Join(root, "executor-picker-"+name+".json")) })
 	}
 	runManagementSPA(t, root, router, "executor")
@@ -107,7 +107,7 @@ func TestDockerLiveReviewSPA(t *testing.T) {
 			t.Fatal(e)
 		}
 		defer fork.Close()
-		prepare := func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Prepared, error) {
+		prepare := func(ctx context.Context, m deployenv.Material, ref, snap fields) (recovery.Prepared, error) {
 			op, e := runtimeprobe.PrepareDockerRecovery(ctx, m, ref, snap)
 			if e != nil {
 				return nil, e

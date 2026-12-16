@@ -38,7 +38,7 @@ func TestReleasedGroupedApplication(t *testing.T) {
 				}
 				return c.Native, nil
 			}, nil, nil)
-			got, err := probe(t.Context(), readiness.Object{"runtime_type": c.Kind, "target_ref": readiness.Object{"mode": c.Mode}, "health_check": c.Profile}, nil)
+			got, err := probe(t.Context(), readiness.Object{"deployment_environment_type": c.Kind, "target_ref": readiness.Object{"mode": c.Mode}, "health_check": c.Profile}, nil)
 			if err != nil || !reflect.DeepEqual(got, c.Want) {
 				t.Errorf("got %v, %v; want %v", got, err, c.Want)
 			}

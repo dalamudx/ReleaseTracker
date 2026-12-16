@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
@@ -36,8 +36,8 @@ func stackCandidateIDs(point fields) []string {
 }
 
 // StackReplicaDeploymentReadiness shares the full-stack observer's before/after binding and lease checks.
-func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields, []byte, []string, map[string]string) ([]fields, error)) readiness.Probe {
-	return q.StackDeploymentReadiness(func(ctx context.Context, m runtimeconn.Material, ref, point fields) (fields, fields, error) {
+func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, deployenv.Material, fields, fields, []byte, []string, map[string]string) ([]fields, error)) readiness.Probe {
+	return q.StackDeploymentReadiness(func(ctx context.Context, m deployenv.Material, ref, point fields) (fields, fields, error) {
 		i, _ := point["replica_intent"].(fields)
 		ids := stackCandidateIDs(point)
 		if read == nil || len(ids) == 0 {
@@ -69,7 +69,7 @@ func (q *Queue) StackReplicaDeploymentReadiness(read func(context.Context, runti
 }
 
 // StackDeploymentReadiness uses the submitted coordinates even after a newer source check.
-func (q *Queue) StackDeploymentReadiness(read func(context.Context, runtimeconn.Material, fields, fields) (fields, fields, error)) readiness.Probe {
+func (q *Queue) StackDeploymentReadiness(read func(context.Context, deployenv.Material, fields, fields) (fields, fields, error)) readiness.Probe {
 	return func(ctx context.Context, executor, verification fields) (fields, error) {
 		id, ok := executor["id"].(json.Number)
 		if !ok || read == nil || objMode(executor["target_ref"]) != "portainer_stack" {
@@ -80,7 +80,7 @@ func (q *Queue) StackDeploymentReadiness(read func(context.Context, runtimeconn.
 			return nil, e
 		}
 		point, _ := verification["readiness_context"].(fields)
-		load := func() (m runtimeconn.Material, err error) {
+		load := func() (m deployenv.Material, err error) {
 			err = q.transaction(ctx, func(tx *sql.Tx) error {
 				var identity, saved string
 				e := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,'$.config_identity'),json_extract(t.payload,'$.stack_submission') FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=? AND o.run_id=? AND o.state='waiting' AND t.kind='deploy' AND t.state='running' AND t.owner IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.result,'$.mutation_complete')=1`, executorID, verification["run_id"]).Scan(&identity, &saved)
@@ -98,7 +98,7 @@ func (q *Queue) StackDeploymentReadiness(read func(context.Context, runtimeconn.
 				if s.Identity != identity || !sameBindingJSON(executor["target_ref"], s.Executor["target_ref"]) {
 					return errPayloadChanged
 				}
-				m, e = q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+				m, e = q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 				return e
 			})
 			return

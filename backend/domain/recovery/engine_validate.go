@@ -30,8 +30,8 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect, g
 	if text(snapshot["container_id"]) == "" && text(snapshot["container_name"]) == "" {
 		return "snapshot must include container_id or container_name", nil
 	}
-	if (runtime != "docker" && runtime != "podman") || snapshot["runtime_type"] != runtime {
-		return "snapshot runtime_type does not match recovery runtime", nil
+	if (runtime != "docker" && runtime != "podman") || snapshot["deployment_environment_type"] != runtime {
+		return "snapshot deployment_environment_type does not match recovery runtime", nil
 	}
 	config, _ := snapshot["create_config"].(Object)
 	saved, created := name(snapshot["container_name"]), name(config["name"])

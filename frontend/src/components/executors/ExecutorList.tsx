@@ -145,8 +145,8 @@ export function ExecutorList({
                         </TableRow>
                     ) : (
                         executors.map((executor) => {
-                            const targetDisplay = buildExecutorTargetDisplay(executor.runtime_type, executor.target_ref, t)
-                            const targetKindLabel = targetDisplay.badges.find((badge) => badge !== executor.runtime_type) ?? targetDisplay.badges[0]
+                            const targetDisplay = buildExecutorTargetDisplay(executor.deployment_environment_type, executor.target_ref, t)
+                            const targetKindLabel = targetDisplay.badges.find((badge) => badge !== executor.deployment_environment_type) ?? targetDisplay.badges[0]
                             const targetServiceCount = getExecutorTargetServiceCount(executor)
                             const lastResult = executor.status?.last_result ?? null
                             const lastRunAt = executor.status?.last_run_at ?? null
@@ -175,7 +175,6 @@ export function ExecutorList({
                                         }
                                     }}
                                 >
-                                    {/* Name column — tracker name + runtime type accent. */}
                                     <TableCell className="relative py-3 align-middle">
                                         <ActiveRowMarker active={isSelected} testId="executor-selection-marker" />
                                         <div className="min-w-0 space-y-1 pl-1.5">
@@ -205,11 +204,11 @@ export function ExecutorList({
                                             </div>
                                             <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                                                 <span className="shrink-0 uppercase tracking-wide">
-                                                    {executor.runtime_type}
+                                                    {executor.deployment_environment_type}
                                                 </span>
                                                 <span aria-hidden>·</span>
                                                 <span className="truncate">
-                                                    {executor.runtime_connection_name || "—"}
+                                                    {executor.deployment_environment_name || "—"}
                                                 </span>
                                             </div>
                                             {executor.compose_ownership && executor.compose_ownership !== "verified" ? (

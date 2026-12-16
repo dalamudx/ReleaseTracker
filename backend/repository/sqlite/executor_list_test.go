@@ -34,7 +34,7 @@ func TestExecutorListOwnership(t *testing.T) {
 	check("verified")
 	execQueue(t, q, `UPDATE ssh_compose_ownership SET runtime_key=NULL`)
 	check("verification_required")
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) SELECT 21,'duplicate',runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at FROM executors WHERE id=20`)
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) SELECT 21,'duplicate',deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at FROM executors WHERE id=20`)
 	check("conflict")
 	execQueue(t, q, `INSERT INTO executor_snapshots(executor_id,locked,created_at,updated_at) VALUES(20,1,'now','now')`)
 	check("recovery_required")

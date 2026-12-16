@@ -6,12 +6,12 @@ import (
 	"errors"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 )
 
-func (q *Queue) executorConfigurationRead(ctx context.Context, token string, id int64) (fields, *runtimeconn.Material, error) {
+func (q *Queue) executorConfigurationRead(ctx context.Context, token string, id int64) (fields, *deployenv.Material, error) {
 	tx, err := q.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, nil, err
@@ -28,11 +28,11 @@ func (q *Queue) executorConfigurationRead(ctx context.Context, token string, id 
 		return nil, nil, err
 	}
 	ref := config["target_ref"].(fields)
-	kind := str(config["runtime_type"])
+	kind := str(config["deployment_environment_type"])
 	if kind == "ssh" || ref["mode"] == "helm_release" || config["invalid_config_error"] != nil {
 		return config, nil, nil
 	}
-	m, err := q.runtimeMaterial(ctx, tx.QueryRowContext, config["runtime_connection_id"].(int64))
+	m, err := q.runtimeMaterial(ctx, tx.QueryRowContext, config["deployment_environment_id"].(int64))
 	if err != nil || m.Kind != kind {
 		return config, nil, nil
 	}

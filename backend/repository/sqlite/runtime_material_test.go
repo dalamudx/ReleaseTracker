@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -66,7 +66,7 @@ func TestReleasedRuntimeMaterial(t *testing.T) {
 func TestRuntimeMaterialRotation(t *testing.T) {
 	ctx := t.Context()
 	q, _ := newTestQueue(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,secrets,credential_id,created_at,updated_at) VALUES(4,'unused','portainer',1,'{"endpoint_id":2,"base_url":"https://fixture.invalid"}','{"password":"fixture-old"}',99,'now','now');INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'bound','portainer_runtime','unused','{"token":"fixture-one"}','now','now')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,secrets,credential_id,created_at,updated_at) VALUES(4,'unused','portainer',1,'{"endpoint_id":2,"base_url":"https://fixture.invalid"}','{"password":"fixture-old"}',99,'now','now');INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'bound','portainer_runtime','unused','{"token":"fixture-one"}','now','now')`)
 	read := func(ctx context.Context) ([32]byte, error) {
 		m, e := q.RuntimeMaterial(ctx, 4)
 		if e != nil {
@@ -87,15 +87,15 @@ func TestRuntimeMaterialRotation(t *testing.T) {
 		t.Fatal("rotated auth did not retire fingerprint", e)
 	}
 	execQueue(t, q, `UPDATE credentials SET secrets='{"token":"gAAAAAinvalid"}' WHERE id=99`)
-	if _, e := read(ctx); !errors.Is(e, runtimeconn.ErrMaterial) {
+	if _, e := read(ctx); !errors.Is(e, deployenv.ErrMaterial) {
 		t.Fatal("invalid ciphertext", e)
 	}
 	execQueue(t, q, `DELETE FROM credentials WHERE id=99`)
-	if _, e := read(ctx); !errors.Is(e, runtimeconn.ErrMissingCredential) {
+	if _, e := read(ctx); !errors.Is(e, deployenv.ErrMissingCredential) {
 		t.Fatal(e)
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET enabled=0 WHERE id=4`)
-	if _, e := read(ctx); !errors.Is(e, runtimeconn.ErrDisabled) {
+	execQueue(t, q, `UPDATE deployment_environments SET enabled=0 WHERE id=4`)
+	if _, e := read(ctx); !errors.Is(e, deployenv.ErrDisabled) {
 		t.Fatal(e)
 	}
 	if _, e = q.RuntimeMaterial(ctx, 200); !errors.Is(e, sql.ErrNoRows) {

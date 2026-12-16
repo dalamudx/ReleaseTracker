@@ -77,7 +77,7 @@ func (in *RepositoryWebhookInput) Validate() error {
 	return nil
 }
 
-type RuntimeConnectionInput struct {
+type DeploymentEnvironmentInput struct {
 	Name         string         `json:"name"`
 	Type         string         `json:"type"`
 	Enabled      *bool          `json:"enabled"`
@@ -93,20 +93,20 @@ type ServiceBindingInput struct {
 }
 
 type ExecutorInput struct {
-	Name                string                `json:"name"`
-	RuntimeType         string                `json:"runtime_type"`
-	RuntimeConnectionID int64                 `json:"runtime_connection_id"`
-	TrackerName         string                `json:"tracker_name"`
-	TrackerSourceID     *int64                `json:"tracker_source_id"`
-	ChannelName         *string               `json:"channel_name"`
-	ServiceBindings     []ServiceBindingInput `json:"service_bindings"`
-	Enabled             *bool                 `json:"enabled"`
-	UpdateMode          string                `json:"update_mode"`
-	AutoUpdatePolicy    string                `json:"auto_update_policy"`
-	ImageSelectionMode  string                `json:"image_selection_mode"`
-	ImageReferenceMode  string                `json:"image_reference_mode"`
-	TargetRef           map[string]any        `json:"target_ref"`
-	MaintenanceWindow   map[string]any        `json:"maintenance_window"`
-	HealthCheck         map[string]any        `json:"health_check"`
-	Description         *string               `json:"description"`
+	Name                      string                `json:"name"`
+	DeploymentEnvironmentType string                `json:"deployment_environment_type"`
+	DeploymentEnvironmentID   int64                 `json:"deployment_environment_id"`
+	TrackerName               string                `json:"tracker_name"`
+	TrackerSourceID           *int64                `json:"tracker_source_id"`
+	ChannelName               *string               `json:"channel_name"`
+	ServiceBindings           []ServiceBindingInput `json:"service_bindings"`
+	Enabled                   *bool                 `json:"enabled"`
+	UpdateMode                string                `json:"update_mode"`
+	AutoUpdatePolicy          string                `json:"auto_update_policy"`
+	ImageSelectionMode        string                `json:"image_selection_mode"`
+	ImageReferenceMode        string                `json:"image_reference_mode"`
+	TargetRef                 map[string]any        `json:"target_ref"`
+	MaintenanceWindow         map[string]any        `json:"maintenance_window"`
+	HealthCheck               map[string]any        `json:"health_check"`
+	Description               *string               `json:"description"`
 }

@@ -7,8 +7,8 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
@@ -17,7 +17,7 @@ import (
 
 type captureInputs struct {
 	executor deploymentSnapshot
-	material runtimeconn.Material
+	material deployenv.Material
 	lastRun  int64
 }
 
@@ -46,7 +46,7 @@ func (q *Queue) captureInputs(ctx context.Context, tx *sql.Tx, token string, exe
 		}
 		v.executor.Executor["target_ref"] = saved["target_ref"]
 	}
-	v.material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.executor.Executor["runtime_connection_id"].(int64))
+	v.material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.executor.Executor["deployment_environment_id"].(int64))
 	if err != nil {
 		return v, taskmgmt.ErrSnapshotCapture
 	}
@@ -109,7 +109,7 @@ func (q *Queue) CaptureSnapshot(ctx context.Context, token string, executor int6
 	return id, err
 }
 
-func captureKubeSnapshot(ctx context.Context, m runtimeconn.Material, ref fields) (fields, error) {
+func captureKubeSnapshot(ctx context.Context, m deployenv.Material, ref fields) (fields, error) {
 	ns := str(ref["namespace"])
 	if ref["mode"] == "helm_release" {
 		r, err := helmrelease.Open(m, helmrelease.Target{Namespace: ns, Name: str(ref["release_name"]), Chart: str(ref["chart_name"])})

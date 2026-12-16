@@ -2,8 +2,8 @@ package sshruntime
 
 import (
 	"context"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"maps"
 	"slices"
@@ -13,7 +13,7 @@ import (
 // Private prepared inputs belong to the same pinned SSH session as the review. Never serialize this structure as an API response.
 type preparedSource struct {
 	project          ComposeProject
-	owner            runtimeconn.SSHProjectOwner
+	owner            deployenv.SSHProjectOwner
 	inputs           SourceInputs
 	plan             LiteralImagePlan
 	rendered         map[string]any
@@ -24,7 +24,7 @@ type preparedSource struct {
 func (preparedSource) String() string     { return "private prepared SSH project" }
 func (p preparedSource) GoString() string { return p.String() }
 
-func CaptureOwnedBaseline(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (map[string]any, error) {
+func CaptureOwnedBaseline(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (map[string]any, error) {
 	var baseline map[string]any
 	_, e := reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, nil, func(c *Connection, _ *sftp.Client, p preparedSource) error {
 		engine := "docker"

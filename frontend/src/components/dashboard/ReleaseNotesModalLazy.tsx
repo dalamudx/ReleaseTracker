@@ -13,9 +13,10 @@ import {
 } from "@/components/ui/dialog"
 
 import { Button } from "@/components/ui/button"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { Badge } from "@/components/ui/badge"
 import type { ReleaseNotesSubject } from "@/api/types"
-import { getReleaseChannelBadgeText } from "./releaseNotesModalHelpers"
+import { getReleaseChannelBadgeText, getReleaseSourceUrl } from "./releaseNotesModalHelpers"
 
 interface ReleaseNotesModalProps {
     release: ReleaseNotesSubject | null
@@ -32,12 +33,14 @@ export function ReleaseNotesModal({ release, open, onOpenChange }: ReleaseNotesM
     if (!release) return null
 
     const releaseChannelLabel = getReleaseChannelBadgeText(release, t)
+    const sourceUrl = getReleaseSourceUrl(release)
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent showCloseButton={false} className="flex max-h-[85vh] flex-col p-3 sm:max-w-[min(72rem,calc(100%-2rem))] sm:p-6">
                 <DialogHeader className="text-left">
                     <div className="flex items-center gap-2 sm:mb-3">
                         <Badge variant="outline" className="text-sm px-2.5 py-0.5">
+                            {release.tracker_type && <SourceIcon type={release.tracker_type} />}
                             {release.tracker_name}
                         </Badge>
                     </div>
@@ -66,10 +69,14 @@ export function ReleaseNotesModal({ release, open, onOpenChange }: ReleaseNotesM
                 </div>
                 <DialogFooter className="sm:mt-2">
                     <div className="flex w-full justify-between sm:justify-end gap-2">
-                        <Button variant="outline" onClick={() => window.open(release.url, '_blank')}>
-                            <ExternalLink className="h-4 w-4" />
-                            {t('dashboard.releaseNotes.viewSource')}
-                        </Button>
+                        {sourceUrl && (
+                            <Button variant="outline" asChild>
+                                <a href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                                    <ExternalLink className="size-4" />
+                                    {t('dashboard.releaseNotes.viewSource')}
+                                </a>
+                            </Button>
+                        )}
                         <Button onClick={() => onOpenChange(false)}>
                             {t('common.close')}
                         </Button>

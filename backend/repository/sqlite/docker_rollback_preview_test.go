@@ -20,7 +20,7 @@ func TestDockerRollbackPreviewReadsSelectedContainer(t *testing.T) {
 	q, token, _ := runExecutorFixture(t)
 	id := strings.Repeat("a", 64)
 	image := "sha256:" + strings.Repeat("b", 64)
-	snap := fields{"container_id": id, "container_name": "nginx", "image": "nginx:1", "runtime_type": "docker", "create_config": fields{"image": "nginx:1", "name": "nginx", "environment": []any{"PART=private-saved"}}, "engine_identity": fields{"schema": 1, "kind": "docker", "daemon_id": "fixture-daemon"}}
+	snap := fields{"container_id": id, "container_name": "nginx", "image": "nginx:1", "deployment_environment_type": "docker", "create_config": fields{"image": "nginx:1", "name": "nginx", "environment": []any{"PART=private-saved"}}, "engine_identity": fields{"schema": 1, "kind": "docker", "daemon_id": "fixture-daemon"}}
 	raw, err := legacyjson.SnapshotBytes(snap)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestDockerRollbackPreviewReadsSelectedContainer(t *testing.T) {
 	srv.Listener = l
 	srv.Start()
 	defer srv.Close()
-	execQueue(t, q, `UPDATE runtime_connections SET config=json_object('socket',?)`, "unix://"+socket)
+	execQueue(t, q, `UPDATE deployment_environments SET config=json_object('socket',?)`, "unix://"+socket)
 	p, err := q.PreviewKubeSnapshot(t.Context(), token, 1, nil, false, runtimeprobe.ReadKubeRecovery)
 	if err != nil || !p.Valid || reads.Load() != 0 || p.Diff != nil {
 		t.Fatal("metadata triggered live review", err)

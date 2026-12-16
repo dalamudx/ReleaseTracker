@@ -43,7 +43,7 @@ func TestReviewedApprovalWindow(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'maintenance_window','{}','now','now')`)
+			execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'maintenance_window','{}','now','now')`)
 			execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,state,payload,max_retries,attempts,approval_pending,due_at,created_at,updated_at) VALUES(100,'deploy','deployment-mutations','fixture','fixture','queued',?,0,0,1,0,0,0)`, string(raw))
 			originalExpiry := epoch(now.Add(time.Minute))
 			execQueue(t, q, `INSERT INTO deployment_plans(id,task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(101,100,1,'fixture',?,?,?,'{}','pending','unmanaged',0,?)`, review.Fingerprint, review.IdentityKey, review.EvidenceHash, originalExpiry)

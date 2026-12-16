@@ -6,7 +6,7 @@ export const DEFAULT_PAGE_SIZE = 15
 /**
  * Shared per-page size preference persisted in a single localStorage key.
  *
- * All list pages (Trackers, Executors, Tasks, History, Credentials, RuntimeConnections, etc.)
+ * All list pages (Trackers, Executors, Tasks, History, Credentials, DeploymentEnvironments, etc.)
  * share this single configuration key so the user's rows-per-page choice applies globally.
  */
 export function usePageSize(

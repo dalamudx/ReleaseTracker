@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next"
 
 import { api } from "@/api/client"
 import { testRules } from "@/api/rule-templates"
-import type { ApiCredential, CreateTrackerRequest, ReleaseChannelInput } from "@/api/types"
+import type { CreateTrackerRequest, ReleaseChannelInput } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
     Dialog,
@@ -53,7 +53,6 @@ interface TrackerDialogProps {
 
 export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: TrackerDialogProps) {
     const { t } = useTranslation()
-    const [credentials, setCredentials] = useState<ApiCredential[]>([])
     const [loading, setLoading] = useState(false)
     const [sourceListError, setSourceListError] = useState<string | null>(null)
     const [releaseChannelListError, setReleaseChannelListError] = useState<string | null>(null)
@@ -76,13 +75,9 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
 
         const loadData = async () => {
             try {
-                const [credentialsData, trackerData] = await Promise.all([
-                    api.getCredentials({ limit: 1000 }),
-                    trackerName ? api.getTrackerConfig(trackerName) : Promise.resolve(null),
-                ])
+                const trackerData = trackerName ? await api.getTrackerConfig(trackerName) : null
 
                 if (cancelled) return
-                setCredentials(credentialsData.items)
                 setSourceListError(null)
                 setReleaseChannelListError(null)
                 setExpandedReleaseChannels({})
@@ -427,7 +422,6 @@ export function TrackerDialog({ open, onOpenChange, onSuccess, trackerName }: Tr
                                 form={form}
                                 trackerChannelsFieldArray={trackerChannelsFieldArray}
                                 watchedTrackerChannels={watchedTrackerChannels}
-                                credentials={credentials}
                                 expandedReleaseChannels={expandedReleaseChannels}
                                 sourceListError={sourceListError}
                                 releaseChannelListError={releaseChannelListError}

@@ -34,7 +34,7 @@ const baselineVersions = "20000101000001 20260508152003 20260508153215 202605130
 const indexedVersions = baselineVersions + " 20261020000001"
 const runNowVersions = indexedVersions + " 20261021000001"
 
-const currentLayout = "6298d08ec490ea2fb9b299987bdad508902032f63eb3bb46839496b602084ada"
+const currentLayout = "fc467567076185bbeba24e43effbf0d0714e2dd3bf0b94ef563579483669205d"
 
 var currentVersions = strings.Join(dbmate.Versions(), " ")
 
@@ -62,13 +62,15 @@ func supportedLayout(ctx context.Context, db *sql.DB, want string) bool {
 }
 
 type Preview struct {
-	db        *sql.DB
-	jwtSecret string
-	logLevel  string
-	legacy    bool
-	now       func() time.Time
-	dir       string
-	files     [2]os.FileInfo
+	db                   *sql.DB
+	jwtSecret            string
+	logLevel             string
+	legacy               bool
+	archivedEnvironments bool
+	archivedType         bool
+	now                  func() time.Time
+	dir                  string
+	files                [2]os.FileInfo
 }
 
 func (p *Preview) Close() error { return p.db.Close() }
@@ -138,6 +140,10 @@ func checkSchema(ctx context.Context, db *sql.DB, legacy *bool) error {
 		layout = "a2cfd71430adcdf9df904980f09c39edeaf9354a266a19cbf4c3b735ef0e74a5"
 	case runNowVersions + " 20261022000001":
 		layout = "8cd427fd3fe874c675a4eb41f621262a60deebc0455c2d713237f728c784038d"
+	case runNowVersions + " 20261022000001 20261023000001":
+		layout = "6298d08ec490ea2fb9b299987bdad508902032f63eb3bb46839496b602084ada"
+	case runNowVersions + " 20261022000001 20261023000001 20261024000001":
+		layout = "2693df7fe86b1369d7f18279d9928f7ed68b92b5f37cf036825d9870fc76cf21"
 	case currentVersions:
 		layout = currentLayout
 	default:
@@ -192,7 +198,13 @@ func OpenPreview(ctx context.Context, dir string) (*Preview, error) {
 	if err = checkSchema(ctx, db, &p.legacy); err != nil {
 		return nil, err
 	}
-	if err = checkPair(ctx, db, key); err != nil {
+	if p.archivedEnvironments, err = archivedEnvironmentNames(ctx, db); err != nil {
+		return nil, errSchema
+	}
+	if err = db.QueryRowContext(ctx, `SELECT NOT EXISTS(SELECT 1 FROM schema_migrations WHERE version='20261025000001')`).Scan(&p.archivedType); err != nil {
+		return nil, errSchema
+	}
+	if err = checkInventory(ctx, db, key, true, p.archivedEnvironments); err != nil {
 		return nil, err
 	}
 	p.jwtSecret = jwt

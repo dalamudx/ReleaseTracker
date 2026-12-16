@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/webhook"
 )
 
@@ -51,7 +51,7 @@ func (q *Queue) ResolveTask(ctx context.Context, taskID int64, actorUsername str
 			LEFT JOIN executor_run_history r ON r.id = s.executor_run_id
 			LEFT JOIN executors e ON e.id = s.executor_id
 			WHERE s.executor_id = ? AND s.locked = 1
-			  AND (e.runtime_type IS NULL OR e.runtime_type = 'ssh'
+			  AND (e.deployment_environment_type IS NULL OR e.deployment_environment_type = 'ssh'
 			       OR r.id IS NULL OR r.status IS NULL
 			       OR r.status NOT IN ('success', 'skipped')
 			       OR r.finished_at IS NULL)`, executorID).Scan(&locked); err != nil {
@@ -135,11 +135,11 @@ func (q *Queue) SaveRepositoryWebhook(ctx context.Context, hookID *string, in ex
 	}
 	var out map[string]any
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		var id, secret string
+		var id, secret, provider string
 		if hookID != nil {
 			id = strings.TrimSpace(*hookID)
 			var sourceID int64
-			var provider, mode string
+			var mode string
 			err := tx.QueryRowContext(ctx, `SELECT tracker_source_id,provider,auth_mode,secret FROM repository_webhooks WHERE id=?`, id).Scan(&sourceID, &provider, &mode, &secret)
 			if errors.Is(err, sql.ErrNoRows) {
 				return fmt.Errorf("%w: Webhook not found", executormgmt.ErrNotFound)
@@ -167,11 +167,8 @@ func (q *Queue) SaveRepositoryWebhook(ctx context.Context, hookID *string, in ex
 		if err != nil {
 			return err
 		}
-		expected := in.Provider
-		if expected == "forgejo" {
-			expected = "gitea"
-		}
-		if kind != expected {
+		legacyGitea := kind == "forgejo" && provider == "gitea" && in.Provider == provider
+		if kind != in.Provider && !(kind == "gitea" && in.Provider == "forgejo") && !legacyGitea {
 			return fmt.Errorf("%w: Provider does not match the Git source", executormgmt.ErrInvalidInput)
 		}
 		for _, linked := range in.Linked {
@@ -298,20 +295,20 @@ func (q *Queue) ListRepositoryWebhookDeliveries(ctx context.Context, hookID stri
 	return out, rows.Err()
 }
 
-var validRuntimeTypes = map[string]bool{
+var validDeploymentEnvironmentTypes = map[string]bool{
 	"kubernetes": true, "docker": true, "podman": true, "portainer": true, "ssh": true,
 }
 
-// GetRuntimeConnectionPublic returns public metadata for one runtime connection (never secrets).
-func (q *Queue) GetRuntimeConnectionPublic(ctx context.Context, id int64) (map[string]any, error) {
+// GetDeploymentEnvironmentPublic returns public metadata for one deployment environment (never secrets).
+func (q *Queue) GetDeploymentEnvironmentPublic(ctx context.Context, id int64) (map[string]any, error) {
 	var name, typ, cfgRaw, createdAt, updatedAt string
 	var enabled bool
 	var desc sql.NullString
 	var credID sql.NullInt64
-	err := q.db.QueryRowContext(ctx, `SELECT name,type,enabled,config,description,credential_id,created_at,updated_at FROM runtime_connections WHERE id=?`, id).
+	err := q.db.QueryRowContext(ctx, `SELECT name,type,enabled,config,description,credential_id,created_at,updated_at FROM deployment_environments WHERE id=?`, id).
 		Scan(&name, &typ, &enabled, &cfgRaw, &desc, &credID, &createdAt, &updatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("%w: Runtime connection not found", executormgmt.ErrNotFound)
+		return nil, fmt.Errorf("%w: Deployment environment not found", executormgmt.ErrNotFound)
 	}
 	if err != nil {
 		return nil, err
@@ -348,15 +345,15 @@ func (q *Queue) GetRuntimeConnectionPublic(ctx context.Context, id int64) (map[s
 	}, nil
 }
 
-// CreateRuntimeConnection validates and creates a runtime connection without inline secrets.
-func (q *Queue) CreateRuntimeConnection(ctx context.Context, in executormgmt.RuntimeConnectionInput) (int64, error) {
+// CreateDeploymentEnvironment validates and creates a deployment environment without inline secrets.
+func (q *Queue) CreateDeploymentEnvironment(ctx context.Context, in executormgmt.DeploymentEnvironmentInput) (int64, error) {
 	name := strings.TrimSpace(in.Name)
 	if name == "" {
-		return 0, fmt.Errorf("%w: Runtime connection name is required", executormgmt.ErrInvalidInput)
+		return 0, fmt.Errorf("%w: Deployment environment name is required", executormgmt.ErrInvalidInput)
 	}
 	typ := strings.ToLower(strings.TrimSpace(in.Type))
-	if !validRuntimeTypes[typ] {
-		return 0, fmt.Errorf("%w: Invalid runtime connection type", executormgmt.ErrInvalidInput)
+	if !validDeploymentEnvironmentTypes[typ] {
+		return 0, fmt.Errorf("%w: Invalid deployment environment type", executormgmt.ErrInvalidInput)
 	}
 	enabled := true
 	if in.Enabled != nil {
@@ -368,7 +365,7 @@ func (q *Queue) CreateRuntimeConnection(ctx context.Context, in executormgmt.Run
 	}
 	cfgBytes, err := json.Marshal(cfgMap)
 	if err != nil {
-		return 0, fmt.Errorf("%w: Invalid runtime connection config", executormgmt.ErrInvalidInput)
+		return 0, fmt.Errorf("%w: Invalid deployment environment config", executormgmt.ErrInvalidInput)
 	}
 	nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 	var id int64
@@ -387,11 +384,11 @@ func (q *Queue) CreateRuntimeConnection(ctx context.Context, in executormgmt.Run
 		if in.CredentialID != nil {
 			cred = *in.CredentialID
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO runtime_connections(name,type,enabled,config,secrets,description,credential_id,created_at,updated_at) VALUES(?,?,?,?,'{}',?,?,?,?)`,
+		res, err := tx.ExecContext(ctx, `INSERT INTO deployment_environments(name,type,enabled,config,secrets,description,credential_id,created_at,updated_at) VALUES(?,?,?,?,'{}',?,?,?,?)`,
 			name, typ, boolInt(enabled), string(cfgBytes), desc, cred, nowISO, nowISO)
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
-				return fmt.Errorf("%w: Runtime connection name already exists", executormgmt.ErrInvalidInput)
+				return fmt.Errorf("%w: Deployment environment name already exists", executormgmt.ErrInvalidInput)
 			}
 			return err
 		}
@@ -401,8 +398,8 @@ func (q *Queue) CreateRuntimeConnection(ctx context.Context, in executormgmt.Run
 	return id, err
 }
 
-// UpdateRuntimeConnection updates an existing runtime connection.
-func (q *Queue) UpdateRuntimeConnection(ctx context.Context, id int64, in executormgmt.RuntimeConnectionInput) (string, error) {
+// UpdateDeploymentEnvironment updates an existing deployment environment.
+func (q *Queue) UpdateDeploymentEnvironment(ctx context.Context, id int64, in executormgmt.DeploymentEnvironmentInput) (string, error) {
 	nowISO := q.now().UTC().Format("2006-01-02T15:04:05")
 	var finalName string
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -410,10 +407,10 @@ func (q *Queue) UpdateRuntimeConnection(ctx context.Context, id int64, in execut
 		var curEnabled bool
 		var curDesc sql.NullString
 		var curCred sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT name,type,enabled,config,description,credential_id FROM runtime_connections WHERE id=?`, id).
+		err := tx.QueryRowContext(ctx, `SELECT name,type,enabled,config,description,credential_id FROM deployment_environments WHERE id=?`, id).
 			Scan(&curName, &curType, &curEnabled, &curCfg, &curDesc, &curCred)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: Runtime connection not found", executormgmt.ErrNotFound)
+			return fmt.Errorf("%w: Deployment environment not found", executormgmt.ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -426,8 +423,8 @@ func (q *Queue) UpdateRuntimeConnection(ctx context.Context, id int64, in execut
 		if strings.TrimSpace(in.Type) != "" {
 			finalType = strings.ToLower(strings.TrimSpace(in.Type))
 		}
-		if !validRuntimeTypes[finalType] {
-			return fmt.Errorf("%w: Invalid runtime connection type", executormgmt.ErrInvalidInput)
+		if !validDeploymentEnvironmentTypes[finalType] {
+			return fmt.Errorf("%w: Invalid deployment environment type", executormgmt.ErrInvalidInput)
 		}
 		finalEnabled := curEnabled
 		if in.Enabled != nil {
@@ -457,11 +454,11 @@ func (q *Queue) UpdateRuntimeConnection(ctx context.Context, id int64, in execut
 		} else if curCred.Valid {
 			finalCred = curCred.Int64
 		}
-		_, err = tx.ExecContext(ctx, `UPDATE runtime_connections SET name=?,type=?,enabled=?,config=?,description=?,credential_id=?,updated_at=? WHERE id=?`,
+		_, err = tx.ExecContext(ctx, `UPDATE deployment_environments SET name=?,type=?,enabled=?,config=?,description=?,credential_id=?,updated_at=? WHERE id=?`,
 			finalName, finalType, boolInt(finalEnabled), finalCfg, finalDesc, finalCred, nowISO, id)
 		if err != nil {
 			if strings.Contains(strings.ToLower(err.Error()), "unique") {
-				return fmt.Errorf("%w: Runtime connection name already exists", executormgmt.ErrInvalidInput)
+				return fmt.Errorf("%w: Deployment environment name already exists", executormgmt.ErrInvalidInput)
 			}
 			return err
 		}
@@ -470,45 +467,45 @@ func (q *Queue) UpdateRuntimeConnection(ctx context.Context, id int64, in execut
 	return finalName, err
 }
 
-// DeleteRuntimeConnection deletes a runtime connection if no executor or SSH proxy depends on it.
-func (q *Queue) DeleteRuntimeConnection(ctx context.Context, id int64) (string, error) {
+// DeleteDeploymentEnvironment deletes a deployment environment if no executor or SSH proxy depends on it.
+func (q *Queue) DeleteDeploymentEnvironment(ctx context.Context, id int64) (string, error) {
 	var name string
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		err := tx.QueryRowContext(ctx, `SELECT name FROM runtime_connections WHERE id=?`, id).Scan(&name)
+		err := tx.QueryRowContext(ctx, `SELECT name FROM deployment_environments WHERE id=?`, id).Scan(&name)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: Runtime connection not found", executormgmt.ErrNotFound)
+			return fmt.Errorf("%w: Deployment environment not found", executormgmt.ErrNotFound)
 		}
 		if err != nil {
 			return err
 		}
 		var execRefs int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM executors WHERE runtime_connection_id=?`, id).Scan(&execRefs); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM executors WHERE deployment_environment_id=?`, id).Scan(&execRefs); err != nil {
 			return err
 		}
 		if execRefs > 0 {
-			return fmt.Errorf("%w: Runtime connection is referenced by %d executor(s)", executormgmt.ErrConflict, execRefs)
+			return fmt.Errorf("%w: Deployment environment is referenced by %d executor(s)", executormgmt.ErrConflict, execRefs)
 		}
 		var proxyRefs int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM runtime_connections WHERE type='ssh' AND id!=? AND json_extract(config,'$.proxy_connection_id')=?`, id, id).Scan(&proxyRefs); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM deployment_environments WHERE type='ssh' AND id!=? AND json_extract(config,'$.proxy_connection_id')=?`, id, id).Scan(&proxyRefs); err != nil {
 			return err
 		}
 		if proxyRefs > 0 {
-			return fmt.Errorf("%w: Runtime connection is referenced as an SSH proxy", executormgmt.ErrConflict)
+			return fmt.Errorf("%w: Deployment environment is referenced as an SSH proxy", executormgmt.ErrConflict)
 		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM runtime_connections WHERE id=?`, id)
+		_, err = tx.ExecContext(ctx, `DELETE FROM deployment_environments WHERE id=?`, id)
 		return err
 	})
 	return name, err
 }
 
-// MaterializeSSHProbe builds runtimeconn.Material for an inline or saved SSH test request.
-func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (runtimeconn.Material, *runtimeconn.Material, error) {
+// MaterializeSSHProbe builds deployenv.Material for an inline or saved SSH test request.
+func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (deployenv.Material, *deployenv.Material, error) {
 	connID := int64(1)
 	if raw["id"] != nil {
 		n, _ := raw["id"].(json.Number)
 		id, err := n.Int64()
 		if err != nil || id <= 0 {
-			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+			return deployenv.Material{}, nil, executormgmt.ErrInvalidInput
 		}
 		connID = id
 	}
@@ -517,7 +514,7 @@ func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (ru
 		n, _ := raw["credential_id"].(json.Number)
 		id, err := n.Int64()
 		if err != nil || id <= 0 {
-			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+			return deployenv.Material{}, nil, executormgmt.ErrInvalidInput
 		}
 		credID = &id
 	}
@@ -529,34 +526,34 @@ func (q *Queue) MaterializeSSHProbe(ctx context.Context, raw map[string]any) (ru
 	if credID != nil {
 		cred, err := q.GetCredential(ctx, *credID)
 		if err != nil || cred == nil || cred.Type != "ssh" {
-			return runtimeconn.Material{}, nil, fmt.Errorf("%w: Referenced credential not found", executormgmt.ErrInvalidInput)
+			return deployenv.Material{}, nil, fmt.Errorf("%w: Referenced credential not found", executormgmt.ErrInvalidInput)
 		}
 		for k, v := range cred.Secrets {
 			secrets[k] = v
 		}
 	}
-	mat := runtimeconn.Material{
+	mat := deployenv.Material{
 		ID:           connID,
 		Kind:         "ssh",
 		CredentialID: credID,
 		Config:       cfg,
 		Secrets:      secrets,
 	}
-	var proxy *runtimeconn.Material
+	var proxy *deployenv.Material
 	if cfg["proxy_connection_id"] != nil {
 		n, _ := cfg["proxy_connection_id"].(json.Number)
 		pv, err := n.Int64()
 		if err != nil || pv <= 0 {
-			return runtimeconn.Material{}, nil, executormgmt.ErrInvalidInput
+			return deployenv.Material{}, nil, executormgmt.ErrInvalidInput
 		}
-		var pm runtimeconn.Material
+		var pm deployenv.Material
 		err = q.transaction(ctx, func(tx *sql.Tx) error {
 			var e error
 			pm, _, e = q.sshMaterial(ctx, tx, pv)
 			return e
 		})
 		if err != nil {
-			return runtimeconn.Material{}, nil, fmt.Errorf("%w: SSH proxy connection not found", executormgmt.ErrInvalidInput)
+			return deployenv.Material{}, nil, fmt.Errorf("%w: SSH proxy connection not found", executormgmt.ErrInvalidInput)
 		}
 		proxy = &pm
 	}

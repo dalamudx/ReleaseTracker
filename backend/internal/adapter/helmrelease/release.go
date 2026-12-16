@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"gopkg.in/yaml.v3"
 	"io"
@@ -36,12 +36,12 @@ var sha = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 type Target struct{ Namespace, Name, Chart string }
 type Release struct {
 	target Target
-	m      runtimeconn.Material
+	m      deployenv.Material
 }
 
 func (Release) String() string     { return "private bound Helm release" }
 func (r Release) GoString() string { return r.String() }
-func Open(m runtimeconn.Material, t Target) (*Release, error) {
+func Open(m deployenv.Material, t Target) (*Release, error) {
 	if len(validation.IsDNS1123Subdomain(t.Name)) != 0 || len(t.Name) > 53 || strings.TrimSpace(t.Chart) == "" {
 		return nil, errIdentity
 	}

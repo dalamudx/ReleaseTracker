@@ -8,6 +8,37 @@ const release = {
 }
 
 describe("Release notes Markdown", () => {
+    it("keeps GitHub Enterprise references, backports and alerts on the release origin", () => {
+        const origin = "https://git.example.test:8443"
+        const repo = `${origin}/team/app`
+        const body = `> [!NOTE]\n> Fix #1\n\n(#2 by @ada) backported by @lee in ${repo}/pull/3`
+        render(<ReleaseNotesBody release={{ ...release, tracker_type: "github", url: `${repo}/releases/tag/v1`, body }} />)
+        expect(within(screen.getByRole("complementary")).getByRole("link")).toHaveAttribute("href", `${repo}/issues/1`)
+        expect(screen.getByRole("link", { name: "#2" })).toHaveAttribute("href", `${repo}/pull/2`)
+        expect(screen.getByRole("link", { name: "@ada" })).toHaveAttribute("href", `${origin}/ada`)
+        expect(screen.getByRole("link", { name: "#3" })).toHaveAttribute("href", `${repo}/pull/3`)
+    })
+
+    it.each([
+        ["forgejo", "https://codeberg.org/team/app", "/releases/tag/v1", "#21", "pulls", "commit", "https://codeberg.org/ada"],
+        ["forgejo", "https://forge.example.test/git/team/app", "/src/tag/v1", "#21", "pulls", "commit", "https://forge.example.test/git/ada"],
+        ["gitee", "https://gitee.com/team/app", "/tree/v1", "#ICK440", "pulls", "commit", "https://gitee.com/ada"],
+        ["gitcode", "https://gitcode.com/team/app", "/releases/tag/v1", "#21", "merge_requests", "commits/detail", "https://gitcode.com/ada"],
+        ["cnb", "https://cnb.cool/team/sub/app/-", "/tree/v1", "#21", "pulls", "commit", "https://cnb.cool/users/ada"],
+    ] as const)("resolves %s references for %s", (tracker_type, repo, suffix, issue, pulls, commit, user) => {
+        const body = `${issue} !42 abcdef123 @ada`
+        render(<ReleaseNotesBody release={{ ...release, tracker_type, url: repo + suffix, body }} />)
+        expect(screen.getByRole("link", { name: issue })).toHaveAttribute("href", `${repo}/issues/${issue.slice(1)}`)
+        expect(screen.getByRole("link", { name: "!42" })).toHaveAttribute("href", `${repo}/${pulls}/42`)
+        expect(screen.getByRole("link", { name: "abcdef1" })).toHaveAttribute("href", `${repo}/${commit}/abcdef123`)
+        expect(screen.getByRole("link", { name: "@ada" })).toHaveAttribute("href", user)
+    })
+
+    it("does not infer a fixed provider on a different host", () => {
+        render(<ReleaseNotesBody release={{ ...release, tracker_type: "gitcode", body: "@ada !42 #21 abcdef123" }} />)
+        expect(screen.queryByRole("link")).toBeNull()
+    })
+
     it.each(["Note", "Tip", "Important", "Warning", "Caution"])("renders GitHub %s blocks with formatted content", title => {
         const body = `> [!${title.toUpperCase()}]\r\n> **Read** [more](https://example.org/)\r\n>\r\n> - #2081`
         render(<ReleaseNotesBody release={{ ...release, body }} />)

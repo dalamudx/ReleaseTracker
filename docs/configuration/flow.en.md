@@ -13,8 +13,8 @@ Configuration is now organized by topic. This index preserves existing section l
 - [Security keys](../operations/backup-and-upgrade.md#keys){#security-keys}
 - [OIDC](../operations/accounts-and-oidc.md#oidc){#oidc}
 - [Notifications](../guides/notifications.md){#3-notifications}
-- [Credentials](../guides/runtime-connections.md#credentials){#4-credentials}
-- [Runtime connections](../guides/runtime-connections.md){#5-runtime-connections}
+- [Credentials](../guides/deployment-environments.md#credentials){#4-credentials}
+- [Deployment environments](../guides/deployment-environments.md){#5-runtime-connections}
 - [Trackers](../guides/trackers.md){#6-trackers}
 - [Adding a tracker](../guides/trackers.md#sources){#adding-a-tracker}
 - [Tracker identity](../guides/trackers.md#sources){#tracker-identity}

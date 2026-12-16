@@ -12,10 +12,10 @@ func (q *Queue) engineReviewInputs(ctx context.Context, tx *sql.Tx, id int64, ki
 		return s, err
 	}
 	mode := objMode(s.Executor["target_ref"])
-	if s.Executor["runtime_type"] != kind || mode != "container" && mode != "docker_compose" {
+	if s.Executor["deployment_environment_type"] != kind || mode != "container" && mode != "docker_compose" {
 		return s, errSnapshotUnsupported
 	}
-	connID, ok := s.Executor["runtime_connection_id"].(int64)
+	connID, ok := s.Executor["deployment_environment_id"].(int64)
 	if !ok {
 		return s, errSnapshotUnsupported
 	}
@@ -26,7 +26,7 @@ func (q *Queue) engineReviewInputs(ctx context.Context, tx *sql.Tx, id int64, ki
 	}
 	s.Executor["service_bindings"] = items
 	s.Health = s.Executor["health_check"].(fields)
-	s.Connection, err = modelRow(ctx, tx, `SELECT id,name,type,enabled,config,credential_id,secrets,description FROM runtime_connections WHERE id=?`, connID)
+	s.Connection, err = modelRow(ctx, tx, `SELECT id,name,type,enabled,config,credential_id,secrets,description FROM deployment_environments WHERE id=?`, connID)
 	if err != nil {
 		return s, err
 	}

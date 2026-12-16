@@ -1,9 +1,9 @@
-package runtimeconn
+package deployenv
 
 import (
 	"context"
 	"errors"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"sync/atomic"
 	"testing"
 	"time"

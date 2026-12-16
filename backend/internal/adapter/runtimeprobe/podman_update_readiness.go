@@ -5,11 +5,11 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // ReadPodmanReplacement inspects only the recorded native ID. A tag or matching container name cannot stand in for the approved manifest.
-func ReadPodmanReplacement(ctx context.Context, m runtimeconn.Material, point map[string]any) (map[string]any, error) {
+func ReadPodmanReplacement(ctx context.Context, m deployenv.Material, point map[string]any) (map[string]any, error) {
 	if m.Kind != "podman" {
 		return nil, ErrWorkloadChanged
 	}

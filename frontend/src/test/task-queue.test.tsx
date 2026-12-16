@@ -35,6 +35,29 @@ beforeEach(async () => {
 })
 
 describe("persistent task queue", () => {
+    it("confirms an alert independently of unblocking and keeps the original failure and note", async () => {
+        const failed: QueueTask = { ...task("failed", "deploy"), failure_status: "processing", message: "nginx timeout" }
+        const resolved = { ...failed, failure_status: undefined, result: { failure_resolution: { actor: "operator", at: failed.updated_at, note: "Verified nginx" } } }
+        vi.mocked(api.getTasks).mockResolvedValueOnce([failed]).mockResolvedValue([resolved])
+        vi.mocked(api.getTask).mockResolvedValueOnce(failed).mockResolvedValue(resolved)
+        vi.mocked(api.resolveFailure).mockResolvedValue({ status: "resolved" })
+        show()
+        expect(await screen.findByText("处理中")).toBeVisible()
+        fireEvent.click(screen.getByRole("button", { name: "任务 #17 详情" }))
+        const open = await screen.findByRole("button", { name: "标记为已解决" })
+        fireEvent.click(open)
+        fireEvent.click(screen.getByRole("button", { name: "取消" }))
+        expect(api.resolveFailure).not.toHaveBeenCalled()
+        fireEvent.click(open)
+        fireEvent.change(screen.getByRole("textbox", { name: /处理备注/ }), { target: { value: " Verified nginx " } })
+        fireEvent.click(screen.getByRole("button", { name: "标记为已解决" }))
+        await waitFor(() => expect(api.resolveFailure).toHaveBeenCalledWith(17, "Verified nginx"))
+        expect(api.resolveTask).not.toHaveBeenCalled()
+        expect(await screen.findByText("Verified nginx")).toBeVisible()
+        expect(screen.getByText(/operator .*将告警标记为已解决/)).toBeVisible()
+        expect(screen.getByText("nginx timeout")).toBeVisible()
+        expect(screen.queryByRole("button", { name: "标记为已解决" })).not.toBeInTheDocument()
+    })
     it("shares one poll, slows down when idle, pauses when hidden and stops on permission denial", async () => {
         vi.useFakeTimers()
         const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

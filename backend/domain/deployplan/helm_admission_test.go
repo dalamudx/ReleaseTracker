@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func TestHelmAdmissionBoundary(t *testing.T) {
-	m := runtimeconn.Material{Kind: "kubernetes", Config: Object{"in_cluster": true}}
+	m := deployenv.Material{Kind: "kubernetes", Config: Object{"in_cluster": true}}
 	ref := Object{"mode": "helm_release", "namespace": "fixture", "release_name": "fixture", "chart_name": "fixture"}
 	snapshot := Object{"mode": "helm_release", "namespace": "fixture", "release_name": "fixture", "chart_name": "fixture", "chart_version": "1.0", "revision": 2,
 		"helm_configuration": Object{"schema": 1, "values": Object{"private-fixture": "private-fixture"}, "manifest": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: fixture, creationTimestamp: 2026-01-01}\ndata: {key: private-fixture}\n"}}

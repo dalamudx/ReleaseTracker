@@ -17,7 +17,7 @@ for (const runtime of ["kubernetes", "portainer"] as const) {
       }
       const liveImage = "registry.example.test/api@sha256:" + "a".repeat(64)
       const executor = {
-        id: 1, name: "live-image-regression", runtime_type: runtime, runtime_connection_id: 1,
+        id: 1, name: "live-image-regression", deployment_environment_type: runtime, deployment_environment_id: 1,
         enabled: true, update_mode: "manual", image_selection_mode: "use_tracker_image_and_tag",
         image_reference_mode: "tag", target_ref: target, tracker_name: "image-tracker",
         tracker_source_id: 9, channel_name: "stable",
@@ -59,7 +59,7 @@ for (const runtime of ["kubernetes", "portainer"] as const) {
         if (path === "/api/executors") return send({ items: [executor], total: 1 })
         if (path === "/api/executors/1/config") return send({ ...executor, current_image: liveImage, current_images: { api: liveImage } })
         if (path === "/api/executors/1") return send({ ...executor, latest_run: null })
-        if (path === "/api/runtime-connections") return send({ items: [{ id: 1, name: "runtime", type: runtime, enabled: true, config: runtime === "kubernetes" ? { namespaces: ["apps"] } : { endpoint_id: 1 }, secrets: {} }], total: 1 })
+        if (path === "/api/deployment-environments") return send({ items: [{ id: 1, name: "runtime", type: runtime, enabled: true, config: runtime === "kubernetes" ? { namespaces: ["apps"] } : { endpoint_id: 1 }, secrets: {} }], total: 1 })
         if (path === "/api/trackers") return send({ items: [tracker], total: 1 })
         if (path === "/api/settings" || path === "/api/tasks") return send([])
         return send({ items: [], total: 0 })
@@ -69,8 +69,8 @@ for (const runtime of ["kubernetes", "portainer"] as const) {
       await page.getByRole("dialog").getByRole("button", { name: language === "zh" ? "编辑" : "Edit", exact: true }).click()
       const dialog = page.getByRole("dialog")
       await expect(dialog).toHaveAccessibleDescription(language === "zh"
-        ? "选择运行时目标、绑定版本来源并审核部署策略。"
-        : "Choose a runtime target, bind release sources, and review deployment policies.")
+        ? "选择部署目标、绑定版本来源并审核部署策略。"
+        : "Choose a deployment target, bind release sources, and review deployment policies.")
       const descriptionStyle = await dialog.locator('[data-slot="sheet-description"]').evaluate(node => {
         const style = getComputedStyle(node)
         return { position: style.position, width: style.width, height: style.height }

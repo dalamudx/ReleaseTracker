@@ -7,12 +7,12 @@ import (
 	"reflect"
 	"strconv"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
 
-func (q *Queue) capturePortainerSnapshot(ctx context.Context, executor int64, m runtimeconn.Material, ref fields) (fields, error) {
+func (q *Queue) capturePortainerSnapshot(ctx context.Context, executor int64, m deployenv.Material, ref fields) (fields, error) {
 	var identity string
 	var bound []string
 	var point fields
@@ -21,10 +21,10 @@ func (q *Queue) capturePortainerSnapshot(ctx context.Context, executor int64, m 
 		if err != nil {
 			return err
 		}
-		if s.Executor["runtime_type"] != "portainer" || s.Connection["enabled"] != true || !sameBindingJSON(ref, s.Executor["target_ref"]) {
+		if s.Executor["deployment_environment_type"] != "portainer" || s.Connection["enabled"] != true || !sameBindingJSON(ref, s.Executor["target_ref"]) {
 			return recovery.ErrReview
 		}
-		current, err := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+		current, err := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 		if err != nil || !reflect.DeepEqual(m, current) {
 			return recovery.ErrReview
 		}

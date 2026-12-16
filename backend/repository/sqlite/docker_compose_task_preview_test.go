@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 )
 
 func TestDedicatedComposeTaskApproval(t *testing.T) {
@@ -22,8 +22,8 @@ func TestDedicatedComposeTaskApproval(t *testing.T) {
 	}
 	q, token, _ := runExecutorFixture(t)
 	ctx := t.Context()
-	execQueue(t, q, `UPDATE runtime_connections SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
-	execQueue(t, q, `UPDATE executors SET runtime_type=? WHERE id=1`, kind)
+	execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type=? WHERE id=1`, kind)
 	execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review"}',image_selection_mode='replace_tag_on_current_image',image_reference_mode='tag' WHERE id=1; INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now'); UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`)
 	if err := q.transaction(ctx, func(tx *sql.Tx) error { return refreshSourceSelections(ctx, tx, 10, "2026-01-02") }); err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestDedicatedComposeTaskApproval(t *testing.T) {
 	}
 	eqQuery(t, q, "0", `SELECT attempts FROM tasks WHERE id=?`, task.ID)
 	reader := rt.ContainerAdmissionReader(clients, 1)
-	stale, err := q.ReviewComposeTask(ctx, 1, task.ID, kind, func(ctx context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	stale, err := q.ReviewComposeTask(ctx, 1, task.ID, kind, func(ctx context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		v, err := reader(ctx, m, ref, key, b)
 		if err != nil {
 			t.Fatal(err)

@@ -296,7 +296,7 @@ func (h *workerHost) wrapTask(fn worker.Handler) worker.Handler {
 }
 
 func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
-	execID, rtType, mode, _, err := h.queue.TaskExecutorInfo(ctx, c.ID)
+	execID, envType, mode, _, err := h.queue.TaskExecutorInfo(ctx, c.ID)
 	if err != nil || execID <= 0 {
 		return h.queue.FailClaimedTask(ctx, c, "executor_missing")
 	}
@@ -330,7 +330,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 	var w sqlite.DeploymentWrite
 	var sub sqlite.Submission
 	var sshRes deployplan.SSHDeploymentResult
-	switch rtType {
+	switch envType {
 	case "portainer":
 		if ev.Configuration != nil && ev.Configuration["replica_intent"] != nil {
 			w, err = h.queue.SubmitStackReplica(ctx, c, runID, runtimeprobe.SubmitStackReplica)
@@ -358,7 +358,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 			w, sub, err = h.queue.SubmitKubeDeployment(ctx, c, runID, source.ManifestMembership(h.queue.DiscoverySource, nil))
 		}
 	default:
-		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "unsupported_runtime", "Unsupported runtime type")
+		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "unsupported_runtime", "Unsupported deployment environment type")
 	}
 	if err != nil {
 		if w.MutationStarted() {
@@ -366,7 +366,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		}
 		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "deploy_failed", "")
 	}
-	if rtType == "ssh" {
+	if envType == "ssh" {
 		if sshRes.Skipped {
 			return h.queue.FinishDeploymentRun(ctx, c, runID, "no_change", "", "SSH compose target already matches desired image")
 		}
@@ -420,14 +420,14 @@ func sshSubmissionFromResult(res deployplan.SSHDeploymentResult) sqlite.Submissi
 }
 
 func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error {
-	_, rtType, mode, action, err := h.queue.TaskExecutorInfo(ctx, c.ID)
+	_, envType, mode, action, err := h.queue.TaskExecutorInfo(ctx, c.ID)
 	if err != nil {
 		return h.queue.FailClaimedTask(ctx, c, "recover_target_missing")
 	}
 	if action == "readiness_recheck" {
 		return h.queue.BeginReadinessRecheck(ctx, c)
 	}
-	switch rtType {
+	switch envType {
 	case "kubernetes":
 		if mode == "helm_release" {
 			return h.queue.ExecuteClaimedKubeRecovery(ctx, c, helmrelease.PrepareRecovery)

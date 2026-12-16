@@ -8,8 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"reflect"
 )
@@ -29,7 +29,7 @@ type helmReviewInputs struct {
 	Task, Plan                     int64
 	PlanFingerprint, Config, Saved string
 	Ref                            fields
-	Material                       runtimeconn.Material
+	Material                       deployenv.Material
 	Old                            deployplan.HelmArtifact
 }
 
@@ -61,7 +61,7 @@ func (q *Queue) helmReviewInputs(ctx context.Context, tx *sql.Tx, task int64, st
 	if !legacyCoordinates(p, v.Old) {
 		return v, errHelmReview
 	}
-	id, ok := s.Executor["runtime_connection_id"].(int64)
+	id, ok := s.Executor["deployment_environment_id"].(int64)
 	if !ok {
 		return v, errHelmReview
 	}

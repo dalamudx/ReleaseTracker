@@ -1,4 +1,4 @@
-package runtimeconn
+package deployenv
 
 import (
 	"context"
@@ -43,7 +43,7 @@ type ToolProbe struct {
 	Alias     string  `json:"alias_of,omitempty"`
 }
 
-var ErrDiscoverRequest = errors.New("A saved runtime connection ID is required")
+var ErrDiscoverRequest = errors.New("A saved deployment environment ID is required")
 var ErrSSHRequired = errors.New("An enabled SSH connection is required")
 var ErrDiscoverFailed = errors.New("SSH Compose discovery failed")
 

@@ -9,6 +9,8 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"golang.org/x/crypto/bcrypt"
+	msqlite "modernc.org/sqlite"
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 const bcryptCost = 12
@@ -172,4 +174,19 @@ func (q *Queue) ChangePassword(ctx context.Context, token, oldPassword, newPassw
 		}
 		return nil
 	})
+}
+
+func (q *Queue) UpdateProfile(ctx context.Context, id int64, change identity.ProfileChange) (identity.Profile, error) {
+	var profile identity.Profile
+	err := q.transaction(ctx, func(tx *sql.Tx) error {
+		err := tx.QueryRowContext(ctx, `UPDATE users SET email=COALESCE(?,email),
+			avatar_url=CASE WHEN ? IS NULL THEN avatar_url ELSE NULLIF(?, '') END
+			WHERE id=? AND id=(SELECT value FROM settings WHERE key=?)
+			RETURNING email,avatar_url`, change.Email, change.Avatar, change.Avatar, id, adminUserIDSettingKey).Scan(&profile.Email, &profile.Avatar)
+		if e, ok := errors.AsType[*msqlite.Error](err); ok && e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE {
+			return identity.ErrEmailTaken
+		}
+		return err
+	})
+	return profile, err
 }

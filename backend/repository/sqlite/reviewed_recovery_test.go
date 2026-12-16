@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"maps"
 	"os"
@@ -43,7 +43,7 @@ func TestReleasedRollbackConfirmation(t *testing.T) {
 	calls := 0
 	var change func()
 	spec := v.Current["workload"].(fields)["api_spec"].(fields)
-	read := func(_ context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
+	read := func(_ context.Context, m deployenv.Material, ref, snap fields) (recovery.Comparison, error) {
 		calls++
 		if m.Kind != "kubernetes" || ref["name"] != "fixture" {
 			t.Fatal("wrong target")

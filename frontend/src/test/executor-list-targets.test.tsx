@@ -83,8 +83,8 @@ describe("ExecutorList target rendering", () => {
           createExecutor({
             id: 2,
             name: "release-stack-executor",
-            runtime_type: "portainer",
-            runtime_connection_name: "portainer-prod",
+            deployment_environment_type: "portainer",
+            deployment_environment_name: "portainer-prod",
             target_ref: {
               mode: "portainer_stack",
               endpoint_id: 2,
@@ -123,8 +123,8 @@ describe("ExecutorList target rendering", () => {
           createExecutor({
             id: 3,
             name: "certd-executor",
-            runtime_type: "kubernetes",
-            runtime_connection_name: "k3s",
+            deployment_environment_type: "kubernetes",
+            deployment_environment_name: "k3s",
             tracker_name: "certd-chart",
             image_selection_mode: "replace_tag_on_current_image",
             image_reference_mode: "digest",

@@ -228,7 +228,7 @@ func (g *composeRecovery) restoreMember(ctx context.Context, slot int, o *docker
 		return err
 	}
 	stageRef := map[string]any{"mode": "container", "container_id": o.created, "container_name": "rt-restore-" + old}
-	c, err := o.e.inspectDockerRecovery(ctx, stageRef, map[string]any{"container_id": o.created, "engine_identity": o.snap["engine_identity"], "runtime_type": "docker"})
+	c, err := o.e.inspectDockerRecovery(ctx, stageRef, map[string]any{"container_id": o.created, "engine_identity": o.snap["engine_identity"], "deployment_environment_type": "docker"})
 	if err != nil {
 		return err
 	}

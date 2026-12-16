@@ -3,7 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"net"
 	"net/http"
 	"os"
@@ -37,7 +37,7 @@ func testReadinessEnrollment(t *testing.T, strategy string) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	config := fields{"id": 20, "runtime_connection_id": 50, "target_ref": ref, "service_bindings": []any{fields{"service": "selected", "tracker_source_id": 10, "channel_name": "stable"}}, "health_check": fields{"readiness_interval_seconds": 2, "readiness_stable_seconds": 0, "readiness_attempt_timeout_seconds": 5}}
+	config := fields{"id": 20, "deployment_environment_id": 50, "target_ref": ref, "service_bindings": []any{fields{"service": "selected", "tracker_source_id": 10, "channel_name": "stable"}}, "health_check": fields{"readiness_interval_seconds": 2, "readiness_stable_seconds": 0, "readiness_attempt_timeout_seconds": 5}}
 	row := fields{"id": "new", "image_id": "digest", "image": "nginx:2", "state": fields{"Running": true}, "restart_count": 0}
 	current := fields{"kind": "ssh_compose", "images": fields{"selected": "nginx:2"}, "containers": fields{"selected": []any{row}}}
 	old := fields{"containers": fields{"selected": []any{fields{"id": "old"}}}}
@@ -73,7 +73,7 @@ func testReadinessEnrollment(t *testing.T, strategy string) {
 	ver, _ := json.Marshal(verification)
 	execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,result,due_at,created_at,updated_at,max_retries,attempts) VALUES(100,'deploy','readiness:100','observer-fixture','observer','{"executor_id":20}','running','{"run_id":100,"mutation_complete":true}',1000,1000,1000,0,1);INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) VALUES(100,20,'health_checking','now','now','{}')`)
 	execQueue(t, q, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(100,100,20,'*',?,?,'{}',1000,1100,1000)`, string(conf), string(ver))
-	read := func(context.Context, runtimeconn.Material, *runtimeconn.Material, fields, runtimeconn.SSHProjectOwner, []string) (fields, error) {
+	read := func(context.Context, deployenv.Material, *deployenv.Material, fields, deployenv.SSHProjectOwner, []string) (fields, error) {
 		return current, nil
 	}
 	execQueue(t, q, `CREATE TRIGGER reject_ssh_enrollment BEFORE UPDATE OF diagnostics ON executor_run_history BEGIN SELECT RAISE(ABORT,'fixture'); END`)

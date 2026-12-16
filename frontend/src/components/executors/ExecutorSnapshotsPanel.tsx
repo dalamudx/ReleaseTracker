@@ -237,7 +237,7 @@ export function ExecutorSnapshotsPanel({
                                                 size="sm"
                                                 variant="outline"
                                                 onClick={() => void handleToggleLock(item)}
-                                                disabled={isLockPending || executor.runtime_type === "ssh"}
+                                                disabled={isLockPending || executor.deployment_environment_type === "ssh"}
                                                 aria-label={
                                                     item.locked
                                                         ? t("executors.snapshots.actions.unlock")
@@ -263,7 +263,7 @@ export function ExecutorSnapshotsPanel({
                                                 <Trash2 className="h-3.5 w-3.5" />
                                                 {t("executors.snapshots.actions.delete")}
                                             </Button>
-                                            {executor.runtime_type === "ssh" && item.locked ? (
+                                            {executor.deployment_environment_type === "ssh" && item.locked ? (
                                                 <SSHRecoveryActions executorId={executor.id!} executorName={executor.name}
                                                     snapshotId={item.id} onSuccess={() => { void refetchSnapshots() }} />
                                             ) : (

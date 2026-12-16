@@ -1,5 +1,5 @@
-// Package runtimeconn describes private runtime-adapter inputs, not HTTP responses or authorization to deploy.
-package runtimeconn
+// Package deployenv describes private runtime-adapter inputs, not HTTP responses or authorization to deploy.
+package deployenv
 
 import (
 	"crypto/sha256"
@@ -10,7 +10,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 )
 
-var ErrDisabled = errors.New("runtime_connection_disabled")
+var ErrDisabled = errors.New("deployment_environment_disabled")
 var ErrMissingCredential = errors.New("credential_not_found")
 var ErrCredentialType = errors.New("credential_type_mismatch")
 var ErrMaterial = errors.New("invalid_runtime_material")
@@ -28,7 +28,7 @@ type Material struct {
 	SSHJump      *Material      `json:"-"`
 }
 
-func (m Material) String() string   { return "runtime connection (private material omitted)" }
+func (m Material) String() string   { return "deployment environment (private material omitted)" }
 func (m Material) GoString() string { return m.String() }
 func (m Material) LogValue() slog.Value {
 	return slog.GroupValue(slog.Int64("id", m.ID), slog.String("type", m.Kind))

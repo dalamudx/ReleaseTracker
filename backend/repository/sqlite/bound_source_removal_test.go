@@ -20,7 +20,7 @@ func saveSourceConfig(t *testing.T, q *Queue, name, body string) error {
 		t.Fatal(err)
 	}
 	return q.transaction(t.Context(), func(tx *sql.Tx) error {
-		_, err := (trackerCommands{tx, time.Now()}).Save(t.Context(), &name, cfg)
+		_, err := (trackerCommands{tx, time.Now(), q}).Save(t.Context(), &name, cfg)
 		return err
 	})
 }
@@ -123,7 +123,7 @@ func TestBoundSourceHistoryProtection(t *testing.T) {
 	execQueue(t, q, `INSERT INTO tasks(kind,resource_key,dedupe_key,target_label,payload,state,max_retries,due_at,created_at,updated_at) VALUES('recover','audit','audit','audit',json_object('tracker_release_history_id',?),'needs_attention',0,0,0,0)`, h)
 	cut := func() error {
 		return q.transaction(ctx, func(tx *sql.Tx) error {
-			w := trackerCommands{tx, time.Now()}
+			w := trackerCommands{tx, time.Now(), q}
 			ids, e := w.removals(ctx, 71, []int64{11}, false)
 			if e != nil {
 				return e
@@ -147,7 +147,7 @@ func TestBoundSourceHistoryProtection(t *testing.T) {
 func TestBoundSourceRemovalScope(t *testing.T) {
 	q, dir := newTestQueue(t)
 	ctx := t.Context()
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'focus','2026-01-01T00:00:00','2026-01-01T00:00:00'),(72,'other','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(10,71,'a','container','{}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(11,71,'b','helm','{}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(12,71,'keep','github','{"repo":"org/keep"}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(20,72,'a','container','{}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'unused','docker',0,'{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,enabled,update_mode,target_ref,created_at,updated_at) VALUES(2,'helm-disabled','kubernetes',1,'focus',11,0,'manual','{"mode":"helm_release"}','now','now'),(4,'compose-foreign-parent','docker',1,'other',20,1,'manual','{"mode":"docker_compose"}','now','now'),(6,'single','docker',1,'focus',10,1,'manual','{"mode":"container"}','now','now'),(8,'unrelated','docker',1,'other',20,1,'manual','{"mode":"container"}','now','now');INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(4,'web',10,'stable','now','now'),(4,'sidecar',10,'stable','now','now')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'focus','2026-01-01T00:00:00','2026-01-01T00:00:00'),(72,'other','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,created_at,updated_at) VALUES(10,71,'a','container','{}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(11,71,'b','helm','{}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(12,71,'keep','github','{"repo":"org/keep"}','2026-01-01T00:00:00','2026-01-01T00:00:00'),(20,72,'a','container','{}','2026-01-01T00:00:00','2026-01-01T00:00:00');INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'unused','docker',0,'{}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,enabled,update_mode,target_ref,created_at,updated_at) VALUES(2,'helm-disabled','kubernetes',1,'focus',11,0,'manual','{"mode":"helm_release"}','now','now'),(4,'compose-foreign-parent','docker',1,'other',20,1,'manual','{"mode":"docker_compose"}','now','now'),(6,'single','docker',1,'focus',10,1,'manual','{"mode":"container"}','now','now'),(8,'unrelated','docker',1,'other',20,1,'manual','{"mode":"container"}','now','now');INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(4,'web',10,'stable','now','now'),(4,'sidecar',10,'stable','now','now')`)
 	name := "focus"
 	cfg, e := uc.ParseConfig([]byte(`{"name":"focus","description":"must roll back","primary_changelog_source_key":"keep","sources":[{"source_key":"keep","source_type":"github","source_config":{"repo":"org/keep"}}]}`))
 	if e != nil {
@@ -156,7 +156,7 @@ func TestBoundSourceRemovalScope(t *testing.T) {
 	want := []uc.ExecutorRef{{ID: 2, Name: "helm-disabled"}, {ID: 4, Name: "compose-foreign-parent"}, {ID: 6, Name: "single"}}
 	for _, whole := range []bool{false, true} {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
-			w := trackerCommands{tx, time.Now()}
+			w := trackerCommands{tx, time.Now(), q}
 			if whole {
 				_, e := w.Delete(ctx, name)
 				return e
@@ -203,7 +203,7 @@ func TestBoundSourceRemovalScope(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		close(start)
-		done <- q.transaction(ctx, func(tx *sql.Tx) error { _, e := (trackerCommands{tx, time.Now()}).Delete(ctx, name); return e })
+		done <- q.transaction(ctx, func(tx *sql.Tx) error { _, e := (trackerCommands{tx, time.Now(), q}).Delete(ctx, name); return e })
 	}()
 	<-start
 	if e = tx.Commit(); e != nil {
@@ -215,7 +215,7 @@ func TestBoundSourceRemovalScope(t *testing.T) {
 	}
 	execQueue(t, q, `DELETE FROM executor_service_bindings WHERE executor_id=4;CREATE TRIGGER abort_after_sources BEFORE DELETE ON aggregate_trackers BEGIN SELECT raise(ABORT,'test');END`)
 	del := func() error {
-		return q.transaction(ctx, func(tx *sql.Tx) error { _, e := (trackerCommands{tx, time.Now()}).Delete(ctx, name); return e })
+		return q.transaction(ctx, func(tx *sql.Tx) error { _, e := (trackerCommands{tx, time.Now(), q}).Delete(ctx, name); return e })
 	}
 	if e = del(); e == nil {
 		t.Fatal("injected final failure succeeded")

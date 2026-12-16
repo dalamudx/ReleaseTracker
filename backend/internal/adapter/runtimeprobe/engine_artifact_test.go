@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 func TestEngineArtifactReads(t *testing.T) {
@@ -75,7 +75,7 @@ func dedicatedEngine(t *testing.T) *Engine {
 	} else if kind != "podman" {
 		t.Fatal("invalid fixture runtime")
 	}
-	m := runtimeconn.Material{Kind: kind, Config: map[string]any{"socket": "unix://" + socket}}
+	m := deployenv.Material{Kind: kind, Config: map[string]any{"socket": "unix://" + socket}}
 	e, err := NewEngine(m)
 	if err != nil {
 		t.Fatal(err)

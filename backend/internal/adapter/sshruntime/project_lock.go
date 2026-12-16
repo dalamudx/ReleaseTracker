@@ -4,7 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"io"
 	"os"
@@ -13,7 +13,7 @@ import (
 
 var errProjectLock = errors.New("ssh_project_busy_or_requires_reconciliation")
 
-func acquireProjectLock(c *Connection, fs *sftp.Client, owner runtimeconn.SSHProjectOwner) (string, error) {
+func acquireProjectLock(c *Connection, fs *sftp.Client, owner deployenv.SSHProjectOwner) (string, error) {
 	return acquireProjectLockWithToken(c, fs, owner, newLockToken())
 }
 
@@ -23,7 +23,7 @@ func newLockToken() string {
 	return hex.EncodeToString(random[:])
 }
 
-func acquireProjectLockWithToken(c *Connection, fs *sftp.Client, owner runtimeconn.SSHProjectOwner, token string) (string, error) {
+func acquireProjectLockWithToken(c *Connection, fs *sftp.Client, owner deployenv.SSHProjectOwner, token string) (string, error) {
 	if !lockToken.MatchString(token) || !projectName.MatchString(owner.Project) || !path.IsAbs(owner.Directory) || path.Clean(owner.Directory) != owner.Directory {
 		return "", errProjectLock
 	}

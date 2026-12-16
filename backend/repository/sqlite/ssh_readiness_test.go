@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"testing"
 )
 
@@ -20,7 +20,7 @@ func TestSSHReadinessOwnership(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			config := fields{"id": json.Number("20"), "runtime_connection_id": json.Number("50"), "target_ref": ref, "service_bindings": []any{fields{"service": "selected", "tracker_source_id": 10, "channel_name": "stable"}}}
+			config := fields{"id": json.Number("20"), "deployment_environment_id": json.Number("50"), "target_ref": ref, "service_bindings": []any{fields{"service": "selected", "tracker_source_id": 10, "channel_name": "stable"}}}
 			row := fields{"id": "new", "image_id": "digest", "image": "nginx:2", "state": fields{"Running": true}, "restart_count": 0}
 			current := fields{"kind": "ssh_compose", "images": fields{"selected": "nginx:2"}, "containers": fields{"selected": []any{row}}}
 			v := fields{"target": current, "baseline": fields{"containers": fields{"selected": []any{fields{"id": "old"}}}}, "readiness_context": fields{"targets": fields{"selected": "nginx:2"}, "expected": fields{"selected": "digest"}, "counts": fields{"selected": 1}}}
@@ -32,7 +32,7 @@ func TestSSHReadinessOwnership(t *testing.T) {
 			case "other-lock":
 				execQueue(t, q, lock)
 			case "wrong-snapshot-owner":
-				execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(21,'other','ssh',50,'tracker','immediate','{}','now','now');INSERT INTO executor_snapshots(id,executor_id,locked,created_at,updated_at) VALUES(100,21,1,'now','now')`)
+				execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(21,'other','ssh',50,'tracker','immediate','{}','now','now');INSERT INTO executor_snapshots(id,executor_id,locked,created_at,updated_at) VALUES(100,21,1,'now','now')`)
 				v["diagnostics"] = fields{"snapshot_id": json.Number("100")}
 			case "no-binding":
 				execQueue(t, q, `DELETE FROM executor_service_bindings`)
@@ -40,7 +40,7 @@ func TestSSHReadinessOwnership(t *testing.T) {
 				execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.working_dir','/other')`)
 			}
 			calls := 0
-			probe := q.SSHDeploymentReadiness(func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, got fields, o runtimeconn.SSHProjectOwner, names []string) (fields, error) {
+			probe := q.SSHDeploymentReadiness(func(ctx context.Context, m deployenv.Material, j *deployenv.Material, got fields, o deployenv.SSHProjectOwner, names []string) (fields, error) {
 				calls++
 				if o != owner || len(names) != 1 || names[0] != "selected" || m.ID != 50 {
 					t.Fatal("observer scope")

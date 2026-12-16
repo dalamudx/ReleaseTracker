@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 func TestDockerComposeReviewRejectsChangingMembers(t *testing.T) {
@@ -47,7 +47,7 @@ func TestDockerComposeReviewRejectsChangingMembers(t *testing.T) {
 			}))
 			defer s.Close()
 			e := Engine{target: s.URL + "/version", client: s.Client()}
-			v, err := e.containerAdmission(t.Context(), runtimeconn.Material{Kind: "docker"}, deployplan.Object{"mode": "docker_compose", "project": "p"}, []byte("fixture"), deployplan.BoundServices{"api": {Tag: "2", Selection: "replace_tag_on_current_image", Reference: "tag"}})
+			v, err := e.containerAdmission(t.Context(), deployenv.Material{Kind: "docker"}, deployplan.Object{"mode": "docker_compose", "project": "p"}, []byte("fixture"), deployplan.BoundServices{"api": {Tag: "2", Selection: "replace_tag_on_current_image", Reference: "tag"}})
 			if reads != 2 || (err == nil) != (change == "none") || (v.evidence.Runtime != "") != (change == "none") {
 				t.Fatal("unexpected group evidence", reads, err)
 			}

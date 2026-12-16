@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 	"reflect"
 )
 
 // SSHDeploymentReadiness retains the run's own snapshot exemption, never another recovery's lock.
-func (q *Queue) SSHDeploymentReadiness(read runtimeconn.SSHNativeRead) readiness.Probe {
+func (q *Queue) SSHDeploymentReadiness(read deployenv.SSHNativeRead) readiness.Probe {
 	return func(ctx context.Context, executor, verification fields) (fields, error) {
 		if read == nil {
 			return nil, errSSHOwner
@@ -49,7 +49,7 @@ func (q *Queue) SSHDeploymentReadiness(read runtimeconn.SSHNativeRead) readiness
 				for _, b := range host.bindings {
 					bindings = append(bindings, fields{"service": b.service, "tracker_source_id": b.source, "channel_name": b.channel})
 				}
-				if !sameBindingJSON(host.ref, executor["target_ref"]) || !sameBindingJSON(host.target.ID, executor["runtime_connection_id"]) || !sameBindingJSON(bindings, executor["service_bindings"]) {
+				if !sameBindingJSON(host.ref, executor["target_ref"]) || !sameBindingJSON(host.target.ID, executor["deployment_environment_id"]) || !sameBindingJSON(bindings, executor["service_bindings"]) {
 					return errSSHOwner
 				}
 				return nil

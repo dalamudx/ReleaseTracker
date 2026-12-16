@@ -149,13 +149,13 @@ func engineSnapshotHistory(t *testing.T, kind string, group, podBacked bool) {
 	srv.Listener = l
 	srv.Start()
 	defer srv.Close()
-	execQueue(t, q, `UPDATE executors SET runtime_type=?`, kind)
-	execQueue(t, q, `UPDATE runtime_connections SET type=?,config=json_object('socket',?)`, kind, "unix://"+socket)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type=?`, kind)
+	execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?)`, kind, "unix://"+socket)
 	if podBacked {
-		execQueue(t, q, `UPDATE runtime_connections SET config=json_set(config,'$.api_version','v5.4.2')`)
+		execQueue(t, q, `UPDATE deployment_environments SET config=json_set(config,'$.api_version','v5.4.2')`)
 		for key, value := range map[string]string{"$.api_version": "v5/other", "$.other": "1"} {
 			err := q.transaction(ctx, func(tx *sql.Tx) error {
-				if _, err := tx.Exec(`UPDATE runtime_connections SET config=json_set(config,?,?)`, key, value); err != nil {
+				if _, err := tx.Exec(`UPDATE deployment_environments SET config=json_set(config,?,?)`, key, value); err != nil {
 					t.Fatal(err)
 				}
 				_, err := storedExecutorSnapshot(ctx, tx, 1, true)

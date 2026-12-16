@@ -25,9 +25,9 @@ func TestRootlessPodmanQueueUpdate(t *testing.T) {
 	}
 	q, token, _ := runExecutorFixture(t)
 	ctx := t.Context()
-	execQueue(t, q, `UPDATE runtime_connections SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
+	execQueue(t, q, `UPDATE deployment_environments SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry',?,'$.image','fixture') WHERE id=10`, host)
-	execQueue(t, q, `UPDATE executors SET runtime_type='podman',target_ref=json_object('mode','container','container_name','retained','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type='podman',target_ref=json_object('mode','container','container_name','retained','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
 	task, cl, run := prepareNativeQueueUpdate(t, q, token, "podman", digest, "")
 	submit := func() (DeploymentWrite, error) {
 		return q.SubmitPodmanContainer(ctx, *cl, run, rt.SubmitPodmanContainer)
@@ -294,9 +294,9 @@ func TestRootlessPodmanComposeQueue(t *testing.T) {
 	host, digest := testfixture.RootlessRegistry(t)
 	q, token, _ := runExecutorFixture(t)
 	ctx := t.Context()
-	execQueue(t, q, `UPDATE runtime_connections SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
+	execQueue(t, q, `UPDATE deployment_environments SET type='podman',config=json_object('socket',?) WHERE id=1`, "unix://"+filepath.Join(dir, "native.sock"))
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry',?,'$.image','fixture','$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`, host)
-	execQueue(t, q, `UPDATE executors SET runtime_type='podman', tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review"}',image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1;INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type='podman', tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"review"}',image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1;INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
 	task, cl, run := prepareNativeQueueUpdate(t, q, token, "podman", digest, mode)
 	submit := func() (DeploymentWrite, error) { return q.SubmitPodmanCompose(ctx, *cl, run, rt.SubmitPodmanCompose) }
 	execQueue(t, q, `CREATE TRIGGER reject_group_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'group snapshot rejected');END`)

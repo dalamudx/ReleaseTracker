@@ -4,8 +4,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // SSHFilePlanID uses the release's spaced JSON serialization, not the admission fingerprint's compact JSON.
@@ -18,10 +18,10 @@ func SSHFilePlanID(target, inputs Object, services, files []any) (string, error)
 	return hex.EncodeToString(sum[:]), nil
 }
 
-type SSHAdmissionRead func(context.Context, runtimeconn.Material, *runtimeconn.Material, Object, runtimeconn.SSHProjectOwner, []byte, BoundServices) (Evidence, error)
+type SSHAdmissionRead func(context.Context, deployenv.Material, *deployenv.Material, Object, deployenv.SSHProjectOwner, []byte, BoundServices) (Evidence, error)
 
 // SSHAdmissionEvidence derives the release's configured runtime and target IDs. Never bind the approval to an exposed credential or to the mutable target tag.
-func SSHAdmissionEvidence(m runtimeconn.Material, ref, model Object, current map[string]string, h runtimeconn.SSHSourceEvidence, markers, proofs []Object) (Evidence, error) {
+func SSHAdmissionEvidence(m deployenv.Material, ref, model Object, current map[string]string, h deployenv.SSHSourceEvidence, markers, proofs []Object) (Evidence, error) {
 	var zero Evidence
 	if m.Kind != "ssh" || len(current) == 0 || h.State == "" || h.Desired == "" || ref["mode"] != "ssh_compose" {
 		return zero, ErrEvidence

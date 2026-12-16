@@ -68,7 +68,7 @@ func (k *Kubernetes) WorkloadAdmissionSnapshot(ctx context.Context, ref Workload
 		}
 	}
 	meta := obj(live["metadata"])
-	snapshot := recoveryObject{"mode": "kubernetes_workload", "runtime_type": "kubernetes", "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name, "recovery_scope": "workload_spec", "containers": images,
+	snapshot := recoveryObject{"mode": "kubernetes_workload", "deployment_environment_type": "kubernetes", "kind": ref.Kind, "namespace": ref.Namespace, "name": ref.Name, "recovery_scope": "workload_spec", "containers": images,
 		"workload": recoveryObject{"kind": ref.Kind, "metadata": meta, "api_spec": spec, "spec": spec, "status": live["status"], "annotations": meta["annotations"]}}
 	if pinned {
 		snapshot["artifact_evidence"] = recoveryObject{"status": "not_required"}

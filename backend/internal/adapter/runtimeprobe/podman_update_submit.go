@@ -2,12 +2,12 @@ package runtimeprobe
 
 import (
 	"context"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // SubmitPodmanContainer uses the queue's current lineage member, never a name-only authorization.
-func SubmitPodmanContainer(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string) error) error {
+func SubmitPodmanContainer(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string) error) error {
 	b, ok := bindings[""]
 	if !ok || len(bindings) != 1 || m.Kind != "podman" || ref["mode"] != "container" || point == nil || record == nil {
 		return ErrResponse

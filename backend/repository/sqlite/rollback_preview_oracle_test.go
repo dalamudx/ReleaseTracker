@@ -11,8 +11,8 @@ import (
 	"testing"
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/gin-gonic/gin"
 )
 
@@ -57,7 +57,7 @@ func checkReleasedRollbackPreviewHTTP(t *testing.T, q *Queue, dir string) {
 			}
 			routes := gin.New()
 			calls := 0
-			controller.RegisterKubeRollback(routes, q, func(_ context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
+			controller.RegisterKubeRollback(routes, q, func(_ context.Context, m deployenv.Material, ref, snap fields) (recovery.Comparison, error) {
 				calls++
 				if c.Fault == "unavailable" {
 					return recovery.Comparison{}, errors.New("fixture-private-token")

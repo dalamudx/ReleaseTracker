@@ -2,7 +2,7 @@ package runtimeprobe
 
 import (
 	"encoding/pem"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"net/http"
 	"net/http/httptest"
 	"os"

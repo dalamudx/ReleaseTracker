@@ -7,7 +7,7 @@ export const navigationItems = [
     { titleKey: "sidebar.executors", url: "/executors", icon: Waypoints },
     { titleKey: "tasks.title", url: "/tasks", icon: ListTodo },
     { titleKey: "sidebar.history", url: "/history", icon: Package },
-    { titleKey: "sidebar.runtimeConnections", url: "/runtime-connections", icon: Plug2 },
+    { titleKey: "sidebar.deploymentEnvironments", url: "/deployment-environments", icon: Plug2 },
     { titleKey: "sidebar.credentials", url: "/credentials", icon: Key },
     { titleKey: "sidebar.webhooks", url: "/webhooks", icon: Webhook },
     { titleKey: "sidebar.settings", url: "/settings", icon: Settings },

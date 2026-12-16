@@ -3,8 +3,8 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -28,7 +28,7 @@ func TestKubeAdmissionReader(t *testing.T) {
 	}))
 	defer srv.Close()
 	k := &Kubernetes{client: srv.Client(), base: srv.URL, namespaces: []string{"test"}}
-	m := runtimeconn.Material{Kind: "kubernetes", Config: map[string]any{"in_cluster": true}}
+	m := deployenv.Material{Kind: "kubernetes", Config: map[string]any{"in_cluster": true}}
 	selected := map[string]any{"source_id": json.Number("10"), "channel": "stable", "target": []any{"1.28", b}}
 	bindings := deployplan.BoundServices{"web": {Tag: "1.28", Digest: b, Selection: "replace_tag_on_current_image", Reference: "tag", Proofs: []deployplan.SSHProofSubject{{Selected: selected, Channel: map[string]any{}, Rank: 0}}}}
 	verified := 0

@@ -5,13 +5,13 @@ import (
 	"database/sql"
 	"encoding/hex"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/google/uuid"
 )
 
-func captureEngineSnapshot(ctx context.Context, m runtimeconn.Material, ref fields) (fields, error) {
+func captureEngineSnapshot(ctx context.Context, m deployenv.Material, ref fields) (fields, error) {
 	snap, err := rt.CaptureEngineSnapshot(ctx, m, ref)
 	if err != nil {
 		return nil, err
@@ -28,7 +28,7 @@ func captureEngineSnapshot(ctx context.Context, m runtimeconn.Material, ref fiel
 
 // Establish the first Podman generation only in the transaction that saves the capture.
 func (q *Queue) bindEngineSnapshot(ctx context.Context, tx *sql.Tx, executor int64, s deploymentSnapshot, snap fields) error {
-	kind := str(s.Executor["runtime_type"])
+	kind := str(s.Executor["deployment_environment_type"])
 	ref := s.Executor["target_ref"].(fields)
 	if kind == "podman" {
 		var installation string

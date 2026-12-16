@@ -36,7 +36,7 @@ Git 来源检查 Release 与 Tag 回退。镜像来源用 **排序规则与预�
 2. 核对执行器和运行时的启用状态、手动模式、维护窗口及当前部署版本。
 3. 在任务队列和执行历史查看活动任务、待确认计划和跳过原因。见[执行策略](../guides/executors.md#policies)。
 
-## 运行时连接或发现失败 {#connections}
+## 部署环境或发现失败 {#connections}
 
 | 目标 | 优先检查 |
 | --- | --- |
@@ -46,7 +46,7 @@ Git 来源检查 Release 与 Tag 回退。镜像来源用 **排序规则与预�
 | Portainer | API 密钥、Endpoint ID、平台可用性与 Stack 类型 |
 | SSH | 主机公钥指纹是否变化、认证方式、跳板连接、远端 Compose 工具与文件权限 |
 
-完整配置见[凭证与运行时](../guides/runtime-connections.md)。
+完整配置见[凭证与部署环境](../guides/deployment-environments.md)。
 
 ## 健康检查失败 {#health}
 

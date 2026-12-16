@@ -11,7 +11,7 @@ export const groups = [
     zh: '配置与使用', en: 'Usage guides',
     pages: [
       ['guides/trackers', '追踪器与版本规则', 'Trackers and version rules'],
-      ['guides/runtime-connections', '凭证与运行时连接', 'Credentials and runtimes'],
+      ['guides/deployment-environments', '凭证与部署环境', 'Credentials and deployment environments'],
       ['guides/executors', '执行器与更新策略', 'Executors and update policies'],
       ['guides/health-and-rollback', '健康检查与回滚', 'Health checks and rollback'],
       ['guides/notifications', '消息通知', 'Notifications'],

@@ -28,7 +28,8 @@ import {
 } from "@/components/ui/select"
 import { usePageSize } from "@/hooks/use-page-size"
 import { queryKeys, useCredentials, useDeleteCredential } from "@/hooks/queries"
-import { getCredentialTypeLabel } from "@/components/credentials/credentialTypeLabels"
+import { SourceIcon } from "@/components/common/SourceIcon"
+import { ALL_CREDENTIAL_TYPES, getCredentialTypeLabel, RUNTIME_CREDENTIAL_TYPES, TRACKER_CREDENTIAL_TYPES } from "@/components/credentials/credentialTypeLabels"
 import { toast } from "sonner"
 import {
     AlertDialog,
@@ -44,26 +45,6 @@ import {
 // 凭证类型用途分类定义
 type CredentialCategory = "all" | "tracker" | "runtime" | "ssh"
 
-const TRACKER_CREDENTIAL_TYPES: CredentialType[] = [
-    "github",
-    "gitlab",
-    "gitea",
-    "helm",
-    "docker",
-]
-
-const RUNTIME_CREDENTIAL_TYPES: CredentialType[] = [
-    "docker_runtime",
-    "podman_runtime",
-    "kubernetes_runtime",
-    "portainer_runtime",
-]
-
-const ALL_CREDENTIAL_TYPES: CredentialType[] = [
-    ...TRACKER_CREDENTIAL_TYPES,
-    ...RUNTIME_CREDENTIAL_TYPES,
-    "ssh",
-]
 
 function getCredentialCategory(type: CredentialType): "tracker" | "runtime" | "ssh" {
     if (type === "ssh") return "ssh"
@@ -74,7 +55,7 @@ function getCredentialCategory(type: CredentialType): "tracker" | "runtime" | "s
 function CredentialReferenceList({ references }: { references: CredentialReferencesResponse }) {
     const { t } = useTranslation()
     const sections = [
-        { key: "runtime_connections", label: t("credentials.references.runtimeConnections") },
+        { key: "deployment_environments", label: t("credentials.references.deploymentEnvironments") },
         { key: "aggregate_tracker_sources", label: t("credentials.references.trackerSources") },
         { key: "trackers", label: t("credentials.references.trackers") },
     ]
@@ -148,7 +129,8 @@ export default function CredentialsPage() {
                 const descMatch = cred.description?.toLowerCase().includes(term)
                 const typeMatch = cred.type.toLowerCase().includes(term)
                 const labelMatch = getCredentialTypeLabel(t, cred.type).toLowerCase().includes(term)
-                if (!nameMatch && !descMatch && !typeMatch && !labelMatch) return false
+                const addressMatch = typeof cred.secrets?.instance === "string" && cred.secrets.instance.toLowerCase().includes(term)
+                if (!nameMatch && !descMatch && !typeMatch && !labelMatch && !addressMatch) return false
             }
 
             // 用途分类过滤
@@ -293,7 +275,8 @@ export default function CredentialsPage() {
                             <SelectItem value="all">{t("credentials.filters.allTypes")}</SelectItem>
                             {filteredTypeOptions.map((type) => (
                                 <SelectItem key={type} value={type}>
-                                    {getCredentialTypeLabel(t, type)}
+                                    <SourceIcon type={type} />
+                                    <span className="truncate">{getCredentialTypeLabel(t, type)}</span>
                                 </SelectItem>
                             ))}
                         </SelectContent>

@@ -8,8 +8,8 @@ import (
 	"encoding/pem"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/gin-gonic/gin"
 	"net/http"
@@ -35,7 +35,7 @@ func checkRecoveryHTTP(t *testing.T, q *Queue, token string, eid, a, b, task int
 	ca := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}))
 	kube := fmt.Sprintf(`{"apiVersion":"v1","kind":"Config","current-context":"f","clusters":[{"name":"f","cluster":{"server":%q,"certificate-authority-data":%q}}],"contexts":[{"name":"f","context":{"cluster":"f","user":"f"}}],"users":[{"name":"f","user":{"token":"fixture-only"}}]}`, server.URL, ca)
 	router := gin.New()
-	controller.RegisterKubeRollback(router, q, func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
+	controller.RegisterKubeRollback(router, q, func(ctx context.Context, m deployenv.Material, ref, snap fields) (recovery.Comparison, error) {
 		m.Config = fields{"namespace": "fixture"}
 		m.Secrets = fields{"kubeconfig": kube}
 		return runtimeprobe.ReadKubeRecovery(ctx, m, ref, snap)

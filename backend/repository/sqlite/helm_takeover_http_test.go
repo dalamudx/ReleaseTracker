@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	"github.com/gin-gonic/gin"
 	"net/http/httptest"
@@ -18,7 +18,7 @@ func checkHelmTakeoverHTTP(t *testing.T, q *Queue, token string, id int64, diges
 	t.Helper()
 	r := gin.New()
 	calls := 0
-	controller.RegisterHelmTakeover(r, q, func(ctx context.Context, m runtimeconn.Material, ref fields) (deployplan.HelmTakeoverLive, error) {
+	controller.RegisterHelmTakeover(r, q, func(ctx context.Context, m deployenv.Material, ref fields) (deployplan.HelmTakeoverLive, error) {
 		calls++
 		return helmrelease.ReadTakeover(ctx, m, ref)
 	})

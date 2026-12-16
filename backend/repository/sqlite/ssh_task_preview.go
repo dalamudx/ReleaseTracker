@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"reflect"
 )
 
@@ -13,10 +13,10 @@ func (q *Queue) ReviewSSHDeploymentTask(ctx context.Context, executor, task int6
 	if read == nil {
 		return result, errSSHOwner
 	}
-	_, e := q.PreviewSSHSourceTask(ctx, executor, task, func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, b deployplan.BoundServices) (runtimeconn.SSHSourceReview, error) {
+	_, e := q.PreviewSSHSourceTask(ctx, executor, task, func(ctx context.Context, m deployenv.Material, j *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, key []byte, b deployplan.BoundServices) (deployenv.SSHSourceReview, error) {
 		var err error
 		result, err = read(ctx, m, j, ref, owner, key, b)
-		return runtimeconn.SSHSourceReview{}, err
+		return deployenv.SSHSourceReview{}, err
 	})
 	if e != nil {
 		return deployplan.Evidence{}, e
@@ -39,8 +39,8 @@ func (q *Queue) sshTaskInputs(ctx context.Context, tx *sql.Tx, executor, task in
 }
 
 // PreviewSSHSourceTask is worker-internal, not a remote write permit. It accepts only IDs, not caller-supplied service names or images. Never hold a database transaction over SSH.
-func (q *Queue) PreviewSSHSourceTask(ctx context.Context, executor, task int64, read deployplan.SSHSourceRead) (runtimeconn.SSHSourceReview, error) {
-	var zero runtimeconn.SSHSourceReview
+func (q *Queue) PreviewSSHSourceTask(ctx context.Context, executor, task int64, read deployplan.SSHSourceRead) (deployenv.SSHSourceReview, error) {
+	var zero deployenv.SSHSourceReview
 	if read == nil {
 		return zero, errSSHOwner
 	}
