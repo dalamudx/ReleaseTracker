@@ -98,7 +98,7 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 		t.Fatal("accepted missing named registry credential")
 	}
 	gh, err = q.DiscoverySource(ctx, 10)
-	if err != nil || gh.Credential != nil {
+	if err != nil || !gh.AllowRedirects || gh.Credential != nil {
 		t.Fatal("borrowed tracker-level credential")
 	}
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET credential_name='pull' WHERE id=11`)

@@ -42,6 +42,10 @@ func (s *HTTPFailure) Retryable() bool {
 	return false
 }
 func httpFailure(r *http.Response, now time.Time, secrets ...string) *HTTPFailure {
+	if r.StatusCode >= 300 && r.StatusCode < 400 {
+		// Redirect bodies may contain signed download URLs.
+		return &HTTPFailure{Status: r.StatusCode}
+	}
 	f := &HTTPFailure{Status: r.StatusCode, diagnostic: responseDiagnostic(r, secrets...)}
 	if !f.Retryable() {
 		return f
@@ -162,18 +166,13 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Scheme != "https" && (s.Credential != nil || u.Scheme != "http")) {
 		return nil, errProviderURL
 	}
-	client := http.Client{Transport: wire, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if token == "" || len(via) > 5 || !sameRegistryOrigin(u, next.URL) {
-			return http.ErrUseLastResponse
-		}
-		return nil
-	}}
+	client := http.Client{Transport: wire, Timeout: timeout, CheckRedirect: sourceRedirects(s.AllowRedirects)}
 	return func(endpoint string) ([]byte, error) {
 		req, e := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if e != nil {
 			return nil, errProviderURL
 		}
-		if token != "" && !sameRegistryOrigin(u, req.URL) {
+		if token != "" && !sameHTTPSOrigin(u, req.URL) {
 			return nil, errProviderURL
 		}
 		if accept != "" {
@@ -202,9 +201,6 @@ func providerReader(ctx context.Context, s discovery.Source, base, accept string
 			return nil, transportFailure(e)
 		}
 		defer resp.Body.Close()
-		if resp.StatusCode >= 300 && resp.StatusCode < 400 && token != "" {
-			return nil, errProviderURL
-		}
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 			if user, password, basic := strings.Cut(token, ":"); s.Kind == "helm" && basic {
 				encoded := strings.TrimPrefix(req.Header.Get("Authorization"), "Basic ")

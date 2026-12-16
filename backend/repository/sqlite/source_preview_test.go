@@ -183,10 +183,21 @@ func TestSourcePreviewHelm(t *testing.T) {
 	q, _ := newTestQueue(t)
 	admin := "Bearer " + fixtureApprover(t, q)
 	execQueue(t, q, `UPDATE credentials SET type='helm',token='fixture:private-value' WHERE name='synthetic'`)
+	if _, err := q.SaveSetting(t.Context(), "system.oci_registry_redirects_enabled", "true"); err != nil {
+		t.Fatal(err)
+	}
 	r := previewRouter(t, q, func(req *http.Request) (*http.Response, error) {
 		user, pass, ok := req.BasicAuth()
-		if req.Method != "GET" || req.URL.String() != "https://charts.example/index.yaml" || !ok || user != "fixture" || pass != "private-value" {
+		if req.Method != "GET" || req.URL.Host != "charts.example" || !ok || user != "fixture" || pass != "private-value" {
 			t.Fatal("expected authenticated index lookup only")
+		}
+		if req.URL.Path == "/index.yaml" {
+			res := previewResponse(302, "")
+			res.Header.Set("Location", "/stable/index.yaml")
+			return res, nil
+		}
+		if req.URL.Path != "/stable/index.yaml" {
+			t.Fatal("unexpected chart preview path")
 		}
 		return previewResponse(200, `entries:
   app:

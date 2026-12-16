@@ -20,7 +20,10 @@ func registryFailure(e error) *uc.Failure {
 	case "registry_authentication_failed", "registry_access_denied", "registry_repository_not_found":
 		return &uc.Failure{Code: e.Error()}
 	}
-	if errors.Is(e, errRegistryURL) || e.Error() == "registry_redirect_rejected" {
+	if e.Error() == "registry_redirect_rejected" || e.Error() == "registry_redirect_limit" {
+		return &uc.Failure{Code: "source_redirect_rejected"}
+	}
+	if errors.Is(e, errRegistryURL) {
 		return &uc.Failure{Code: "security_validation_failed"}
 	}
 	if errors.Is(e, errRegistryTransport) {

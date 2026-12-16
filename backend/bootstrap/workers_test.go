@@ -24,6 +24,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/worker"
 	"github.com/dalamudx/ReleaseTracker/backend/repository/sqlite"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
@@ -149,6 +150,22 @@ func TestWorkerHostResumeRestartsDrainedWorkers(t *testing.T) {
 	harness.ResumeScheduler()
 	if !harness.workers.IsStarted() {
 		t.Fatal("expected ResumeScheduler to restart drained workerHost")
+	}
+}
+
+func TestDeploymentFailureCode(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{&source.HTTPFailure{Status: 302}, "upstream_http_302"},
+		{&source.HTTPFailure{Status: 403}, "upstream_http_403"},
+		{fmt.Errorf("helm_chart_archive_digest_mismatch"), "helm_chart_digest_mismatch"},
+		{fmt.Errorf("private signed URL"), "deploy_failed"},
+	} {
+		if got := deploymentFailureCode("helm_release", tc.err); got != tc.want {
+			t.Fatal(got)
+		}
 	}
 }
 

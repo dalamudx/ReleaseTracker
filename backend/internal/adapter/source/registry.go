@@ -92,15 +92,6 @@ func OpenRegistry(c discovery.Source, transport http.RoundTripper) (*RegistrySca
 	}
 	return r, nil
 }
-func sameRegistryOrigin(a, b *url.URL) bool {
-	port := func(u *url.URL) string {
-		if p := u.Port(); p != "" {
-			return p
-		}
-		return "443"
-	}
-	return a != nil && b != nil && a.Scheme == "https" && b.Scheme == "https" && b.User == nil && a.User == nil && b.Hostname() != "" && strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
-}
 func registryHeader(token string) string {
 	if token == "" {
 		return ""
@@ -120,10 +111,10 @@ func (r *RegistryScan) request(ctx context.Context, origin *url.URL, method, end
 	visited := map[string]bool{}
 	for {
 		u, err := url.Parse(endpoint)
-		if err != nil || !sameRegistryOrigin(origin, u) || u.Fragment != "" || blobPath.MatchString(u.Path) {
+		if err != nil || !sameHTTPSOrigin(origin, u) || u.Fragment != "" || blobPath.MatchString(u.Path) {
 			return nil, errRegistryURL
 		}
-		if visited[u.String()] || len(visited) > 5 {
+		if visited[u.String()] || len(visited) > maxSourceRedirects {
 			return nil, errors.New("registry_redirect_limit")
 		}
 		visited[u.String()] = true
@@ -217,11 +208,11 @@ func (r *RegistryScan) exchange(ctx context.Context) error {
 		return errRegistryPayload
 	}
 	u, err := url.Parse(realm)
-	if err != nil || !sameRegistryOrigin(u, u) {
+	if err != nil || !sameHTTPSOrigin(u, u) {
 		return errRegistryURL
 	}
 	h := http.Header{}
-	if sameRegistryOrigin(r.origin, u) {
+	if sameHTTPSOrigin(r.origin, u) {
 		h = authorization(registryHeader(r.configured))
 		if r.provider == "" {
 			switch u.Path {
@@ -306,7 +297,7 @@ func (r *RegistryScan) Tags(ctx context.Context) ([]string, error) {
 				break
 			}
 			u, err := res.Request.URL.Parse(next)
-			if err != nil || !sameRegistryOrigin(r.origin, u) {
+			if err != nil || !sameHTTPSOrigin(r.origin, u) {
 				return nil, errRegistryURL
 			}
 			endpoint = u.String()

@@ -76,7 +76,7 @@ export const SYSTEM_LOG_LEVEL_SETTING_KEY = "system.log_level"
 export const SYSTEM_BASE_URL_SETTING_KEY = "system.base_url"
 export const SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY = "system.release_history_retention_count"
 export const SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY = "system.executor_snapshot_retention_count"
-export const SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY = "system.oci_registry_redirects_enabled"
+export const SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY = "system.oci_registry_redirects_enabled"
 const FAKE_IP_SETTING = "system.webhook_fake_ip_cidrs"
 export const SYSTEM_BACKUP_RETENTION_SETTING_KEY = "system.backup_retention"
 export const SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY = "system.backup_interval_hours"
@@ -121,7 +121,7 @@ function savedSettings(settings: SettingItem[]): Record<string, string> {
         [RETRY_COUNT_SETTING]: "3",
         [FAKE_IP_SETTING]: "",
         [SYSTEM_BASE_URL_SETTING_KEY]: "",
-        [SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY]: "false",
+        [SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY]: "false",
         ...values,
         [SYSTEM_TIMEZONE_SETTING_KEY]: values[SYSTEM_TIMEZONE_SETTING_KEY] || getBrowserTimezone(),
         [SYSTEM_LOG_LEVEL_SETTING_KEY]: LOG_LEVEL_OPTIONS.includes(logLevel) ? logLevel : DEFAULT_LOG_LEVEL,
@@ -1203,7 +1203,7 @@ export function SystemSettingsPage() {
     const logLevel = settingValue(SYSTEM_LOG_LEVEL_SETTING_KEY)
     const baseUrl = settingValue(SYSTEM_BASE_URL_SETTING_KEY)
     const invalidBaseUrl = SYSTEM_BASE_URL_SETTING_KEY in drafts && normalizeBaseUrl(baseUrl) === null
-    const ociRegistryRedirectsEnabled = settingValue(SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY) === "true"
+    const sourceRedirectsEnabled = settingValue(SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY) === "true"
     const releaseHistoryCountValue = settingValue(SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY)
     const snapshotHistoryCountValue = settingValue(SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY)
     const timezoneOptions = useMemo(() => {
@@ -1495,12 +1495,12 @@ export function SystemSettingsPage() {
                         <CardContent className="pt-2">
                             <div className="divide-y divide-border/60">
                                 <PolicySwitchSettingItem
-                                    copyPath="ociRegistryRedirects"
-                                    id="oci-registry-redirects-enabled"
+                                    copyPath="sourceRedirects"
+                                    id="source-redirects-enabled"
                                     icon={Zap}
-                                    checked={ociRegistryRedirectsEnabled}
-                                    onChange={checked => editSetting(SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY, String(checked))}
-                                    hint={ociRegistryRedirectsEnabled ? undefined : t("systemSettings.global.ociRegistryRedirects.disabledHint")}
+                                    checked={sourceRedirectsEnabled}
+                                    onChange={checked => editSetting(SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY, String(checked))}
+                                    hint={sourceRedirectsEnabled ? undefined : t("systemSettings.global.sourceRedirects.disabledHint")}
                                 />
                                 <RuleTemplateSettings />
                                 <FetchRetryCountSettingItem

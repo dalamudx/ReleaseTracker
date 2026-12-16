@@ -35,6 +35,14 @@ beforeEach(async () => {
 })
 
 describe("persistent task queue", () => {
+    it.each(["zh", "en"])("explains a rejected deployment redirect without a raw error code (%s)", async language => {
+        await i18n.changeLanguage(language)
+        vi.mocked(api.getTasks).mockResolvedValue([{ ...task("failed", "deploy"), error_code: "upstream_http_302" }])
+        show()
+        expect(await screen.findByText(`HTTP 302 · ${i18n.t("tasks.errors.source_redirect_rejected")}`)).toBeVisible()
+        expect(screen.queryByText("upstream_http_302")).not.toBeInTheDocument()
+    })
+
     it("confirms an alert independently of unblocking and keeps the original failure and note", async () => {
         const failed: QueueTask = { ...task("failed", "deploy"), failure_status: "processing", message: "nginx timeout" }
         const resolved = { ...failed, failure_status: undefined, result: { failure_resolution: { actor: "operator", at: failed.updated_at, note: "Verified nginx" } } }

@@ -13,7 +13,6 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/internal/worker"
 	fetch "github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
 	"github.com/fernet/fernet-go"
-	"io"
 	"maps"
 	"net/http"
 	"os"
@@ -71,7 +70,10 @@ func TestHelmReleaseQueue(t *testing.T) {
 		initialRevision = 2
 		execQueue(t, q, `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version','1.1.0','$.chart_revision',2,'$.chart_digest',?) WHERE id=1`, "sha256:"+sum)
 	}
-	index := `{"apiVersion":"v1","entries":{"rt-chart":[{"name":"rt-chart","version":"1.1.0","appVersion":"2.3.0","digest":"` + sum + `"}]}}`
+	if _, err := q.SaveSetting(ctx, "system.oci_registry_redirects_enabled", "true"); err != nil {
+		t.Fatal(err)
+	}
+	index := `{"apiVersion":"v1","entries":{"rt-chart":[{"name":"rt-chart","version":"1.1.0","appVersion":"2.3.0","urls":["download"],"digest":"` + sum + `"}]}}`
 
 	indexDigest := sum
 	if versionOnly {
@@ -84,10 +86,18 @@ func TestHelmReleaseQueue(t *testing.T) {
 	}
 	fc := take(t, q, "fetch", 1, fid)
 	wire := discoveryTransport(func(req *http.Request) (*http.Response, error) {
+		switch req.URL.String() {
+		case "https://fixture.invalid/charts/download":
+			res := previewResponse(302, "")
+			res.Header.Set("Location", "rt-chart-1.1.0.tgz")
+			return res, nil
+		case "https://fixture.invalid/charts/rt-chart-1.1.0.tgz":
+			return previewResponse(200, string(archive)), nil
+		}
 		if req.Method != "GET" || req.URL.String() != "https://fixture.invalid/charts/index.yaml" {
 			return nil, errors.New("unexpected fixture chart request")
 		}
-		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(index))}, nil
+		return previewResponse(200, index), nil
 	})
 	if e = worker.FetchHandler(q, fetch.Execute(q, source.ReleaseReader(wire)))(ctx, *fc); e != nil {
 		t.Fatal(e)
@@ -152,11 +162,11 @@ func TestHelmReleaseQueue(t *testing.T) {
 		t.Fatal(e)
 	}
 	if history {
-		receipt, sub, err := q.SubmitHelmDeployment(ctx, *cl, run, func(_ context.Context, _ discovery.Source, ver, digest string) ([]byte, error) {
+		receipt, sub, err := q.SubmitHelmDeployment(ctx, *cl, run, func(ctx context.Context, src discovery.Source, ver, digest string) ([]byte, error) {
 			if ver != "1.1.0" || digest != "sha256:"+sum {
 				t.Fatal("wrong chart request")
 			}
-			return archive, nil
+			return source.DownloadHelmChart(ctx, src, ver, digest, wire)
 		})
 		if err != nil {
 			t.Fatal("submit Helm", err)

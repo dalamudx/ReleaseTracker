@@ -18,6 +18,7 @@ export function readinessReason(t: TFunction, message: unknown) {
 
 /** Localized task reason; unknown future codes never surface as raw keys. */
 export function taskErrorLabel(t: TFunction, code: string): string {
+    if (/^upstream_http_30[12378]$/.test(code)) return `HTTP ${code.slice(-3)} · ${t("tasks.errors.source_redirect_rejected")}`
     const fallback = /^upstream_http_5\d\d$/.test(code) ? "upstream_http_5xx"
         : /^upstream_http_\d{3}$/.test(code) ? "upstream_http_error" : "other"
     return t(`tasks.errors.${code}`, { defaultValue: t(`tasks.errors.${fallback}`) })

@@ -77,8 +77,8 @@ func (q *Queue) ListSettings(ctx context.Context) ([]policy.SettingItem, error) 
 	for k, v := range policy.ReadinessDefaults {
 		setDefault(k, v)
 	}
-	if oci, ok := stored[policy.OCIRegistryRedirectsKey]; !ok || (oci.Value != "true" && oci.Value != "false") {
-		stored[policy.OCIRegistryRedirectsKey] = policy.SettingItem{Key: policy.OCIRegistryRedirectsKey, Value: "false"}
+	if item, ok := stored[policy.SourceRedirectsKey]; !ok || (item.Value != "true" && item.Value != "false") {
+		stored[policy.SourceRedirectsKey] = policy.SettingItem{Key: policy.SourceRedirectsKey, Value: "false"}
 	}
 	keys := make([]string, 0, len(stored))
 	for k := range stored {

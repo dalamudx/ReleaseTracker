@@ -14,7 +14,7 @@ func (q *Queue) PreviewDiscoverySource(ctx context.Context, c uc.Config) (discov
 	draft := c.Sources[0]
 	s := discovery.Source{Kind: draft.Kind, Key: draft.Key, Limit: c.Limit, Mode: c.Mode, FallbackTags: c.Fallback}
 	var name, kind, token, secrets sql.NullString
-	err := q.db.QueryRowContext(ctx, `SELECT c.name,c.type,c.token,c.secrets,COALESCE((SELECT value='true' FROM settings WHERE key='system.oci_registry_redirects_enabled'),0)
+	err := q.db.QueryRowContext(ctx, `SELECT c.name,c.type,c.token,c.secrets,`+sourceRedirectsSQL+`
  FROM (SELECT ? AS credential_name) draft LEFT JOIN credentials c ON c.name=draft.credential_name`, draft.Credential).Scan(&name, &kind, &token, &secrets, &s.AllowRedirects)
 	if err != nil {
 		return discovery.Source{}, err

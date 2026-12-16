@@ -364,7 +364,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		if w.MutationStarted() {
 			return h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Deployment mutation started before error; verification required")
 		}
-		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "deploy_failed", "")
+		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", deploymentFailureCode(mode, err), "")
 	}
 	if envType == "ssh" {
 		if sshRes.Skipped {
@@ -376,6 +376,23 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		return h.queue.FinishDeploymentRun(ctx, c, runID, "needs_attention", "", "Readiness handoff failed after submission")
 	}
 	return nil
+}
+
+// Persist only known failure codes, never raw errors containing signed URLs or runtime details.
+func deploymentFailureCode(mode string, err error) string {
+	if mode == "helm_release" {
+		var failure *source.HTTPFailure
+		if errors.As(err, &failure) {
+			return fmt.Sprintf("upstream_http_%d", failure.Status)
+		}
+		switch err.Error() {
+		case "helm_chart_digest_mismatch", "helm_chart_archive_digest_mismatch", "helm_chart_index_digest_mismatch", "helm_chart_digest_not_verified":
+			return "helm_chart_digest_mismatch"
+		case "helm_chart_not_found", "helm_chart_url_missing", "helm_chart_version_not_found", "empty_helm_archive":
+			return "helm_chart_unavailable"
+		}
+	}
+	return "deploy_failed"
 }
 
 func sshSubmissionFromResult(res deployplan.SSHDeploymentResult) sqlite.Submission {

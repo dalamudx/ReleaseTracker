@@ -13,6 +13,7 @@ const defaults = {
     "system.backup_interval_hours": "0",
     "system.online_restore": "true",
     "system.pre_migration_backup": "true",
+    "system.oci_registry_redirects_enabled": "true",
     "system.cors_origins": "",
     "system.forwarded_allow_ips": "127.0.0.1",
 }
@@ -105,6 +106,10 @@ test("saves policy changes one at a time and reports invalid ranges", async ({ p
     await expect(page.locator("#system-backup-retention")).toHaveValue("7")
 
     await page.setViewportSize({ width: 320, height: 900 })
+    const redirects = page.getByRole("switch", { name: "Allow source redirects" })
+    await expect(redirects).toBeChecked()
+    await redirects.click()
+    await expect(redirects).not.toBeChecked()
     const range = page.getByLabel("IP range", { exact: true })
     await range.fill("198.18.0.0/24")
     await range.press("Enter")
@@ -162,6 +167,7 @@ test("saves policy changes one at a time and reports invalid ranges", async ({ p
             { key: "system.backup_retention", value: "3" },
             { key: "system.backup_interval_hours", value: "2" },
             { key: "system.cors_origins", value: longOrigin },
+            { key: "system.oci_registry_redirects_enabled", value: "false" },
             { key: "system.pre_migration_backup", value: "false" },
         ]),
     )

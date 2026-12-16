@@ -140,11 +140,11 @@
       "placeholder": "例如 198.18.0.0/15",
       "invalid": "网段格式有误，或包含受保护地址。"
     },
-    "ociRegistryRedirects": {
-      "title": "OCI 镜像仓库跳转",
-      "label": "启用镜像仓库跳转兼容",
-      "description": "镜像仓库需要重定向时开启。",
-      "disabledHint": "遇到跳转时拒绝请求。"
+    "sourceRedirects": {
+      "title": "来源请求跳转",
+      "label": "允许来源请求跳转",
+      "description": "适用于 Git、OCI 镜像仓库和 Helm。允许同源 HTTPS 跳转，以及 GitHub 公开发布包跳转至官方分发域名。不会跨域转发凭证。",
+      "disabledHint": "关闭后，来源请求遇到跳转会停止。"
     },
     "sections": {
       "basic": {

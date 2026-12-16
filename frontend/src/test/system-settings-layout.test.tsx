@@ -40,7 +40,7 @@ describe("SystemSettingsPage Layout and Sections", () => {
       expect(screen.getAllByText(i18n.t(`systemSettings.global.sections.${section}.title`))).toHaveLength(2)
     }
     for (const field of [
-      "baseUrl", "timezone", "logLevel", "ociRegistryRedirects",
+      "baseUrl", "timezone", "logLevel", "sourceRedirects",
       "releaseHistoryCount", "snapshotHistoryCount", "backupRetention", "backupInterval",
     ]) {
       expect(screen.getByLabelText(i18n.t(`systemSettings.global.${field}.label`))).toBeInTheDocument()

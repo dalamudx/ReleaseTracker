@@ -140,11 +140,11 @@
       "placeholder": "e.g. 198.18.0.0/15",
       "invalid": "Invalid CIDR or range includes a protected address."
     },
-    "ociRegistryRedirects": {
-      "title": "OCI registry redirects",
-      "label": "Enable registry redirect compatibility",
-      "description": "Enable if your registry requires redirects.",
-      "disabledHint": "Requests that receive a redirect are rejected."
+    "sourceRedirects": {
+      "title": "Source redirects",
+      "label": "Allow source redirects",
+      "description": "Allow same-origin HTTPS redirects for Git, OCI registries and Helm, and public GitHub release downloads from GitHub’s asset host. Credentials never cross origins.",
+      "disabledHint": "When off, source requests stop at redirects."
     },
     "sections": {
       "basic": {
