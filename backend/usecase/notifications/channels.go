@@ -132,7 +132,7 @@ var webhookTranslations = map[string]map[string]string{
 	"en": {
 		"executor":              "Executor",
 		"tracker":               "Tracker",
-		"runtime":               "Runtime",
+		"runtime":               "Deployment environment type",
 		"result":                "Result",
 		"from_version":          "From Version",
 		"to_version":            "To Version",
@@ -155,7 +155,7 @@ var webhookTranslations = map[string]map[string]string{
 	"zh": {
 		"executor":              "执行器",
 		"tracker":               "追踪器",
-		"runtime":               "运行时",
+		"runtime":               "部署环境类型",
 		"result":                "结果",
 		"from_version":          "原版本",
 		"to_version":            "目标版本",
@@ -317,9 +317,9 @@ func buildExecutorWebhookPayload(event string, payload map[string]any, labels ma
 	if trackerName == "" {
 		trackerName = "unknown tracker"
 	}
-	runtimeType, _ := payload["runtime_type"].(string)
-	if runtimeType == "" {
-		runtimeType = "unknown"
+	deploymentEnvironmentType, _ := payload["deployment_environment_type"].(string)
+	if deploymentEnvironmentType == "" {
+		deploymentEnvironmentType = "unknown"
 	}
 	status, _ := payload["status"].(string)
 	if status == "" {
@@ -344,7 +344,7 @@ func buildExecutorWebhookPayload(event string, payload map[string]any, labels ma
 	fields := []any{
 		map[string]any{"name": labels["executor"], "value": execName, "inline": true},
 		map[string]any{"name": labels["tracker"], "value": trackerName, "inline": true},
-		map[string]any{"name": labels["runtime"], "value": runtimeType, "inline": true},
+		map[string]any{"name": labels["runtime"], "value": deploymentEnvironmentType, "inline": true},
 		map[string]any{"name": labels["result"], "value": statusLabel, "inline": true},
 		map[string]any{"name": labels["from_version"], "value": fromVer, "inline": false},
 		map[string]any{"name": labels["to_version"], "value": toVer, "inline": false},
@@ -381,10 +381,10 @@ func buildExecutorWebhookPayload(event string, payload map[string]any, labels ma
 		"event":  event,
 		"entity": "executor_run",
 		"executor": map[string]any{
-			"id":           payload["executor_id"],
-			"name":         execName,
-			"tracker":      trackerName,
-			"runtime_type": runtimeType,
+			"id":                          payload["executor_id"],
+			"name":                        execName,
+			"tracker":                     trackerName,
+			"deployment_environment_type": deploymentEnvironmentType,
 		},
 		"run": map[string]any{
 			"id":           payload["run_id"],

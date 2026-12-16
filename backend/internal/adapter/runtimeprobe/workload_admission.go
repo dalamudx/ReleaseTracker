@@ -3,8 +3,8 @@ package runtimeprobe
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"slices"
 	"strings"
@@ -12,7 +12,7 @@ import (
 
 // ReadKubeAdmission only captures live evidence; the caller owns task validation and any later write authorization.
 func ReadKubeAdmission(verify func(context.Context, int64, string, string, string) string) deployplan.ServiceAdmissionRead {
-	return func(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	return func(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		k, e := NewKubernetes(m)
 		if e != nil {
 			return deployplan.Evidence{}, e
@@ -22,7 +22,7 @@ func ReadKubeAdmission(verify func(context.Context, int64, string, string, strin
 	}
 }
 
-func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, b deployplan.BoundServices, verify func(context.Context, int64, string, string, string) string) (deployplan.Evidence, error) {
+func (k *Kubernetes) readAdmission(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, b deployplan.BoundServices, verify func(context.Context, int64, string, string, string) string) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	snapshot, e := k.WorkloadAdmissionSnapshot(ctx, WorkloadRef{Namespace: text(ref["namespace"]), Name: text(ref["name"]), Kind: text(ref["kind"])})
 	if e != nil {
@@ -32,7 +32,7 @@ func (k *Kubernetes) readAdmission(ctx context.Context, m runtimeconn.Material, 
 }
 
 // WorkloadSnapshotEvidence derives admission and the recovery point from the same observation.
-func WorkloadSnapshotEvidence(ctx context.Context, m runtimeconn.Material, ref, snapshot map[string]any, key []byte, b deployplan.BoundServices, verify func(context.Context, int64, string, string, string) string) (deployplan.Evidence, error) {
+func WorkloadSnapshotEvidence(ctx context.Context, m deployenv.Material, ref, snapshot map[string]any, key []byte, b deployplan.BoundServices, verify func(context.Context, int64, string, string, string) string) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	current := map[string]string{}
 	for name, value := range obj(snapshot["containers"]) {

@@ -70,7 +70,7 @@ func TestOwnedReadScopedReplica(t *testing.T) {
 		if e != nil {
 			return e
 		}
-		in.Material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, in.Executor.Executor["runtime_connection_id"].(int64))
+		in.Material, e = q.runtimeMaterial(ctx, tx.QueryRowContext, in.Executor.Executor["deployment_environment_id"].(int64))
 		if e != nil {
 			return e
 		}

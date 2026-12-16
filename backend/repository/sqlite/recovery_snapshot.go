@@ -87,7 +87,13 @@ func (q *Queue) verifiedSnapshot(ctx context.Context, query rowQuery, executor, 
 		return nil, snapshotIntegrityDetail("snapshot digest does not match persisted data")
 	}
 	if sshEnvelope {
-		return q.decryptSnapshotObject(data)
+		data, e = q.decryptSnapshotObject(data)
+		if e != nil {
+			return nil, e
+		}
+	}
+	if !legacyjson.UpgradeSnapshot(data) {
+		return nil, errSnapshotIntegrity
 	}
 	return data, nil
 }

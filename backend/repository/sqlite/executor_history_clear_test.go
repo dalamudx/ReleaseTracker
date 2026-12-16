@@ -100,9 +100,9 @@ func TestReleasedExecutorHistoryClear(t *testing.T) {
 func TestClearExecutorHistoryReferences(t *testing.T) {
 	q, _ := newTestQueue(t)
 	token := fixtureApprover(t, q)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','2026-01-01','2026-01-01')`)
 	for id := 1; id <= 2; id++ {
-		execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(?,?,'docker',1,'fixture','immediate','{}','2026-01-01','2026-01-01')`, id, id)
+		execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(?,?,'docker',1,'fixture','immediate','{}','2026-01-01','2026-01-01')`, id, id)
 	}
 	for index, status := range []string{"success", "failed", "success", "failed", "failed", "success", "success", "success", "queued", "running", "health_checking", "success", "skipped", "success"} {
 		owner := 1

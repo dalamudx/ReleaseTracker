@@ -42,7 +42,7 @@ func validStackEnvironment(env []any) bool {
 func (current StackReview) savedStack(wire json.RawMessage, bound []string) (StackReview, StackEvidence, error) {
 	var s struct {
 		Replica  json.RawMessage `json:"replica_restore_secret"`
-		Runtime  string          `json:"runtime_type"`
+		Runtime  string          `json:"deployment_environment_type"`
 		Kind     string          `json:"stack_type"`
 		Endpoint int64           `json:"endpoint_id"`
 		ID       int64           `json:"stack_id"`
@@ -104,5 +104,5 @@ func (s StackReview) snapshotBytes(inventory StackEvidence) (json.RawMessage, er
 		}
 		image = v.Image
 	}
-	return json.Marshal(map[string]any{"runtime_type": "portainer", "stack_type": "standalone", "project_name": s.ref.Name, "stack_name": s.ref.Name, "endpoint_id": s.ref.Endpoint, "stack_id": s.ref.ID, "stack_file": s.original, "env": env, "recovery_evidence": inventory, "image_at_capture": image})
+	return json.Marshal(map[string]any{"deployment_environment_type": "portainer", "stack_type": "standalone", "project_name": s.ref.Name, "stack_name": s.ref.Name, "endpoint_id": s.ref.Endpoint, "stack_id": s.ref.ID, "stack_file": s.original, "env": env, "recovery_evidence": inventory, "image_at_capture": image})
 }

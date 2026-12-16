@@ -8,8 +8,7 @@ import type {
     ReleaseHistoryItem,
     TrackerCurrentView,
 } from "@/api/types"
-
-const RELEASE_NOTES_PREFERRED_SOURCE_TYPES = new Set<TrackerSourceType>(["github", "gitlab", "gitea"])
+import { REPO_PREFERRED_SOURCE_TYPES } from "./trackerDialogHelpers"
 
 export interface TrackerCurrentMatrixPresentationColumn {
     channelKey: string
@@ -223,11 +222,7 @@ function matchesReleaseChannel(
     if (channel.enabled === false) {
         return false
     }
-    const supportsReleaseType =
-        sourceType === undefined ||
-        sourceType === "github" ||
-        sourceType === "gitlab" ||
-        sourceType === "gitea"
+    const supportsReleaseType = sourceType === undefined || REPO_PREFERRED_SOURCE_TYPES.includes(sourceType)
     if (supportsReleaseType) {
         if (channel.type === "release" && release.prerelease) {
             return false
@@ -282,7 +277,7 @@ export function buildTrackerHistoryMatrixPresentationModel(
             const primarySource =
                 sources.find((candidate) => candidate.source_key === primarySourceKey) ?? null
             const primarySourceType: TrackerSourceType =
-                item.primary_source?.source_type ?? primarySource?.source_type ?? "github"
+                item.primary_source?.source_type ?? primarySource?.source_type ?? item.tracker_type ?? "github"
             const fallbackContribution: TrackerCurrentSourceContribution = {
                 source_release_history_id:
                     item.primary_source?.source_release_history_id ?? item.tracker_release_history_id,
@@ -295,7 +290,7 @@ export function buildTrackerHistoryMatrixPresentationModel(
                 name: item.name,
                 tag_name: item.tag_name,
                 published_at: item.published_at,
-                url: item.changelog_url || item.url,
+                url: item.url,
                 changelog_url: item.changelog_url,
                 prerelease: item.prerelease,
                 body: item.body ?? null,
@@ -508,7 +503,7 @@ function compareVersionDescending(left: string, right: string): number {
 
 function getContributionReleaseNotesPriority(contribution: TrackerCurrentSourceContribution): number {
     const hasBody = Boolean(contribution.body)
-    const hasRepoBackedSource = RELEASE_NOTES_PREFERRED_SOURCE_TYPES.has(contribution.source_type)
+    const hasRepoBackedSource = REPO_PREFERRED_SOURCE_TYPES.includes(contribution.source_type)
 
     if (hasBody && hasRepoBackedSource) {
         return 3

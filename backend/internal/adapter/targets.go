@@ -3,16 +3,16 @@ package adapter
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
 
-func DiscoverTargets(ctx context.Context, m runtimeconn.Material, ns *string) ([]map[string]any, error) {
+func DiscoverTargets(ctx context.Context, m deployenv.Material, ns *string) ([]map[string]any, error) {
 	switch m.Kind {
 	case "docker", "podman":
 		if ns != nil {
-			return nil, runtimeconn.ErrMaterial
+			return nil, deployenv.ErrMaterial
 		}
 		e, err := runtimeprobe.NewEngine(m)
 		if err != nil {
@@ -22,7 +22,7 @@ func DiscoverTargets(ctx context.Context, m runtimeconn.Material, ns *string) ([
 		return e.ContainerTargets(ctx, m.Kind)
 	case "portainer":
 		if ns != nil {
-			return nil, runtimeconn.ErrMaterial
+			return nil, deployenv.ErrMaterial
 		}
 		p, e := runtimeprobe.NewPortainer(m)
 		if e != nil {
@@ -40,5 +40,5 @@ func DiscoverTargets(ctx context.Context, m runtimeconn.Material, ns *string) ([
 			return helmrelease.DiscoveryMetadata(ctx, m, ns, name)
 		})
 	}
-	return nil, runtimeconn.ErrMaterial
+	return nil, deployenv.ErrMaterial
 }

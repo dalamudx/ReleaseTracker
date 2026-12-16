@@ -2,7 +2,7 @@ package recovery
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // Prepared holds the same immutable Kubernetes review used to compare the administrator's fingerprint. Submit once, then use read-only verification.
@@ -13,4 +13,4 @@ type Prepared interface {
 	Verify(context.Context, Object) (bool, error)
 	Close() error
 }
-type Prepare func(context.Context, runtimeconn.Material, Object, Object) (Prepared, error)
+type Prepare func(context.Context, deployenv.Material, Object, Object) (Prepared, error)

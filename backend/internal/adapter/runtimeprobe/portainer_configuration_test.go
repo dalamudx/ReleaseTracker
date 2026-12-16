@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 func TestPortainerBEStackBaseline(t *testing.T) {
@@ -16,7 +16,7 @@ func TestPortainerBEStackBaseline(t *testing.T) {
 	const workLabel = "com.docker.compose.project.working_dir"
 	const fileLabel = "com.docker.compose.project.config_files"
 	id, imageID := strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
-	material := runtimeconn.Material{Kind: "portainer", Config: recoveryObject{"base_url": "https://fixture.invalid", "endpoint_id": 4}, Secrets: recoveryObject{"api_key": "fixture"}}
+	material := deployenv.Material{Kind: "portainer", Config: recoveryObject{"base_url": "https://fixture.invalid", "endpoint_id": 4}, Secrets: recoveryObject{"api_key": "fixture"}}
 	ref := StackRef{4, 186, "fixture"}
 	// Saved display metadata is not a substitute for authenticated Stack detail.
 	target := recoveryObject{"mode": "portainer_stack", "endpoint_id": 4, "stack_id": 186, "stack_name": "fixture", "project_path": root, "entrypoint": "docker-compose.yml"}

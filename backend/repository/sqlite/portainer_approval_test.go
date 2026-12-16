@@ -5,12 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"github.com/fernet/fernet-go"
 	"net/http"
 	"net/http/httptest"
@@ -38,8 +38,8 @@ func stackTaskFixture(t *testing.T, base, key string, endpoint, stack int64, dig
 	cfg, _ := json.Marshal(fields{"base_url": base, "endpoint_id": endpoint})
 	ref, _ := json.Marshal(fields{"mode": "portainer_stack", "endpoint_id": endpoint, "stack_id": stack, "stack_name": "rt-owned-stack", "stack_type": "standalone"})
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'fixture','portainer_runtime','',?,'now','now')`, string(sec))
-	execQueue(t, q, `UPDATE runtime_connections SET type='portainer',config=?,credential_id=99 WHERE id=1`, string(cfg))
-	execQueue(t, q, `UPDATE executors SET runtime_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='replace_tag_on_current_image' WHERE id=1`, string(ref))
+	execQueue(t, q, `UPDATE deployment_environments SET type='portainer',config=?,credential_id=99 WHERE id=1`, string(cfg))
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='replace_tag_on_current_image' WHERE id=1`, string(ref))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
 	if digest != "" {
 		if full {
@@ -121,7 +121,7 @@ func TestStackReviewCredentialRotation(t *testing.T) {
 	if _, err := q.ReviewStackDeploymentTask(ctx, 1, task, read); err != rt.ErrAuth {
 		t.Fatal("rotated credential not used, or private upstream error propagated", err)
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET enabled=0 WHERE id=1`)
+	execQueue(t, q, `UPDATE deployment_environments SET enabled=0 WHERE id=1`)
 	if _, err := q.ReviewStackDeploymentTask(ctx, 1, task, read); err == nil || calls.Load() != 2 {
 		t.Fatal("disabled connection reached runtime")
 	}
@@ -139,7 +139,7 @@ func TestStackReviewCredentialRotation(t *testing.T) {
 func TestStackTaskRebindDuringReview(t *testing.T) {
 	q, _, id := boundStackTask(t, "http://127.0.0.1:1234", "fixture", 1, 2)
 	calls := 0
-	read := func(_ context.Context, _ runtimeconn.Material, _ fields, _ []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	read := func(_ context.Context, _ deployenv.Material, _ fields, _ []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		calls++
 		if len(b) != 1 || b["api"].Tag != "1.0" {
 			t.Fatal("unexpected queue binding")
@@ -190,12 +190,12 @@ func TestStackTaskWriteScope(t *testing.T) {
 			if e != errWriteBlocked {
 				t.Fatal("generic write accepted a Stack task", e)
 			}
-			apply := func(ctx context.Context, _ runtimeconn.Material, ref fields, _ []byte, _ deployplan.BoundServices, _ map[string]string, point deployplan.StackCheckpoint) error {
+			apply := func(ctx context.Context, _ deployenv.Material, ref fields, _ []byte, _ deployplan.BoundServices, _ map[string]string, point deployplan.StackCheckpoint) error {
 				members := fields{}
 				for name, img := range tc.current {
 					members[name] = fields{"image": img, "image_id": "sha256:" + strings.Repeat("a", 64)}
 				}
-				return point(ctx, ev, fields{"runtime_type": "portainer", "stack_type": "standalone", "project_name": ref["stack_name"], "stack_name": ref["stack_name"], "stack_id": ref["stack_id"], "endpoint_id": ref["endpoint_id"], "stack_file": "services: {}", "recovery_evidence": fields{"engine_id": "fixture", "services": members}}, fields{"kind": "portainer_stack", "containers": fields{}})
+				return point(ctx, ev, fields{"deployment_environment_type": "portainer", "stack_type": "standalone", "project_name": ref["stack_name"], "stack_name": ref["stack_name"], "stack_id": ref["stack_id"], "endpoint_id": ref["endpoint_id"], "stack_file": "services: {}", "recovery_evidence": fields{"engine_id": "fixture", "services": members}}, fields{"kind": "portainer_stack", "containers": fields{}})
 			}
 			if tc.allowed {
 				execQueue(t, q, `CREATE TRIGGER reject_stack_snapshot BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture'); END`)
@@ -216,7 +216,7 @@ func TestStackTaskWriteScope(t *testing.T) {
 					t.Fatal(e)
 				}
 				eqQuery(t, q, "fixture:api:1", `SELECT json_extract(verification,'$.readiness_context.engine_id')||':'||json_extract(verification,'$.services[0].service')||':'||(json_extract(verification,'$.target.foreign') IS NULL) FROM deployment_observations WHERE task_id=?`, id)
-				probe := q.StackDeploymentReadiness(func(_ context.Context, _ runtimeconn.Material, _, _ fields) (fields, fields, error) {
+				probe := q.StackDeploymentReadiness(func(_ context.Context, _ deployenv.Material, _, _ fields) (fields, fields, error) {
 					execQueue(t, q, `UPDATE executor_service_bindings SET service='other' WHERE executor_id=1`)
 					return fields{"kind": "portainer_stack"}, fields{}, nil
 				})

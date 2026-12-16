@@ -13,7 +13,7 @@ func TestSnapshotLockHTTP(t *testing.T) {
 	for _, label := range []string{"lock", "repeat", "unlock", "ssh-lock", "ssh-unlock", "ssh-missing", "missing", "wrong-owner", "missing-executor", "bad-id", "anonymous", "csrf", "revoked", "non-admin", "late-failure"} {
 		t.Run(label, func(t *testing.T) {
 			q, token, router := runExecutorFixture(t)
-			execQueue(t, q, `INSERT INTO executor_snapshots(id,executor_id,locked,snapshot_data,created_at,updated_at) VALUES(11,1,0,'{"private":"fixture-secret"}','old','old'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,created_at,updated_at) VALUES(2,'other','docker',1,'edge','manual','old','old')`)
+			execQueue(t, q, `INSERT INTO executor_snapshots(id,executor_id,locked,snapshot_data,created_at,updated_at) VALUES(11,1,0,'{"private":"fixture-secret"}','old','old'); INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,created_at,updated_at) VALUES(2,'other','docker',1,'edge','manual','old','old')`)
 			controller.RegisterSnapshotLocks(router, q)
 			path, want, state := "/api/executors/1/snapshots/11/lock", 200, "1"
 			switch label {
@@ -21,7 +21,7 @@ func TestSnapshotLockHTTP(t *testing.T) {
 				execQueue(t, q, `UPDATE executor_snapshots SET locked=1`)
 				path, state = "/api/executors/1/snapshots/11/unlock", "0"
 			case "ssh-lock", "ssh-unlock", "ssh-missing":
-				execQueue(t, q, `UPDATE executors SET runtime_type='ssh' WHERE id=1`)
+				execQueue(t, q, `UPDATE executors SET deployment_environment_type='ssh' WHERE id=1`)
 				if label != "ssh-lock" {
 					path, want, state = "/api/executors/1/snapshots/11/unlock", 409, "0"
 					if label == "ssh-missing" {

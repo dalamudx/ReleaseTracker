@@ -41,7 +41,7 @@ title: 支持范围
 
 | 项目 | 支持 / 限制 |
 | --- | --- |
-| 版本来源 | GitHub、GitLab、Gitea、Helm Chart、OCI Registry。仅 Helm Chart 和 OCI 镜像来源可绑定执行器 |
+| 版本来源 | GitHub、GitLab、Gitea、Forgejo、Gitee、GitCode、CNB、Helm Chart、OCI Registry。仅 Helm Chart 和 OCI 镜像来源可绑定执行器 |
 | 仓库 Webhook | GitHub、GitLab、Gitea、Forgejo 的版本发布与 Actions 成功事件，只触发拉取 |
 | 发布渠道 | `stable`、`prerelease`、`beta`、`canary` |
 | 版本筛选 | 包含 / 排除正则匹配标签，不匹配发布正文或作者 |

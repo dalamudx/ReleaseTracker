@@ -5,20 +5,130 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
 	uc "github.com/dalamudx/ReleaseTracker/backend/usecase/trackermgmt"
+	"strings"
 )
 
-// Resolve removed sources by the persisted source key, never by client-supplied IDs. Called before any writes.
-func (w trackerCommands) removals(ctx context.Context, id int64, keep []string, whole bool) (string, error) {
-	if keep == nil {
-		keep = []string{}
+type sourceChanges struct {
+	ids     []int64
+	removed string
+	ready   map[int64][]snapshotRow
+	kinds   map[int64]string
+}
+
+func (w trackerCommands) prepareSources(ctx context.Context, tracker int64, sources []uc.Source) (changes sourceChanges, err error) {
+	rows, err := w.tx.QueryContext(ctx, `SELECT id,source_key,source_type FROM aggregate_tracker_sources WHERE aggregate_tracker_id=?`, tracker)
+	if err != nil {
+		return changes, err
 	}
-	keys, e := json.Marshal(keep)
+	defer rows.Close()
+	byKey := make(map[string]int64)
+	owned := make(map[int64]string)
+	changes.kinds = make(map[int64]string)
+	for rows.Next() {
+		var id int64
+		var key, kind string
+		if err := rows.Scan(&id, &key, &kind); err != nil {
+			return changes, err
+		}
+		byKey[key], owned[id], changes.kinds[id] = id, key, kind
+	}
+	if err := rows.Err(); err != nil {
+		return changes, err
+	}
+	// Older clients omitted IDs on every source. Never match new rows by key in ID-aware requests.
+	legacy := true
+	for _, s := range sources {
+		if s.ID != nil || s.New {
+			legacy = false
+			break
+		}
+	}
+	changes.ids = make([]int64, len(sources))
+	renamed := false
+	for i, s := range sources {
+		if legacy {
+			changes.ids[i] = byKey[s.Key]
+		} else if s.ID != nil {
+			key, ok := owned[*s.ID]
+			if !ok || *s.ID <= 0 {
+				return changes, &uc.Invalid{Path: "sources", Problem: "unknown or duplicate source ID for this tracker"}
+			}
+			changes.ids[i] = *s.ID
+			renamed = renamed || key != s.Key
+			delete(owned, *s.ID)
+		}
+		renamed = renamed || isForgeSwitch(changes.kinds[changes.ids[i]], s.Kind)
+	}
+	changes.removed, err = w.removals(ctx, tracker, changes.ids, false)
+	if err != nil {
+		return changes, err
+	}
+	if renamed {
+		before, err := loadSelections(ctx, tracker, w.tx.QueryContext)
+		if err != nil {
+			return changes, err
+		}
+		changes.ready = make(map[int64][]snapshotRow)
+		for _, row := range before {
+			if row.State == "ready" {
+				changes.ready[row.SourceID] = append(changes.ready[row.SourceID], row)
+			}
+		}
+	}
+	// SQLite compares BLOBs and text separately: temporary IDs cannot collide with user keys during a swap.
+	for i, s := range sources {
+		if old := byKey[s.Key]; old != 0 && old != changes.ids[i] {
+			if _, err := w.tx.ExecContext(ctx, `UPDATE aggregate_tracker_sources SET source_key=CAST(id AS BLOB) WHERE aggregate_tracker_id=? AND id=?`, tracker, old); err != nil {
+				return changes, err
+			}
+		}
+	}
+	return changes, nil
+}
+
+// Only carry verified selections across a pure rename or a compatible platform correction.
+func (w trackerCommands) renameSelections(ctx context.Context, tracker int64, s uc.Source, raw string, ready []snapshotRow) error {
+	if len(ready) == 0 {
+		return nil
+	}
+	previous := ready[0]
+	sameType := previous.SourceType == s.Kind
+	if (sameType && previous.SourceKey == s.Key) || (!sameType && !isForgeSwitch(previous.SourceType, s.Kind)) {
+		return nil
+	}
+	id := previous.SourceID
+	oldHash, err := sourceHash(id, tracker, int64(s.Rank), previous.SourceKey, previous.SourceType, *s.Enabled, s.Credential, raw)
+	if err != nil {
+		return err
+	}
+	newHash, err := sourceHash(id, tracker, int64(s.Rank), s.Key, s.Kind, *s.Enabled, s.Credential, raw)
+	if err != nil {
+		return err
+	}
+	for _, row := range ready {
+		rev, err := selection.Revision(newHash, row.Key, row.State, row.Payload)
+		if err != nil {
+			return err
+		}
+		if _, err := w.tx.ExecContext(ctx, `UPDATE tracker_channel_selections SET config_hash=?,revision=? WHERE tracker_source_id=? AND channel_key=? AND config_hash=? AND revision=?`, newHash, rev, id, row.Key, oldHash, row.Revision); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w trackerCommands) removals(ctx context.Context, id int64, keep []int64, whole bool) (string, error) {
+	if keep == nil {
+		keep = []int64{}
+	}
+	kept, e := json.Marshal(keep)
 	if e != nil {
 		return "", e
 	}
 	var ids string
-	if e = w.tx.QueryRowContext(ctx, `SELECT json_group_array(id) FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND source_key NOT IN (SELECT value FROM json_each(?))`, id, string(keys)).Scan(&ids); e != nil {
+	if e = w.tx.QueryRowContext(ctx, `SELECT json_group_array(id) FROM aggregate_tracker_sources WHERE aggregate_tracker_id=? AND id NOT IN (SELECT value FROM json_each(?))`, id, string(kept)).Scan(&ids); e != nil {
 		return "", e
 	}
 	rows, e := w.tx.QueryContext(ctx, `WITH removed(id) AS (SELECT value FROM json_each(?)) SELECT e.id,e.name FROM executors e WHERE e.tracker_source_id IN removed OR EXISTS(SELECT 1 FROM executor_service_bindings b WHERE b.executor_id=e.id AND b.tracker_source_id IN removed) OR (? AND e.tracker_name=(SELECT name FROM aggregate_trackers WHERE id=?)) ORDER BY e.id`, ids, whole, id)
@@ -117,14 +227,41 @@ func (w trackerCommands) Delete(ctx context.Context, name string) (fields, error
 	}
 	return fields{"name": name, "deleted": true}, nil
 }
+
+func isForgeSwitch(before, after string) bool {
+	return before == "gitea" && after == "forgejo" || before == "forgejo" && after == "gitea"
+}
+
+// Reclassify the same repository without replacing the source or rewriting its original payloads.
+func (w trackerCommands) switchForge(ctx context.Context, id int64, oldKind, kind, raw string) error {
+	if !isForgeSwitch(oldKind, kind) {
+		return nil
+	}
+	var oldRaw string
+	if err := w.tx.QueryRowContext(ctx, `SELECT source_config FROM aggregate_tracker_sources WHERE id=?`, id).Scan(&oldRaw); err != nil {
+		return err
+	}
+	location := func(platform, config string) string {
+		var repo struct{ Instance, Repo string }
+		if json.Unmarshal([]byte(config), &repo) != nil || repo.Repo == "" {
+			return ""
+		}
+		if repo.Instance == "" {
+			repo.Instance = map[string]string{"gitea": "https://gitea.com", "forgejo": "https://codeberg.org"}[platform]
+		}
+		return strings.TrimRight(repo.Instance, "/") + "/" + repo.Repo
+	}
+	if before := location(oldKind, oldRaw); before == "" || before != location(kind, raw) {
+		return &uc.Invalid{Path: "sources", Problem: "Keep the same repository when switching between Gitea and Forgejo"}
+	}
+	_, err := w.tx.ExecContext(ctx, `UPDATE source_release_history SET source_type=? WHERE tracker_source_id=? AND source_type=?`, kind, id, oldKind)
+	return err
+}
+
 func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (fields, error) {
 	tx := w.tx
 	stamp := fetchStamp(w.now)
 	var id int64
-	var keys []string
-	for _, s := range c.Sources {
-		keys = append(keys, s.Key)
-	}
 	notes, e := json.Marshal(c.Notes)
 	if e != nil {
 		return nil, e
@@ -133,7 +270,6 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 		return nil, uc.ErrRename
 	}
 	e = tx.QueryRowContext(ctx, `SELECT id FROM aggregate_trackers WHERE name=?`, c.Name).Scan(&id)
-	var removed = "[]"
 	switch {
 	case e != nil && !errors.Is(e, sql.ErrNoRows):
 		return nil, e
@@ -141,20 +277,31 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 		return nil, uc.ErrDuplicate
 	case name != nil && e != nil:
 		return nil, uc.ErrMissing
-	case name != nil:
-		removed, e = w.removals(ctx, id, keys, false)
-		if e != nil {
-			return nil, e
-		}
-	default:
+	case name == nil:
 		e = tx.QueryRowContext(ctx, `INSERT INTO aggregate_trackers(name,enabled,description,changelog_policy,release_notes_config,created_at,updated_at) VALUES(?,?,?,?,?,?,?) RETURNING id`, c.Name, c.Enabled, c.Description, c.Policy, string(notes), stamp, stamp).Scan(&id)
 		if e != nil {
 			return nil, e
 		}
 	}
+	changes, e := w.prepareSources(ctx, id, c.Sources)
+	if e != nil {
+		return nil, e
+	}
 	var primary int64
 	var runtime uc.Source
-	for _, s := range c.Sources {
+	for i, s := range c.Sources {
+		if s.Credential != nil {
+			var kind, instance string
+			var secrets sql.NullString
+			err := tx.QueryRowContext(ctx, `SELECT type,secrets FROM credentials WHERE name=?`, *s.Credential).Scan(&kind, &secrets)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return nil, err
+			}
+			_ = json.Unmarshal(s.Config[addressKey(s.Kind)], &instance)
+			if err := w.q.checkSourceCredential(s.Kind, instance, kind, secrets.String); err != nil {
+				return nil, err
+			}
+		}
 		cfg := s.Config
 		if len(s.Channels) > 0 {
 			cfg["release_channels"], e = json.Marshal(s.Channels)
@@ -166,13 +313,23 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 		if e != nil {
 			return nil, e
 		}
-		created := stamp
-		if s.Created != nil {
-			created = *s.Created
+		sid := changes.ids[i]
+		if sid == 0 {
+			created := stamp
+			if s.Created != nil {
+				created = *s.Created
+			}
+			e = tx.QueryRowContext(ctx, `INSERT INTO aggregate_tracker_sources(aggregate_tracker_id,source_key,source_type,enabled,credential_name,source_config,source_rank,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) RETURNING id`, id, s.Key, s.Kind, *s.Enabled, s.Credential, string(raw), s.Rank, created, stamp).Scan(&sid)
+		} else {
+			if e = w.switchForge(ctx, sid, changes.kinds[sid], s.Kind, string(raw)); e != nil {
+				return nil, e
+			}
+			e = tx.QueryRowContext(ctx, `UPDATE aggregate_tracker_sources SET source_key=?,source_type=?,enabled=?,credential_name=?,source_config=?,source_rank=?,updated_at=? WHERE aggregate_tracker_id=? AND id=? RETURNING id`, s.Key, s.Kind, *s.Enabled, s.Credential, string(raw), s.Rank, stamp, id, sid).Scan(&sid)
 		}
-		var sid int64
-		e = tx.QueryRowContext(ctx, `INSERT INTO aggregate_tracker_sources(aggregate_tracker_id,source_key,source_type,enabled,credential_name,source_config,source_rank,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(aggregate_tracker_id,source_key) DO UPDATE SET source_type=excluded.source_type,enabled=excluded.enabled,credential_name=excluded.credential_name,source_config=excluded.source_config,source_rank=excluded.source_rank,updated_at=excluded.updated_at RETURNING id`, id, s.Key, s.Kind, *s.Enabled, s.Credential, string(raw), s.Rank, created, stamp).Scan(&sid)
 		if e != nil {
+			return nil, e
+		}
+		if e = w.renameSelections(ctx, id, s, string(raw), changes.ready[sid]); e != nil {
 			return nil, e
 		}
 		if s.Key == c.Primary {
@@ -183,7 +340,7 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 	if _, e = tx.ExecContext(ctx, `UPDATE aggregate_trackers SET enabled=?,description=?,changelog_policy=?,release_notes_config=?,primary_changelog_source_id=?,updated_at=? WHERE id=?`, c.Enabled, c.Description, c.Policy, string(notes), primary, stamp, id); e != nil {
 		return nil, e
 	}
-	if e = w.removeSources(ctx, id, removed); e != nil {
+	if e = w.removeSources(ctx, id, changes.removed); e != nil {
 		return nil, e
 	}
 	channels, e := json.Marshal(c.Channels)
@@ -199,7 +356,7 @@ func (w trackerCommands) Save(ctx context.Context, name *string, c uc.Config) (f
 	if _, e = tx.ExecContext(ctx, `DELETE FROM tracker_release_history_tombstones WHERE aggregate_tracker_id=?`, id); e != nil {
 		return nil, e
 	}
-	if removed != "[]" {
+	if changes.removed != "[]" {
 		if e = rebuildCanonical(ctx, tx, id, stamp); e != nil {
 			return nil, e
 		}

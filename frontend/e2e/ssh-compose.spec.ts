@@ -16,7 +16,7 @@ test(`creates an SSH Compose executor from analyzed services (${width}px)`, asyn
         const path = new URL(route.request().url()).pathname
         const send = (body: unknown) => route.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(body)})
         if (path === "/api/auth/me") return send({id: 1, username: "admin", is_admin: true})
-        if (path === "/api/runtime-connections") return send({items: [{id: 1, name: "SSH host", type: "ssh", enabled: true, credential_id: 1, config: {host: "example.test", username: "deploy"}}], total: 1})
+        if (path === "/api/deployment-environments") return send({items: [{id: 1, name: "SSH host", type: "ssh", enabled: true, credential_id: 1, config: {host: "example.test", username: "deploy"}}], total: 1})
         if (path === "/api/trackers") return send({items: [{name: "image-tracker", type: "container", enabled: true, sources: [source], release_channels: [channel], status: {name: "image-tracker", type: "container", enabled: true}}], total: 1})
         if (path === "/api/executors" && route.request().method() === "POST") {
             saved = route.request().postDataJSON()
@@ -32,7 +32,7 @@ test(`creates an SSH Compose executor from analyzed services (${width}px)`, asyn
     await page.getByRole("button", {name: "Add Executor", exact: true}).click()
     const dialog = page.getByRole("dialog")
     await dialog.getByLabel("Executor name", {exact: true}).fill("remote-web")
-    await dialog.getByRole("combobox", {name: "Runtime connection", exact: true}).click()
+    await dialog.getByRole("combobox", {name: "Deployment environment", exact: true}).click()
     await page.getByRole("option", {name: "SSH host (ssh)", exact: true}).click()
     await dialog.getByRole("combobox", {name: "Remote Compose project", exact: true}).click()
     await page.getByRole("option", {name: "app · docker · /app", exact: true}).click()
@@ -57,7 +57,7 @@ test(`creates an SSH Compose executor from analyzed services (${width}px)`, asyn
     await dialog.getByRole("button", {name: "Continue", exact: true}).click()
     await dialog.getByRole("button", {name: "Create Executor", exact: true}).click()
     await expect.poll(() => saved).not.toBeNull()
-    expect(saved).toMatchObject({runtime_type: "ssh", runtime_connection_id: 1, target_ref: {mode: "ssh_compose", discovery_id: "0123456789abcdefabcd", working_dir: "/app", project: "app", write_strategy: "override"}, service_bindings: [{service: "web", tracker_source_id: 11, channel_name: "stable"}], health_check: {strategy: "none"}})
+    expect(saved).toMatchObject({deployment_environment_type: "ssh", deployment_environment_id: 1, target_ref: {mode: "ssh_compose", discovery_id: "0123456789abcdefabcd", working_dir: "/app", project: "app", write_strategy: "override"}, service_bindings: [{service: "web", tracker_source_id: 11, channel_name: "stable"}], health_check: {strategy: "none"}})
     expect((saved as unknown as {target_ref: Record<string, unknown>}).target_ref.services).toBeUndefined()
     expect(errors).toEqual([])
 })

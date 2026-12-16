@@ -60,7 +60,7 @@ func serviceBindingsFromSnapshot(ctx context.Context, tx *sql.Tx, executor, task
 	if e != nil {
 		return nil, e
 	}
-	if s.Executor["runtime_type"] != kind {
+	if s.Executor["deployment_environment_type"] != kind {
 		return nil, errSSHOwner
 	}
 	p, e := materialJSON(&raw)

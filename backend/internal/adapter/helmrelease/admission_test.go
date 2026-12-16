@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func checkLiveHelmAdmission(t *testing.T, r *Release, snapshot Snapshot, installed Artifact) {
@@ -38,7 +38,7 @@ func checkLiveHelmAdmission(t *testing.T, r *Release, snapshot Snapshot, install
 }
 
 func TestNativeAdmissionReceipt(t *testing.T) {
-	m := runtimeconn.Material{Kind: "kubernetes", Config: map[string]any{"namespace": "fixture"}}
+	m := deployenv.Material{Kind: "kubernetes", Config: map[string]any{"namespace": "fixture"}}
 	ref := map[string]any{"mode": "helm_release", "namespace": "fixture", "release_name": "fixture", "chart_name": "chart"}
 	s := Snapshot{Target: Target{"fixture", "fixture", "chart"}, Facts: facts{RecordUID: "record", Chart: "chart", Version: "1.0", Revision: 2, Status: "deployed"}, Values: map[string]any{"private-fixture": "private-fixture"}, Manifest: "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: fixture}\n"}
 	digest := "sha256:" + strings.Repeat("a", 64)

@@ -5,8 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"os"
 	"path/filepath"
 	"strings"
@@ -76,13 +76,13 @@ func TestDockerRecoveryNetworkScope(t *testing.T) {
 	}
 }
 
-func dedicatedDockerMaterial(t *testing.T, dir string) runtimeconn.Material {
+func dedicatedDockerMaterial(t *testing.T, dir string) deployenv.Material {
 	t.Helper()
 	socket, err := os.ReadFile(filepath.Join(dir, "socket"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	material := runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}}
+	material := deployenv.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}}
 	if certs := os.Getenv("RT_DOCKER_TEST_CERTS"); certs != "" {
 		material.Config = map[string]any{"socket": "tcp://127.0.0.1:2376", "tls_verify": true}
 		material.Secrets = map[string]any{}

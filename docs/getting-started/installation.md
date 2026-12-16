@@ -107,7 +107,7 @@ resources:
 ## 下一步 {#10}
 
 - 只追踪版本：[消息通知](../guides/notifications.md)。
-- 还要更新服务：[凭证与运行时](../guides/runtime-connections.md) → [执行器](../guides/executors.md)。
+- 还要更新服务：[凭证与部署环境](../guides/deployment-environments.md) → [执行器](../guides/executors.md)。
 - [数据目录与备份](../operations/backup-and-upgrade.md#backup){#5}。
 - [反向代理与子路径](../operations/reverse-proxy.md){#6}。
 - [升级实例](../operations/backup-and-upgrade.md#upgrade){#7}。

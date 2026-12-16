@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func TestReleasedConfigurationImages(t *testing.T) {

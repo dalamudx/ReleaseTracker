@@ -48,7 +48,7 @@ func TestDockerRecoveryInspectBindsBothDaemonReads(t *testing.T) {
 			defer srv.Close()
 			e := Engine{target: srv.URL + "/version", client: srv.Client()}
 			ref := map[string]any{"mode": "container", "container_name": "fixture"}
-			snap := map[string]any{"runtime_type": "docker", "engine_identity": map[string]any{"schema": json.Number("1"), "kind": "docker", "daemon_id": "daemon-01"}}
+			snap := map[string]any{"deployment_environment_type": "docker", "engine_identity": map[string]any{"schema": json.Number("1"), "kind": "docker", "daemon_id": "daemon-01"}}
 			if strings.HasPrefix(c.name, "replacement-id") {
 				delete(ref, "container_name")
 				ref["container_id"] = cid

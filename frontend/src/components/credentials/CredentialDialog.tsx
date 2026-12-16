@@ -32,18 +32,27 @@ import { Textarea } from "@/components/ui/textarea"
 import type { ApiCredential, CredentialType } from "@/api/types"
 import { useCreateCredential, useUpdateCredential } from "@/hooks/queries"
 import { toast } from "sonner"
-import { getCredentialTypeLabel } from "./credentialTypeLabels"
+import { getCredentialTypeLabel, RUNTIME_CREDENTIAL_TYPES, TRACKER_CREDENTIAL_TYPES } from "./credentialTypeLabels"
+import { SourceTypePicker } from "@/components/trackers/SourceTypePicker"
+import { useRepositoryDirectory } from "@/hooks/queries"
+import { RepositoryAddress } from "./RepositoryAddress"
+import { addressType, defaultAddress, normalizeAddress } from "./repositoryAddresses"
 
 interface CredentialDialogProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     credential?: ApiCredential | null
+    presetType?: CredentialType
+    presetAddress?: string
+    onCreated?: (name: string, address: string) => void
 }
 
 interface CredentialFormData {
     name: string
     type: CredentialType
     token: string
+    instance: string
+    registry: string
     username: string
     password: string
     ca_cert: string
@@ -59,7 +68,7 @@ interface CredentialFormData {
     description?: string
 }
 
-export function CredentialDialog({ open, onOpenChange, credential }: CredentialDialogProps) {
+export function CredentialDialog({ open, onOpenChange, credential, presetType, presetAddress, onCreated }: CredentialDialogProps) {
     const [loading, setLoading] = useState(false)
     const createCredential = useCreateCredential()
     const updateCredential = useUpdateCredential()
@@ -69,6 +78,8 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
             name: "",
             type: "github",
             token: "",
+            instance: "",
+            registry: "",
             username: "",
             password: "",
             ca_cert: "",
@@ -92,6 +103,8 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                     name: credential.name,
                     type: credential.type,
                     token: "",
+                    instance: typeof credential.secrets?.instance === "string" ? credential.secrets.instance : "",
+                    registry: typeof credential.secrets?.registry === "string" ? credential.secrets.registry : "",
                     username: "",
                     password: "",
                     ca_cert: "",
@@ -109,8 +122,10 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
             } else {
                 form.reset({
                     name: "",
-                    type: "github",
+                    type: presetType ?? "github",
                     token: "",
+                    instance: presetAddress ?? "",
+                    registry: "",
                     username: "",
                     password: "",
                     ca_cert: "",
@@ -127,9 +142,39 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                 })
             }
         }
-    }, [open, credential, form])
+    }, [open, credential, form, presetType, presetAddress])
 
     const onSubmit = async (data: CredentialFormData) => {
+        if (!data.name.trim()) {
+            form.setError("name", { message: t("trackers.aggregate.validation.requiredField") })
+            return
+        }
+        const type = addressType(data.type)
+        if (type && (data.instance || !credential)) {
+            const base = normalizeAddress(type, data.instance)
+            if (!base || base.startsWith("http:") || (type === "github" && base === "https://github.com")) {
+                form.setError("instance", { message: t(type === "github" ? "credential.fields.enterpriseInstanceRequired" : "repositoryAddress.invalid") })
+                return
+            }
+            data.instance = base
+            if (data.type === "gitlab") {
+                if (base === "https://gitlab.com") data.registry = "registry.gitlab.com"
+                if (data.registry && !normalizeAddress("container", data.registry)) {
+                    form.setError("registry", { message: t("repositoryAddress.invalid") })
+                    return
+                }
+                data.registry = normalizeAddress("container", data.registry) ?? ""
+            }
+            const registryChanged = data.type === "gitlab" && data.registry && credential?.secrets?.registry && data.registry !== credential.secrets.registry
+            if (credential?.secrets?.instance && (base !== credential.secrets.instance || registryChanged) && !(type === "container" ? data.password : data.token).trim()) {
+                form.setError(type === "container" ? "password" : "token", { message: t("repositoryAddress.rotate") })
+                return
+            }
+        }
+        if (data.type === "github_enterprise" && !credential && !data.token.trim()) {
+            form.setError("token", { message: t("credential.fields.enterpriseTokenRequired") })
+            return
+        }
         setLoading(true)
         try {
             const payload = buildCredentialPayload(data)
@@ -143,6 +188,7 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                 await updateCredential.mutateAsync({ id: credential.id, data: updateData })
             } else {
                 await createCredential.mutateAsync(payload)
+                onCreated?.(payload.name, data.instance)
             }
             toast.success(t('common.saved'))
             onOpenChange(false)
@@ -163,6 +209,9 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
 
     const { t } = useTranslation()
     const selectedType = useWatch({ control: form.control, name: "type" })
+    const instance = useWatch({ control: form.control, name: "instance" })
+    const type = addressType(selectedType)
+    const directory = useRepositoryDirectory(open && !!type)
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -175,7 +224,7 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                 </DialogHeader>
 
                 <Form {...form}>
-                    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+                    <form onSubmit={event => { event.stopPropagation(); void form.handleSubmit(onSubmit)(event) }} className="space-y-5">
                         <div className="rounded-lg border border-border/50 bg-card/80 p-4">
                             <div className="mb-4 space-y-1">
                                 <h3 className="text-sm font-semibold">{t('credential.sections.basic')}</h3>
@@ -202,18 +251,24 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                                     render={({ field }) => (
                                         <FormItem>
                                             <FormLabel>{t('credential.fields.type')}</FormLabel>
-                                            <Select value={field.value} onValueChange={field.onChange} disabled={!!credential}>
-                                                <FormControl>
-                                                    <SelectTrigger>
-                                                        <SelectValue placeholder={t('credential.fields.selectType')} />
-                                                    </SelectTrigger>
-                                                </FormControl>
-                                                <SelectContent>
-                                                    {getCredentialTypeOptions(t).map((option) => (
-                                                        <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
-                                                    ))}
-                                                </SelectContent>
-                                            </Select>
+                                            <SourceTypePicker<CredentialType> value={field.value} disabled={!!credential || !!presetType}
+                                                label={type => getCredentialTypeLabel(t, type)}
+                                                onChange={type => {
+                                                    if (type !== field.value) {
+                                                        form.resetField("token")
+                                                        const kind = addressType(type)
+                                                        form.setValue("instance", kind && kind !== "github" ? defaultAddress(kind) : "")
+                                                        form.setValue("registry", "")
+                                                        form.clearErrors()
+                                                    }
+                                                    field.onChange(type)
+                                                }}
+                                                groups={[
+                                                    { label: t("credentials.filters.categoryTracker"), items: TRACKER_CREDENTIAL_TYPES },
+                                                    { label: t("credentials.filters.categoryRuntime"), items: RUNTIME_CREDENTIAL_TYPES },
+                                                    { label: t("credentials.filters.categorySsh"), items: ["ssh"] },
+                                                ]}
+                                            />
                                             <FormMessage />
                                         </FormItem>
                                     )}
@@ -241,6 +296,30 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
                                 <p className="text-sm text-muted-foreground">{getCredentialAuthDescription(t, selectedType)}</p>
                             </div>
 
+                            {type && (
+                                <FormField control={form.control} name="instance" render={({ field }) => (
+                                    <FormItem className="mb-4">
+                                        <FormLabel>{t(type === "container" ? "tracker.fields.registry" : type === "helm" ? "tracker.fields.chartRepo" : "tracker.fields.instanceUrl")}</FormLabel>
+                                        <RepositoryAddress type={type} directory={directory.data} value={field.value}
+                                            enterpriseOnly={type === "github"} placeholder={credential ? t(credential.secrets?.instance ? "credential.fields.tokenUnchanged" : "repositoryAddress.unbound") : type === "github" ? "https://github.example.com" : ""}
+                                            onBlur={field.onBlur} onChange={value => {
+                                                if (type === "gitlab" && normalizeAddress(type, field.value) !== normalizeAddress(type, value)) form.setValue("registry", "")
+                                                field.onChange(value)
+                                            }} />
+                                        <FormMessage />
+                                    </FormItem>
+                                )} />
+                            )}
+                            {type === "gitlab" && instance && normalizeAddress(type, instance) !== "https://gitlab.com" && (
+                                <FormField control={form.control} name="registry" render={({ field }) => (
+                                    <FormItem className="mb-4">
+                                        <FormLabel>{t("repositoryAddress.gitlabRegistry")}</FormLabel>
+                                        <RepositoryAddress type="container" directory={directory.data} value={field.value} placeholder="registry.example.com"
+                                            onChange={field.onChange} onBlur={field.onBlur} />
+                                        <FormMessage />
+                                    </FormItem>
+                                )} />
+                            )}
                             <CredentialSecretFields
                                 selectedType={selectedType}
                                 credential={credential}
@@ -261,27 +340,6 @@ export function CredentialDialog({ open, onOpenChange, credential }: CredentialD
     )
 }
 
-type CredentialTypeOption = {
-    value: CredentialType
-    label: string
-}
-
-function getCredentialTypeOptions(t: (key: string) => string): CredentialTypeOption[] {
-    const types: CredentialType[] = [
-        "github",
-        "gitlab",
-        "gitea",
-        "helm",
-        "docker",
-        "docker_runtime",
-        "podman_runtime",
-        "kubernetes_runtime",
-        "portainer_runtime",
-        "ssh",
-    ]
-
-    return types.map((type) => ({ value: type, label: getCredentialTypeLabel(t, type) }))
-}
 
 function getCredentialAuthDescription(t: (key: string) => string, selectedType: CredentialType): string {
     if (selectedType === 'ssh' || selectedType.endsWith("_runtime")) {
@@ -302,6 +360,11 @@ function CredentialSecretFields({
     const { t } = useTranslation()
 
     if (selectedType === 'ssh') return <SSHSecretFields form={form} />
+
+    if (selectedType === "github_enterprise") {
+        return <SecretInput form={form} name="token" type="password" label={t('credential.fields.token')}
+            placeholder={credential ? t('credential.fields.tokenUnchanged') : t('credential.fields.tokenPlaceholder_github')} />
+    }
 
     if (selectedType === "kubernetes_runtime") {
         return (
@@ -448,6 +511,8 @@ function buildCredentialPayload(data: CredentialFormData) {
         }
     }
 
+    if (addressType(data.type)) assign("instance")
+    if (data.type === "gitlab" && data.instance) secrets.registry = data.registry
     if (data.type === 'ssh') {
         secrets.auth_method = data.auth_method
         for (const key of data.auth_method === 'password' ? ['password'] as const : ['private_key', 'passphrase'] as const) {

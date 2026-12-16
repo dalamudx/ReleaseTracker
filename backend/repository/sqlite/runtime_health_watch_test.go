@@ -74,7 +74,7 @@ func checkRuntimeWatch(t *testing.T, parent *Queue, dir string, w DeploymentWrit
 	t.Run("oldest first across executors", func(t *testing.T) {
 		// The first target fails its read. It still counts as inspected, not as a deployment failure.
 		for id := 901; id <= 917; id++ {
-			execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) SELECT ?,name||?,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at FROM executors WHERE id=?`, id, id, w.executor)
+			execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) SELECT ?,name||?,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,health_check,created_at,updated_at FROM executors WHERE id=?`, id, id, w.executor)
 			var identity string
 			if err := q.transaction(ctx, func(tx *sql.Tx) error {
 				s, err := readExecutorSnapshot(ctx, tx, int64(id), true, true)

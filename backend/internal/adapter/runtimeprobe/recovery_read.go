@@ -2,13 +2,13 @@ package runtimeprobe
 
 import (
 	"context"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"reflect"
 )
 
 // ReadKubeRecovery reads private configuration for a live review, never from HTTP-supplied coordinates.
-func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot recovery.Object) (recovery.Comparison, error) {
+func ReadKubeRecovery(ctx context.Context, m deployenv.Material, ref, snapshot recovery.Object) (recovery.Comparison, error) {
 	if m.Kind == "portainer" {
 		op, err := PrepareStackRecovery(ctx, m, ref, snapshot)
 		if err != nil {
@@ -41,7 +41,7 @@ func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot
 			return recovery.CompareEngineCompose(m.Kind, live, snapshot)
 		}
 		if m.Kind == "podman" {
-			if snapshot["runtime_type"] != "podman" {
+			if snapshot["deployment_environment_type"] != "podman" {
 				return recovery.Comparison{}, recovery.ErrReview
 			}
 			inspect, err := e.inspectContainer(ctx, ref)
@@ -63,7 +63,7 @@ func ReadKubeRecovery(ctx context.Context, m runtimeconn.Material, ref, snapshot
 		}
 		if ref["mode"] == "docker_compose" {
 			rows, _ := snapshot["snapshots"].([]any)
-			if len(rows) == 0 || snapshot["mode"] != "docker_compose" || snapshot["runtime_type"] != "docker" || snapshot["project"] != ref["project"] {
+			if len(rows) == 0 || snapshot["mode"] != "docker_compose" || snapshot["deployment_environment_type"] != "docker" || snapshot["project"] != ref["project"] {
 				return recovery.Comparison{}, recovery.ErrReview
 			}
 			identity := obj(rows[0])["engine_identity"]

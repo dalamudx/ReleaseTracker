@@ -13,7 +13,7 @@ import (
 )
 
 type spaListStore interface {
-	ListRuntimeConnectionsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error)
+	ListDeploymentEnvironmentsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error)
 	ListRepositoryWebhooksPublic(ctx context.Context, baseEndpoint string) ([]map[string]any, error)
 	ListGlobalReleasesPage(ctx context.Context, filter trackermgmt.HistoryFilter) (map[string]any, error)
 	SystemBaseURL(ctx context.Context) (string, error)
@@ -21,13 +21,13 @@ type spaListStore interface {
 
 // RegisterSPAListReads mounts admin read list routes used by the main SPA pages.
 func RegisterSPAListReads(r gin.IRoutes, store spaListStore, access identity.Access) {
-	r.GET("/api/runtime-connections", func(c *gin.Context) {
+	r.GET("/api/deployment-environments", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, false); !ok {
 			return
 		}
 		skip, _ := strconv.Atoi(c.DefaultQuery("skip", "0"))
 		limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
-		res, err := store.ListRuntimeConnectionsPage(c.Request.Context(), skip, limit, c.Query("search"))
+		res, err := store.ListDeploymentEnvironmentsPage(c.Request.Context(), skip, limit, c.Query("search"))
 		if err != nil {
 			c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
 			return
@@ -67,6 +67,7 @@ func RegisterSPAListReads(r gin.IRoutes, store spaListStore, access identity.Acc
 			Limit:      trackerInt(q, "limit", 20, &issues),
 			Tracker:    strings.TrimSpace(q.Get("tracker")),
 			Search:     q.Get("search"),
+			Recent:     q.Get("recent") == "true",
 			SourceType: q.Get("source_type"),
 			Prerelease: historyPrerelease(q, &issues),
 			Channel:    lastQuery(q, "channel"),

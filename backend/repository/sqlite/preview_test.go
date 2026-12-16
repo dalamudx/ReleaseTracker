@@ -127,6 +127,32 @@ func writeKeys(t *testing.T, dir string, k *fernet.Key) {
 	}
 }
 
+func TestPreviewArchivedEnvironment(t *testing.T) {
+	dir, _ := fixture(t)
+	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: filepath.Join(dir, "releases.db")}).String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(7,'archived','docker','{}','now','now');
+		INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',7,'app','manual','{}','now','now')`)
+	db.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := OpenPreview(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	list, err := p.Executors(t.Context(), 0, 20, "archived")
+	if err != nil || list["total"] != int64(1) {
+		t.Fatalf("list: %v %v", list, err)
+	}
+	item, err := p.Executor(t.Context(), 1)
+	if err != nil || item["deployment_environment_id"] != int64(7) || item["runtime_connection_id"] != nil || item["deployment_environment_type"] != "docker" || item["runtime_type"] != nil {
+		t.Fatalf("detail: %v %v", item, err)
+	}
+}
 func TestSchemaFixtureIsolation(t *testing.T) {
 	for name, current := range map[string]bool{"baseline": false, "current": true} {
 		t.Run(name, func(t *testing.T) {

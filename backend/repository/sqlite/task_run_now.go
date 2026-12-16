@@ -19,7 +19,7 @@ const runNowEligible = `kind='deploy' AND state='queued' AND approval_pending=0 
 	AND NOT EXISTS (SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id)
 	AND NOT EXISTS (SELECT 1 FROM deployment_observations o WHERE o.task_id=tasks.id)
 	AND NOT EXISTS (SELECT 1 FROM settings WHERE key='restore.review_required')
-	AND EXISTS (SELECT 1 FROM executors e JOIN runtime_connections r ON r.id=e.runtime_connection_id
+	AND EXISTS (SELECT 1 FROM executors e JOIN deployment_environments r ON r.id=e.deployment_environment_id
 		WHERE e.id=json_extract(tasks.payload,'$.executor_id') AND e.enabled AND r.enabled)`
 
 func verifyQueuedTarget(ctx context.Context, tx *sql.Tx, executor int64, p fields, resource string) (deploymentSnapshot, error) {

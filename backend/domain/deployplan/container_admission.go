@@ -1,16 +1,17 @@
 package deployplan
 
 import (
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 )
 
 // ContainerAdmissionEvidence projects a captured single container; no recovery data is returned in the public diff.
-func ContainerAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, target string, currentDigest *string, markers, proofs []Object, key []byte) (Evidence, error) {
+func ContainerAdmissionEvidence(m deployenv.Material, ref, snapshot Object, target string, currentDigest *string, markers, proofs []Object, key []byte) (Evidence, error) {
 	var zero Evidence
 	mode := ref["mode"]
-	if mode != nil && mode != "container" || m.Kind != "docker" && m.Kind != "podman" || snapshot["runtime_type"] != m.Kind || snapshot["mode"] != nil && snapshot["mode"] != "container" || snapshot["snapshots"] != nil || snapshot["pod_id"] != nil && snapshot["pod_id"] != "" {
+	if mode != nil && mode != "container" || m.Kind != "docker" && m.Kind != "podman" || snapshot["deployment_environment_type"] != m.Kind || snapshot["mode"] != nil && snapshot["mode"] != "container" || snapshot["snapshots"] != nil || snapshot["pod_id"] != nil && snapshot["pod_id"] != "" {
 		return zero, ErrEvidence
 	}
 	image, _ := snapshot["image"].(string)
@@ -39,7 +40,7 @@ func ContainerAdmissionEvidence(m runtimeconn.Material, ref, snapshot Object, ta
 	return engineAdmissionEvidence(m, Object{"mode": "container", "target": physical, "current_image": image, "current_digest": current}, snapshot, observed, desired, "container_config", markers, proofs, key)
 }
 
-func engineAdmissionEvidence(m runtimeconn.Material, configuration, snapshot, observed, desired Object, scope string, markers, proofs []Object, key []byte) (Evidence, error) {
+func engineAdmissionEvidence(m deployenv.Material, configuration, snapshot, observed, desired Object, scope string, markers, proofs []Object, key []byte) (Evidence, error) {
 	var zero Evidence
 	var credential any
 	if m.CredentialID != nil {
@@ -54,7 +55,7 @@ func engineAdmissionEvidence(m runtimeconn.Material, configuration, snapshot, ob
 		return zero, err
 	}
 	identity, artifacts := engineStateParts(snapshot)
-	state, err := ProtectedState(key, Object{"configuration": observed, "identity": identity, "artifacts": artifacts})
+	state, err := ProtectedState(key, Object{"configuration": observed, "identity": legacyjson.EnvironmentV1(identity, "members"), "artifacts": artifacts})
 	if err != nil {
 		return zero, err
 	}

@@ -19,7 +19,7 @@ func runExecutorFixture(t *testing.T) (*Queue, string, *gin.Engine) {
 	t.Helper()
 	q, _ := newTestQueue(t)
 	token := fixtureApprover(t, q)
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'edge','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','now','now');INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'edge',10,'stable',1,'manual','{"mode":"container","container_name":"nginx"}','now','now'); INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.readiness_timeout_seconds','123','now')`)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'edge','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"registry.invalid","image":"nginx"}','now','now');INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'isolated','docker',1,'{"socket":"unix:///not-mounted/docker.sock"}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'demo','docker',1,'edge',10,'stable',1,'manual','{"mode":"container","container_name":"nginx"}','now','now'); INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.readiness_timeout_seconds','123','now')`)
 	digest := "sha256:" + strings.Repeat("a", 64)
 	if e := q.transaction(t.Context(), func(tx *sql.Tx) error {
 		c := selection.Candidate{Release: discovery.Release{Tag: "1.0", Name: "1.0", Version: "1.0", Commit: &digest}, Kind: "container", Digest: &digest}
@@ -39,7 +39,7 @@ func TestExecutorUpdateModes(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	source, channel := int64(10), "stable"
 	in := executormgmt.ExecutorInput{
-		Name: "modes", RuntimeType: "docker", RuntimeConnectionID: 1,
+		Name: "modes", DeploymentEnvironmentType: "docker", DeploymentEnvironmentID: 1,
 		TrackerSourceID: &source, ChannelName: &channel,
 		TargetRef: map[string]any{"mode": "container", "container_name": "web"},
 	}

@@ -58,7 +58,7 @@ func TestExecutorDraftPreviewKube(t *testing.T) {
 	defer db.Close()
 	_, err = db.Exec(`INSERT INTO aggregate_trackers(id,name,enabled,created_at,updated_at) VALUES(1,'nginx',1,'now','now');
 INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,enabled,source_config,created_at,updated_at) VALUES(10,1,'img','container',1,'{"registry":"registry.invalid","image":"nginx","release_channels":[{"name":"stable","release_channel_key":"stable","type":"release"}]}','now','now');
-INSERT INTO runtime_connections(id,name,type,enabled,config,secrets,created_at,updated_at) VALUES(1,'isolated','kubernetes',1,'{"namespace":"test"}',?,'now','now')`, string(secrets))
+INSERT INTO deployment_environments(id,name,type,enabled,config,secrets,created_at,updated_at) VALUES(1,'isolated','kubernetes',1,'{"namespace":"test"}',?,'now','now')`, string(secrets))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ INSERT INTO runtime_connections(id,name,type,enabled,config,secrets,created_at,u
 	}
 
 	out, err := executorDraftPreview(q)(ctx, nil, executormgmt.ExecutorInput{
-		Name: "unsaved", RuntimeType: "kubernetes", RuntimeConnectionID: 1, ImageReferenceMode: "tag",
+		Name: "unsaved", DeploymentEnvironmentType: "kubernetes", DeploymentEnvironmentID: 1, ImageReferenceMode: "tag",
 		TargetRef:       map[string]any{"mode": "kubernetes_workload", "namespace": "test", "kind": "Deployment", "name": "web"},
 		ServiceBindings: []executormgmt.ServiceBindingInput{{Service: "web", TrackerSourceID: 10, ChannelName: "stable"}},
 	})

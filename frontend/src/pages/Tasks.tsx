@@ -17,6 +17,7 @@ import {
     ArrowDownToLine,
     ChevronDown,
     Clock,
+    Copy,
     History,
     Inbox,
     RefreshCw,
@@ -29,8 +30,10 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 import { api } from "@/api/client"
-import { isActiveTask, type QueueTask, type TaskState } from "@/api/task-types"
+import { isActiveTask, type DeploymentPlan, type QueueTask, type TaskState } from "@/api/task-types"
 import { Button } from "@/components/ui/button"
+import { Textarea } from "@/components/ui/textarea"
+import { queryKeys } from "@/hooks/queries"
 import { Badge } from "@/components/ui/badge"
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import { Select, SelectTrigger, SelectContent, SelectItem, SelectValue } from "@/components/ui/select"
@@ -55,7 +58,7 @@ import {
     InputGroupText,
 } from "@/components/ui/input-group"
 
-const categories = ["processing", "completed", "failed"] as const
+const categories = ["processing", "completed", "failed", "running", "approval", "unresolved", "attention"] as const
 
 function getKindIcon(kind: QueueTask["kind"]) {
     switch (kind) {
@@ -162,6 +165,121 @@ function formatApprovalReason(t: (key: string, options?: Record<string, unknown>
     return reasonMap[reason] ?? reason
 }
 
+function DeploymentOverview({ task, detail, plan, blocked, time }: {
+    task: QueueTask; detail?: QueueTask; plan?: DeploymentPlan; blocked: boolean; time: (seconds: number) => string
+}) {
+    const { t } = useTranslation()
+    const result = detail?.result ?? task.result
+    const started = detail?.attempt_history?.[0]?.started_at
+    const triggers = new Set(detail?.triggers?.map(({ trigger_mode }) => t(`tasks.trigger.${trigger_mode}`, { defaultValue: trigger_mode })))
+    const target = plan?.summary.target_label
+    const policy = plan?.summary.version_policy_reason
+    const fields = [
+        [t("tasks.triggers"), [...triggers].join(" · ")],
+        [t("tasks.runNumber"), result?.run_id ? `#${result.run_id}` : null],
+        [t("tasks.deploymentTarget"), target !== task.target_label ? target : null],
+        [t("tasks.attemptCount"), task.attempts > 1 ? task.attempts : null],
+        [t("tasks.startedAt"), started != null ? time(started) : null],
+        [t("tasks.createdAt"), task.state === "queued" || task.state === "retry_wait" ? time(task.created_at) : null],
+    ].filter(([, value]) => value)
+    const checks = result?.health_recheck?.outcome || result?.initial_readiness_failure?.outcome || result?.health_check?.outcome
+    const split = fields.length > 0 && Boolean(plan || checks)
+    if (!fields.length && !plan && !checks) return null
+
+    return <div className={cn("grid min-w-0 gap-y-3 text-xs [overflow-wrap:anywhere]", split && "@[760px]:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] @[1000px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
+        {fields.length > 0 && <section className={cn("min-w-0 space-y-2", split && "@[760px]:pr-5")}>
+            <h3 className="text-sm font-medium">{t("tasks.executionInfo")}</h3>
+            <dl className={split ? "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5" : "flex flex-wrap gap-x-6 gap-y-2"}>
+                {fields.map(([label, value]) => <div key={label} className={split ? "col-span-full grid grid-cols-subgrid" : "flex min-w-0 gap-2"}>
+                    <dt className="shrink-0 text-muted-foreground">{label}</dt>
+                    <dd className="min-w-0 tabular-nums">{value}</dd>
+                </div>)}
+            </dl>
+        </section>}
+        {(plan || checks) && <div className={cn("min-w-0 space-y-2", split && "order-first border-b border-border/60 pb-3 @[760px]:order-last @[760px]:border-b-0 @[760px]:border-l @[760px]:pb-0 @[760px]:pl-5 @[1000px]:pl-7")}>
+            {plan && <div className="space-y-1.5">
+                <h3 className="flex items-start gap-2 text-sm font-medium">
+                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                    {formatApprovalReason(t, plan.reason) ?? t(blocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}
+                </h3>
+                {policy && policy !== plan.reason && <p className="font-medium text-warning">{formatApprovalReason(t, policy)}</p>}
+                {!blocked && plan.expires_at > 0 && <p className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.expires_at) })}</p>}
+            </div>}
+            {checks && <ReadinessChecks checks={result} deployment />}
+        </div>}
+    </div>
+}
+
+function DeploymentError({ message }: { message: string }) {
+    const { t } = useTranslation()
+    async function copy() {
+        try {
+            await navigator.clipboard.writeText(message)
+            toast.success(t("common.copied"))
+        } catch {
+            toast.error(t("common.unexpectedError"))
+        }
+    }
+    return <div className="order-first flex items-start gap-2 text-xs @[760px]:order-none @[760px]:border-t @[760px]:border-border/60 @[760px]:pt-2">
+        <AlertTriangle className="mt-1.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+        <p className="min-w-0 flex-1 whitespace-pre-wrap pt-1.5 text-destructive [overflow-wrap:anywhere]">{message}</p>
+        <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label={t("tasks.copyError")} onClick={copy}><Copy className="size-3.5" /></Button>
+    </div>
+}
+
+function ResolveFailure({ task }: { task: QueueTask }) {
+    const { t } = useTranslation()
+    const cache = useQueryClient()
+    const [open, setOpen] = useState(false)
+    const [note, setNote] = useState("")
+    const resolve = useMutation({
+        mutationFn: () => api.resolveFailure(task.id, note.trim()),
+        onSuccess: () => {
+            setOpen(false)
+            toast.success(t("tasks.failure.resolved"))
+        },
+        onError: (error) => {
+            const status = (error as { response?: { status?: number } }).response?.status
+            toast.error(t(status === 409 ? "tasks.failure.changed" : "common.unexpectedError"))
+        },
+        onSettled: () => Promise.all([
+            cache.invalidateQueries({ queryKey: ["tasks"] }),
+            cache.invalidateQueries({ queryKey: queryKeys.stats }),
+        ]),
+    })
+    return (
+        <AlertDialog open={open} onOpenChange={next => {
+            if (resolve.isPending) return
+            if (next) setNote("")
+            setOpen(next)
+        }}>
+            <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm">{t("tasks.failure.resolve")}</Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent className="max-h-[90dvh] overflow-y-auto">
+                <AlertDialogHeader className="min-w-0">
+                    <AlertDialogTitle className="[overflow-wrap:anywhere]">{t("tasks.failure.title", { name: task.target_label, id: task.id })}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("tasks.failure.description")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <label className="grid gap-2 text-sm font-medium">
+                    {t("tasks.failure.note")}
+                    <Textarea className="max-h-40 overflow-y-auto font-normal" value={note} onChange={event => setNote(event.target.value)} maxLength={500} disabled={resolve.isPending} />
+                </label>
+                <AlertDialogFooter>
+                    <AlertDialogCancel disabled={resolve.isPending}>{t("common.cancel")}</AlertDialogCancel>
+                    <AlertDialogAction disabled={resolve.isPending} onClick={event => {
+                        event.preventDefault()
+                        resolve.mutate()
+                    }}>
+                        {resolve.isPending && <Spinner className="size-4" />}
+                        {t("tasks.failure.resolve")}
+                    </AlertDialogAction>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
+    )
+}
+
 const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task: QueueTask; initiallyOpen?: boolean }) {
     const { t, i18n } = useTranslation()
     const [open, setOpen] = useState(initiallyOpen)
@@ -230,6 +348,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         onError: () => toast.error(t("readiness.recheckFailed")),
     })
     const result = detail.data?.result ?? task.result
+    const resolution = task.result?.failure_resolution ?? result?.failure_resolution
     const fetchFailure = task.kind === "fetch" && (task.state === "failed" || task.state === "retry_wait")
         && Boolean(task.error_code || task.message || result?.source_failures?.length)
     const attempts = detail.data?.attempt_history ?? []
@@ -242,7 +361,6 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
     const planBlocked = (plan.data?.state ?? task.result?.deployment_plan_state) === "blocked" || (!plan.data && task.error_code === "target_identity_changed")
     const summary = plan.data?.summary
     const diff = summary?.configuration_diff
-    const policyReason = summary?.version_policy_reason
     const externalVersion = summary?.helm_identity_review?.external_chart_version
     const scope = summary?.recovery_scope
     const planError = approvalError ?? (plan.isError ? "common.unexpectedError" : null)
@@ -253,6 +371,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
     const waiting = (task.state === "queued" || task.state === "retry_wait") && !task.approval_pending
     const summaryTime = waiting ? task.due_at : task.created_at
     const showAttempts = task.attempts > 1 || task.state === "retry_wait"
+    const deploymentError = task.kind === "deploy" && !task.approval_pending && (task.state === "failed" || task.state === "needs_attention")
+        ? [...new Set([task.error_code && taskErrorLabel(t, task.error_code), task.message?.trim()].filter(Boolean))].join("\n")
+        : ""
 
     const summaryNote = (() => {
         const asRecord = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : null)
@@ -331,7 +452,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             if ((event.target as HTMLElement).closest("a,button")) return
                             setOpen((current) => !current)
                         }}
-                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_12.5rem_13rem_2rem]"
+                        className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_14rem_13rem_2rem]"
                     >
                         <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[760px]:flex-nowrap">
                             <Badge variant="outline" className="shrink-0 gap-1 px-2 py-0.5 text-xs font-medium">
@@ -345,12 +466,14 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             </Button>
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
                         </div>
-                        <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1 @[760px]:flex-nowrap">
+                        <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1">
                             {task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
                                 <Badge variant="info">{t("tasks.runNowPriority")}</Badge>
                             ) : (
                                 <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
                             )}
+                            {task.failure_status === "processing" && <Badge variant="info">{t("tasks.category.processing")}</Badge>}
+                            {resolution && <Badge variant="secondary">{t("tasks.failure.resolved")}</Badge>}
                             {showAttempts && (
                                 <span data-testid="task-summary-attempts" className="shrink-0 rounded bg-warning/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-warning">
                                     {t("tasks.attempts", { count: task.attempts, total: task.max_retries + 1 })}
@@ -386,12 +509,10 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                         </p>
                     )}
                     <CollapsibleContent>
-                        <div className="mt-3 space-y-3 border-t border-border/60 pt-4">
-                            {(result?.health_check || result?.health_recheck || result?.initial_readiness_failure) && (
-                                <div className="space-y-1">
-                                    <ReadinessChecks checks={result} />
-                                </div>
-                            )}
+                        <div className={cn("mt-3 border-t border-border/60 pt-4", task.kind === "deploy" ? "flex flex-col gap-3" : "space-y-3")}>
+                            {task.kind === "deploy" ? (
+                                <DeploymentOverview task={task} detail={detail.data} plan={task.approval_pending ? plan.data : undefined} blocked={planBlocked} time={time} />
+                            ) : <ReadinessChecks checks={result} />}
                             {detail.data?.blockers?.map(blocker => (
                                 <p key={blocker.task_id} className="break-words text-xs text-warning">
                                     <Link className="underline underline-offset-4" to={`/tasks?task=${blocker.task_id}`}>
@@ -426,8 +547,8 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                     )}
                                 </div>
                             )}
-                            {waiting && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /><time dateTime={new Date(task.created_at * 1000).toISOString()}>{time(task.created_at)}</time></div>}
-                            {task.error_code && !task.approval_pending && !fetchFailure && (
+                            {waiting && task.kind !== "deploy" && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /><time dateTime={new Date(task.created_at * 1000).toISOString()}>{time(task.created_at)}</time></div>}
+                            {deploymentError ? <DeploymentError message={deploymentError} /> : task.error_code && !task.approval_pending && !fetchFailure && (
                                 <p className={cn("break-words text-xs font-medium", task.state === "failed" || task.state === "needs_attention" ? "text-destructive" : "text-muted-foreground")}>
                                     {task.error_code === "target_applied" ? t("tasks.targetApplied") : taskErrorLabel(t, task.error_code)}
                                     {waiting && ` · ${t("tasks.due", { time: time(task.due_at) })}`}
@@ -438,7 +559,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             ) : (
                                 <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{task.message || taskErrorLabel(t, task.error_code || "fetch_failed")}</p>
                             ))}
-                            {!fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{task.message}</p>}
+                            {!deploymentError && !fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.message}</p>}
                             {task.state === "needs_attention" && (
                                 <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
@@ -459,21 +580,6 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                     {plan.isLoading && <p className="text-muted-foreground">{t("common.loading")}</p>}
                                     {plan.data && summary && (
                                         <>
-                                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                                <h3 className="flex min-w-0 items-start gap-2 font-semibold [overflow-wrap:anywhere]">
-                                                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
-                                                    {formatApprovalReason(t, plan.data.reason) ?? t(planBlocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}
-                                                </h3>
-                                                {!planBlocked && plan.data.expires_at > 0 && (
-                                                    <span className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.data.expires_at) })}</span>
-                                                )}
-                                            </div>
-                                            {summary.target_label && summary.target_label !== task.target_label && (
-                                                <p className="break-all font-medium">{t("tasks.planTarget", { target: summary.target_label })}</p>
-                                            )}
-                                            {policyReason && policyReason !== plan.data.reason && (
-                                                <p className="font-medium text-warning">{formatApprovalReason(t, policyReason)}</p>
-                                            )}
                                             {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
                                             {diff?.pins_observed_addresses && <p role="alert" className="font-medium text-warning">{t("tasks.pinsObservedAddresses")}</p>}
                                             {diff && diff.lines.length > 0 && (
@@ -540,12 +646,18 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
 
+                            {resolution && (
+                                <div className="min-w-0 space-y-1 text-xs [overflow-wrap:anywhere]">
+                                    <p className="text-muted-foreground">{t("tasks.failure.audit", { actor: resolution.actor, time: time(resolution.at) })}</p>
+                                    {resolution.note && <p className="whitespace-pre-wrap text-sm">{resolution.note}</p>}
+                                </div>
+                            )}
                             {task.run_now_requested_at != null && (
                                 <p className="break-words text-xs text-muted-foreground">
                                     {t("tasks.runNowAudit", { actor: task.run_now_requested_by, time: time(task.run_now_requested_at) })}
                                 </p>
                             )}
-                            {detail.data?.triggers && detail.data.triggers.length > 0 && (
+                            {task.kind !== "deploy" && detail.data?.triggers && detail.data.triggers.length > 0 && (
                                 <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                     <span className="text-muted-foreground">{t("tasks.triggers")}:</span>
                                     {[...new Set(detail.data.triggers.map((trigger) => t(`tasks.trigger.${trigger.trigger_mode}`, { defaultValue: trigger.trigger_mode })))].map((mode) => (
@@ -556,44 +668,45 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
 
-                            {(attempts.length > 0 || sourceRuns.length > 0) && (
-                                <details open={task.kind !== "fetch"} className="group/history space-y-2 text-xs">
-                                    <summary className="flex w-fit cursor-pointer items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
-                                        <History className="size-3.5" />
-                                        {t("tasks.timeline")}
-                                        <ChevronDown className="size-3.5 group-open/history:rotate-180" />
-                                    </summary>
-                                    {attempts.length > 0 && <ol className="space-y-2 border-l pl-3">
-                                        {attempts.map((attempt, index) => {
-                                            const failures = task.kind === "fetch" && attempt.result?.source_failures?.length
-                                            const current = fetchFailure && index === attempts.length - 1 && attempt.error_code === task.error_code
-                                                && (!failures || result?.source_failures?.length)
-                                            return <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                                <span className="font-mono font-medium">#{attempt.attempt}</span>
-                                                <span>{t(`tasks.state.${attempt.state}`, { defaultValue: attempt.state })}</span>
-                                                <time className="text-muted-foreground">{time(attempt.started_at)}</time>
-                                                {!current && (failures ? (
-                                                    <SourceDiagnostics result={attempt.result} mode="history" />
-                                                ) : attempt.error_code && (
-                                                    <span className="text-destructive [overflow-wrap:anywhere]">{taskErrorLabel(t, attempt.error_code)}</span>
-                                                ))}
-                                            </li>
-                                        })}
-                                    </ol>}
-                                    {fetchFailure && <SourceDiagnostics result={result} mode="metadata" />}
-                                    {sourceRuns.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
-                                        {sourceRuns.map(([source, run]) => <span key={source}>{t("tasks.sourceRun", { source, run })}</span>)}
-                                    </div>}
-                                </details>
-                            )}
+                            <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 empty:hidden">
+                                {(attempts.length > 0 || sourceRuns.length > 0) && (
+                                    <details open={task.kind === "recover"} className={cn("group/history min-w-0 space-y-2 text-xs", task.kind === "deploy" ? "mr-auto open:basis-full" : "basis-full")}>
+                                        <summary className="flex w-fit cursor-pointer items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
+                                            <History className="size-3.5" />
+                                            {t("tasks.timeline")}
+                                            {task.kind === "deploy" && attempts.length > 0 && <span className="tabular-nums">({attempts.length})</span>}
+                                            <ChevronDown className="size-3.5 group-open/history:rotate-180" />
+                                        </summary>
+                                        {attempts.length > 0 && <ol className="space-y-2 border-l pl-3">
+                                            {attempts.map((attempt, index) => {
+                                                const failures = task.kind === "fetch" && attempt.result?.source_failures?.length
+                                                const current = fetchFailure && index === attempts.length - 1 && attempt.error_code === task.error_code
+                                                    && (!failures || result?.source_failures?.length)
+                                                return <li key={attempt.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                                    <span className="font-mono font-medium">#{attempt.attempt}</span>
+                                                    <span>{t(`tasks.state.${attempt.state}`, { defaultValue: attempt.state })}</span>
+                                                    <time className="text-muted-foreground">{time(attempt.started_at)}</time>
+                                                    {!current && (failures ? (
+                                                        <SourceDiagnostics result={attempt.result} mode="history" />
+                                                    ) : attempt.error_code && (
+                                                        <span className="text-destructive [overflow-wrap:anywhere]">{taskErrorLabel(t, attempt.error_code)}</span>
+                                                    ))}
+                                                </li>
+                                            })}
+                                        </ol>}
+                                        {fetchFailure && <SourceDiagnostics result={result} mode="metadata" />}
+                                        {sourceRuns.length > 0 && <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted-foreground">
+                                            {sourceRuns.map(([source, run]) => <span key={source}>{t("tasks.sourceRun", { source, run })}</span>)}
+                                        </div>}
+                                    </details>
+                                )}
 
-                            {detail.data?.result?.run_id && (
-                                <p className="text-xs text-muted-foreground font-mono">
-                                    {t("tasks.deployRun", { run: detail.data.result.run_id })}
-                                </p>
-                            )}
+                                {task.kind !== "deploy" && detail.data?.result?.run_id && (
+                                    <p className="basis-full font-mono text-xs text-muted-foreground">
+                                        {t("tasks.deployRun", { run: detail.data.result.run_id })}
+                                    </p>
+                                )}
 
-                            <div className="flex flex-wrap justify-end gap-2 pt-1">
                                 {canRecheckReadiness(task) && (
                                     <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
                                         <Button variant="outline" size="sm" disabled={recheck.isPending || action.isPending} onClick={() => recheck.mutate()}>
@@ -603,6 +716,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                         <p className="text-xs text-muted-foreground">{t("readiness.recheckHelp")}</p>
                                     </div>
                                 )}
+                                {task.failure_status && !resolution && <ResolveFailure task={task} />}
                                 {task.state === "needs_attention" && task.kind !== "fetch" && (
                                     <AlertDialog>
                                         <AlertDialogTrigger asChild>
@@ -676,11 +790,11 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
 export default function TasksPage() {
     const { t } = useTranslation()
-    const [params] = useSearchParams()
+    const [params, setParams] = useSearchParams()
     const taskParam = params.get("task") ?? ""
     const linkedTaskId = /^[1-9]\d*$/.test(taskParam) && Number.isSafeInteger(Number(taskParam)) ? Number(taskParam) : null
     const linkedTask = useQuery(taskDetailOptions(linkedTaskId))
-    const [state, setState] = useState("all")
+    const state = categories.find(value => value === params.get("category")) ?? "all"
     const [kind, setKind] = useState("all")
     const { page, setPage, search, setSearch, debouncedSearch, searchPending } = usePagedSearch()
     const [pageSize, setPageSize] = usePageSize(undefined, 50)
@@ -765,7 +879,11 @@ export default function TasksPage() {
                     <Select
                         value={state}
                         onValueChange={(value) => {
-                            setState(value)
+                            setParams(prev => {
+                                if (value === "all") prev.delete("category")
+                                else prev.set("category", value)
+                                return prev
+                            }, { replace: true })
                             setPage(1)
                         }}
                     >
@@ -795,7 +913,7 @@ export default function TasksPage() {
                     <span className="hidden text-xs text-muted-foreground sm:inline-block">
                         {t("tasks.totalTasks", { count: total })}
                     </span>
-                    <AlertDialog open={clearOpen} onOpenChange={open => { if (!clearTasks.isPending) setClearOpen(open) }}>
+                    {state !== "unresolved" && <AlertDialog open={clearOpen} onOpenChange={open => { if (!clearTasks.isPending) setClearOpen(open) }}>
                         <AlertDialogTrigger asChild>
                             <Button variant="outline" size="sm" className="h-9 max-sm:has-[>svg]:px-2" disabled={clearTasks.isPending}>
                                 <ListX className="mr-1 hidden size-3.5 sm:block" aria-hidden="true" />
@@ -818,7 +936,7 @@ export default function TasksPage() {
                                 </AlertDialogAction>
                             </AlertDialogFooter>
                         </AlertDialogContent>
-                    </AlertDialog>
+                    </AlertDialog>}
 
                     <Button
                         variant="outline"
@@ -849,7 +967,7 @@ export default function TasksPage() {
                         {!tasks.isLoading && !tasks.isError && pageTasks.length === 0 && (
                             <div className="flex flex-col items-center justify-center gap-3 p-12 text-center">
                                 <Inbox className="size-6 text-muted-foreground" aria-hidden="true" />
-                                <p className="text-sm text-muted-foreground">{t(debouncedSearch ? "tasks.noMatching" : "tasks.empty")}</p>
+                                <p className="text-sm text-muted-foreground">{t(debouncedSearch || kind !== "all" ? "tasks.noMatching" : state === "unresolved" ? "tasks.failure.empty" : "tasks.empty")}</p>
                             </div>
                         )}
                         {pageTasks.filter(task => task.id !== linkedTaskId).map((task) => <TaskItem key={task.id} task={task} />)}

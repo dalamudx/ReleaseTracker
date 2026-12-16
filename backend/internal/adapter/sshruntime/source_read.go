@@ -3,7 +3,7 @@ package sshruntime
 import (
 	"context"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"io"
 	"os"
@@ -19,9 +19,9 @@ func (SourceInputs) String() string     { return "SSH Compose inputs (private)" 
 func (p SourceInputs) GoString() string { return p.String() }
 
 // ReadSourceInputs uses the same SSH connection for daemon identity and configured files. Do not read file contents until the canonical project matches the database reservation.
-func ReadSourceInputs(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner) (SourceInputs, error) {
+func ReadSourceInputs(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner) (SourceInputs, error) {
 	var inputs SourceInputs
-	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
+	_, e := inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
 		var err error
 		if p.Strategy != "source" {
 			return errProject
@@ -45,7 +45,7 @@ func (p ComposeProject) withObservedEnv(in SourceInputs) ComposeProject {
 	}
 	return p
 }
-func readProjectInputs(p ComposeProject, owner, want runtimeconn.SSHProjectOwner, fs *sftp.Client) (SourceInputs, error) {
+func readProjectInputs(p ComposeProject, owner, want deployenv.SSHProjectOwner, fs *sftp.Client) (SourceInputs, error) {
 	if owner != want {
 		return SourceInputs{}, errProject
 	}

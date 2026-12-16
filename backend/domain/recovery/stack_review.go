@@ -5,7 +5,7 @@ import "encoding/json"
 // SameStackTarget requires a standalone snapshot from the same endpoint and Stack.
 func SameStackTarget(ref, snapshot Object) bool {
 	name, _ := ref["stack_name"].(string)
-	if name == "" || snapshot["stack_name"] != name || ref["mode"] != "portainer_stack" || ref["stack_type"] != "standalone" || snapshot["runtime_type"] != "portainer" || snapshot["stack_type"] != "standalone" && snapshot["stack_type"] != "standalone_replica" {
+	if name == "" || snapshot["stack_name"] != name || ref["mode"] != "portainer_stack" || ref["stack_type"] != "standalone" || snapshot["deployment_environment_type"] != "portainer" || snapshot["stack_type"] != "standalone" && snapshot["stack_type"] != "standalone_replica" {
 		return false
 	}
 	for _, k := range []string{"endpoint_id", "stack_id"} {
@@ -20,7 +20,7 @@ func SameStackTarget(ref, snapshot Object) bool {
 
 // NewStackComparison accepts only parsed Compose documents and the environment read with each document.
 func NewStackComparison(ref, current, desired Object) Comparison {
-	id := LiveIdentity(Object{"runtime_type": "portainer", "endpoint_id": ref["endpoint_id"], "stack_id": ref["stack_id"], "stack_name": ref["stack_name"]}, nil)
+	id := LiveIdentity(Object{"deployment_environment_type": "portainer", "endpoint_id": ref["endpoint_id"], "stack_id": ref["stack_id"], "stack_name": ref["stack_name"]}, nil)
 	return Comparison{id, NormalizeConfiguration(current), NormalizeConfiguration(desired)}
 }
 
@@ -42,7 +42,7 @@ func NewReplicaComparison(ref Object, service string, identity Object, from, to 
 }
 func (c Comparison) coversBoundStack(executor Object) bool {
 	bindings, _ := executor["service_bindings"].([]any)
-	if len(bindings) == 0 || c.identity["runtime_type"] != "portainer" {
+	if len(bindings) == 0 || c.identity["deployment_environment_type"] != "portainer" {
 		return false
 	}
 	seen := map[string]bool{}

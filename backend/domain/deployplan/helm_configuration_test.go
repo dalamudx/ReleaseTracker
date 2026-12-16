@@ -2,7 +2,8 @@ package deployplan
 
 import (
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"os"
 	"reflect"
 	"testing"
@@ -39,13 +40,16 @@ func TestReleasedHelmConfiguration(t *testing.T) {
 	}
 	for _, c := range fixture.Cases {
 		t.Run(c.Label, func(t *testing.T) {
+			if !legacyjson.UpgradeSnapshot(c.Snapshot) {
+				t.Fatal("ambiguous archived environment type")
+			}
 			before, _ := json.Marshal(c.Snapshot)
 			got, e := HelmConfiguration(c.Snapshot)
 			delete(c.Observed, "chart_digest")
 			if e != nil || !reflect.DeepEqual(got, c.Observed) {
 				t.Fatal("released Helm declaration mismatch", e)
 			}
-			ev, e := HelmAdmissionEvidence(runtimeconn.Material{Kind: "kubernetes", Config: c.Config}, c.Ref, c.Snapshot, c.Selected, c.CurrentDigest, c.Markers, []byte(c.Key))
+			ev, e := HelmAdmissionEvidence(deployenv.Material{Kind: "kubernetes", Config: c.Config}, c.Ref, c.Snapshot, c.Selected, c.CurrentDigest, c.Markers, []byte(c.Key))
 			if e != nil {
 				t.Fatal(e)
 			}

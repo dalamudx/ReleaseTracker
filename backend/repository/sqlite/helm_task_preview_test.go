@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/worker"
 	fetch "github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
@@ -19,10 +19,10 @@ import (
 func seedHelmPreview(t *testing.T, manual bool, digest string) (*Queue, int64) {
 	t.Helper()
 	q, _ := newTestQueue(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'{"in_cluster":true}','now','now');
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'{"in_cluster":true}','now','now');
 INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','now','now');
 INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'helm','chart','{"repo":"https://fixture.invalid/charts","chart":"rt-chart"}','now','now');
-INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',10,'stable',1,'immediate','{"mode":"helm_release","namespace":"fixture","release_name":"fixture","chart_name":"rt-chart"}','now','now')`)
+INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',10,'stable',1,'immediate','{"mode":"helm_release","namespace":"fixture","release_name":"fixture","chart_name":"rt-chart"}','now','now')`)
 	ctx := t.Context()
 	id, e := q.EnqueueFetch(ctx, FetchRequest{Tracker: "fixture", Mode: "manual"}, time.Now())
 	if e != nil {
@@ -67,8 +67,8 @@ func TestHelmTaskPreview(t *testing.T) {
 			{"disabled", `UPDATE executors SET enabled=0 WHERE id=1`},
 			{"rebound", `UPDATE executors SET target_ref=json_set(target_ref,'$.release_name','other') WHERE id=1`},
 			{"source_disabled", `UPDATE aggregate_tracker_sources SET enabled=0 WHERE id=10`},
-			{"connection_disabled", `UPDATE runtime_connections SET enabled=0 WHERE id=1`},
-			{"connection_changed", `UPDATE runtime_connections SET config='{"namespace":"other"}' WHERE id=1`},
+			{"connection_disabled", `UPDATE deployment_environments SET enabled=0 WHERE id=1`},
+			{"connection_changed", `UPDATE deployment_environments SET config='{"namespace":"other"}' WHERE id=1`},
 			{"receipt_changed", `UPDATE executors SET target_ref=json_set(target_ref,'$.chart_version','1.0.0','$.chart_revision',2,'$.chart_digest','sha256:` + strings.Repeat("b", 64) + `') WHERE id=1`},
 			{"payload_changed", `UPDATE tasks SET payload=json_set(payload,'$.targets[0].chart_version','2.0.0') WHERE kind='deploy'`},
 			{"cancelled", `UPDATE tasks SET state='cancelled' WHERE kind='deploy'`},
@@ -78,7 +78,7 @@ func TestHelmTaskPreview(t *testing.T) {
 				q, id := seedHelmPreview(t, manual, strings.Repeat("a", 64))
 				calls := 0
 				failure := errors.New("fixture read failed")
-				read := func(_ context.Context, m runtimeconn.Material, ref fields, key []byte, selected fields, installed deployplan.HelmArtifact) (deployplan.Evidence, error) {
+				read := func(_ context.Context, m deployenv.Material, ref fields, key []byte, selected fields, installed deployplan.HelmArtifact) (deployplan.Evidence, error) {
 					calls++
 					if m.Kind != "kubernetes" || ref["mode"] != "helm_release" || len(key) == 0 || selected["chart_version"] != "1.1.0" || helmDigest(selected["chart_digest"]) != "sha256:"+strings.Repeat("a", 64) || installed.RecordUID != "" {
 						t.Fatal("missing bound chart input")
@@ -126,7 +126,7 @@ func TestHelmTaskPreviewWithoutIndexDigest(t *testing.T) {
 	for _, manual := range []bool{false, true} {
 		q, id := seedHelmPreview(t, manual, "")
 		calls := 0
-		read := func(_ context.Context, _ runtimeconn.Material, _ fields, _ []byte, selected fields, _ deployplan.HelmArtifact) (deployplan.Evidence, error) {
+		read := func(_ context.Context, _ deployenv.Material, _ fields, _ []byte, selected fields, _ deployplan.HelmArtifact) (deployplan.Evidence, error) {
 			calls++
 			if selected["chart_version"] != "1.1.0" || helmDigest(selected["chart_digest"]) != "" {
 				t.Fatal("missing digest was invented")

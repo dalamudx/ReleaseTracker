@@ -8,6 +8,7 @@ import { appPath } from "@/lib/base-path"
 import { toast } from "sonner"
 
 import i18nInstance from "@/i18n/config"
+import { RuleTemplateSettings } from "@/components/trackers/RuleTemplates"
 import settingsEnglish from "@/i18n/locales/system-settings.en.json"
 import settingsChinese from "@/i18n/locales/system-settings.zh.json"
 import securityEnglish from "@/i18n/locales/security-keys.en.json"
@@ -1349,7 +1350,7 @@ export function SystemSettingsPage() {
             },
             {
                 label: t("systemSettings.securityKeys.summary.runtimeSecrets"),
-                value: inventory.runtime_connection_secrets,
+                value: inventory.deployment_environment_secrets,
             },
         ]
         : []
@@ -1501,6 +1502,7 @@ export function SystemSettingsPage() {
                                     onChange={checked => editSetting(SYSTEM_OCI_REGISTRY_REDIRECTS_ENABLED_SETTING_KEY, String(checked))}
                                     hint={ociRegistryRedirectsEnabled ? undefined : t("systemSettings.global.ociRegistryRedirects.disabledHint")}
                                 />
+                                <RuleTemplateSettings />
                                 <FetchRetryCountSettingItem
                                     retryCount={retryCount}
                                     validRetryCount={validRetryCount}

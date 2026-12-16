@@ -14,11 +14,11 @@ Track Git releases, OCI images, and Helm charts in one place. Stop at alerts, or
 ![React](https://img.shields.io/badge/React-19-20232A?logo=react&style=flat-square)
 [![GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square)](LICENSE)
 
-[Quick start](#quick-start) · [Documentation](https://dalamudx.github.io/ReleaseTracker/en/) · [Screenshots](FEATURES.md) · [Releases](https://github.com/dalamudx/ReleaseTracker/releases) · [简体中文](README.md)
+[Quick start](#quick-start) · [Documentation](https://dalamudx.github.io/ReleaseTracker/en/) · [Screenshots](FEATURES.en.md) · [Releases](https://github.com/dalamudx/ReleaseTracker/releases) · [简体中文](README.md)
 
 </div>
 
-![Dashboard with seven-day release trends, channel totals and recent releases](docs/images/dashboard-overview-en.png)
+![Dashboard with pending approvals, unresolved failures, seven-day release trends, recent releases and executions](docs/images/dashboard-overview-en.png)
 
 ## Why ReleaseTracker?
 
@@ -47,7 +47,7 @@ Track Git releases, OCI images, and Helm charts in one place. Stop at alerts, or
 | **Deployment review** | **Release history** |
 | ![Review the nginx image change before approval](docs/images/deployment-approval-en.png) | ![Filter past releases by tracker, channel and release type](docs/images/release-history-en.png) |
 
-Screenshots use sample data. [Full screenshot gallery](FEATURES.md) · [Deployment approval](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/#approval)
+Screenshots use sample data. [Full screenshot gallery](FEATURES.en.md) · [Deployment approval](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/#approval)
 
 ## How it works
 
@@ -67,7 +67,7 @@ flowchart TD
 
 | Source | Tracking & alerts | Deployment targets |
 | --- | :---: | --- |
-| GitHub / GitLab / Gitea | ✓ | Tracking & alerts only |
+| GitHub / GitLab / Gitea / Forgejo / Gitee / GitCode / CNB | ✓ | Tracking & alerts only |
 | OCI container images | ✓ | Docker / Podman, Portainer, Kubernetes |
 | Helm charts | ✓ | Helm releases |
 
@@ -144,16 +144,16 @@ Open <http://localhost:8000>, enter the code and set a password for `admin`. You
 
 Create a **Tracker** with `cli/cli` as a GitHub source. Enable the `stable` channel and select Release. Save and run a manual check to see versions and release notes.
 
-Next, [subscribe to notifications](https://dalamudx.github.io/ReleaseTracker/en/guides/notifications/). To update a service, add an OCI image or Helm chart source, [connect a runtime](https://dalamudx.github.io/ReleaseTracker/en/guides/runtime-connections/) and [bind an executor](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/).
+Next, [subscribe to notifications](https://dalamudx.github.io/ReleaseTracker/en/guides/notifications/). To update a service, add an OCI image or Helm chart source, [connect a runtime](https://dalamudx.github.io/ReleaseTracker/en/guides/deployment-environments/) and [bind an executor](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/).
 
 ## Documentation
 
 | Get started | Guides | Operations |
 | --- | --- | --- |
 | [Installation and first run](https://dalamudx.github.io/ReleaseTracker/en/getting-started/installation/) | [Trackers and version rules](https://dalamudx.github.io/ReleaseTracker/en/guides/trackers/) | [Backup, upgrade and restore](https://dalamudx.github.io/ReleaseTracker/en/operations/backup-and-upgrade/) |
-| [Runtime connections](https://dalamudx.github.io/ReleaseTracker/en/guides/runtime-connections/) | [Executors and update policies](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/) | [Reverse proxy](https://dalamudx.github.io/ReleaseTracker/en/operations/reverse-proxy/) |
+| [Deployment environments](https://dalamudx.github.io/ReleaseTracker/en/guides/deployment-environments/) | [Executors and update policies](https://dalamudx.github.io/ReleaseTracker/en/guides/executors/) | [Reverse proxy](https://dalamudx.github.io/ReleaseTracker/en/operations/reverse-proxy/) |
 | [Support matrix](https://dalamudx.github.io/ReleaseTracker/en/reference/support/) | [Health checks and rollback](https://dalamudx.github.io/ReleaseTracker/en/guides/health-and-rollback/) | [Administrator and OIDC](https://dalamudx.github.io/ReleaseTracker/en/operations/accounts-and-oidc/) |
-| [Screenshots](FEATURES.md) | [Notifications](https://dalamudx.github.io/ReleaseTracker/en/guides/notifications/) | [Troubleshooting](https://dalamudx.github.io/ReleaseTracker/en/reference/troubleshooting/) |
+| [Screenshots](FEATURES.en.md) | [Notifications](https://dalamudx.github.io/ReleaseTracker/en/guides/notifications/) | [Troubleshooting](https://dalamudx.github.io/ReleaseTracker/en/reference/troubleshooting/) |
 
 ## Architecture
 

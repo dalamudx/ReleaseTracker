@@ -52,7 +52,7 @@ func (e *Engine) ContainerTargets(ctx context.Context, kind string) ([]map[strin
 			if display == "" {
 				display = id
 			}
-			out = append(out, map[string]any{"runtime_type": kind, "name": display, "target_ref": map[string]any{"mode": "container", "container_id": id, "container_name": n}, "image": image})
+			out = append(out, map[string]any{"deployment_environment_type": kind, "name": display, "target_ref": map[string]any{"mode": "container", "container_id": id, "container_name": n}, "image": image})
 			return nil
 		}
 		p := projects[name]
@@ -114,7 +114,7 @@ func (e *Engine) ContainerTargets(ctx context.Context, kind string) ([]map[strin
 		if len(p.files) > 0 {
 			ref["config_files"] = p.files
 		}
-		out = append(out, map[string]any{"runtime_type": kind, "name": name, "target_ref": ref, "image": image})
+		out = append(out, map[string]any{"deployment_environment_type": kind, "name": name, "target_ref": ref, "image": image})
 	}
 	return out, nil
 }

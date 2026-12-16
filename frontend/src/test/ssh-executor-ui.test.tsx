@@ -3,11 +3,11 @@ import {beforeEach, expect, it, vi} from 'vitest'
 import {api} from '@/api/client'
 import {SSHComposeTargetFields} from '@/components/executors/SSHComposeTargetFields'
 import {SSHRecoveryActions} from '@/components/executors/SSHRecoveryActions'
-import type {RuntimeConnection} from '@/api/types'
+import type {DeploymentEnvironment} from '@/api/types'
 
 vi.mock('@/api/client', () => ({api: {discoverSSHCompose: vi.fn(), analyzeSSHCompose: vi.fn(), recoverSSHCompose: vi.fn()}}))
 vi.mock('react-i18next', () => ({useTranslation: () => ({t: (key: string, options?: { name?: string; operation?: string }) => key === "tasks.submitted" ? `${key}:${options?.name}:${options?.operation}` : key})}))
-const connection: RuntimeConnection = {id: 1, name: 'SSH', type: 'ssh', enabled: true, config: {}, credential_id: 4, secrets: {}}
+const connection: DeploymentEnvironment = {id: 1, name: 'SSH', type: 'ssh', enabled: true, config: {}, credential_id: 4, secrets: {}}
 const analysis = {tools: [], selected_tool: 'docker_compose', requires_tool_selection: false, services: [{service: 'web', image: 'app:1', expression: 'app:1', source: 'compose', variable: null, write_file: '/app/compose.yml', safe_to_edit: true, warnings: []}]}
 const project = {id: '0123456789abcdefabcd', engine: 'docker', project: 'app', working_dir: '/app', config_files: ['compose.yml', 'production.yml'], env_files: ['prod.env'], profiles: [], tool: 'docker_compose', tool_choices: ['docker_compose'], write_strategy: 'source' as const, services: ['web'], warnings: []}
 const discovery = {items: [project], tools: [], warnings: [], truncated: false, read_only: true}
@@ -59,7 +59,7 @@ it('automatically discovers projects then analyzes selection, preserving file or
     await selectProject()
     await screen.findByRole('cell', {name: 'web'}, {timeout: 2000})
     expect(api.analyzeSSHCompose).toHaveBeenCalledTimes(1)
-    expect(api.analyzeSSHCompose).toHaveBeenCalledWith({runtime_connection_id: 1, target: expect.objectContaining({discovery_id: '0123456789abcdefabcd', config_files: ['compose.yml', 'production.yml'], env_files: ['prod.env']})}, expect.any(AbortSignal))
+    expect(api.analyzeSSHCompose).toHaveBeenCalledWith({deployment_environment_id: 1, target: expect.objectContaining({discovery_id: '0123456789abcdefabcd', config_files: ['compose.yml', 'production.yml'], env_files: ['prod.env']})}, expect.any(AbortSignal))
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({discovery_id: '0123456789abcdefabcd', services: [{service: 'web', image: 'app:1'}]}))
     expect(onReadinessChange).toHaveBeenLastCalledWith(true)
     expect(screen.queryByRole('button', {name: 'sshExecutor.analyze'})).not.toBeInTheDocument()

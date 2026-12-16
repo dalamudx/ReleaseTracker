@@ -8,6 +8,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/taskmgmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -37,6 +38,28 @@ func (q *Queue) CancelTask(ctx context.Context, token string, id int64) (bool, e
 	return cancelled && e == nil, e
 }
 
+// ResolveFailure acknowledges the alert without changing execution evidence or notification timestamps.
+func (q *Queue) ResolveFailure(ctx context.Context, token string, id int64, note string) error {
+	return q.transaction(ctx, func(tx *sql.Tx) error {
+		admin, err := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true)
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(coalesce(nullif(result,'null'),'{}'),
+			'$.failure_resolution',json_object('actor',?,'at',?,'note',?)) WHERE id=? AND `+unresolvedExecution,
+			admin.Username, epoch(q.now()), strings.TrimSpace(note), id)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil {
+			return err
+		} else if n == 0 {
+			return taskmgmt.ErrFailureClosed
+		}
+		return nil
+	})
+}
+
 func (q *Queue) RetryFetchTask(ctx context.Context, token string, id int64) (taskmgmt.Receipt, error) {
 	var receipt taskmgmt.Receipt
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
@@ -56,7 +79,7 @@ func (q *Queue) RetryFetchTask(ctx context.Context, token string, id int64) (tas
 			return e
 		}
 		// Retry keeps the failed attempt's source set, but obtains current configuration and fresh retry budgets.
-		r, e := (trackerCommands{tx, q.now()}).check(ctx, p.Name, p.Sources)
+		r, e := (trackerCommands{tx, q.now(), q}).check(ctx, p.Name, p.Sources)
 		receipt = taskmgmt.Receipt{ID: r.ID, State: r.State}
 		return e
 	})

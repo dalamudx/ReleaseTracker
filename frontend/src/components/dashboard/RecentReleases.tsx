@@ -1,5 +1,5 @@
 import { useState } from "react"
-import { BookOpen, ExternalLink } from "lucide-react"
+import { BookOpen, ChevronRight, ExternalLink } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { formatDistanceToNow } from "date-fns"
 import { enUS, zhCN } from "date-fns/locale"
@@ -14,9 +14,11 @@ import {
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { LatestCurrentReleaseSummary } from "@/api/types"
+import { SourceIcon } from "@/components/common/SourceIcon"
 import { ReleaseNotesModal } from "@/components/dashboard/ReleaseNotesModalLazy"
-import { getReleaseChannelDisplayLabel } from "@/components/dashboard/releaseNotesModalHelpers"
+import { getReleaseChannelDisplayLabel, getReleaseSourceUrl } from "@/components/dashboard/releaseNotesModalHelpers"
 import { useDateFormatter } from "@/hooks/use-date-formatter"
+
 
 interface RecentReleasesProps {
     releases: LatestCurrentReleaseSummary[]
@@ -43,10 +45,6 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
         return translated === key ? channelType : translated
     }
 
-    const resolveLinkTarget = (release: LatestCurrentReleaseSummary): string | undefined => {
-        const candidate = release.changelog_url ?? release.url
-        return typeof candidate === "string" && candidate.trim() ? candidate : undefined
-    }
 
     const formatRelative = (value: string): string => {
         try {
@@ -61,11 +59,12 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
 
     return (
         <>
-            <Card className="glass-card @container/recent flex min-w-0 flex-col shadow-sm xl:h-full xl:min-h-0">
-                <CardHeader className="flex-none p-4 pb-2.5">
+            <Card className="glass-card @container/recent min-w-0 flex-1 gap-0 py-0">
+                <CardHeader className="flex items-center justify-between px-4 pt-4 pb-2">
                     <CardTitle className="text-sm font-semibold">{t("dashboard.recentReleases.title")}</CardTitle>
+                    <Link className="inline-flex items-center text-xs text-primary hover:underline" to="/history">{t("dashboard.viewAll")}<ChevronRight className="size-4" /></Link>
                 </CardHeader>
-                <CardContent className="flex min-w-0 flex-col p-0 xl:min-h-0 xl:flex-1 xl:overflow-y-auto">
+                <CardContent className="flex min-w-0 flex-1 flex-col p-0">
                     {loading ? (
                         <div className="space-y-1.5 p-3">
                             {[1, 2, 3, 4, 5].map((i) => (
@@ -77,94 +76,62 @@ export function RecentReleases({ releases, loading }: RecentReleasesProps) {
                             {t("dashboard.recentReleases.noReleases")}
                         </div>
                     ) : (
-                        <ul className="flex flex-col divide-y divide-border/40">
+                        <ul className="flex flex-1 flex-col divide-y divide-border/50">
                             {releases.map((release) => {
                                 const sourceType = release.primary_source?.source_type
                                     ?? release.primary_source_type
                                     ?? release.tracker_type
-                                    ?? null
                                 const releaseChannelLabel = getReleaseChannelDisplayLabel(release, t)
                                 const sourceTypeLabel = getTrackerChannelTypeLabel(sourceType)
-                                const releaseTypeLabel = releaseChannelLabel
-                                    ?? (release.prerelease ? t("channel.prerelease") : t("channel.stable"))
+                                const releaseTypeLabel = releaseChannelLabel && releaseChannelLabel !== t("channel.stable")
+                                    ? releaseChannelLabel : release.prerelease ? t("channel.prerelease") : null
                                 const versionLabel = release.tag_name || release.version
                                 const relativePublished = (release.published_at ? formatRelative(release.published_at) : "—")
-                                const linkHref = resolveLinkTarget(release)
+                                const linkHref = getReleaseSourceUrl(release)
 
                                 return (
                                     <li
                                         key={`${release.tracker_release_history_id}-${release.published_at}`}
-                                        className="group relative flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-muted/40 @min-[36rem]/recent:flex-row @min-[36rem]/recent:items-center @min-[36rem]/recent:justify-between @min-[36rem]/recent:gap-3"
+                                        className="grid min-h-16 max-h-[5.5rem] flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-center items-center gap-x-2 px-3 py-1.5 hover:bg-muted/30 @min-[24rem]/recent:px-4"
                                     >
-                                        {/* Hover accent strip */}
-                                        <span
-                                            aria-hidden
-                                            className="absolute left-0 top-1/2 h-5 w-[2.5px] -translate-y-1/2 rounded-r-full bg-primary opacity-0 transition-opacity group-hover:opacity-100"
-                                        />
-
-                                        {/* Left: Tracker name + Badges */}
-                                        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 @min-[36rem]/recent:flex-nowrap @min-[36rem]/recent:gap-2.5">
-                                            <Link
-                                                to={`/trackers?tracker=${encodeURIComponent(release.tracker_name)}`}
-                                                className="min-w-0 max-w-full break-all text-sm font-semibold text-foreground transition-colors hover:text-primary hover:underline @min-[36rem]/recent:max-w-[150px] @min-[36rem]/recent:truncate @min-[36rem]/recent:text-xs"
-                                                title={release.tracker_name}
-                                            >
-                                                {release.tracker_name}
-                                            </Link>
-
-                                            <div className="flex shrink-0 items-center gap-1.5">
-                                                <Badge
-                                                    variant="secondary"
-                                                    className="h-5 rounded px-1.5 text-[10px] font-medium leading-none"
-                                                >
-                                                    {sourceTypeLabel}
-                                                </Badge>
-                                                <Badge
-                                                    variant="outline"
-                                                    className="h-5 rounded border-border/60 bg-background px-1.5 text-[10px] font-medium leading-none text-foreground/80"
-                                                >
-                                                    {releaseTypeLabel}
-                                                </Badge>
-                                            </div>
-
-                                            <span className="min-w-0 max-w-full truncate rounded border border-border/60 bg-muted/40 px-1.5 py-0.5 font-mono text-xs font-medium text-foreground/90 @min-[36rem]/recent:max-w-[220px] @min-[36rem]/recent:text-[11px]" title={versionLabel}>
-                                                {versionLabel}
-                                            </span>
+                                        <span title={sourceTypeLabel} role="img" aria-label={sourceTypeLabel} className="text-muted-foreground">
+                                            <SourceIcon type={sourceType} />
+                                        </span>
+                                        <Link to={`/trackers?tracker=${encodeURIComponent(release.tracker_name)}`}
+                                            className="truncate text-sm font-medium hover:text-primary hover:underline" title={release.tracker_name}>
+                                            {release.tracker_name}
+                                        </Link>
+                                        <span className="text-right text-xs tabular-nums text-muted-foreground" title={release.published_at ? formatDate(release.published_at) : undefined}>{relativePublished}</span>
+                                        <div className="col-span-2 flex min-w-0 items-center gap-1.5 @min-[24rem]/recent:col-span-1 @min-[24rem]/recent:col-start-2">
+                                            <span title={versionLabel} className="truncate font-mono text-xs">{versionLabel}</span>
+                                            {releaseTypeLabel && <Badge variant="secondary" className="max-w-1/2"><span className="truncate">{releaseTypeLabel}</span></Badge>}
                                         </div>
-
-                                        {/* Right: Published time + Actions */}
-                                        <div className="flex shrink-0 items-center justify-between gap-1.5 @min-[36rem]/recent:justify-start">
-                                            <span className="text-right text-[11px] tabular-nums text-muted-foreground whitespace-nowrap" title={(release.published_at ? formatDate(release.published_at) : "—")}>
-                                                {relativePublished}
-                                            </span>
-
-                                            <div className="flex items-center text-muted-foreground/60 transition-colors group-hover:text-muted-foreground">
+                                        <div className="flex items-center justify-end text-muted-foreground">
+                                            <Button
+                                                variant="ghost"
+                                                size="icon"
+                                                disabled={!release.body?.trim()}
+                                                onClick={() => handleViewNotes({ ...release, tracker_type: sourceType })}
+                                                title={t("dashboard.recentReleases.viewNotes")}
+                                                aria-label={t("dashboard.recentReleases.viewNotes")}
+                                                className="size-11 @min-[36rem]/recent:size-8"
+                                            >
+                                                <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                            </Button>
+                                            {linkHref ? (
                                                 <Button
                                                     variant="ghost"
                                                     size="icon"
-                                                    disabled={!release.body?.trim()}
-                                                    onClick={() => handleViewNotes(release)}
-                                                    title={t("dashboard.recentReleases.viewNotes")}
-                                                    aria-label={t("dashboard.recentReleases.viewNotes")}
-                                                    className="size-11 text-foreground disabled:text-muted-foreground @min-[36rem]/recent:size-6"
+                                                    asChild
+                                                    className="size-11 @min-[36rem]/recent:size-8"
+                                                    title={t("dashboard.releaseNotes.viewSource")}
+                                                    aria-label={t("dashboard.releaseNotes.viewSource")}
                                                 >
-                                                    <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                                                    <a href={linkHref} target="_blank" rel="noreferrer">
+                                                        <ExternalLink className="h-3.5 w-3.5" />
+                                                    </a>
                                                 </Button>
-                                                {linkHref ? (
-                                                    <Button
-                                                        variant="ghost"
-                                                        size="icon"
-                                                        asChild
-                                                        className="size-11 @min-[36rem]/recent:size-6"
-                                                        title={t("dashboard.releaseNotes.viewSource")}
-                                                        aria-label={t("dashboard.releaseNotes.viewSource")}
-                                                    >
-                                                        <a href={linkHref} target="_blank" rel="noreferrer">
-                                                            <ExternalLink className="h-3.5 w-3.5" />
-                                                        </a>
-                                                    </Button>
-                                                ) : null}
-                                            </div>
+                                            ) : null}
                                         </div>
                                     </li>
                                 )

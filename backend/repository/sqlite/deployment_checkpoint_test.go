@@ -86,7 +86,7 @@ func checkWriteBoundary(t *testing.T, parent *Queue, dir string, taskID int64, n
 	for _, v := range []struct{ name, sql string }{
 		{"new desired revision", `UPDATE executor_desired_state SET desired_state_revision='changed'`},
 		{"executor drift", `UPDATE executors SET description='changed' WHERE id=1`},
-		{"disabled connection", `UPDATE runtime_connections SET enabled=0 WHERE id=1`},
+		{"disabled connection", `UPDATE deployment_environments SET enabled=0 WHERE id=1`},
 		{"revoked approval", `UPDATE deployment_plans SET state='cancelled'`},
 		{"operator restore review", `INSERT INTO settings(key,value,updated_at) VALUES('restore.review_required','1','now')`},
 		{"lease lost", `UPDATE tasks SET owner='replacement' WHERE state='running'`},

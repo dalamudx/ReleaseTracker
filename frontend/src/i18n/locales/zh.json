@@ -161,20 +161,152 @@
       "security": "安全设置"
     },
     "fields": {
+      "email": "邮箱",
+      "avatar": "头像",
+      "zoom": "缩放",
       "currentPassword": "当前密码",
       "newPassword": "新密码",
       "confirmPassword": "确认新密码"
     },
     "actions": {
+      "changeAvatar": "更换头像",
+      "removeAvatar": "移除头像",
+      "saveProfile": "保存更改",
       "updatePassword": "更新密码",
       "logout": "退出登录"
     },
     "messages": {
+      "avatarHint": "PNG、JPEG、WebP，最大 2 MB",
+      "cropHint": "拖动图片或使用方向键调整位置",
+      "invalidAvatar": "请选择不超过 2 MB 的有效 PNG、JPEG 或 WebP 图片。",
+      "invalidEmail": "请输入有效的邮箱地址。",
+      "emailTaken": "该邮箱已被使用。",
+      "profileUpdated": "账户信息已更新",
+      "profileUpdateFailed": "账户信息保存失败，请重试。",
       "passwordMismatch": "新密码与确认密码不匹配",
       "passwordLength": "至少 8 个字符，最多 72 字节",
       "passwordUpdated": "密码修改成功",
       "passwordUpdateFailed": "密码修改失败，请检查当前密码"
     }
+  },
+  "ruleTemplates": {
+    "title": "正则模板",
+    "hint": "每个模板保存一条正则，可用于包含或排除。编辑或删除模板不影响已有渠道。",
+    "manage": "管理模板",
+    "choose": "选择模板",
+    "saveAs": "另存为模板",
+    "search": "搜索名称、描述或正则",
+    "custom": "自定义模板",
+    "versions": "内置 · 版本号",
+    "stages": "内置 · 发布阶段",
+    "tags": "内置 · 镜像标签",
+    "new": "新建模板",
+    "create": "保存正则模板",
+    "edit": "编辑正则模板",
+    "customize": "创建副本",
+    "applied": "已应用模板",
+    "undo": "撤销",
+    "clear": "清空",
+    "confirmDelete": "删除模板「{{name}}」？已有追踪器不受影响。",
+    "noResults": "没有匹配的模板",
+    "name": "模板名称",
+    "description": "描述（可选）",
+    "pattern": "正则表达式",
+    "samples": "测试标签（每行一个，最多 100 个）",
+    "test": "测试正则",
+    "run": "测试",
+    "history": "添加历史标签",
+    "noHistory": "最近 100 条记录中没有该来源的标签。",
+    "unmatched": "未匹配",
+    "summary": "匹配 {{matched}} / {{total}}",
+    "matched": "匹配",
+    "excluded": "命中排除规则",
+    "missed": "未命中包含规则",
+    "errors": {
+      "rule_template_name_exists": "模板名称已存在，请换一个名称。",
+      "rule_template_not_found": "模板已被删除，请重新选择。",
+      "name_required": "请填写模板名称。",
+      "name_too_long": "模板名称不能超过 80 个字符。",
+      "pattern_required": "请填写正则表达式。",
+      "invalid_pattern": "正则无效，请检查语法及长度。",
+      "invalid_include_pattern": "包含正则无效，请检查语法及长度。",
+      "invalid_exclude_pattern": "排除正则无效，请检查语法及长度。",
+      "invalid_samples": "最多 100 个样例，每个不超过 256 个字符。",
+      "pattern_evaluation_limit": "匹配超出限制，请简化正则。"
+    },
+    "presets": {
+      "semver": "三段式版本（可带 v）",
+      "numeric": "三段式版本（不带 v）",
+      "prefixed": "三段式版本（带 v）",
+      "minor": "两段式版本",
+      "four": "四段式版本",
+      "digits": "纯数字版本",
+      "date": "日期版本（年.月.日）",
+      "alpha": "Alpha 标识",
+      "beta": "Beta 标识",
+      "rc": "RC 标识",
+      "alpine": "Alpine 后缀",
+      "slim": "Slim 后缀",
+      "latest": "固定 latest 标签",
+      "nightly": "固定 nightly 标签",
+      "build": "构建号与修订号（命名捕获）",
+      "prerelease": "常见预发布标识"
+    }
+  },
+  "sourcePreview": {
+    "run": "测试来源",
+    "miss": "无匹配版本",
+    "changelog": "部分版本未能读取自定义更新日志。",
+    "hint": "仅预览，不保存或触发更新。",
+    "disabled": "请先启用一个发布渠道。",
+    "selected": "候选标签：{{tag}}",
+    "none": "未选出候选版本。请检查渠道规则和抓取深度。",
+    "items": "查看返回的版本（{{count}}）",
+    "warning": "提示：{{warning}}",
+    "notes": "查看更新日志"
+  },
+  "repositoryAddress": {
+    "suggestions": "选择仓库地址",
+    "official": "内置地址",
+    "usage": "{{count}} 个来源",
+    "unbound": "未绑定地址（保留现有用法）",
+    "gitlabRegistry": "GitLab 镜像仓库地址（可选）",
+    "invalid": "请填写有效的 HTTPS 仓库地址或域名。",
+    "rotate": "切换地址时，请填写新的令牌或密码。",
+    "paste": "可直接粘贴完整仓库 URL 或 SSH 地址。",
+    "switch": "切换到 {{address}}",
+    "cleared": "仓库地址已变更，请重新选择凭证。",
+    "failed": "无法加载仓库地址和凭证，请重新打开追踪器。"
+  },
+  "trackerConfig": {
+    "graphqlCredential": "使用 GraphQL API 需要选择 GitHub 凭证。",
+    "searchType": "搜索类型",
+    "switchToForgejo": "此实例使用 Forgejo，切换来源类型",
+    "noType": "没有匹配的类型",
+    "gitSources": "Git 仓库",
+    "artifacts": "容器镜像与 Helm Chart",
+    "githubInstance": "留空使用 GitHub.com。使用 Enterprise Server 时填写不含路径的 HTTPS 地址。",
+    "invalidGitHubInstance": "请填写不含路径的 HTTPS 地址，例如 https://github.example.com:8443。",
+    "invalidRepo": "仓库路径至少需要两段，例如 group/team/repo。",
+    "invalidGitInstance": "请填写不含用户信息、查询参数和片段的 HTTP 或 HTTPS 地址。使用凭证时必须使用 HTTPS。",
+    "chooseFilter": "请先处理镜像引用中的标签或摘要。",
+    "digest": "版本来源跟踪标签，不固定摘要。继续将忽略 {{digest}}。",
+    "pastedTag": "检测到标签 {{tag}}。选择一个渠道精确匹配此标签，或忽略标签并保留现有规则。",
+    "replaceRule": "替换「{{channel}}」包含正则并精确匹配",
+    "exact": "在「{{channel}}」中精确匹配",
+    "ignore": "忽略并保留规则",
+    "removeSource": "移除来源 {{name}}",
+    "removeChannel": "移除发布渠道 {{name}}",
+    "minutes": "{{count}} 分钟",
+    "hours": "{{count}} 小时",
+    "preset": "发布渠道预设",
+    "include": "包含 {{pattern}}",
+    "exclude": "排除 {{pattern}}",
+    "noRule": "未设置正则筛选",
+    "duplicate": "与「{{channel}}」使用相同的筛选规则，可能选中相同版本。",
+    "emptyChannels": "此来源还没有发布渠道。添加渠道后可单独设置筛选规则。",
+    "gitlabLegacy": "GitLab 不区分预发布版本。已保留原有预发布筛选，它可能选不到版本。",
+    "useRelease": "改为正式发布"
   },
   "common": {
     "save": "保存",
@@ -231,7 +363,7 @@
     "history": "版本历史",
     "trackers": "追踪器",
     "executors": "执行器",
-    "runtimeConnections": "运行时连接",
+    "deploymentEnvironments": "部署环境",
     "credentials": "凭证",
     "notifications": "消息通知",
     "webhooks": "Webhook",
@@ -314,6 +446,21 @@
     }
   },
   "dashboard": {
+    "enabled": "{{count}} 个已启用",
+    "lastPublished": "最近发布 {{date}}",
+    "firstCollected": "按首次收录时间统计",
+    "failedChecks": "检查异常",
+    "attention": "需要关注",
+    "running": "{{count}} 个任务执行中",
+    "refreshed": "刷新于 {{time}}",
+    "stale": "刷新失败，当前显示上次数据",
+    "executions": "最近执行",
+    "sameTagUpdate": "同标签镜像更新",
+    "noExecutions": "暂无部署或恢复任务",
+    "viewAll": "查看全部",
+    "days": "{{count}} 天",
+    "noPublications": "所选时段内暂无已知发布时间的版本",
+    "unknownPublished": "历史中有 {{count}} 条记录缺少发布时间，未计入趋势。",
     "title": "仪表盘",
     "description": "版本发布监控概览",
     "stats": {
@@ -348,11 +495,11 @@
     },
     "kpi": {
       "never": "从未",
-      "totalTrackers": "追踪项目",
+      "totalTrackers": "追踪器",
       "viewAllTrackers": "查看追踪器",
-      "totalReleases": "版本总数",
+      "totalReleases": "版本历史",
       "viewAllReleases": "查看历史",
-      "recentReleases": "24 小时动态",
+      "recentReleases": "24 小时新增",
       "activeBadge": "活跃",
       "quietBadge": "平静",
       "latestUpdate": "最近更新"
@@ -452,16 +599,16 @@
       "editTitle": "编辑聚合追踪器",
       "description": "为同一项目添加来源，按规则筛选版本。",
       "table": {
-        "sources": "渠道类型"
+        "sources": "来源类型"
       },
       "validation": {
         "nameRequired": "必须填写追踪器名称。",
-        "atLeastOneSource": "保存前至少添加一个子渠道。",
+        "atLeastOneSource": "保存前至少添加一个来源。",
         "atLeastOneReleaseChannel": "保存前至少添加一个发布渠道。",
-        "primaryRequired": "保存前必须选择主 changelog 渠道。",
-        "primaryMustMatchSource": "主 changelog 渠道必须对应现有子渠道之一。",
-        "sourceKeyRequired": "必须填写渠道标识。",
-        "sourceKeyUnique": "每个渠道标识都必须唯一。",
+        "primaryRequired": "请选择主来源。",
+        "primaryMustMatchSource": "请选择一个已启用的来源作为主来源。",
+        "sourceKeyRequired": "必须填写来源标识。",
+        "sourceKeyUnique": "每个来源标识都必须唯一。",
         "releaseChannelUnique": "同一个发布渠道只能添加一次。",
         "invalidIncludePattern": "包含正则无效：",
         "invalidExcludePattern": "排除正则无效：",
@@ -472,15 +619,15 @@
         "description": "配置项目基本信息，子来源提供镜像、Chart 或代码版本。"
       },
       "trackerChannels": {
-        "title": "追踪渠道",
-        "description": "管理这个追踪器的子渠道。",
-        "add": "添加渠道"
+        "title": "版本来源",
+        "description": "添加仓库或镜像，并为各来源配置发布渠道。",
+        "add": "添加来源"
       },
       "labels": {
         "trackerChannelHeader": "{{type}} · {{key}}",
         "releaseChannelHeader": "{{name}} · {{type}}",
         "releaseChannelHeaderNoType": "{{name}}",
-        "blankTrackerChannelKey": "未命名渠道",
+        "blankTrackerChannelKey": "未命名来源",
         "blankReleaseChannelName": "未命名发布渠道",
         "blankReleaseChannelType": "待选择发布类型"
       },
@@ -506,7 +653,7 @@
       "releaseNotes": {
         "title": "发布说明",
         "description": "使用上游发布说明，或读取仓库中的更新日志。",
-        "noRepositoryDescription": "自定义更新日志需先添加 GitHub、GitLab 或 Gitea 来源。",
+        "noRepositoryDescription": "自定义更新日志需先添加 Git 仓库来源。",
         "options": {
           "releaseNotes": "使用 Release Notes",
           "customChangelog": "使用自定义 Changelog"
@@ -539,15 +686,15 @@
         "name": "追踪器名称",
         "namePlaceholder": "例如：release-tracker",
         "descriptionPlaceholder": "输入描述",
-        "primarySource": "主 changelog 渠道",
-        "primarySourcePlaceholder": "选择规范发布说明的来源渠道",
-        "primarySourceDescription": "多个渠道上报相同版本时，发布说明会使用这个子渠道。",
+        "primarySource": "主来源",
+        "primarySourcePlaceholder": "选择主来源",
+        "primarySourceDescription": "多个来源上报相同版本时，使用此来源的发布说明。",
         "enabled": "启用",
         "enabledDescription": "禁用后配置会保留，但不会参与定时检查。",
-        "sourceKey": "渠道标识",
+        "sourceKey": "来源标识",
         "sourceKeyPlaceholder": "例如：upstream-release",
-        "sourceKeyDescription": "稳定的渠道标识。",
-        "sourceType": "渠道类型",
+        "sourceKeyDescription": "用于关联历史记录和执行器的固定标识。",
+        "sourceType": "来源类型",
         "credential": "凭证",
         "credentialPlaceholder": "选择凭证",
         "none": "无",
@@ -560,14 +707,14 @@
         "loadFailedTitle": "无法加载追踪器详情",
         "loadFailedDescription": "请刷新页面重试。",
         "noDescription": "暂无描述。",
-        "primarySource": "主说明来源",
+        "primarySource": "主来源",
         "primaryBadge": "主来源",
-        "sourceCount": "已启用/子渠道数量",
-        "enabledSources": "已启用渠道",
+        "sourceCount": "已启用 / 全部来源",
+        "enabledSources": "已启用来源",
         "latestCanonical": "最新聚合版本",
         "releaseChannels": "发布渠道",
-        "releaseChannelsSummary": "按子渠道归属分组的发布渠道数量",
-        "trackerChannelsTitle": "子渠道概览",
+        "releaseChannelsSummary": "按来源分组的发布渠道数量",
+        "trackerChannelsTitle": "来源概览",
         "trackerChannelsDescription": "",
         "credential": "凭证",
         "selectionRegexMismatch": "{{channel}} 渠道的标签均未通过正则筛选。",
@@ -622,7 +769,7 @@
           }
         },
         "releaseViewsTitle": "版本视图",
-        "releaseViewsDescription": "查看聚合版本在各子渠道中的映射情况。",
+        "releaseViewsDescription": "查看聚合版本在各来源中的映射情况。",
         "canonicalDiagramVersionLabel": "对比版本（合并）",
         "versionDetailsSummary": "{{artifacts}} 个关联制品 · {{aliases}} 个标签 / 别名",
         "expandVersion": "展开该版本的制品",
@@ -651,6 +798,10 @@
           "github": "GitHub",
           "gitlab": "GitLab",
           "gitea": "Gitea",
+          "forgejo": "Forgejo",
+          "gitee": "Gitee",
+          "gitcode": "GitCode / AtomGit",
+          "cnb": "CNB",
           "helm": "Helm",
           "container": "容器",
           "unknown": "未知"
@@ -662,7 +813,8 @@
           "chart": "Chart 名称",
           "image": "镜像",
           "registry": "镜像仓库",
-          "fetch_mode": "抓取优先策略"
+          "fetch_mode": "抓取优先策略",
+          "git_mode": "版本获取方式"
         },
         "checkNow": "立即检查"
       }
@@ -700,15 +852,15 @@
   },
   "executors": {
     "title": "执行器",
-    "description": "将追踪到的版本连接到运行时目标。",
+    "description": "将追踪到的版本绑定到部署目标。",
     "addNew": "添加执行器",
-    "searchPlaceholder": "搜索名称、追踪器或运行时",
+    "searchPlaceholder": "搜索名称、追踪器或环境",
     "totalCount": "共 {{count}} 个执行器",
     "deleteConfirm": "确定要删除这个执行器吗？",
     "prerequisites": {
-      "runtime": {
-        "title": "请先添加运行时连接，再创建执行器",
-        "description": "创建执行器前，请先添加运行时连接。"
+      "deploymentEnvironment": {
+        "title": "请先添加部署环境，再创建执行器",
+        "description": "创建执行器前，请先添加部署环境。"
       },
       "tracker": {
         "title": "请先添加追踪器，再创建执行器",
@@ -716,16 +868,16 @@
       },
       "both": {
         "title": "缺少必要前置资源",
-        "description": "先添加运行时连接和追踪器。"
+        "description": "先添加部署环境和追踪器。"
       },
       "actions": {
-        "runtimeConnections": "前往运行时连接",
+        "deploymentEnvironments": "前往部署环境",
         "trackers": "前往追踪器"
       }
     },
     "table": {
       "name": "名称",
-      "runtime": "运行时",
+      "deploymentEnvironment": "部署环境",
       "target": "目标",
       "tracker": "追踪器",
       "policy": "策略",
@@ -738,6 +890,8 @@
       "create": "创建执行器",
       "discover": "发现目标",
       "runNow": "立即执行",
+      "runTitle": "立即更新「{{name}}」？",
+      "runDescription": "将提交部署任务，可能更新正在运行的服务。需要审批时，任务会等待批准。",
       "viewExecutionHistory": "查看执行历史"
     },
     "steps": {
@@ -748,11 +902,11 @@
     },
     "sections": {
       "targetSetup": "基本信息",
-      "targetSetupDesc": "先填写执行器名称并选择运行时连接，再进入绑定。",
+      "targetSetupDesc": "先填写执行器名称并选择部署环境，再进入绑定。",
       "notes": "备注",
       "notesDesc": "供后续维护参考的可选备注。",
       "discovery": "目标发现",
-      "discoveryDesc": "从所选运行时发现实时目标，然后选择一个进行绑定。",
+      "discoveryDesc": "从所选部署环境中发现目标，选择一个进行绑定。",
       "targetSelection": "当前目标",
       "targetSelectionDesc": "先完成发现，再选择目标进入绑定页。",
       "binding": "目标绑定",
@@ -761,7 +915,7 @@
       "policy": "更新策略",
       "policyDesc": "定义这个执行器何时可以应用新镜像版本。",
       "review": "复核并保存",
-      "reviewDesc": "保存前确认运行时、目标和更新策略。"
+      "reviewDesc": "保存前确认部署环境、目标和更新策略。"
     },
     "fields": {
       "name": "执行器名称",
@@ -777,12 +931,12 @@
       "trackerSourceHint": "选择这个执行器要跟随的镜像来源。",
       "trackerSourceSingleHint": "该追踪器只有一个可用的镜像来源，因此会自动选中。",
       "bindingUnavailable": "当前绑定不可用",
-      "runtimeConnection": "运行时连接",
-      "runtimeConnectionPlaceholder": "选择运行时连接",
-      "runtimeConnectionDesc": "用于目标发现与更新执行。",
-      "runtimeSelectionHint": "选择运行时连接后即可发现目标。",
-      "runtimeType": "运行时类型",
-      "runtimeTypeDesc": "由所选连接自动推导。",
+      "deploymentEnvironment": "部署环境",
+      "deploymentEnvironmentPlaceholder": "选择部署环境",
+      "deploymentEnvironmentDesc": "用于目标发现与更新执行。",
+      "deploymentEnvironmentSelectionHint": "选择部署环境后即可发现目标。",
+      "deploymentEnvironmentType": "环境类型",
+      "deploymentEnvironmentTypeDesc": "根据所选部署环境自动确定。",
       "descriptionPlaceholder": "输入备注",
       "trackerFilteredHint": "仅显示具备可用来源与渠道的追踪器。",
       "enabled": "启用",
@@ -825,8 +979,8 @@
       "invalid": "失效"
     },
     "discovery": {
-      "runtimeSummary": "正在从 {{name}} ({{type}}) 发现目标。",
-      "runtimeMissing": "请先选择运行时连接，再启用发现。",
+      "deploymentEnvironmentSummary": "正在从 {{name}} ({{type}}) 发现目标。",
+      "deploymentEnvironmentMissing": "请先选择部署环境，再启用发现。",
       "failed": "目标发现失败。",
       "empty": "没有返回任何目标。",
       "selected": "已选中",
@@ -836,7 +990,7 @@
       "namespace": "命名空间",
       "namespacePlaceholder": "选择命名空间",
       "namespaceRequired": "请先选择命名空间。",
-      "namespaceHint": "仅显示此连接授权的命名空间。",
+      "namespaceHint": "仅显示此部署环境允许的命名空间。",
       "containerFixedHint": "每个执行器只能绑定一个容器。",
       "kubernetesHint": "Kubernetes 工作负载作为一个目标绑定，下一步按容器配置服务绑定。"
     },
@@ -855,7 +1009,7 @@
     },
     "review": {
       "name": "执行器",
-      "runtime": "运行时",
+      "deploymentEnvironment": "部署环境",
       "tracker": "追踪器",
       "source": "镜像来源",
       "targetType": "目标类型",
@@ -920,8 +1074,8 @@
     },
     "validation": {
       "nameRequired": "必须填写执行器名称。",
-      "runtimeRequired": "必须选择运行时连接。",
-      "runtimeMismatch": "所选运行时连接与运行时类型必须保持一致。",
+      "deploymentEnvironmentRequired": "必须选择部署环境。",
+      "deploymentEnvironmentMismatch": "所选部署环境与环境类型必须保持一致。",
       "trackerRequired": "必须绑定追踪器。",
       "trackerSourceRequired": "该追踪器包含多个镜像来源，请选择一个。",
       "trackerSourceMissing": "当前选择的镜像来源不存在，请重新选择。",
@@ -1122,7 +1276,7 @@
       },
       "toasts": {
         "created": "快照已创建",
-        "createFailed": "无法创建快照，请检查运行时连接后重试。",
+        "createFailed": "无法创建快照，请检查部署环境后重试。",
         "deleteSuccess": "快照已删除",
         "deleteFailed": "删除快照失败",
         "lockSuccess": "快照已锁定",
@@ -1191,7 +1345,7 @@
     "sheet": {
       "addTitle": "创建执行器",
       "editTitle": "编辑执行器",
-      "description": "选择运行时目标、绑定版本来源并审核部署策略。"
+      "description": "选择部署目标、绑定版本来源并审核部署策略。"
     },
     "days": {
       "monday": "周一",
@@ -1204,15 +1358,15 @@
     },
     "refresh": "刷新执行器"
   },
-  "runtimeConnections": {
-    "title": "运行时连接",
-    "description": "管理执行器可用的连接。",
-    "addNew": "添加运行时连接",
+  "deploymentEnvironments": {
+    "title": "部署环境",
+    "description": "管理执行器使用的部署环境及连接配置。",
+    "addNew": "添加部署环境",
     "searchPlaceholder": "搜索名称、类型或凭证",
-    "totalCount": "共 {{count}} 个连接",
-    "deleteConfirm": "确认删除此运行时连接吗？",
+    "totalCount": "共 {{count}} 个部署环境",
+    "deleteConfirm": "确认删除此部署环境吗？",
     "toasts": {
-      "loadFailed": "加载运行时连接失败"
+      "loadFailed": "加载部署环境失败"
     },
     "table": {
       "name": "名称",
@@ -1223,11 +1377,11 @@
       "actions": "操作"
     },
     "dialog": {
-      "addTitle": "添加运行时连接",
-      "editTitle": "编辑运行时连接",
-      "description": "为运行时添加或更新连接。",
-      "createSuccess": "运行时连接已创建",
-      "updateSuccess": "运行时连接已更新",
+      "addTitle": "添加部署环境",
+      "editTitle": "编辑部署环境",
+      "description": "配置部署环境的连接和鉴权信息。",
+      "createSuccess": "部署环境已创建",
+      "updateSuccess": "部署环境已更新",
       "errors": {
         "kubeconfigRequiredForNamespaceDiscovery": "获取命名空间前请选择 Kubernetes 凭证，或启用集群内配置。",
         "kubernetesCredentialRequired": "保存前请选择 Kubernetes 凭证，或启用集群内配置。",
@@ -1241,14 +1395,14 @@
         "authentication": "鉴权信息",
         "containerDescription": "设置 Docker 或 Podman 的 socket 端点。",
         "kubernetesDescription": "选择集群上下文和可用命名空间。",
-        "portainerDescription": "连接 Portainer，并选择此连接要使用的 endpoint。",
+        "portainerDescription": "连接 Portainer 并选择部署环境使用的端点。",
         "secretDescription": "留空可保留现有 {{type}}。",
         "kubernetesSecrets": "密钥字段留空即可保留当前保存值。",
         "portainerSecrets": "API Key 留空即可保留当前保存值。"
       },
       "fields": {
-        "name": "连接名称",
-        "type": "运行时类型",
+        "name": "环境名称",
+        "type": "环境类型",
         "enabled": "启用",
         "enabledDescription": "禁用后将不能用于新的执行器。",
         "socket": "Socket 端点",
@@ -1275,7 +1429,7 @@
       },
       "placeholders": {
         "name": "例如：prod-cluster",
-        "type": "选择运行时类型",
+        "type": "选择环境类型",
         "description": "输入描述",
         "socket": "unix:///var/run/docker.sock 或 tcp://host:2376",
         "apiVersion": "例如：v1.46",
@@ -1330,7 +1484,7 @@
     },
     "categories": {
       "tracker": "来源服务",
-      "runtime": "运行时",
+      "runtime": "部署环境",
       "ssh": "主机 SSH"
     },
     "table": {
@@ -1358,7 +1512,7 @@
     "references": {
       "blockedTitle": "凭证正在被使用",
       "blockedDescription": "先移除以下引用，再删除凭证。",
-      "runtimeConnections": "运行时连接",
+      "deploymentEnvironments": "部署环境",
       "trackerSources": "追踪器来源",
       "trackers": "旧版追踪器"
     }
@@ -1405,12 +1559,17 @@
       "versionSortMode": "版本排序及最新标识判断",
       "sortModePublished": "按发布时间排列 (默认)",
       "sortModeSemVer": "按语义化排列 (忽略旧版安全补丁)",
-      "githubFetchMode": "GitHub 抓取优先策略",
-      "githubFetchModeDesc": "设置 GitHub 优先使用 GraphQL 或 REST。",
-      "githubFetchModeGraphql": "GraphQL 优先",
-      "githubFetchModeRest": "REST 优先",
-      "fallbackTags": "Release 回退机制",
-      "fallbackTagsDesc": "未返回 Release 时，回退为拉取原始 Git Tag"
+      "githubFetchMode": "GitHub 抓取方式",
+      "githubFetchModeDesc": "GraphQL 需要凭证。请求失败时不会切换接口。",
+      "githubFetchModeGraphql": "GraphQL API",
+      "githubFetchModeRest": "REST API",
+      "repositoryPath": "仓库路径",
+      "gitMode": "版本获取方式",
+      "gitModeOptions": {
+        "release_first": "优先 Release，无匹配时读取 Git Tag",
+        "releases": "仅 Release",
+        "tags": "仅 Git Tag"
+      }
     },
     "errors": {
       "boundSources": "无法删除仍被执行器引用的来源。请先修改或移除这些绑定：{{executors}}。",
@@ -1434,6 +1593,11 @@
       "github": "GitHub",
       "gitlab": "GitLab",
       "gitea": "Gitea",
+      "forgejo": "Forgejo",
+      "gitee": "Gitee",
+      "gitcode": "GitCode",
+      "cnb": "CNB",
+      "github_enterprise": "GitHub Enterprise Server",
       "helm": "Helm Chart 仓库",
       "docker": "容器镜像仓库",
       "docker_runtime": "Docker",
@@ -1451,6 +1615,12 @@
       "tokenPlaceholder_github": "例如：ghp_xxxxxxxx（个人访问令牌）",
       "tokenPlaceholder_gitlab": "例如：glpat-xxxxxxxx（个人访问令牌）",
       "tokenPlaceholder_gitea": "例如：1a2b3c...（应用令牌）",
+      "tokenPlaceholder_forgejo": "Forgejo 访问令牌",
+      "tokenPlaceholder_gitee": "Gitee 访问令牌",
+      "tokenPlaceholder_gitcode": "GitCode 访问令牌",
+      "tokenPlaceholder_cnb": "CNB 访问令牌",
+      "enterpriseInstanceRequired": "请输入不含路径的 Enterprise Server HTTPS 地址。GitHub.com 请使用 GitHub 凭证。",
+      "enterpriseTokenRequired": "创建凭证或更换实例时，请输入新令牌。",
       "tokenPlaceholder_helm": "例如：username:password（仓库需要 Basic Auth 时）",
       "tokenPlaceholder_docker": "例如：username:password 或镜像仓库令牌",
       "tokenUnchanged": "留空则保持不变",
@@ -1666,9 +1836,20 @@
     "allKinds": "全部类型",
     "versionUpdate": "版本更新",
     "all": "全部状态",
-    "category": { "processing": "处理中", "completed": "已完成", "failed": "失败" },
+    "category": { "processing": "处理中", "completed": "已完成", "failed": "失败", "running": "执行中", "approval": "待审批", "unresolved": "未解决的失败", "attention": "需人工处理" },
     "refresh": "刷新任务",
     "empty": "暂无任务",
+    "failure": {
+      "processing": "其中 {{total}} 项处理中",
+      "resolve": "标记为已解决",
+      "resolved": "告警已解决",
+      "title": "将「{{name}}」的失败告警 #{{id}} 标记为已解决？",
+      "description": "请先确认问题已处理。此操作只解除告警，保留失败记录，不会重新部署或解除执行阻塞。",
+      "note": "处理备注（可选）",
+      "audit": "{{actor}} 于 {{time}} 将告警标记为已解决",
+      "changed": "此告警已不再需要处理，列表已刷新。",
+      "empty": "没有未解决的失败"
+    },
     "latest": "最新任务",
     "older": "更早任务",
     "notifications": "任务动态",
@@ -1688,7 +1869,7 @@
     "totalTasks": "共 {{count}} 个任务",
     "clearFinished": "清除已结束任务",
     "clearTitle": "清除已结束任务？",
-    "clearDescription": "仅从队列移除已结束的任务，保留执行与抓取历史。",
+    "clearDescription": "仅从常规队列中移除已结束的任务，保留执行与抓取历史。未解决的失败仍可在对应筛选中查看。",
     "clearConfirm": "确认清除",
     "cleared": "已清除结束任务",
     "clearFailed": "清除结束任务失败",
@@ -1752,6 +1933,16 @@
     "approvalConflict": "目标已被其他执行器占用。",
     "approvalChanged": "目标配置已变更，请刷新后重新审批。",
     "approvalStale": "计划已失效，请刷新后重新审批。",
+    "executionInfo": "执行信息",
+    "runNumber": "部署运行",
+    "startedAt": "开始时间",
+    "createdAt": "创建时间",
+    "attemptCount": "执行次数",
+    "deploymentTarget": "部署目标",
+    "servicesReady": "{{ready}}/{{total}} 就绪",
+    "moreServices": "查看其余 {{count}} 项",
+    "fewerServices": "收起服务列表",
+    "copyError": "复制错误信息",
     "triggers": "触发方式",
     "timeline": "执行历程",
     "upstreamResponse": "上游返回",

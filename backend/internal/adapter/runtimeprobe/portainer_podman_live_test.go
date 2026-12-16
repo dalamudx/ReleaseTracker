@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func TestOwnedPortainerPodmanIdentity(t *testing.T) {
@@ -39,7 +39,7 @@ func TestOwnedPortainerPodmanIdentity(t *testing.T) {
 	if !strings.HasPrefix(want, "podman-compat-v1:") {
 		t.Fatal("expected verified Podman route")
 	}
-	p, err := NewPortainer(runtimeconn.Material{Kind: "portainer", Config: map[string]any{"base_url": base, "endpoint_id": route.Id}, Secrets: map[string]any{"api_key": read("key")}})
+	p, err := NewPortainer(deployenv.Material{Kind: "portainer", Config: map[string]any{"base_url": base, "endpoint_id": route.Id}, Secrets: map[string]any{"api_key": read("key")}})
 	if err != nil {
 		t.Fatal(err)
 	}

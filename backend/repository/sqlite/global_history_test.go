@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/trackermgmt"
@@ -104,4 +105,15 @@ func TestGlobalReleasesPage(t *testing.T) {
 			t.Fatalf("accepted invalid channel %q for %q: %v", key, tracker, err)
 		}
 	}
+	now := time.Date(2026, 6, 2, 12, 0, 0, 0, time.Local)
+	q.now = func() time.Time { return now }
+	execQueue(t, q, `UPDATE tracker_release_history SET created_at=CASE id WHEN 401 THEN ? WHEN 402 THEN ? WHEN 403 THEN ? WHEN 404 THEN ? ELSE 'unknown' END`, fetchStamp(now), fetchStamp(now.Add(-24*time.Hour)), now.Add(-23*time.Hour).UTC().Format(time.RFC3339), fetchStamp(now.Add(time.Hour)))
+	execQueue(t, q, `UPDATE source_release_history SET published_at='2026-06-01T16:30:00' WHERE id=201; INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.timezone','Asia/Shanghai','now')`)
+	stats, err := q.GetReleaseStats(t.Context(), now)
+	if err != nil || stats.RecentReleases != 2 || stats.UnknownPublished != 4 || len(stats.DailyStats) != 30 || stats.DailyStats[29].Channels["stable"] != 1 {
+		t.Fatalf("unexpected stats: %+v, %v", stats, err)
+	}
+	page(trackermgmt.HistoryFilter{Limit: 10, Recent: true}, 2, 401, 403)
+	channel := "repo-stable"
+	page(trackermgmt.HistoryFilter{Limit: 1, Recent: true, Tracker: "app", Channel: &channel}, 1, 401)
 }

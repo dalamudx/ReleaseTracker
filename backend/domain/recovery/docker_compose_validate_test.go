@@ -4,8 +4,8 @@ import "testing"
 
 func TestDockerComposeValidationRejectsMissingEvidence(t *testing.T) {
 	ref := Object{"mode": "docker_compose", "project": "fixture"}
-	entry := Object{"runtime_type": "docker", "container_id": "saved", "container_name": "api-1", "image": "repo:old", "create_config": Object{"image": "repo:old", "name": "api-1"}}
-	snap := Object{"mode": "docker_compose", "project": "wrong", "runtime_type": "docker", "image": "api=repo:old", "snapshots": []any{entry}}
+	entry := Object{"deployment_environment_type": "docker", "container_id": "saved", "container_name": "api-1", "image": "repo:old", "create_config": Object{"image": "repo:old", "name": "api-1"}}
+	snap := Object{"mode": "docker_compose", "project": "wrong", "deployment_environment_type": "docker", "image": "api=repo:old", "snapshots": []any{entry}}
 	if msg := ValidateDockerCompose(ref, snap); msg != "snapshot.project must match target_ref.project" {
 		t.Fatal(msg)
 	}

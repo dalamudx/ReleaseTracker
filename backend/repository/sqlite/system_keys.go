@@ -470,11 +470,11 @@ func verifySnapshotRowIntegrity(logical fields, version sql.NullInt64, digest sq
 
 func (q *Queue) encryptionInventoryWithKey(ctx context.Context, key *fernet.Key) (map[string]int, int, error) {
 	inv := map[string]int{
-		"credentials_token":            0,
-		"credentials_secrets":          0,
-		"oauth_provider_client_secret": 0,
-		"runtime_connection_secrets":   0,
-		"repository_webhook_secret":    0,
+		"credentials_token":              0,
+		"credentials_secrets":            0,
+		"oauth_provider_client_secret":   0,
+		"deployment_environment_secrets": 0,
+		"repository_webhook_secret":      0,
 	}
 	undecryptable := 0
 
@@ -537,7 +537,7 @@ func (q *Queue) encryptionInventoryWithKey(ctx context.Context, key *fernet.Key)
 	}
 	rows.Close()
 
-	rows, err = q.db.QueryContext(ctx, `SELECT secrets FROM runtime_connections`)
+	rows, err = q.db.QueryContext(ctx, `SELECT secrets FROM deployment_environments`)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -551,7 +551,7 @@ func (q *Queue) encryptionInventoryWithKey(ctx context.Context, key *fernet.Key)
 			var obj any
 			if json.Unmarshal([]byte(sec.String), &obj) == nil {
 				n := countNestedStrings(obj)
-				inv["runtime_connection_secrets"] += n
+				inv["deployment_environment_secrets"] += n
 				if n > 0 {
 					undecryptable += countUndecryptableNested(obj, key)
 				}
@@ -749,18 +749,18 @@ func (q *Queue) RotateJWTSecret(ctx context.Context, value *string, generate boo
 func (q *Queue) rotateEncryptedDataLocked(ctx context.Context, oldKey, newKey *fernet.Key) (credentials.EncryptionRotationResult, error) {
 	res := credentials.EncryptionRotationResult{
 		Inventory: map[string]int{
-			"credentials_token":            0,
-			"credentials_secrets":          0,
-			"oauth_provider_client_secret": 0,
-			"runtime_connection_secrets":   0,
-			"repository_webhook_secret":    0,
+			"credentials_token":              0,
+			"credentials_secrets":            0,
+			"oauth_provider_client_secret":   0,
+			"deployment_environment_secrets": 0,
+			"repository_webhook_secret":      0,
 		},
 		Rotated: map[string]int{
-			"credentials_token":            0,
-			"credentials_secrets":          0,
-			"oauth_provider_client_secret": 0,
-			"runtime_connection_secrets":   0,
-			"repository_webhook_secret":    0,
+			"credentials_token":              0,
+			"credentials_secrets":            0,
+			"oauth_provider_client_secret":   0,
+			"deployment_environment_secrets": 0,
+			"repository_webhook_secret":      0,
 		},
 	}
 
@@ -854,7 +854,7 @@ func (q *Queue) rotateEncryptedDataLocked(ctx context.Context, oldKey, newKey *f
 		rows.Close()
 
 		var rcUpdates []idStr
-		rows, err = tx.QueryContext(ctx, `SELECT id,secrets FROM runtime_connections`)
+		rows, err = tx.QueryContext(ctx, `SELECT id,secrets FROM deployment_environments`)
 		if err != nil {
 			return err
 		}
@@ -869,13 +869,13 @@ func (q *Queue) rotateEncryptedDataLocked(ctx context.Context, oldKey, newKey *f
 			if sec.Valid && sec.String != "" {
 				_ = json.Unmarshal([]byte(sec.String), &obj)
 			}
-			res.Inventory["runtime_connection_secrets"] += countNestedStrings(obj)
+			res.Inventory["deployment_environment_secrets"] += countNestedStrings(obj)
 			rotObj, encN, plainN, err := rotateNestedStrings(obj, oldKey, newKey)
 			if err != nil {
 				rows.Close()
 				return err
 			}
-			res.Rotated["runtime_connection_secrets"] += encN + plainN
+			res.Rotated["deployment_environment_secrets"] += encN + plainN
 			res.PlaintextReencrypted += plainN
 			b, err := json.Marshal(rotObj)
 			if err != nil {
@@ -1060,7 +1060,7 @@ func (q *Queue) rotateEncryptedDataLocked(ctx context.Context, oldKey, newKey *f
 			}
 		}
 		for _, u := range rcUpdates {
-			if _, err := tx.ExecContext(ctx, `UPDATE runtime_connections SET secrets=? WHERE id=?`, u.val, u.id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE deployment_environments SET secrets=? WHERE id=?`, u.val, u.id); err != nil {
 				return err
 			}
 		}

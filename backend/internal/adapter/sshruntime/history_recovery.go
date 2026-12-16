@@ -8,15 +8,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 )
 
 type historyOperation struct {
-	material   runtimeconn.Material
+	material   deployenv.Material
 	ref, base  recovery.Object
-	owner      runtimeconn.SSHProjectOwner
+	owner      deployenv.SSHProjectOwner
 	state      historyState
 	comparison recovery.Comparison
 	plan       LiteralImagePlan
@@ -32,7 +32,7 @@ func (op *historyOperation) Comparison() recovery.Comparison { return op.compari
 func (op *historyOperation) Baseline() recovery.Object       { return op.base }
 func (op *historyOperation) Close() error                    { return nil }
 
-func ReadHistoryRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
+func ReadHistoryRecovery(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
 	op, e := PrepareHistoryRecovery(ctx, m, ref, snap)
 	if e != nil {
 		return recovery.Comparison{}, e
@@ -40,7 +40,7 @@ func ReadHistoryRecovery(ctx context.Context, m runtimeconn.Material, ref, snap 
 	return op.Comparison(), nil
 }
 
-func PrepareHistoryRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
+func PrepareHistoryRecovery(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
 	previous, _ := snap["previous_images"].(recovery.Object)
 	baseline, _ := snap["native_baseline"].(recovery.Object)
 	ids, e := historyImageIDs(previous, baseline)
@@ -49,7 +49,7 @@ func PrepareHistoryRecovery(ctx context.Context, m runtimeconn.Material, ref, sn
 		return nil, errRecoveryFiles
 	}
 	op := &historyOperation{material: m, ref: ref, ids: ids, names: slices.Sorted(maps.Keys(ids)), token: newLockToken()}
-	_, e = inspectProject(ctx, m, m.SSHJump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e = inspectProject(ctx, m, m.SSHJump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if owner.RuntimeKey != snap["runtime_key"] || owner.LockPath() != snap["lock_path"] || requireUnlocked(fs, owner) != nil {
 			return errProjectLock
 		}
@@ -152,7 +152,7 @@ func (op *historyOperation) Submit(ctx context.Context, guard func(context.Conte
 		return recovery.ErrReview
 	}
 	op.guard = guard
-	_, e := projectSession(ctx, op.material, op.material.SSHJump, op.ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e := projectSession(ctx, op.material, op.material.SSHJump, op.ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if owner != op.owner || guard(ctx) != nil {
 			return recovery.ErrReview
 		}
@@ -189,7 +189,7 @@ func (op *historyOperation) Verify(ctx context.Context, _ recovery.Object) (bool
 		return false, recovery.ErrReview
 	}
 	ready := false
-	_, e := projectSession(ctx, op.material, op.material.SSHJump, op.ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e := projectSession(ctx, op.material, op.material.SSHJump, op.ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		if owner != op.owner {
 			return errIdentity
 		}

@@ -6,12 +6,12 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // ReadStackNativeState never pulls an image. A matching tag alone is not evidence of what a container runs.
-func ReadStackNativeState(ctx context.Context, m runtimeconn.Material, ref, submission map[string]any) (map[string]any, map[string]any, error) {
+func ReadStackNativeState(ctx context.Context, m deployenv.Material, ref, submission map[string]any) (map[string]any, map[string]any, error) {
 	p, err := NewPortainer(m)
 	if err != nil {
 		return nil, nil, err

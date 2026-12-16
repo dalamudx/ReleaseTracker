@@ -26,7 +26,7 @@ func TestApprovalCannotMergeArchivedOwners(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'fixture','docker','{}','now','now'); INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','now','now')`)
 	for _, c := range []struct {
 		id, executor int
 		target       string

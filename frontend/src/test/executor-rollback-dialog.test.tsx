@@ -175,7 +175,7 @@ describe("ExecutorRollbackDialog", () => {
     const data = { snapshot_id: 42, integrity_status: "verified", snapshot_valid: true, mutation_performed: false,
       configuration_diff: { ...reviewedDiff, scope: "container_images" } }
     previewMock.mockReturnValue({ data, isFetching: false, isError: false })
-    render(<ExecutorRollbackDialog open executor={createExecutor({ id: 7, runtime_type: "kubernetes", target_ref: { mode: "kubernetes_workload" } })}
+    render(<ExecutorRollbackDialog open executor={createExecutor({ id: 7, deployment_environment_type: "kubernetes", target_ref: { mode: "kubernetes_workload" } })}
       snapshot={{ ...createSnapshot(), recovery_scope: "workload_spec" }} onOpenChange={onOpenChangeMock} />)
     expect(previewMock).toHaveBeenLastCalledWith(7, 42, "container_images")
     const input = screen.getByLabelText("executors.rollback.dialog.confirmPrompt")

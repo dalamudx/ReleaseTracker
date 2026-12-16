@@ -3,7 +3,7 @@ package runtimeprobe
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -77,7 +77,7 @@ func TestNativeStackInventory(t *testing.T) {
 				}
 			}))
 			defer srv.Close()
-			p, e := NewPortainer(runtimeconn.Material{Kind: "portainer", Config: map[string]any{"base_url": srv.URL, "endpoint_id": 1}, Secrets: map[string]any{"api_key": "fixture"}})
+			p, e := NewPortainer(deployenv.Material{Kind: "portainer", Config: map[string]any{"base_url": srv.URL, "endpoint_id": 1}, Secrets: map[string]any{"api_key": "fixture"}})
 			if e != nil {
 				t.Fatal(e)
 			}

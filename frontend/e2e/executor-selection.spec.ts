@@ -9,8 +9,8 @@ for (const theme of ["light", "dark"]) for (const width of [1280, 390]) {
       localStorage.setItem("vite-ui-theme-config", JSON.stringify({ mode: theme, color: "neutral", radius: 0.5, zoom: "default" }))
     }, theme)
     const executors = [1, 2, 3].map(id => ({
-      id, name: `Example executor ${id}`, runtime_type: "docker", runtime_connection_id: 1,
-      runtime_connection_name: "Example connection", tracker_name: "example-tracker",
+      id, name: `Example executor ${id}`, deployment_environment_type: "docker", deployment_environment_id: 1,
+      deployment_environment_name: "Example connection", tracker_name: "example-tracker",
       tracker_source_id: 1, channel_name: "stable", enabled: true, update_mode: "manual",
       image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "tag",
       target_ref: { mode: "container", container_name: `service-${id}`, container_id: `example-${id}` },
@@ -24,7 +24,7 @@ for (const theme of ["light", "dark"]) for (const width of [1280, 390]) {
       if (path === "/api/auth/me") return send({ id: 1, username: "example", is_admin: true })
       if (path === "/api/settings" || path === "/api/tasks") return send([])
       if (path === "/api/executors") return send({ items: executors, total: executors.length })
-      if (path === "/api/runtime-connections") return send({ items: [], total: 0 })
+      if (path === "/api/deployment-environments") return send({ items: [], total: 0 })
       if (path === "/api/trackers") return send({ items: [], total: 0 })
       const match = path.match(/^\/api\/executors\/(\d+)$/)
       if (match) return send({ ...executors[Number(match[1]) - 1], latest_run: null })

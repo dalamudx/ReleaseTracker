@@ -89,7 +89,7 @@ test("renders lazy release notes from the production bundle", async ({ page }) =
         projected_at: "2026-09-16T12:00:01Z",
         url: "https://git.example.test/acme/project/releases/tag/v1.2.3",
         prerelease: false,
-        body: "## Production Markdown\n\n- lazy chunk loaded\n- **rendered successfully**",
+        body: "## Production Markdown\n\n- lazy chunk loaded\n- **rendered successfully**\n\n| Architecture | Windows | Linux | macOS | Android | iOS |\n|---|---|---|---|---|---|\n| AArch64 | Portable | AppImage | DMG | APK | IPA |",
         primary_source: {
             source_key: "repo",
             source_type: "gitea",
@@ -103,7 +103,71 @@ test("renders lazy release notes from the production bundle", async ({ page }) =
     await expect(page.getByRole("dialog")).toBeVisible()
     await expect(page.getByRole("heading", { name: "Production Markdown" })).toBeVisible()
     await expect(page.getByText("rendered successfully")).toBeVisible()
+    await page.setViewportSize({ width: 390, height: 844 })
+    const table = page.getByRole("dialog").getByRole("table")
+    await expect(table).toBeVisible()
+    expect(await table.evaluate(el => el.parentElement!.scrollWidth > el.parentElement!.clientWidth)).toBe(true)
+    expect(await page.locator(".markdown-content").evaluate(el => el.parentElement!.scrollWidth <= el.parentElement!.clientWidth)).toBe(true)
     expect(pageErrors).toEqual([])
+})
+
+test("crops a local avatar and updates only changed account fields", async ({ page }) => {
+    await page.addInitScript(() => {
+        document.cookie = "releasetracker-csrf=fixture-csrf; path=/"
+        localStorage.setItem("language", "en")
+    })
+    await installApiFixture(page)
+    const changes: { email?: string; avatar_png?: string }[] = []
+    await page.route("**/api/auth/me", async route => {
+        if (route.request().method() !== "PATCH") return route.fallback()
+        const change = route.request().postDataJSON()
+        changes.push(change)
+        await route.fulfill({ json: {
+            email: changes[0].email,
+            avatar_url: change.avatar_png ? `data:image/png;base64,${change.avatar_png}` : null,
+        } })
+    })
+    await page.goto("/")
+    const nav = page.locator('[data-sidebar="menu-button"]').filter({ hasText: e2eUser.username })
+    const open = async () => {
+        await nav.click()
+        await page.getByRole("menuitem", { name: "User Settings" }).click()
+    }
+    await open()
+    const save = page.getByRole("button", { name: "Save changes" })
+    await expect(save).toBeDisabled()
+    await expect(page.locator("#account-username")).not.toBeEditable()
+    const email = page.locator("#account-email")
+    await email.fill("draft@example.test")
+    await page.getByRole("button", { name: "Cancel" }).click()
+    await expect(email).not.toBeAttached()
+    await open()
+    await expect(email).toHaveValue(e2eUser.email)
+    const png = await page.evaluate(() => {
+        const canvas = document.createElement("canvas")
+        canvas.width = 256
+        canvas.height = 128
+        canvas.getContext("2d")!.fillRect(0, 0, 128, 128)
+        return canvas.toDataURL().split(",")[1]
+    })
+    const form = page.locator('form:has(#account-email)')
+    await form.locator('input[type="file"]').setInputFiles({ name: "image.png", mimeType: "image/png", buffer: Buffer.from(png, "base64") })
+    const preview = form.locator("canvas")
+    const crop = () => preview.evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL().split(",")[1])
+    const initial = await crop()
+    await preview.press("ArrowRight")
+    await expect.poll(crop).not.toBe(initial)
+    const moved = await crop()
+    await email.fill("changed@example.test")
+    await save.click()
+    await expect(nav).toContainText("changed@example.test")
+    await expect(nav.locator("img")).toHaveJSProperty("naturalWidth", 128)
+    expect(changes).toEqual([{ email: "changed@example.test", avatar_png: moved }])
+    await open()
+    await page.getByRole("button", { name: "Remove avatar" }).click()
+    await save.click()
+    await expect(nav.locator("img")).toHaveCount(0)
+    expect(changes[1]).toEqual({ avatar_png: "" })
 })
 
 test("sets up admin without registration, provider discovery or a second login", async ({ page }) => {

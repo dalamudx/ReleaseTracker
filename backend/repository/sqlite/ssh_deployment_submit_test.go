@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"testing"
 )
@@ -35,7 +35,7 @@ func testSSHSubmission(t *testing.T, source *Queue, dir string, c Claim, ev depl
 				t.Fatal(e)
 			}
 			calls, writes := 0, 0
-			apply := func(ctx context.Context, m runtimeconn.Material, j *runtimeconn.Material, ref fields, owner runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, point func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
+			apply := func(ctx context.Context, m deployenv.Material, j *deployenv.Material, ref fields, owner deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, markers map[string]string, point func(context.Context, deployplan.SSHDeploymentPoint) error) (deployplan.SSHDeploymentResult, error) {
 				calls++
 				var result deployplan.SSHDeploymentResult
 				p := deployplan.SSHDeploymentPoint{Owner: owner, Evidence: ev, Snapshot: maps.Clone(snapshot), Baseline: fields{"kind": "ssh_compose", "fixture": true}}

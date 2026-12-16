@@ -38,7 +38,7 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		derived := ref["mode"] == "container" && (strategy == "http" || strategy == "tcp")
 		containerAuto := (derived || strategy == "auto" && (ref["mode"] == "container" || ref["mode"] == "docker_compose")) && auto != nil
 		groupReason := ""
-		kind := executor["runtime_type"]
+		kind := executor["deployment_environment_type"]
 		mode := ref["mode"]
 		if strategy == "auto" || strategy == "http" || strategy == "tcp" {
 			switch {

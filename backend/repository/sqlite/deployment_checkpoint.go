@@ -53,7 +53,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		if p["config_identity"] != s.Identity {
 			return errPayloadChanged
 		}
-		if saveSnapshot == nil && s.Executor["runtime_type"] == "docker" && s.Connection["credential_id"] != nil {
+		if saveSnapshot == nil && s.Executor["deployment_environment_type"] == "docker" && s.Connection["credential_id"] != nil {
 			return errWriteBlocked
 		}
 		if objMode(s.Executor["target_ref"]) == "portainer_stack" {
@@ -131,7 +131,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		}
 		if saveSnapshot != nil {
 			mode := objMode(s.Executor["target_ref"])
-			kind := s.Executor["runtime_type"]
+			kind := s.Executor["deployment_environment_type"]
 			if !(kind == "kubernetes" && (mode == "kubernetes_workload" || mode == "helm_release")) && !((kind == "docker" || kind == "podman") && (mode == "container" || mode == "docker_compose")) {
 				return errWriteBlocked
 			}
@@ -145,6 +145,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 			resourceKey = s.ResourceKey
 		}
 		receipt = DeploymentWrite{task: c.ID, run: run, executor: id, owner: c.Owner, config: string(conf), resourceKey: resourceKey}
+		receipt.sameTagUpdate = ev.SameTagUpdate()
 		clock := q.now()
 		delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
 		if err != nil {
@@ -157,7 +158,7 @@ func (q *Queue) checkpointRuntimeWrite(ctx context.Context, c Claim, run int64, 
 		r, e := tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.mutation_started',json('true')),resource_key=?,payload=CASE WHEN ? IS NULL THEN payload ELSE json_set(payload,'$.readiness_baseline',json(?)) END,updated_at=?
 WHERE `+owned+` AND kind='deploy' AND approval_pending=0 AND json_type(result,'$.mutation_started')='false' AND json_extract(result,'$.run_id')=? AND json_type(payload,'$.readiness_baseline') IS NULL
 AND EXISTS(SELECT 1 FROM task_attempts a WHERE a.task_id=tasks.id AND a.attempt=tasks.attempts AND a.owner=tasks.owner AND a.state='running' AND a.finished_at IS NULL)
-AND EXISTS(SELECT 1 FROM executor_run_history r JOIN deployment_plans p ON p.executor_id=r.executor_id JOIN executors e ON e.id=r.executor_id JOIN runtime_connections rc ON rc.id=e.runtime_connection_id WHERE r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND p.id=? AND p.state='approved' AND p.expires_at>? AND e.enabled=1 AND rc.enabled=1)
+AND EXISTS(SELECT 1 FROM executor_run_history r JOIN deployment_plans p ON p.executor_id=r.executor_id JOIN executors e ON e.id=r.executor_id JOIN deployment_environments rc ON rc.id=e.deployment_environment_id WHERE r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL AND p.id=? AND p.state='approved' AND p.expires_at>? AND e.enabled=1 AND rc.enabled=1)
 AND NOT EXISTS(SELECT 1 FROM settings WHERE key='restore.review_required')
 AND NOT EXISTS(SELECT 1 FROM tasks active WHERE active.id!=tasks.id AND active.kind IN ('deploy','recover') AND ((active.state='running' AND active.owner IS NOT NULL) OR (active.state='needs_attention' AND COALESCE(json_extract(active.result,'$.mutation_started'),active.attempts>0)=1)) AND (json_extract(active.payload,'$.executor_id')=? OR `+mutationScopesConflict("active.resource_key", "?")+`))
 AND NOT EXISTS(SELECT 1 FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE (o.state IN ('waiting','finalizing') OR (o.state='blocked' AND t.state='needs_attention')) AND (o.executor_id=? OR `+mutationScopesConflict("'deployment-mutations:'||o.resource_scope", "?")+`))`, resourceKey, private, private, now, c.ID, c.Owner, now, run, run, plan, now, id, resourceKey, id, resourceKey)

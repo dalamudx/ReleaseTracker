@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"os"
 	"path/filepath"
@@ -33,7 +33,7 @@ func TestIsolatedDeploymentApply(t *testing.T) {
 		t.Fatal(e)
 	}
 	id := int64(5)
-	m := runtimeconn.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": v.Target, "host_key": v.TargetPin}, Secrets: map[string]any{"auth_method": "password", "password": "target-only"}}
+	m := deployenv.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": v.Target, "host_key": v.TargetPin}, Secrets: map[string]any{"auth_method": "password", "password": "target-only"}}
 	bindings := deployplan.BoundServices{"b": {Tag: "2", Selection: "replace_tag_on_current_image", Reference: "tag"}}
 	const body = "services:\n  a: {image: 'nginx:1'}\n  b: {image: 'nginx:1'}\n"
 	denied := errors.New("checkpoint denied")
@@ -50,7 +50,7 @@ func TestIsolatedDeploymentApply(t *testing.T) {
 				t.Fatal(e)
 			}
 			visit := func(fn func(*sftp.Client) error) error {
-				_, e := projectSession(t.Context(), m, nil, ref, func(_ ComposeProject, _ runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+				_, e := projectSession(t.Context(), m, nil, ref, func(_ ComposeProject, _ deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 					return c.writeOperation(t.Context(), func() error { return fn(fs) })
 				})
 				return e

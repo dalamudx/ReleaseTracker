@@ -33,6 +33,7 @@ type Item struct {
 	CanRunNow         bool     `json:"can_run_now,omitempty"`
 	RunNowRequestedAt *float64 `json:"run_now_requested_at,omitempty"`
 	RunNowRequestedBy *string  `json:"run_now_requested_by,omitempty"`
+	FailureStatus     string   `json:"failure_status,omitempty"`
 }
 type Detail struct {
 	Item

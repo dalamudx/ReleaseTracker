@@ -13,8 +13,8 @@ search: false
 - [安全密钥](../operations/backup-and-upgrade.md#keys){#_3}
 - [OIDC](../operations/accounts-and-oidc.md#oidc){#oidc}
 - [消息通知](../guides/notifications.md){#3}
-- [凭证](../guides/runtime-connections.md#credentials){#4}
-- [运行时连接](../guides/runtime-connections.md){#5}
+- [凭证](../guides/deployment-environments.md#credentials){#4}
+- [部署环境](../guides/deployment-environments.md){#5}
 - [追踪器](../guides/trackers.md){#6}
 - [添加追踪器](../guides/trackers.md#sources){#_4}
 - [追踪器标识](../guides/trackers.md#sources){#_5}

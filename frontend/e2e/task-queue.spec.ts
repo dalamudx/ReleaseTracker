@@ -161,12 +161,14 @@ for (const width of [1280, 390]) {
             message: null,
             result: {
                 phase: "completed",
+                run_id: 40,
                 initial_readiness_failure: { elapsed_seconds: 30, outcome: "timeout" },
                 health_check: ready,
                 health_recheck: ready,
             },
             target: {},
-            attempt_history: [],
+            attempt_history: [{ id: 1, attempt: 1, state: "succeeded", started_at: 1789704902, finished_at: 1789705000 }],
+            triggers: [{ trigger_mode: "manual", created_at: 1789704900 }],
         }
         await page.route(url => url.pathname.startsWith("/api/"), async route => {
             const path = new URL(route.request().url()).pathname
@@ -188,6 +190,21 @@ for (const width of [1280, 390]) {
         await expect(page.getByText("jenkins-agent", { exact: true })).toBeVisible()
         await expect(page.getByText("未配置健康检查")).toBeVisible()
         await expect(page.getByText("就绪等待 30 秒")).toBeVisible()
+        const execution = page.getByRole("heading", { name: "执行信息" })
+        await expect(execution).toBeVisible()
+        await expect(page.getByText("#40", { exact: true })).toBeVisible()
+        const left = (await execution.boundingBox())!
+        const right = (await page.getByText("最近核验: 已就绪").boundingBox())!
+        if (width >= 1000) {
+            expect(Math.abs(left.y - right.y)).toBeLessThan(8)
+            expect(right.x - left.x).toBeGreaterThan(300)
+        } else {
+            expect(right.y).toBeLessThan(left.y)
+        }
+        const history = page.locator("details").filter({ hasText: "执行历程" })
+        await expect(history.locator("ol")).toBeHidden()
+        await history.locator("summary").click()
+        await expect(history.locator("ol")).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     })
 
@@ -232,6 +249,7 @@ for (const width of [1280, 390]) {
                 includes_application_data: false,
                 automatic_rollback: false,
                 source_count: 1,
+                configuration_diff: { scope: "container_config", lines: [{ operation: "+", path: "image", value: `nginx@sha256:${"a".repeat(64)}`, redacted: false }], truncated: false },
             },
         }
         let approvalRequest: Record<string, unknown> | null = null
@@ -253,6 +271,13 @@ for (const width of [1280, 390]) {
         await expect(page.getByText("sample-api deployment", { exact: true })).toBeVisible()
         await page.getByRole("button", { name: "任务 #42 详情", exact: true }).click()
         await expect(page.getByRole("heading", { name: "缺少纳管标记" })).toBeVisible()
+        const execution = (await page.getByRole("heading", { name: "执行信息" }).boundingBox())!
+        const approval = (await page.getByRole("heading", { name: "缺少纳管标记" }).boundingBox())!
+        const diff = (await page.getByTestId("deployment-configuration-diff").boundingBox())!
+        expect(diff.y).toBeGreaterThan(Math.max(execution.y, approval.y))
+        expect(diff.width).toBeGreaterThanOrEqual(execution.width)
+        if (width >= 1000) expect(approval.x).toBeGreaterThan(execution.x + execution.width)
+        else expect(approval.y).toBeLessThan(execution.y)
         await expect(page.getByText("恢复范围：容器配置。", { exact: true })).toBeVisible()
         await expect(page.getByText("不含应用数据，不自动回滚。", { exact: true })).toBeVisible()
         const identity = page.getByText("运行时身份：sample-runtime/sample-api", { exact: true })

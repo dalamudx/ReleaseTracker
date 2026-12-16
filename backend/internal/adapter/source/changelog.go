@@ -2,6 +2,8 @@ package source
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -75,42 +77,44 @@ func fetchNotes(ctx context.Context, s discovery.Source, r discovery.Release, wi
 	default:
 		return "", errors.New("invalid_changelog_ref_strategy")
 	}
-	base := strings.TrimRight(s.Instance, "/")
-	var route, accept string
-	switch s.Kind {
-	case "gitlab":
-		if base == "" {
-			base = "https://gitlab.com"
-		}
-		for _, p := range strings.Split(s.Project, "/") {
-			if strings.TrimSpace(p) == "" || p == "." || p == ".." {
-				return "", errProviderURL
-			}
-		}
-		route = "/api/v4/projects/" + escape(s.Project) + "/repository/files/" + escape(path) + "/raw"
-		accept = "*/*"
-		if ref == "" {
-			ref = "HEAD"
-		}
-	case "github", "gitea":
+	if !discovery.IsGit(s.Kind) {
+		return "", errors.New("unsupported_changelog_source")
+	}
+	var base, route, accept string
+	encoded := false
+	if s.Kind == "github" {
 		parts := strings.Split(s.Repo, "/")
 		if len(parts) != 2 || !repoPart(parts[0]) || !repoPart(parts[1]) {
 			return "", errProviderURL
 		}
-		p := strings.Join(segments, "/")
-		if s.Kind == "github" {
-			base = githubAPI
-			accept = "application/vnd.github.raw+json"
-			route = "/repos/" + s.Repo + "/contents/" + p
-		} else {
-			if base == "" {
-				base = "https://gitea.com"
-			}
-			accept = "text/plain"
-			route = "/api/v1/repos/" + s.Repo + "/raw/" + p
+		base, _, err = githubEndpoints(s.Instance)
+	} else {
+		base, _, err = forgeEndpoints(s)
+	}
+	if err != nil {
+		return "", err
+	}
+	p := strings.Join(segments, "/")
+	switch s.Kind {
+	case "github":
+		accept = "application/vnd.github.raw+json"
+		route = "/repos/" + s.Repo + "/contents/" + p
+	case "gitlab":
+		route = "/repository/files/" + escape(path) + "/raw"
+		accept = "*/*"
+		if ref == "" {
+			ref = "HEAD"
 		}
-	default:
-		return "", errors.New("unsupported_changelog_source")
+	case "gitea", "forgejo":
+		accept = "text/plain"
+		route = "/raw/" + p
+	case "gitee", "gitcode", "cnb":
+		encoded = true
+		accept = "application/json"
+		route = "/contents/" + p
+		if s.Kind == "cnb" {
+			route = "/git" + route
+		}
 	}
 	if ref != "" {
 		route += "?ref=" + url.QueryEscape(ref)
@@ -126,6 +130,16 @@ func fetchNotes(ctx context.Context, s discovery.Source, r discovery.Release, wi
 	raw, err := get(base + route)
 	if err != nil {
 		return "", err
+	}
+	if encoded {
+		var file struct{ Encoding, Content string }
+		if json.Unmarshal(raw, &file) != nil || file.Encoding != "base64" {
+			return "", errProviderPayload
+		}
+		raw, err = base64.StdEncoding.DecodeString(file.Content)
+		if err != nil {
+			return "", errProviderPayload
+		}
 	}
 	return n.Extract(string(raw), r)
 }

@@ -10,8 +10,8 @@ func TestDeploymentSettlement(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			q, _ := newTestQueue(t)
 			ctx := t.Context()
-			execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'c','kubernetes','{}','2026-01-01','2026-01-01');
-				INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','kubernetes',1,'tr',1,'immediate','{"mode":"kubernetes_workload"}','2026-01-01','2026-01-01');
+			execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'c','kubernetes','{}','2026-01-01','2026-01-01');
+				INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','kubernetes',1,'tr',1,'immediate','{"mode":"kubernetes_workload"}','2026-01-01','2026-01-01');
 				INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at) VALUES(42,1,'queued','2026-01-01T00:00:00','2026-01-01');
 				INSERT INTO executor_status(executor_id,last_result,last_version,updated_at) VALUES(1,'success','v1','2026-01-01')`)
 			id := seedQueuedDeploy(t, q, "deployment-mutations", `{"executor_id":1}`, time.Now())

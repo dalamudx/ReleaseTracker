@@ -31,7 +31,7 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 		return nil, e
 	}
 	var runtime string
-	e = tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executor).Scan(&runtime)
+	e = tx.QueryRowContext(ctx, `SELECT deployment_environment_type FROM executors WHERE id=?`, executor).Scan(&runtime)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, taskmgmt.ErrExecutorMissing
 	}
@@ -111,6 +111,10 @@ func (q *Queue) readSnapshots(ctx context.Context, token string, executor int64,
 			if parseErr != nil {
 				status = "invalid"
 			}
+		}
+		if !legacyjson.UpgradeSnapshot(data) {
+			status = "invalid"
+			data = fields{}
 		}
 		item := fields{"id": id, "created_at": created, "trigger": trigger, "image_at_capture": image, "executor_run_id": run, "unredacted_persisted": persisted, "locked": locked, "integrity_status": status, "snapshot_format_version": version, "snapshot_sha256": digest, "snapshot_size_bytes": sizeBytes}
 		if status != "verified" {

@@ -46,7 +46,7 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 					return nil, ErrReview
 				}
 				// Libpod adds the configured hostname as an alias when replacing the original short ID.
-				if pair[0] == "Aliases" && snapshot["runtime_type"] == "podman" && networks["network_mode"] == "bridge" && name == config["hostname"] {
+				if pair[0] == "Aliases" && snapshot["deployment_environment_type"] == "podman" && networks["network_mode"] == "bridge" && name == config["hostname"] {
 					continue
 				}
 				if pair[0] == "Links" || name != id && name != id[:min(len(id), 12)] {
@@ -71,7 +71,7 @@ func ProjectEngineContainer(snapshot Object) (Object, error) {
 				options[pair[1]] = addr
 			}
 		}
-		if snapshot["runtime_type"] == "podman" && networks["network_mode"] == "bridge" {
+		if snapshot["deployment_environment_type"] == "podman" && networks["network_mode"] == "bridge" {
 			policies, _ := networks["bridge_policies"].(Object)
 			policy, _ := policies[network].(string)
 			if policy == "" {
@@ -111,7 +111,7 @@ func pinsObservedAddresses(config Object) bool {
 
 func LiveIdentity(live Object, uid any) Object {
 	id := Object{"uid": uid, "members": []any{}}
-	for _, key := range []string{"runtime_type", "mode", "container_id", "container_name", "pod_id", "endpoint_id", "stack_id", "stack_name", "engine_identity"} {
+	for _, key := range []string{"deployment_environment_type", "mode", "container_id", "container_name", "pod_id", "endpoint_id", "stack_id", "stack_name", "engine_identity"} {
 		id[key] = live[key]
 	}
 	return id
@@ -119,13 +119,13 @@ func LiveIdentity(live Object, uid any) Object {
 
 // MatchesPodmanMember binds the live comparison to the current recorded member, not a historical ID or a reusable name.
 func (c Comparison) MatchesPodmanMember(id string) bool {
-	return id != "" && c.identity["runtime_type"] == "podman" && c.identity["container_id"] == id
+	return id != "" && c.identity["deployment_environment_type"] == "podman" && c.identity["container_id"] == id
 }
 
 // MatchesPodmanGroup checks the complete live membership against the current recorded generation.
 func (c Comparison) MatchesPodmanGroup(recorded []Object) bool {
 	members, _ := c.identity["members"].([]any)
-	if c.identity["runtime_type"] != "podman" || c.identity["mode"] != "docker_compose" || len(members) == 0 || len(members) != len(recorded) {
+	if c.identity["deployment_environment_type"] != "podman" || c.identity["mode"] != "docker_compose" || len(members) == 0 || len(members) != len(recorded) {
 		return false
 	}
 	byID := map[string]string{}
@@ -183,9 +183,9 @@ func PodmanReplicaSlot(labels Object, name string) string {
 
 // CompareEngineContainer compares a single inspected container, not a missing target, pod or Compose group.
 func CompareEngineContainer(live, saved Object) (Comparison, error) {
-	kind, _ := saved["runtime_type"].(string)
+	kind, _ := saved["deployment_environment_type"].(string)
 	id, _ := live["container_id"].(string)
-	if kind != "docker" && kind != "podman" || live["runtime_type"] != kind || id == "" {
+	if kind != "docker" && kind != "podman" || live["deployment_environment_type"] != kind || id == "" {
 		return Comparison{}, ErrReview
 	}
 	for _, snapshot := range []Object{live, saved} {

@@ -17,16 +17,16 @@ import type {
     ImageSelectionMode,
     PortainerStackExecutorTargetRef,
     ReleaseChannelInput,
-    RuntimeConnection,
+    DeploymentEnvironment,
     RuntimeTargetDiscoveryItem,
-    RuntimeType,
+    DeploymentEnvironmentType,
     TrackerStatus,
 } from "@/api/types"
 
 export interface ExecutorFormValues {
     name: string
-    runtime_type: RuntimeType
-    runtime_connection_id: string
+    deployment_environment_type: DeploymentEnvironmentType
+    deployment_environment_id: string
     tracker_name: string
     tracker_source_id: string
     channel_name: string
@@ -181,12 +181,12 @@ export function getTrackerBindableSources(tracker: TrackerStatus | null, targetR
     return tracker.sources.filter((source) => isBindableTrackerSource(source) && isTrackerSourceCompatibleWithTarget(source, targetRef))
 }
 
-export function getConfiguredKubernetesNamespaces(runtimeConnection: RuntimeConnection | null) {
-    if (runtimeConnection?.type !== "kubernetes") {
+export function getConfiguredKubernetesNamespaces(deploymentEnvironment: DeploymentEnvironment | null) {
+    if (deploymentEnvironment?.type !== "kubernetes") {
         return []
     }
 
-    const configuredNamespaces = runtimeConnection.config.namespaces
+    const configuredNamespaces = deploymentEnvironment.config.namespaces
     if (Array.isArray(configuredNamespaces)) {
         const namespaces = configuredNamespaces
             .filter((namespace): namespace is string => typeof namespace === "string" && namespace.trim().length > 0)
@@ -196,7 +196,7 @@ export function getConfiguredKubernetesNamespaces(runtimeConnection: RuntimeConn
         }
     }
 
-    const configuredNamespace = runtimeConnection.config.namespace
+    const configuredNamespace = deploymentEnvironment.config.namespace
     if (typeof configuredNamespace === "string" && configuredNamespace.trim().length > 0) {
         return [configuredNamespace.trim()]
     }
@@ -205,27 +205,27 @@ export function getConfiguredKubernetesNamespaces(runtimeConnection: RuntimeConn
 }
 
 export function buildExecutorTargetDiscoveryParams(
-    runtimeConnection: RuntimeConnection,
+    deploymentEnvironment: DeploymentEnvironment,
     namespace: string,
 ) {
-    return runtimeConnection.type === "kubernetes" ? { namespace } : undefined
+    return deploymentEnvironment.type === "kubernetes" ? { namespace } : undefined
 }
 
 export function filterTrackersWithBindableSources(trackers: TrackerStatus[], targetRef: ExecutorTargetRef = EMPTY_TARGET_REF): TrackerStatus[] {
     return trackers.filter((tracker) => getTrackerBindableSources(tracker, targetRef).length > 0)
 }
 
-export function buildRuntimeConnectionOptions(
-    currentRuntimeConnection: RuntimeConnection | null,
-    enabledRuntimeConnections: RuntimeConnection[],
-): RuntimeConnection[] {
-    if (!currentRuntimeConnection || currentRuntimeConnection.enabled) {
-        return enabledRuntimeConnections
+export function buildDeploymentEnvironmentOptions(
+    currentDeploymentEnvironment: DeploymentEnvironment | null,
+    enabledDeploymentEnvironments: DeploymentEnvironment[],
+): DeploymentEnvironment[] {
+    if (!currentDeploymentEnvironment || currentDeploymentEnvironment.enabled) {
+        return enabledDeploymentEnvironments
     }
 
     return [
-        currentRuntimeConnection,
-        ...enabledRuntimeConnections.filter((connection) => connection.id !== currentRuntimeConnection.id),
+        currentDeploymentEnvironment,
+        ...enabledDeploymentEnvironments.filter((connection) => connection.id !== currentDeploymentEnvironment.id),
     ]
 }
 
@@ -264,7 +264,7 @@ export function buildScopedReleaseChannels(
 interface BuildExecutorReviewItemsParams {
     values: ExecutorFormValues
     t: TFunction
-    selectedRuntimeConnection: RuntimeConnection | null
+    selectedDeploymentEnvironment: DeploymentEnvironment | null
     selectedBindableSource: TrackerSource | null
     selectedTargetRef: ExecutorTargetRef
     serviceBindings?: ExecutorServiceBindingFormValue[]
@@ -273,7 +273,7 @@ interface BuildExecutorReviewItemsParams {
 interface GetExecutorValidationMessageParams {
     values: ExecutorFormValues
     t: TFunction
-    selectedRuntimeConnection: RuntimeConnection | null
+    selectedDeploymentEnvironment: DeploymentEnvironment | null
     isContainerRuntime: boolean
     selectedTracker: TrackerStatus | null
     selectedTrackerBindableSources: TrackerSource[]
@@ -285,14 +285,14 @@ interface GetExecutorValidationMessageParams {
 interface GetExecutorTargetValidationMessageParams {
     values: ExecutorFormValues
     t: TFunction
-    selectedRuntimeConnection: RuntimeConnection | null
+    selectedDeploymentEnvironment: DeploymentEnvironment | null
     selectedTargetRef: ExecutorTargetRef
 }
 
 interface GetExecutorBindingValidationMessageParams {
     values: ExecutorFormValues
     t: TFunction
-    selectedRuntimeConnection: RuntimeConnection | null
+    selectedDeploymentEnvironment: DeploymentEnvironment | null
     isContainerRuntime: boolean
     selectedTracker: TrackerStatus | null
     selectedTrackerBindableSources: TrackerSource[]
@@ -322,8 +322,8 @@ export function isDockerComposeTarget(
     return targetRef.mode === "docker_compose"
 }
 
-export function isKubernetesTarget(runtimeType: RuntimeType): boolean {
-    return runtimeType === "kubernetes"
+export function isKubernetesTarget(deploymentEnvironmentType: DeploymentEnvironmentType): boolean {
+    return deploymentEnvironmentType === "kubernetes"
 }
 
 export function isKubernetesWorkloadTarget(targetRef: ExecutorTargetRef): boolean {
@@ -339,10 +339,10 @@ export function usesGroupedServiceBindings(targetRef: ExecutorTargetRef): boolea
 }
 
 export function getSingleContainerCurrentImage(
-    runtimeType: RuntimeConnection["type"],
+    deploymentEnvironmentType: DeploymentEnvironment["type"],
     targetRef: (ExecutorTargetRef & { image?: unknown }) | null | undefined,
 ): string | null {
-    if (!targetRef || (runtimeType !== "docker" && runtimeType !== "podman")) {
+    if (!targetRef || (deploymentEnvironmentType !== "docker" && deploymentEnvironmentType !== "podman")) {
         return null
     }
 
@@ -720,8 +720,8 @@ function shortenContainerId(value: string): string {
     return value.length > 12 ? value.slice(0, 12) : value
 }
 
-function getTargetKindLabel(kind: ExecutorTargetDisplay["kind"], t: TFunction, runtimeType?: RuntimeType): string {
-    if (kind === "docker_compose" && runtimeType === "podman") {
+function getTargetKindLabel(kind: ExecutorTargetDisplay["kind"], t: TFunction, deploymentEnvironmentType?: DeploymentEnvironmentType): string {
+    if (kind === "docker_compose" && deploymentEnvironmentType === "podman") {
         const podmanComposeKey = "executors.target.kind.podman_compose"
         const translated = t(podmanComposeKey)
 
@@ -752,14 +752,14 @@ function getTargetKindLabel(kind: ExecutorTargetDisplay["kind"], t: TFunction, r
     }
 
     if (kind === "docker_compose") {
-        return runtimeType === "podman" ? "Podman Compose project" : "Docker Compose project"
+        return deploymentEnvironmentType === "podman" ? "Podman Compose project" : "Docker Compose project"
     }
 
     return t("executors.target.kind.container")
 }
 
 export function buildExecutorTargetDisplay(
-    runtimeType: RuntimeType,
+    deploymentEnvironmentType: DeploymentEnvironmentType,
     targetRef: ExecutorTargetRef,
     t: TFunction,
 ): ExecutorTargetDisplay {
@@ -774,7 +774,7 @@ export function buildExecutorTargetDisplay(
             groupedServices: getGroupedBindingServiceOptions(targetRef),
         }
     }
-    if (isKubernetesTarget(runtimeType)) {
+    if (isKubernetesTarget(deploymentEnvironmentType)) {
         const namespace = stringifyTargetValue(targetRef.namespace)
         if (isHelmReleaseTarget(targetRef)) {
             const releaseName = stringifyTargetValue(targetRef.release_name)
@@ -804,7 +804,7 @@ export function buildExecutorTargetDisplay(
                 title: releaseName || "-",
                 subtitle: namespace || null,
                 summary: [namespace, releaseName, chartName].filter(Boolean).join(" / ") || "-",
-                badges: [runtimeType, getTargetKindLabel("helm_release", t, runtimeType)],
+                badges: [deploymentEnvironmentType, getTargetKindLabel("helm_release", t, deploymentEnvironmentType)],
                 cardDetails,
                 details: [
                     ...cardDetails,
@@ -828,7 +828,7 @@ export function buildExecutorTargetDisplay(
                 title: name || "-",
                 subtitle,
                 summary,
-                badges: [runtimeType, getTargetKindLabel("kubernetes_workload", t, runtimeType)],
+                badges: [deploymentEnvironmentType, getTargetKindLabel("kubernetes_workload", t, deploymentEnvironmentType)],
                 groupedServices: services,
                 details: [
                     { label: t("executors.target.details.namespace"), value: namespace || "-" },
@@ -848,7 +848,7 @@ export function buildExecutorTargetDisplay(
             title: name || container || "-",
             subtitle,
             summary,
-            badges: [runtimeType, getTargetKindLabel("kubernetes", t, runtimeType)],
+            badges: [deploymentEnvironmentType, getTargetKindLabel("kubernetes", t, deploymentEnvironmentType)],
             details: [
                 { label: t("executors.target.details.namespace"), value: namespace || "-" },
                 { label: t("executors.target.details.kind"), value: kind || "-" },
@@ -858,7 +858,7 @@ export function buildExecutorTargetDisplay(
         }
     }
 
-    if (runtimeType === "portainer" || isPortainerStackTarget(targetRef)) {
+    if (deploymentEnvironmentType === "portainer" || isPortainerStackTarget(targetRef)) {
         const endpointId = Number.isInteger(targetRef.endpoint_id) ? String(targetRef.endpoint_id) : ""
         const stackId = Number.isInteger(targetRef.stack_id) ? String(targetRef.stack_id) : ""
         const stackName = stringifyTargetValue(targetRef.stack_name)
@@ -876,7 +876,7 @@ export function buildExecutorTargetDisplay(
             title: stackName || "-",
             subtitle,
             summary: identity,
-            badges: [runtimeType, getTargetKindLabel("portainer_stack", t, runtimeType)],
+            badges: [deploymentEnvironmentType, getTargetKindLabel("portainer_stack", t, deploymentEnvironmentType)],
             groupedServices: services,
             details: [
                 { label: t("executors.target.details.endpointId"), value: endpointId || "-" },
@@ -905,7 +905,7 @@ export function buildExecutorTargetDisplay(
             title: project || "-",
             subtitle: workingDir || null,
             summary: [project, serviceCountSummary].filter(Boolean).join(" · ") || "-",
-            badges: [runtimeType, getTargetKindLabel("docker_compose", t, runtimeType)],
+            badges: [deploymentEnvironmentType, getTargetKindLabel("docker_compose", t, deploymentEnvironmentType)],
             groupedServices: services,
             details: [
                 { label: t("executors.target.details.project"), value: project || "-" },
@@ -927,7 +927,7 @@ export function buildExecutorTargetDisplay(
         title: containerName || displayContainerId || "-",
         subtitle: containerName && displayContainerId ? displayContainerId : null,
         summary: [containerName, displayContainerId].filter(Boolean).join(" / ") || "-",
-        badges: [runtimeType, getTargetKindLabel("container", t, runtimeType)],
+        badges: [deploymentEnvironmentType, getTargetKindLabel("container", t, deploymentEnvironmentType)],
         details: [
             { label: t("executors.target.details.container"), value: containerName || "-" },
             { label: t("executors.target.details.containerId"), value: displayContainerId || "-" },
@@ -938,7 +938,7 @@ export function buildExecutorTargetDisplay(
 export function groupExecutorDiscoveryTargets(items: RuntimeTargetDiscoveryItem[]): ExecutorDiscoveryTargetGroup[] {
     return items.map((item) => ({
         kind: "single_target",
-        key: `${item.runtime_type}-${item.name}-${JSON.stringify(item.target_ref)}`,
+        key: `${item.deployment_environment_type}-${item.name}-${JSON.stringify(item.target_ref)}`,
         target: item,
     }))
 }
@@ -957,20 +957,20 @@ function readinessInputs(health?: HealthCheckProfile | null) {
         `health_check_${key}`, String(health?.[key] ?? defaultValue),
     ]))
 }
-export function createDefaultExecutorValues(defaultRuntimeConnection?: RuntimeConnection): ExecutorFormValues {
-    const defaultRuntimeType =
-        defaultRuntimeConnection?.type === "docker"
-        || defaultRuntimeConnection?.type === "podman"
-        || defaultRuntimeConnection?.type === "kubernetes"
-        || defaultRuntimeConnection?.type === "portainer"
-        || defaultRuntimeConnection?.type === "ssh"
-            ? defaultRuntimeConnection.type
+export function createDefaultExecutorValues(defaultDeploymentEnvironment?: DeploymentEnvironment): ExecutorFormValues {
+    const defaultDeploymentEnvironmentType =
+        defaultDeploymentEnvironment?.type === "docker"
+        || defaultDeploymentEnvironment?.type === "podman"
+        || defaultDeploymentEnvironment?.type === "kubernetes"
+        || defaultDeploymentEnvironment?.type === "portainer"
+        || defaultDeploymentEnvironment?.type === "ssh"
+            ? defaultDeploymentEnvironment.type
             : "docker"
 
     return {
         name: "",
-        runtime_type: defaultRuntimeType,
-        runtime_connection_id: defaultRuntimeConnection ? String(defaultRuntimeConnection.id) : "",
+        deployment_environment_type: defaultDeploymentEnvironmentType,
+        deployment_environment_id: defaultDeploymentEnvironment ? String(defaultDeploymentEnvironment.id) : "",
         tracker_name: "",
         tracker_source_id: "",
         channel_name: "",
@@ -1016,8 +1016,8 @@ export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormVal
         ?? (health ? storedStrategy !== "none" || health.use_default_strategy : true)
     return {
         name: config.name,
-        runtime_type: config.runtime_type,
-        runtime_connection_id: String(config.runtime_connection_id),
+        deployment_environment_type: config.deployment_environment_type,
+        deployment_environment_id: String(config.deployment_environment_id),
         tracker_name: config.tracker_name,
         tracker_source_id: config.tracker_source_id ? String(config.tracker_source_id) : "",
         channel_name: config.channel_name ?? "",
@@ -1056,12 +1056,12 @@ export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormVal
 export function buildExecutorReviewItems({
     values,
     t,
-    selectedRuntimeConnection,
+    selectedDeploymentEnvironment,
     selectedBindableSource,
     selectedTargetRef,
     serviceBindings = [],
 }: BuildExecutorReviewItemsParams): ExecutorReviewItem[] {
-    const targetDisplay = buildExecutorTargetDisplay(values.runtime_type, selectedTargetRef, t)
+    const targetDisplay = buildExecutorTargetDisplay(values.deployment_environment_type, selectedTargetRef, t)
     const updateModeValue = values.update_mode === "maintenance_window"
         ? `${t(`executors.modes.${values.update_mode}`)} ${values.maintenance_start_time} - ${values.maintenance_end_time}`
         : t(`executors.modes.${values.update_mode}`)
@@ -1070,11 +1070,11 @@ export function buildExecutorReviewItems({
         return [
             { label: t("executors.review.name"), value: values.name || "-" },
             {
-                label: t("executors.review.runtime"),
-                value: selectedRuntimeConnection ? `${selectedRuntimeConnection.name} (${selectedRuntimeConnection.type})` : "-",
+                label: t("executors.review.deploymentEnvironment"),
+                value: selectedDeploymentEnvironment ? `${selectedDeploymentEnvironment.name} (${selectedDeploymentEnvironment.type})` : "-",
             },
             { label: t("executors.review.targetType"), value: getTargetKindLabel(targetDisplay.kind, t) },
-            { label: t("executors.review.target"), value: formatTargetRef(values.runtime_type, selectedTargetRef) },
+            { label: t("executors.review.target"), value: formatTargetRef(values.deployment_environment_type, selectedTargetRef) },
             {
                 label: t("executors.review.serviceBindings"),
                 value: serviceBindings.length > 0
@@ -1091,13 +1091,13 @@ export function buildExecutorReviewItems({
     const reviewItems = [
         { label: t("executors.review.name"), value: values.name || "-" },
         {
-            label: t("executors.review.runtime"),
-            value: selectedRuntimeConnection ? `${selectedRuntimeConnection.name} (${selectedRuntimeConnection.type})` : "-",
+            label: t("executors.review.deploymentEnvironment"),
+            value: selectedDeploymentEnvironment ? `${selectedDeploymentEnvironment.name} (${selectedDeploymentEnvironment.type})` : "-",
         },
         { label: t("executors.review.tracker"), value: values.tracker_name || "-" },
         { label: t("executors.review.source"), value: selectedBindableSource?.source_key || "-" },
         { label: t("executors.review.targetType"), value: getTargetKindLabel(targetDisplay.kind, t) },
-        { label: t("executors.review.target"), value: formatTargetRef(values.runtime_type, selectedTargetRef) },
+        { label: t("executors.review.target"), value: formatTargetRef(values.deployment_environment_type, selectedTargetRef) },
         { label: t("executors.review.mode"), value: updateModeValue },
     ]
 
@@ -1115,27 +1115,27 @@ export function buildExecutorReviewItems({
 export function getExecutorTargetValidationMessage({
     values,
     t,
-    selectedRuntimeConnection,
+    selectedDeploymentEnvironment,
     selectedTargetRef,
 }: GetExecutorTargetValidationMessageParams): string | null {
     if (!values.name.trim()) {
         return t("executors.validation.nameRequired")
     }
 
-    if (!selectedRuntimeConnection) {
-        return t("executors.validation.runtimeRequired")
+    if (!selectedDeploymentEnvironment) {
+        return t("executors.validation.deploymentEnvironmentRequired")
     }
 
-    if (selectedRuntimeConnection.type !== values.runtime_type) {
-        return t("executors.validation.runtimeMismatch")
+    if (selectedDeploymentEnvironment.type !== values.deployment_environment_type) {
+        return t("executors.validation.deploymentEnvironmentMismatch")
     }
 
-    if (values.runtime_type === "ssh") {
+    if (values.deployment_environment_type === "ssh") {
         return selectedTargetRef.mode === "ssh_compose" && selectedTargetRef.project && selectedTargetRef.working_dir && Array.isArray(selectedTargetRef.services) && selectedTargetRef.services.length
             ? null : t("sshExecutor.analyzeFirst")
     }
 
-    if (values.runtime_type === "kubernetes") {
+    if (values.deployment_environment_type === "kubernetes") {
         if (isHelmReleaseTarget(selectedTargetRef)) {
             const hasHelmRelease = [selectedTargetRef.namespace, selectedTargetRef.release_name].every(
                 (value) => typeof value === "string" && value.trim().length > 0,
@@ -1154,7 +1154,7 @@ export function getExecutorTargetValidationMessage({
         return null
     }
 
-    if (values.runtime_type === "portainer") {
+    if (values.deployment_environment_type === "portainer") {
         if (!isPortainerStackTarget(selectedTargetRef)) {
             return t("executors.validation.portainerStackTargetRequired")
         }
@@ -1170,7 +1170,7 @@ export function getExecutorTargetValidationMessage({
         }
     }
 
-    if ((values.runtime_type === "docker" || values.runtime_type === "podman") && !hasContainerRuntimeTarget(selectedTargetRef)) {
+    if ((values.deployment_environment_type === "docker" || values.deployment_environment_type === "podman") && !hasContainerRuntimeTarget(selectedTargetRef)) {
         return t("executors.validation.containerTargetRequired")
     }
 
@@ -1180,15 +1180,15 @@ export function getExecutorTargetValidationMessage({
 export function getExecutorBindingValidationMessage({
     values,
     t,
-    selectedRuntimeConnection,
+    selectedDeploymentEnvironment,
     isContainerRuntime,
     selectedTracker,
     selectedTrackerBindableSources,
     trackerSourceId,
     selectedBindableSource,
 }: GetExecutorBindingValidationMessageParams): string | null {
-    if (!selectedRuntimeConnection) {
-        return t("executors.validation.runtimeRequired")
+    if (!selectedDeploymentEnvironment) {
+        return t("executors.validation.deploymentEnvironmentRequired")
     }
 
     if (!values.tracker_name) {
@@ -1300,7 +1300,7 @@ export function getExecutorServiceBindingValidationMessage({
 export function getExecutorValidationMessage({
     values,
     t,
-    selectedRuntimeConnection,
+    selectedDeploymentEnvironment,
     isContainerRuntime,
     selectedTracker,
     selectedTrackerBindableSources,
@@ -1311,7 +1311,7 @@ export function getExecutorValidationMessage({
     const targetValidationMessage = getExecutorTargetValidationMessage({
         values,
         t,
-        selectedRuntimeConnection,
+        selectedDeploymentEnvironment,
         selectedTargetRef,
     })
     if (targetValidationMessage) {
@@ -1321,7 +1321,7 @@ export function getExecutorValidationMessage({
     const bindingValidationMessage = getExecutorBindingValidationMessage({
         values,
         t,
-        selectedRuntimeConnection,
+        selectedDeploymentEnvironment,
         isContainerRuntime,
         selectedTracker,
         selectedTrackerBindableSources,
@@ -1358,7 +1358,7 @@ function getHealthCheckValidationMessage(values: ExecutorFormValues, t: TFunctio
         const raw = values[`health_check_${field.key}`] ?? String(field.defaultValue)
         if (!/^\d+$/.test(raw) || Number(raw) < field.min || Number(raw) > field.max) return t("readiness.invalid")
     }
-    if (values.runtime_type === "ssh" || values.health_check_strategy === "none") {
+    if (values.deployment_environment_type === "ssh" || values.health_check_strategy === "none") {
         return null
     }
 
@@ -1437,8 +1437,8 @@ export function buildExecutorPayload({
 
     return {
         name: values.name,
-        runtime_type: values.runtime_type,
-        runtime_connection_id: Number(values.runtime_connection_id),
+        deployment_environment_type: values.deployment_environment_type,
+        deployment_environment_id: Number(values.deployment_environment_id),
         tracker_name: usesGroupedServiceBindings(selectedTargetRef) ? (serviceBindings[0]?.tracker_name ?? "") : values.tracker_name,
         tracker_source_id: usesGroupedServiceBindings(selectedTargetRef)
             ? (resolvedComposeBindings[0]?.tracker_source_id ?? null)
@@ -1471,7 +1471,7 @@ function normalizeHealthCheckFailurePolicy(value: unknown): HealthCheckFailurePo
 function buildHealthCheckPayload(values: ExecutorFormValues, existingHealthCheck: HealthCheckProfile | null): HealthCheckProfile {
     const readinessEnabled = values.health_check_readiness_enabled ?? true
     const strategy = readinessEnabled
-        && values.runtime_type !== "ssh"
+        && values.deployment_environment_type !== "ssh"
         && (values.health_check_strategy === "manual_http" || values.health_check_strategy === "manual_tcp")
         ? values.health_check_strategy
         : "none"
@@ -1623,9 +1623,9 @@ export function getApiErrorDetailMessage(error: unknown): string | null {
     return formatApiErrorDetail(detail)
 }
 
-export function formatTargetRef(runtimeType: RuntimeType, targetRef: ExecutorTargetRef): string {
+export function formatTargetRef(deploymentEnvironmentType: DeploymentEnvironmentType, targetRef: ExecutorTargetRef): string {
     if (targetRef.mode === "ssh_compose") return [targetRef.project, targetRef.working_dir].filter(Boolean).join(" / ") || "-"
-    if (runtimeType === "kubernetes") {
+    if (deploymentEnvironmentType === "kubernetes") {
         if (isHelmReleaseTarget(targetRef)) {
             return [targetRef.namespace, targetRef.release_name, targetRef.chart_name]
                 .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
@@ -1641,7 +1641,7 @@ export function formatTargetRef(runtimeType: RuntimeType, targetRef: ExecutorTar
             .join(" / ") || "-"
     }
 
-    if (runtimeType === "portainer" || isPortainerStackTarget(targetRef)) {
+    if (deploymentEnvironmentType === "portainer" || isPortainerStackTarget(targetRef)) {
         const stackName = typeof targetRef.stack_name === "string" ? targetRef.stack_name.trim() : ""
         const stackId = Number.isInteger(targetRef.stack_id) ? String(targetRef.stack_id) : ""
         const endpointId = Number.isInteger(targetRef.endpoint_id) ? String(targetRef.endpoint_id) : ""

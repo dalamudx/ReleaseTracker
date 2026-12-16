@@ -40,7 +40,7 @@ func noticeEnum(v any, values ...string) string {
 // ReadinessNotice projects only allowlisted metadata. Probe bodies, headers, raw errors, and runtime configuration must never be copied into durable delivery intent.
 func ReadinessNotice(meta object, services []any, health object) object {
 	out := object{}
-	for _, k := range strings.Fields("entity executor_id executor_name tracker_name tracker_source_id runtime_type target_mode run_id status started_at finished_at from_version to_version") {
+	for _, k := range strings.Fields("entity executor_id executor_name tracker_name tracker_source_id deployment_environment_type target_mode run_id status started_at finished_at from_version to_version") {
 		if v, ok := meta[k]; ok {
 			out[k] = noticeText(v)
 		}

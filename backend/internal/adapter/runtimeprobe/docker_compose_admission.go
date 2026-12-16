@@ -6,11 +6,11 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
-func (e *Engine) composeAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
+func (e *Engine) composeAdmission(ctx context.Context, m deployenv.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
 	read := func() (containerSample, error) {
 		var zero containerSample
 		snap, err := e.composeReview(ctx, ref)

@@ -9,11 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
-func fixtureContainerAdmission(t *testing.T, e *Engine, m runtimeconn.Material, ref map[string]any, tag string) (deployplan.Evidence, error) {
+func fixtureContainerAdmission(t *testing.T, e *Engine, m deployenv.Material, ref map[string]any, tag string) (deployplan.Evidence, error) {
 	t.Helper()
 	v, err := e.containerAdmission(t.Context(), m, ref, []byte("fixture"), deployplan.BoundServices{"": {Selection: "replace_tag_on_current_image", Reference: "tag", Tag: tag}})
 	return v.evidence, err
@@ -30,7 +30,7 @@ func TestDedicatedDockerAdmissionState(t *testing.T) {
 		}
 		return string(b)
 	}
-	m := runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": read("socket")}}
+	m := deployenv.Material{Kind: "docker", Config: map[string]any{"socket": read("socket")}}
 	e, err := NewEngine(m)
 	if err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestContainerReviewRejectsDrift(t *testing.T) {
 			}))
 			defer s.Close()
 			e := Engine{target: s.URL + "/version", client: s.Client()}
-			ev, err := fixtureContainerAdmission(t, &e, runtimeconn.Material{Kind: "docker"}, map[string]any{"mode": "container", "container_name": "fixture"}, "2")
+			ev, err := fixtureContainerAdmission(t, &e, deployenv.Material{Kind: "docker"}, map[string]any{"mode": "container", "container_name": "fixture"}, "2")
 			if (ev.Runtime != "") != (tc == "stable") || (err == nil) != (tc == "stable") || reads != 2 {
 				t.Fatal("unexpected review result", err, reads)
 			}

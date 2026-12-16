@@ -2,19 +2,19 @@ package controller
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/gin-gonic/gin"
 	"net/url"
 )
 
 type targetStore interface {
-	TargetMaterial(context.Context, string, int64) (runtimeconn.Material, error)
+	TargetMaterial(context.Context, string, int64) (deployenv.Material, error)
 }
 
 // RegisterRuntimeTargets is live-only; inventory grants no permission to bind or deploy.
-func RegisterRuntimeTargets(r gin.IRoutes, s targetStore, read func(context.Context, runtimeconn.Material, *string) ([]map[string]any, error)) {
-	const key = "runtime_connection_id"
-	r.GET("/api/executors/runtime-connections/:runtime_connection_id/targets", func(c *gin.Context) {
+func RegisterRuntimeTargets(r gin.IRoutes, s targetStore, read func(context.Context, deployenv.Material, *string) ([]map[string]any, error)) {
+	const key = "deployment_environment_id"
+	r.GET("/api/executors/deployment-environments/:deployment_environment_id/targets", func(c *gin.Context) {
 		token, ok := sessionToken(c, false)
 		if !ok {
 			return
@@ -51,7 +51,7 @@ func RegisterRuntimeTargets(r gin.IRoutes, s targetStore, read func(context.Cont
 		if e != nil {
 			detail := "Runtime discovery failed"
 			switch e {
-			case runtimeconn.ErrNoConfiguredNamespace, runtimeconn.ErrSelectNamespace, runtimeconn.ErrOutsideNamespace:
+			case deployenv.ErrNoConfiguredNamespace, deployenv.ErrSelectNamespace, deployenv.ErrOutsideNamespace:
 				detail += ": " + e.Error()
 			}
 			c.JSON(400, gin.H{"detail": detail})

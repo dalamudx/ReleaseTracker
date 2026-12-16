@@ -36,14 +36,36 @@ type DailyStat struct {
 	Channels map[string]int `json:"channels"`
 }
 
+type RecentExecution struct {
+	ID            int64   `json:"id"`
+	Kind          string  `json:"kind"`
+	Label         string  `json:"target_label"`
+	State         string  `json:"state"`
+	UpdatedAt     float64 `json:"updated_at"`
+	FromVersion   string  `json:"from_version,omitempty"`
+	ToVersion     string  `json:"to_version,omitempty"`
+	SameTagUpdate bool    `json:"same_tag_update,omitempty"`
+}
+
 type ReleaseStats struct {
-	TotalTrackers    int            `json:"total_trackers"`
-	TotalReleases    int            `json:"total_releases"`
-	RecentReleases   int            `json:"recent_releases"`
-	LatestUpdate     *string        `json:"latest_update"`
-	DailyStats       []DailyStat    `json:"daily_stats"`
-	ChannelStats     map[string]int `json:"channel_stats"`
-	ReleaseTypeStats map[string]int `json:"release_type_stats"`
+	TotalTrackers    int               `json:"total_trackers"`
+	EnabledTrackers  int               `json:"enabled_trackers"`
+	FailedTrackers   int               `json:"failed_trackers"`
+	TotalExecutors   int               `json:"total_executors"`
+	EnabledExecutors int               `json:"enabled_executors"`
+	PendingApprovals int               `json:"pending_approvals"`
+	FailedExecutions int               `json:"failed_executions"`
+	FailuresInFlight int               `json:"processing_failures"`
+	NeedsAttention   int               `json:"needs_attention"`
+	RunningTasks     int               `json:"running_tasks"`
+	RecentExecutions []RecentExecution `json:"recent_executions"`
+	UnknownPublished int               `json:"unknown_published"`
+	TotalReleases    int               `json:"total_releases"`
+	RecentReleases   int               `json:"recent_releases"`
+	LatestUpdate     *string           `json:"latest_update"`
+	DailyStats       []DailyStat       `json:"daily_stats"`
+	ChannelStats     map[string]int    `json:"channel_stats"`
+	ReleaseTypeStats map[string]int    `json:"release_type_stats"`
 }
 
 type ReadTaskCursor struct {

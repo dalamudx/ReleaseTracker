@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/pkg/sftp"
 	"os"
 	"path"
@@ -12,18 +12,18 @@ import (
 	"strings"
 )
 
-func ReviewOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string) (runtimeconn.SSHRecoveryReview, error) {
+func ReviewOwnedRecovery(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, payload map[string]any, action string) (deployenv.SSHRecoveryReview, error) {
 	return ownedRecovery(ctx, target, jump, ref, want, payload, action, nil)
 }
-func ApplyOwnedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) error {
+func ApplyOwnedRecovery(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) error {
 	if checkpoint == nil {
 		return errRecoveryFiles
 	}
 	_, e := ownedRecovery(ctx, target, jump, ref, want, payload, action, checkpoint)
 	return e
 }
-func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) (runtimeconn.SSHRecoveryReview, error) {
-	var result runtimeconn.SSHRecoveryReview
+func ownedRecovery(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, payload map[string]any, action string, checkpoint func(context.Context) error) (deployenv.SSHRecoveryReview, error) {
+	var result deployenv.SSHRecoveryReview
 	var p ComposeProject
 	raw, e := json.Marshal(ref)
 	if e != nil || json.Unmarshal(raw, &p) != nil || !reflect.DeepEqual(p.model(), payload["target"]) {
@@ -37,7 +37,7 @@ func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runti
 	if json.Unmarshal(wire, &saved) != nil {
 		return result, errRecoveryFiles
 	}
-	_, e = inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner runtimeconn.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
+	_, e = inspectProject(ctx, target, jump, ref, func(p ComposeProject, owner deployenv.SSHProjectOwner, fs *sftp.Client, c *Connection) error {
 		d, e := inspectRecoveryFiles(fs, p, owner, want, saved, action)
 		if e != nil {
 			return e
@@ -65,7 +65,7 @@ func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runti
 		if e != nil || key != want.RuntimeKey {
 			return errIdentity
 		}
-		result = runtimeconn.SSHRecoveryReview{FileChange: d.change != nil, RunningMatchesConfiguration: verified}
+		result = deployenv.SSHRecoveryReview{FileChange: d.change != nil, RunningMatchesConfiguration: verified}
 		if checkpoint == nil {
 			return nil
 		}
@@ -102,13 +102,13 @@ func ownedRecovery(ctx context.Context, target runtimeconn.Material, jump *runti
 		return nil
 	})
 	if e != nil {
-		return runtimeconn.SSHRecoveryReview{}, e
+		return deployenv.SSHRecoveryReview{}, e
 	}
 	return result, nil
 }
 
 // inspectRecoveryFiles never opens a path taken from the snapshot. Only the pinned owner, configured files and derived lock directory determine remote reads.
-func inspectRecoveryFiles(fs *sftp.Client, p ComposeProject, owner, want runtimeconn.SSHProjectOwner, saved recoveryFiles, action string) (fileDecision, error) {
+func inspectRecoveryFiles(fs *sftp.Client, p ComposeProject, owner, want deployenv.SSHProjectOwner, saved recoveryFiles, action string) (fileDecision, error) {
 	var zero fileDecision
 	lock := projectLockPath(owner.Directory, p.Project)
 	if owner != want || saved.LockPath != lock || !lockToken.MatchString(saved.Token) {

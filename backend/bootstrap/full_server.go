@@ -18,9 +18,11 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/api/middleware"
 	domainid "github.com/dalamudx/ReleaseTracker/backend/domain/identity"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	rtpl "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/templates"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/diagnostic"
 	"github.com/dalamudx/ReleaseTracker/backend/repository/sqlite"
+	"github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/notifications"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/observability"
@@ -306,6 +308,10 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		r.GET("/api/executors/:executor_id", admin, controller.ExecutorDetail(preview))
 		r.GET("/api/executors/:executor_id/history", admin, controller.ExecutorHistory(preview))
 		r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
+		controller.RegisterSourcePreview(r, access, trackermgmtuc.SourcePreview{
+			Resolve:   q.PreviewDiscoverySource,
+			NewReader: func() fetch.Reader { return source.ReleaseReader(nil) },
+		})
 		manage := controller.TrackerManagement(preview)
 		r.GET("/api/trackers", admin, manage)
 		r.GET("/api/trackers/:tracker_name", admin, manage)
@@ -347,6 +353,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		}
 		controller.RegisterNotifiers(r, q, access, deliverer)
 		controller.RegisterNotificationTemplates(r, q, access, tplRenderer)
+		controller.RegisterRuleTemplates(r, q, access)
 
 		// Trackers, executors, snapshots, tasks, deployment plans
 		controller.RegisterTrackerWrites(r, trackermgmtuc.Admin{Store: q})

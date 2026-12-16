@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test"
 
 for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
-  test(`executor layout and safe actions ${width}px ${language}`, async ({ page }) => {
+  test(`executor layout and safe actions ${width}px ${language}`, async ({ page }, testInfo) => {
     await page.setViewportSize({width, height: 900})
     await page.addInitScript(language => {
       document.cookie = "releasetracker-csrf=fixture-csrf; path=/"
@@ -9,12 +9,12 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     }, language)
     const errors: string[] = []
     page.on("pageerror", error => errors.push(error.message))
-    const common = {runtime_connection_id: 1, tracker_name: "release-tracker", tracker_source_id: 1, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", runtime_connection_name: "prod-connection-" + "x".repeat(60), status: {last_result: "success", last_run_at: "2026-09-19T12:00:00Z"}}
+    const common = {deployment_environment_id: 1, tracker_name: "release-tracker", tracker_source_id: 1, channel_name: "stable", enabled: true, update_mode: "manual", image_selection_mode: "replace_tag_on_current_image", image_reference_mode: "digest", deployment_environment_name: "prod-connection-" + "x".repeat(60), status: {last_result: "success", last_run_at: "2026-09-19T12:00:00Z"}}
     const executors = [
-      {...common, id: 1, name: "release-api-" + "long-name-".repeat(12), runtime_type: "docker", description: "Production API", target_ref: {mode: "container", container_id: "abc123", container_name: "release-api"}},
-      {...common, id: 2, name: "SSH project", runtime_type: "ssh", compose_ownership: "verification_required", invalid_config_error: "Ownership must be confirmed", target_ref: {mode: "ssh_compose", project: "app", working_dir: "/data/" + "long-path/".repeat(20), config_files: ["compose.yml"], env_files: [], profiles: [], services: [{service: "api"}, {service: "web"}], tool: "podman-compose", write_strategy: "source"}},
-      {...common, id: 3, name: "Helm disabled", runtime_type: "kubernetes", enabled: false, target_ref: {mode: "helm_release", namespace: "apps", release_name: "certd", chart_name: "certd-chart", service_count: 2}},
-      {...common, id: 4, name: "Portainer stack", runtime_type: "portainer", status: {last_result: "failed", last_run_at: "2026-09-19T12:00:00Z"}, target_ref: {mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone", service_count: 3}},
+      {...common, id: 1, name: "release-api-" + "long-name-".repeat(12), deployment_environment_type: "docker", description: "Production API", target_ref: {mode: "container", container_id: "abc123", container_name: "release-api"}},
+      {...common, id: 2, name: "SSH project", deployment_environment_type: "ssh", compose_ownership: "verification_required", invalid_config_error: "Ownership must be confirmed", target_ref: {mode: "ssh_compose", project: "app", working_dir: "/data/" + "long-path/".repeat(20), config_files: ["compose.yml"], env_files: [], profiles: [], services: [{service: "api"}, {service: "web"}], tool: "podman-compose", write_strategy: "source"}},
+      {...common, id: 3, name: "Helm disabled", deployment_environment_type: "kubernetes", enabled: false, target_ref: {mode: "helm_release", namespace: "apps", release_name: "certd", chart_name: "certd-chart", service_count: 2}},
+      {...common, id: 4, name: "Portainer stack", deployment_environment_type: "portainer", status: {last_result: "failed", last_run_at: "2026-09-19T12:00:00Z"}, target_ref: {mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "release-stack", stack_type: "standalone", service_count: 3}},
     ]
     let runCount = 0
     let deleteCount = 0
@@ -28,7 +28,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
       if (path === "/api/settings") return send([])
       if (path === "/api/tasks") return send([])
       if (path === "/api/tasks/7") return send({id: 7, state: "succeeded"})
-      if (path === "/api/runtime-connections") return send({items: [{id: 1, name: "prod", type: "docker", enabled: true, config: {}, secrets: {}}], total: 1})
+      if (path === "/api/deployment-environments") return send({items: [{id: 1, name: "prod", type: "docker", enabled: true, config: {}, secrets: {}}], total: 1})
       if (path === "/api/trackers") return send({items: [{id: 1, name: "release-tracker", sources: [], enabled: true}], total: 1})
       if (path === "/api/executors") {
         const query = url.searchParams.get("search")
@@ -73,7 +73,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await expect(page.getByText("sshExecutor.ownership_verification_required", {exact: true})).toHaveCount(0)
     await page.getByRole("button", {name: language === "zh" ? "刷新执行器" : "Refresh executors", exact: true}).click()
     await expect(rows).toHaveCount(4)
-    await page.screenshot({path: `/tmp/rt-executors-${width}-${language}.png`})
+    await page.screenshot({path: testInfo.outputPath("executors.png")})
     const runLabel = language === "zh" ? "立即执行" : "Run Now"
     const historyLabel = language === "zh" ? "查看执行历史" : "View execution history"
     await expect(rows.nth(1).getByRole("button", {name: runLabel, exact: true})).toBeDisabled()
@@ -85,6 +85,15 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await expect(dialog.getByRole("heading", {name: executors[0].name})).toBeVisible()
     await expect.poll(async () => Math.round((await dialog.boundingBox())!.x + (await dialog.boundingBox())!.width)).toBeLessThanOrEqual(width)
     await expect(dialog.getByRole("button", {name: runLabel, exact: true})).toBeEnabled()
+    const confirmation = page.getByRole("alertdialog")
+    const cancel = confirmation.getByRole("button", { name: language === "zh" ? "取消" : "Cancel", exact: true })
+    await dialog.getByRole("button", {name: runLabel, exact: true}).click()
+    const runTitle = language === "zh" ? `立即更新「${executors[0].name}」？` : `Update “${executors[0].name}” now?`
+    await expect(confirmation.getByRole("heading")).toHaveText(runTitle)
+    await expect(cancel).toBeFocused()
+    await page.keyboard.press("Escape")
+    await expect(confirmation).toHaveCount(0)
+    await expect(dialog).toBeVisible()
     expect(runCount).toBe(0)
     const historyRows = dialog.getByTestId("executor-history-item")
     await expect(historyRows).toHaveCount(3)
@@ -116,11 +125,11 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
       }
       expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     }
-    await changes.screenshot({path: `/tmp/rt-multi-service-changes-${width}-${language}.png`})
+    await changes.screenshot({path: testInfo.outputPath("multi-service-changes.png")})
     for (const row of await historyRows.all()) {
       expect(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     }
-    await page.screenshot({path: `/tmp/rt-executor-history-restored-${width}-${language}.png`})
+    await page.screenshot({path: testInfo.outputPath("executor-history-restored.png")})
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     await dialog.getByRole("button", {name: language === "zh" ? "编辑" : "Edit", exact: true}).click()
     await expect(page.getByRole("dialog").getByRole("textbox", {name: language === "zh" ? "执行器名称" : "Executor name", exact: true})).toHaveValue(executors[0].name)
@@ -131,6 +140,14 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await page.keyboard.press("Escape")
     const run = rows.first().getByRole("button", {name: runLabel, exact: true})
     await run.click()
+    await expect(confirmation.getByRole("heading")).toHaveText(runTitle)
+    await expect(cancel).toBeFocused()
+    expect(await confirmation.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await cancel.click()
+    await expect(confirmation).toHaveCount(0)
+    expect(runCount).toBe(0)
+    await run.click()
+    await confirmation.getByRole("button", {name: runLabel, exact: true}).click()
     await expect(run).toBeDisabled()
     await expect.poll(() => runCount).toBe(1)
     releaseRun()
@@ -140,7 +157,7 @@ for (const language of ["zh", "en"]) for (const width of [1280, 390]) {
     await expect(page.getByRole("alertdialog")).toBeVisible()
     await page.getByRole("alertdialog").getByRole("button", {name: language === "zh" ? "取消" : "Cancel", exact: true}).click()
     expect(deleteCount).toBe(0)
-    const search = page.getByRole("textbox", {name: language === "zh" ? "搜索名称、追踪器或运行时" : "Search name, tracker, or runtime", exact: true})
+    const search = page.getByRole("textbox", {name: language === "zh" ? "搜索名称、追踪器或环境" : "Search name, tracker, or environment", exact: true})
     const placeholderFit = await search.evaluate((input: HTMLInputElement) => {
         const style = getComputedStyle(input)
         const ctx = document.createElement("canvas").getContext("2d")!

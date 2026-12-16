@@ -4,10 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +18,8 @@ func testLiveContainerTask(t *testing.T, kind, cfg, name, id, image string, fore
 	t.Helper()
 	q, token, _ := runExecutorFixture(t)
 	ctx := t.Context()
-	execQueue(t, q, `UPDATE runtime_connections SET type=?,config=? WHERE id=1`, kind, cfg)
-	execQueue(t, q, `UPDATE executors SET runtime_type=?,target_ref=json_object('mode','container','container_name',?,'container_id',?),image_selection_mode='replace_tag_on_current_image',image_reference_mode='tag' WHERE id=1`, kind, name, id)
+	execQueue(t, q, `UPDATE deployment_environments SET type=?,config=? WHERE id=1`, kind, cfg)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type=?,target_ref=json_object('mode','container','container_name',?,'container_id',?),image_selection_mode='replace_tag_on_current_image',image_reference_mode='tag' WHERE id=1`, kind, name, id)
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.release_channels',json('[{"name":"stable","release_channel_key":"explicit","enabled":true}]')) WHERE id=10`)
 	if err := q.transaction(ctx, func(tx *sql.Tx) error { return refreshSourceSelections(ctx, tx, 10, "2026-01-02") }); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func testBoundContainerTask(t *testing.T, q *Queue, executor, task int64) {
 	t.Helper()
 	ctx := t.Context()
 	calls := 0
-	read := func(_ context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	read := func(_ context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		calls++
 		v, ok := b[""]
 		if !ok || len(b) != 1 || len(v.Proofs) != 0 || v.SourceImage != "scope/app11" || v.Digest != "sha256:000000000000000000000000000000000000000000000000000000000000009f" || v.Tag != "1.0" || ref["mode"] != "container" || m.Kind != "docker" || len(key) == 0 {
@@ -104,7 +104,7 @@ func testBoundContainerTask(t *testing.T, q *Queue, executor, task int64) {
 	if err != nil || ev.Runtime != "fixture" || calls != 1 {
 		t.Fatal("bound task not reviewed", err, calls)
 	}
-	ev, err = q.ReviewContainerDeploymentTask(ctx, executor, task, "docker", func(c context.Context, m runtimeconn.Material, r fields, k []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
+	ev, err = q.ReviewContainerDeploymentTask(ctx, executor, task, "docker", func(c context.Context, m deployenv.Material, r fields, k []byte, b deployplan.BoundServices) (deployplan.Evidence, error) {
 		ev, e := read(c, m, r, k, b)
 		execQueue(t, q, `UPDATE tasks SET state='cancelled' WHERE id=?`, task)
 		return ev, e

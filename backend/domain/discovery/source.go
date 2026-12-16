@@ -56,7 +56,7 @@ type Source struct {
 	Credential                                                                  *Credential `json:"-"`
 	Limit                                                                       int
 	Timeout                                                                     time.Duration
-	FallbackTags, AllowRedirects                                                bool
+	FallbackTags, TagsOnly, AllowRedirects                                      bool
 }
 
 // Release is an upstream observation, not a selected target or an observation timestamp.

@@ -302,7 +302,7 @@ func parseStatsTimestamp(raw string, defaultLoc *time.Location) (time.Time, bool
 			return t, true
 		}
 	}
-	// Naive timestamps inherit the caller-specified timezone (UTC for created_at/latest_update, target_tz for daily_stats).
+	// Observation timestamps are local; upstream publication timestamps default to UTC.
 	for _, layout := range []string{
 		"2006-01-02T15:04:05.999999",
 		"2006-01-02T15:04:05",
@@ -315,6 +315,11 @@ func parseStatsTimestamp(raw string, defaultLoc *time.Location) (time.Time, bool
 		}
 	}
 	return time.Time{}, false
+}
+
+func recentlyCollected(raw string, now time.Time) bool {
+	created, ok := parseStatsTimestamp(raw, time.Local)
+	return ok && created.After(now.Add(-24*time.Hour)) && !created.After(now)
 }
 
 func formatPydanticUTC(t time.Time) string {
@@ -349,23 +354,24 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 	// Load aggregate trackers.
 	type trackerMeta struct {
 		id    int64
-		name  string
 		cols  []channelColumn
 		kinds map[int64]string
 	}
-	tRows, err := tx.QueryContext(ctx, "SELECT id, name FROM aggregate_trackers ORDER BY id")
+	stats, err := dashboardActivity(ctx, tx)
 	if err != nil {
 		return observability.ReleaseStats{}, err
 	}
-	var trackers []*trackerMeta
+	tRows, err := tx.QueryContext(ctx, "SELECT id FROM aggregate_trackers")
+	if err != nil {
+		return observability.ReleaseStats{}, err
+	}
 	byID := map[int64]*trackerMeta{}
 	for tRows.Next() {
 		tm := &trackerMeta{kinds: map[int64]string{}}
-		if err := tRows.Scan(&tm.id, &tm.name); err != nil {
+		if err := tRows.Scan(&tm.id); err != nil {
 			tRows.Close()
 			return observability.ReleaseStats{}, err
 		}
-		trackers = append(trackers, tm)
 		byID[tm.id] = tm
 	}
 	if err := tRows.Err(); err != nil {
@@ -409,9 +415,6 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 	}
 	sRows.Close()
 
-	// Count total tracker configs (aggregate_trackers count; matches get_total_tracker_configs_count).
-	totalTrackers := len(trackers)
-
 	// Read all non-merged tracker_release_history joined with primary source_release_history.
 	rRows, err := tx.QueryContext(ctx, `
 		SELECT trh.aggregate_tracker_id,
@@ -423,17 +426,16 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 		FROM tracker_release_history trh
 		JOIN source_release_history srh ON srh.id = trh.primary_source_release_history_id
 		WHERE trh.merged_into_tracker_release_history_id IS NULL
-		ORDER BY trh.created_at DESC, trh.id DESC
 	`)
 	if err != nil {
 		return observability.ReleaseStats{}, err
 	}
 	defer rRows.Close()
 
-	yesterdayUTC := now.UTC().Add(-24 * time.Hour)
 	nowTarget := now.In(targetLoc)
 	todayTarget := time.Date(nowTarget.Year(), nowTarget.Month(), nowTarget.Day(), 0, 0, 0, 0, targetLoc)
-	startTarget := todayTarget.AddDate(0, 0, -6)
+	startTarget := todayTarget.AddDate(0, 0, -29)
+	endTarget := todayTarget.AddDate(0, 0, 1)
 
 	statsMap := map[string]map[string]int{}
 	channelStats := map[string]int{}
@@ -459,17 +461,8 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 		totalReleases++
 		prerelease := prereleaseInt != 0
 
-		if createdAt, ok := parseStatsTimestamp(createdAtRaw, time.UTC); ok && createdAt.UTC().After(yesterdayUTC) {
+		if recentlyCollected(createdAtRaw, now) {
 			recentReleases++
-		}
-		if publishedAtRaw.Valid && strings.TrimSpace(publishedAtRaw.String) != "" {
-			if pubUTC, ok := parseStatsTimestamp(publishedAtRaw.String, time.UTC); ok {
-				u := pubUTC.UTC()
-				if latestUpdate == nil || u.After(*latestUpdate) {
-					cp := u
-					latestUpdate = &cp
-				}
-			}
 		}
 
 		// Resolve channel name matching SQLiteStorage._resolve_stats_channel_name.
@@ -504,18 +497,20 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 			releaseTypeStats["release"]++
 		}
 
-		if publishedAtRaw.Valid && strings.TrimSpace(publishedAtRaw.String) != "" {
-			if pubLocal, ok := parseStatsTimestamp(publishedAtRaw.String, targetLoc); ok {
-				localDT := pubLocal.In(targetLoc)
-				localDay := time.Date(localDT.Year(), localDT.Month(), localDT.Day(), 0, 0, 0, 0, targetLoc)
-				if !localDay.Before(startTarget) && !localDay.After(todayTarget) {
-					dateStr := localDay.Format("2006-01-02")
-					if statsMap[dateStr] == nil {
-						statsMap[dateStr] = map[string]int{}
-					}
-					statsMap[dateStr][ch]++
-				}
+		published, ok := parseStatsTimestamp(publishedAtRaw.String, time.UTC)
+		if !ok {
+			stats.UnknownPublished++
+			continue
+		}
+		if latestUpdate == nil || published.After(*latestUpdate) {
+			latestUpdate = &published
+		}
+		if !published.Before(startTarget) && published.Before(endTarget) {
+			date := published.In(targetLoc).Format("2006-01-02")
+			if statsMap[date] == nil {
+				statsMap[date] = map[string]int{}
 			}
+			statsMap[date][ch]++
 		}
 	}
 	if err := rRows.Err(); err != nil {
@@ -547,13 +542,12 @@ func (q *Queue) GetReleaseStats(ctx context.Context, now time.Time) (observabili
 		latestStr = &s
 	}
 
-	return observability.ReleaseStats{
-		TotalTrackers:    totalTrackers,
-		TotalReleases:    totalReleases,
-		RecentReleases:   recentReleases,
-		LatestUpdate:     latestStr,
-		DailyStats:       dailyStats,
-		ChannelStats:     channelStats,
-		ReleaseTypeStats: releaseTypeStats,
-	}, nil
+	stats.TotalTrackers = len(byID)
+	stats.TotalReleases = totalReleases
+	stats.RecentReleases = recentReleases
+	stats.LatestUpdate = latestStr
+	stats.DailyStats = dailyStats
+	stats.ChannelStats = channelStats
+	stats.ReleaseTypeStats = releaseTypeStats
+	return stats, nil
 }

@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"maps"
 	"regexp"
 	"slices"
@@ -17,9 +17,9 @@ const composeLabel = "com.docker.compose."
 
 var discoveryCID = regexp.MustCompile(`^[a-f0-9]{12,64}$`)
 
-type ProjectDiscovery = runtimeconn.ProjectDiscovery
+type ProjectDiscovery = deployenv.ProjectDiscovery
 
-func DiscoverProjects(ctx context.Context, m runtimeconn.Material, jump *runtimeconn.Material) (ProjectDiscovery, error) {
+func DiscoverProjects(ctx context.Context, m deployenv.Material, jump *deployenv.Material) (ProjectDiscovery, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	c, e := Connect(ctx, m, jump)

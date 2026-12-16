@@ -20,7 +20,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		}
 		var runtime string
 		var rawRef *string
-		e := tx.QueryRowContext(ctx, `SELECT runtime_type,target_ref FROM executors WHERE id=?`, executor).Scan(&runtime, &rawRef)
+		e := tx.QueryRowContext(ctx, `SELECT deployment_environment_type,target_ref FROM executors WHERE id=?`, executor).Scan(&runtime, &rawRef)
 		if errors.Is(e, sql.ErrNoRows) {
 			return taskmgmt.ErrExecutorMissing
 		}
@@ -117,7 +117,7 @@ func (q *Queue) PreviewKubeSnapshot(ctx context.Context, token string, executor 
 		if _, e := (identity.Access{Reader: sessionQueries{tx}, Key: q.JWTKey()}).Read(ctx, token, true); e != nil {
 			return e
 		}
-		after, e := q.loadReviewInputs(ctx, tx, executor, preview.ID, str(before.executor.Executor["runtime_type"]))
+		after, e := q.loadReviewInputs(ctx, tx, executor, preview.ID, str(before.executor.Executor["deployment_environment_type"]))
 		if e != nil {
 			return e
 		}

@@ -31,9 +31,9 @@ func (q *Queue) RepositoryHook(ctx context.Context, id string) (uc.Hook, error) 
 func (q *Queue) RecordDelivery(ctx context.Context, h uc.Hook, key, hash string, event w.Event, now time.Time) (uc.Receipt, error) {
 	var out uc.Receipt
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		var config, source string
+		var config, source, kind string
 		var sid, parent int64
-		e := tx.QueryRowContext(ctx, `SELECT h.config,s.id,s.aggregate_tracker_id,s.source_config FROM repository_webhooks h JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id WHERE h.id=? AND h.generation=? AND h.enabled AND h.provider=? AND h.auth_mode=?`, h.ID, h.Generation, h.Provider, h.Mode).Scan(&config, &sid, &parent, &source)
+		e := tx.QueryRowContext(ctx, `SELECT h.config,s.id,s.aggregate_tracker_id,s.source_config,s.source_type FROM repository_webhooks h JOIN aggregate_tracker_sources s ON s.id=h.tracker_source_id WHERE h.id=? AND h.generation=? AND h.enabled AND h.provider=? AND h.auth_mode=?`, h.ID, h.Generation, h.Provider, h.Mode).Scan(&config, &sid, &parent, &source, &kind)
 		if errors.Is(e, sql.ErrNoRows) {
 			return uc.Changed
 		}
@@ -47,6 +47,9 @@ func (q *Queue) RecordDelivery(ctx context.Context, h uc.Hook, key, hash string,
 		name := repo.Repo
 		if h.Provider == "gitlab" {
 			name = repo.Project
+		}
+		if kind == "forgejo" && repo.Instance == "" {
+			repo.Instance = "https://codeberg.org"
 		}
 		if !w.RepositoryMatches(h.Provider, repo.Instance, name, event.Repo) {
 			return uc.Mismatch

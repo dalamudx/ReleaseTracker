@@ -3,12 +3,39 @@ import remarkGfm from "remark-gfm"
 import remarkEmoji from "remark-emoji"
 import rehypeRaw from "rehype-raw"
 import rehypeSanitize, { defaultSchema } from "rehype-sanitize"
-import { Children } from "react"
-import type { ComponentPropsWithoutRef, ReactNode } from "react"
+import { Children, type ReactNode } from "react"
+import { CircleAlert, Info, Lightbulb, MessageSquareWarning, TriangleAlert } from "lucide-react"
 import { useTranslation } from "react-i18next"
-import type { ReleaseNotesSubject } from "@/api/types"
-type MarkdownCodeProps = ComponentPropsWithoutRef<"code"> & {
-    node?: unknown
+import type { GitSourceType, ReleaseNotesSubject } from "@/api/types"
+import { parseGitLocation } from "@/components/trackers/trackerDialogHelpers"
+import "./releaseNotes.css"
+
+const githubAlerts = [
+    { marker: "NOTE", title: "Note", icon: Info, color: "text-info" },
+    { marker: "TIP", title: "Tip", icon: Lightbulb, color: "text-success" },
+    { marker: "IMPORTANT", title: "Important", icon: MessageSquareWarning, color: "text-violet-700 dark:text-violet-400" },
+    { marker: "WARNING", title: "Warning", icon: TriangleAlert, color: "text-warning" },
+    { marker: "CAUTION", title: "Caution", icon: CircleAlert, color: "text-destructive" },
+]
+
+function markGitHubAlerts(tree: MarkdownNode) {
+    for (const quote of tree.children ?? []) {
+        if (quote.type !== "blockquote" || !quote.children) continue
+        const paragraph = quote.children[0]
+        const first = paragraph?.children?.[0]
+        if (paragraph?.type !== "paragraph" || !paragraph.children || first?.type !== "text" || !first.value) continue
+
+        const marker = first.value.match(/^\[!(\w+)\][ \t]*(?:\r?\n|$)/)
+        const alert = githubAlerts.find(item => item.marker === marker?.[1].toUpperCase())
+        if (!marker || !alert) continue
+        const next = paragraph.children[1]
+        if (!marker[0].endsWith("\n") && next && next.type !== "break") continue
+
+        quote.data = { hProperties: { className: [alert.marker] } }
+        first.value = first.value.slice(marker[0].length)
+        if (!first.value) paragraph.children.splice(0, next?.type === "break" ? 2 : 1)
+        if (!paragraph.children.length) quote.children.shift()
+    }
 }
 
 type MarkdownTextNode = {
@@ -27,12 +54,11 @@ type MarkdownNode = {
     value?: string
     url?: string
     children?: MarkdownNode[]
+    data?: { hProperties: { className: string[] } }
 }
 
-type AutolinkPlatform = "github" | "gitlab" | "gitea"
-
 type AutolinkContext = {
-    platform: AutolinkPlatform
+    platform: GitSourceType
     repoBase: string
     origin: string
 }
@@ -67,6 +93,7 @@ const releaseNotesSanitizeSchema = {
         ...defaultSchema.attributes,
         a: [...(defaultSchema.attributes?.a ?? []), "target", "rel"],
         details: [...(defaultSchema.attributes?.details ?? []), "open"],
+        blockquote: [...(defaultSchema.attributes?.blockquote ?? []), ["className", ...githubAlerts.map(alert => alert.marker)]],
         img: [...(defaultSchema.attributes?.img ?? []), "src", "alt", "title", "width", "height"],
         th: [...(defaultSchema.attributes?.th ?? []), "colspan", "rowspan", "align"],
         td: [...(defaultSchema.attributes?.td ?? []), "colspan", "rowspan", "align"],
@@ -75,7 +102,7 @@ const releaseNotesSanitizeSchema = {
     },
 }
 
-const AUTOLINK_PATTERN = /(^|[\s([{])(@[a-zA-Z0-9._-]+|!(\d+)\b|[0-9a-f]{7,40}\b)/gi
+const AUTOLINK_PATTERN = /(^|[\s([{])(@[a-zA-Z0-9._-]+|!(\d+)\b|#(\d+|I[A-Z0-9]+)\b|[0-9a-f]{7,40}\b)/gi
 const GITHUB_BACKPORT_PREFIX_PATTERN = /\(#(\d+)\s+by\s+(@[a-zA-Z0-9-]+)\)\s+backported\s+by\s+(@[a-zA-Z0-9-]+)\s+in\s*/gi
 const GIT_FORGE_ASSIGNEE_PATTERN = /(assign(?:ed|eed) to )(@[a-zA-Z0-9._-]+)/gi
 
@@ -110,6 +137,7 @@ function buildSimpleAutolinkNodes(text: string, autolinkContext?: AutolinkContex
         const prefix = match[1] ?? ""
         const token = match[2]
         const bangReferenceNumber = match[3]
+        const issueReferenceNumber = match[4]
         const matchIndex = match.index ?? 0
         const tokenStart = matchIndex + prefix.length
         const tokenEnd = tokenStart + token.length
@@ -120,23 +148,29 @@ function buildSimpleAutolinkNodes(text: string, autolinkContext?: AutolinkContex
 
         if (token.startsWith("@")) {
             if (nextChar !== "/") {
-                replacement = createLinkNode(token, `${autolinkContext.origin}/${token.slice(1)}`)
+                const users = autolinkContext.platform === "cnb" ? `${autolinkContext.origin}/users` : autolinkContext.origin
+                replacement = createLinkNode(token, `${users}/${token.slice(1)}`)
+            }
+        } else if (issueReferenceNumber) {
+            const { platform } = autolinkContext
+            const isIssue = platform === "gitee" ? /^I[A-Z0-9]+$/.test(issueReferenceNumber) : /^\d+$/.test(issueReferenceNumber)
+            if (isIssue && platform !== "gitlab") {
+                replacement = createLinkNode(token, `${autolinkContext.repoBase}/issues/${issueReferenceNumber}`)
             }
         } else if (bangReferenceNumber) {
-            if (autolinkContext.platform === "gitlab") {
-                replacement = createLinkNode(token, `${autolinkContext.repoBase}/-/merge_requests/${bangReferenceNumber}`)
-            } else if (autolinkContext.platform === "gitea") {
-                replacement = createLinkNode(token, `${autolinkContext.repoBase}/pulls/${bangReferenceNumber}`)
+            const { platform, repoBase } = autolinkContext
+            if (platform === "gitlab" || platform === "gitcode") {
+                replacement = createLinkNode(token, `${repoBase}/merge_requests/${bangReferenceNumber}`)
+            } else if (platform !== "github") {
+                replacement = createLinkNode(token, `${repoBase}/pulls/${bangReferenceNumber}`)
             }
         } else {
             const isNumericToken = /^\d+$/.test(token)
             const isPathLikeToken = lastPrefixChar === "/" || lastPrefixChar === "="
 
             if (!isNumericToken && !isPathLikeToken) {
-                const commitPath = autolinkContext.platform === "gitlab"
-                    ? `${autolinkContext.repoBase}/-/commit/${token}`
-                    : `${autolinkContext.repoBase}/commit/${token}`
-                replacement = createLinkNode(token.slice(0, 7), commitPath)
+                const path = autolinkContext.platform === "gitcode" ? "commits/detail" : "commit"
+                replacement = createLinkNode(token.slice(0, 7), `${autolinkContext.repoBase}/${path}/${token}`)
             }
         }
 
@@ -213,10 +247,10 @@ function buildAutoLinkedNodes(text: string, autolinkContext?: AutolinkContext): 
         return next
     }
 
-    let segments: Array<MarkdownTextNode | MarkdownLinkNode> = [createTextNode(text)]
+    const segments = [createTextNode(text)]
 
     if (autolinkContext.platform === 'github') {
-        segments = processSegments(
+        return processSegments(
             segments,
             GITHUB_BACKPORT_PREFIX_PATTERN,
             (_fullMatch, sourcePr, author, backporter) => [
@@ -232,7 +266,7 @@ function buildAutoLinkedNodes(text: string, autolinkContext?: AutolinkContext): 
     }
 
     if (autolinkContext.platform === 'gitlab' || autolinkContext.platform === 'gitea') {
-        segments = processSegments(
+        return processSegments(
             segments,
             GIT_FORGE_ASSIGNEE_PATTERN,
             (_fullMatch, prefixText, assignee) => [
@@ -242,7 +276,7 @@ function buildAutoLinkedNodes(text: string, autolinkContext?: AutolinkContext): 
         )
     }
 
-    return segments
+    return buildSimpleAutolinkNodes(text, autolinkContext)
 }
 
 function transformPlatformNodeSequences(node: MarkdownNode, autolinkContext?: AutolinkContext) {
@@ -261,9 +295,9 @@ function transformPlatformNodeSequences(node: MarkdownNode, autolinkContext?: Au
         if (autolinkContext.platform === 'github' && current.type === 'text' && next.type === 'link') {
             const match = current.value?.match(/^(.*)\(#(\d+)\s+by\s+(@[a-zA-Z0-9-]+)\)\s+backported\s+by\s+(@[a-zA-Z0-9-]+)\s+in\s*$/)
             const url = typeof next.url === 'string' ? next.url : ''
-            const backportMatch = url.match(/^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/(\d+)$/)
+            const backportNumber = githubReferenceNumber(url, autolinkContext)
 
-            if (match && backportMatch) {
+            if (match && backportNumber) {
                 const [, beforeText, sourcePr, author, backporter] = match
                 const replacement: MarkdownNode[] = []
                 if (beforeText) replacement.push(createTextNode(beforeText))
@@ -274,7 +308,7 @@ function transformPlatformNodeSequences(node: MarkdownNode, autolinkContext?: Au
                 replacement.push(createTextNode(') backported by '))
                 replacement.push(createLinkNode(backporter, `${autolinkContext.origin}/${backporter.slice(1)}`))
                 replacement.push(createTextNode(' in '))
-                replacement.push(createLinkNode(`#${backportMatch[1]}`, url))
+                replacement.push(createLinkNode(`#${backportNumber}`, url))
                 node.children.splice(index, 2, ...replacement)
                 index += replacement.length - 2
                 continue
@@ -336,79 +370,30 @@ function transformMarkdownTextNodes(node: MarkdownNode, autolinkContext?: Autoli
 function remarkPlatformAutolinks(autolinkContext?: AutolinkContext) {
     return (tree: MarkdownNode) => {
         if (!autolinkContext) return
+        if (autolinkContext.platform === "github") markGitHubAlerts(tree)
         transformMarkdownTextNodes(tree, autolinkContext)
     }
 }
 
-function getAutolinkContext(releaseUrl: string, trackerType?: string | null): AutolinkContext | undefined {
-    try {
-        const url = new URL(releaseUrl)
-        const origin = url.origin
-        const hostname = url.hostname.toLowerCase()
+function getAutolinkContext(releaseUrl: string, trackerType?: ReleaseNotesSubject["tracker_type"]): AutolinkContext | undefined {
+    const url = URL.parse(releaseUrl)
+    if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password) return
+    const inferred = isGitHubHost(url.hostname) ? "github" : isGitLabHost(url.hostname) ? "gitlab" : undefined
+    const type = trackerType ?? inferred
+    if (!type || type === "container" || type === "helm") return
 
-        if (trackerType === 'github' && isGitHubHost(hostname)) {
-            const match = url.pathname.match(/^\/([^/]+)\/([^/]+)\/releases\//)
-            if (!match) {
-                return undefined
-            }
-
-            return {
-                platform: "github",
-                repoBase: `${origin}/${match[1]}/${match[2]}`,
-                origin,
-            }
-        }
-
-        if (trackerType === 'gitlab') {
-            const gitLabMatch = url.pathname.match(/^\/(.+?)\/([^/]+)\/-(?:\/releases\/|\/tags\/)/)
-            if (gitLabMatch && isGitLabHost(hostname)) {
-                return {
-                    platform: "gitlab",
-                    repoBase: `${origin}/${gitLabMatch[1]}/${gitLabMatch[2]}`,
-                    origin,
-                }
-            }
-            return undefined
-        }
-
-        if (trackerType === 'gitea') {
-            const giteaMatch = url.pathname.match(/^\/([^/]+)\/([^/]+)\/releases\/tag\//)
-            if (giteaMatch) {
-                return {
-                    platform: "gitea",
-                    repoBase: `${origin}/${giteaMatch[1]}/${giteaMatch[2]}`,
-                    origin,
-                }
-            }
-            return undefined
-        }
-
-        if (isGitHubHost(hostname)) {
-            const match = url.pathname.match(/^\/([^/]+)\/([^/]+)\/releases\//)
-            if (!match) {
-                return undefined
-            }
-
-            return {
-                platform: "github",
-                repoBase: `${origin}/${match[1]}/${match[2]}`,
-                origin,
-            }
-        }
-
-        const gitLabMatch = url.pathname.match(/^\/(.+?)\/([^/]+)\/-\/releases\//)
-        if (gitLabMatch && isGitLabHost(hostname)) {
-            return {
-                platform: "gitlab",
-                repoBase: `${origin}/${gitLabMatch[1]}/${gitLabMatch[2]}`,
-                origin,
-            }
-        }
-
-        return undefined
-    } catch {
-        return undefined
+    const repo = parseGitLocation(type, releaseUrl)
+    if (!repo) return
+    const origin = repo.instance || url.origin
+    const repoBase = `${origin}/${repo.path}`
+    if (!url.href.startsWith(repoBase)) return
+    const suffix = url.href.slice(repoBase.length)
+    if (type === "gitlab" || type === "cnb") {
+        if (!/^\/-\/(?:releases|tags|tree)\//.test(suffix)) return
+        return { platform: type, repoBase: `${repoBase}/-`, origin }
     }
+    if (!/^\/(?:releases|tree|src\/tag)\//.test(suffix)) return
+    return { platform: type === "forgejo" ? "gitea" : type, repoBase, origin }
 }
 
 function getLinkText(children: ReactNode): string | null {
@@ -418,77 +403,59 @@ function getLinkText(children: ReactNode): string | null {
     return textParts.join("")
 }
 
-function normalizeGitHubLinkLabel(children: ReactNode, href?: string): ReactNode {
-    if (!href) return children
-    const text = getLinkText(children)
-    if (!text || text !== href) return children
+function githubReferenceNumber(href: string, context?: AutolinkContext) {
+    const url = URL.parse(href)
+    if (!url || url.protocol !== "https:" || url.username || url.password) return
+    if (!isGitHubHost(url.hostname) && !(context?.platform === "github" && url.origin === context.origin)) return
+    return url.pathname.match(/^\/[^/]+\/[^/]+\/(?:pull|issues)\/(\d+)$/)?.[1]
+}
 
-    try {
-        const url = new URL(href)
-        if (!isGitHubHost(url.hostname.toLowerCase())) return children
-        const match = url.pathname.match(/^\/[^/]+\/[^/]+\/(pull|issues)\/(\d+)$/)
-        if (!match) return children
-        return `#${match[2]}`
-    } catch {
-        return children
-    }
+function normalizeGitHubLinkLabel(children: ReactNode, href?: string, context?: AutolinkContext): ReactNode {
+    if (!href || getLinkText(children) !== href) return children
+    const number = githubReferenceNumber(href, context)
+    return number ? `#${number}` : children
 }
 
 export default function ReleaseNotesBody({ release }: { release: ReleaseNotesSubject }) {
     const { t } = useTranslation()
     const autolinkContext = getAutolinkContext(release.url, release.tracker_type)
     return (
-        <>
-            <style dangerouslySetInnerHTML={{
-                __html: `
-                .markdown-content ul { list-style: disc !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; display: block !important; }
-                .markdown-content ol { list-style: decimal !important; padding-left: 1.5rem !important; margin: 1rem 0 !important; display: block !important; }
-                .markdown-content li { display: list-item !important; margin-bottom: 0.5rem !important; color: inherit !important; }
-                .markdown-content h1, .markdown-content h2, .markdown-content h3, .markdown-content h4 { display: block !important; font-weight: bold !important; margin-top: 1.5rem !important; margin-bottom: 1rem !important; line-height: 1.3 !important; }
-                .markdown-content h1 { font-size: 1.5rem !important; border-bottom: 1px solid var(--border) !important; padding-bottom: 0.5rem !important; }
-                .markdown-content h2 { font-size: 1.25rem !important; border-bottom: 1px solid var(--border) !important; padding-bottom: 0.3rem !important; }
-                .markdown-content h3 { font-size: 1.1rem !important; }
-                .markdown-content p { display: block !important; margin-bottom: 1rem !important; line-height: 1.6 !important; }
-                .markdown-content pre { display: block !important; background: var(--muted) !important; padding: 1rem !important; border-radius: 0.5rem !important; overflow-x: auto !important; margin: 1rem 0 !important; border: 1px solid color-mix(in oklch, var(--border) 70%, transparent) !important; }
-                .markdown-content code { font-family: var(--font-mono) !important; font-size: 0.9em !important; }
-                /* Remove backticks added by prose by default */
-                .markdown-content code::before, .markdown-content code::after { content: none !important; }
-                .markdown-content :not(pre) > code { background: var(--muted) !important; padding: 0.2rem 0.4rem !important; border-radius: 0.25rem !important; border: 1px solid color-mix(in oklch, var(--border) 85%, transparent) !important; }
-                .markdown-content a { color: var(--primary) !important; text-decoration: underline !important; text-decoration-color: color-mix(in oklch, var(--primary) 45%, transparent) !important; text-underline-offset: 0.2em !important; font-weight: 600 !important; }
-                .markdown-content a:hover { text-decoration-color: var(--primary) !important; }
-                .markdown-content blockquote { border-left: 1px solid var(--border) !important; padding-left: 1rem !important; font-style: italic !important; color: var(--muted-foreground) !important; margin: 1rem 0 !important; }
-                .markdown-content img { max-width: 100% !important; border-radius: 0.375rem !important; margin: 1rem 0 !important; }
-                .markdown-content table { width: 100% !important; border-collapse: collapse !important; margin: 1rem 0 !important; font-size: 0.875rem !important; }
-                .markdown-content th, .markdown-content td { border: 1px solid var(--border) !important; padding: 0.5rem !important; text-align: left !important; }
-                .markdown-content th { background: var(--muted) !important; font-weight: 600 !important; }
-            `}} />
-            <div className="flex-1 overflow-y-auto p-4">
-                <div className="markdown-content text-sm leading-relaxed prose prose-sm dark:prose-invert max-w-none">
-                    <ReactMarkdown
-                        remarkPlugins={[remarkGfm, remarkEmoji, [remarkPlatformAutolinks, autolinkContext]]}
-                        rehypePlugins={[rehypeRaw, [rehypeSanitize, releaseNotesSanitizeSchema]]}
-                        components={{
-                            a: ({ node, children, ...props }) => {
-                                void node
-                                return (
-                                    <a target="_blank" rel="noopener noreferrer" className="not-prose" {...props}>
-                                        {normalizeGitHubLinkLabel(children, props.href)}
-                                    </a>
-                                )
-                            },
-                            pre: ({ children, ...props }) => {
-                                return <pre className="not-prose" {...props}>{children}</pre>
-                            },
-                            code: ({ node, className, children, ...props }: MarkdownCodeProps) => {
-                                void node
-                                return <code className={className} {...props}>{children}</code>
-                            }
-                        }}
-                    >
-                        {release.body || t('dashboard.releaseNotes.noNotes')}
-                    </ReactMarkdown>
-                </div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <div className="markdown-content text-sm text-foreground">
+                <ReactMarkdown
+                    remarkPlugins={[remarkGfm, remarkEmoji, [remarkPlatformAutolinks, autolinkContext]]}
+                    rehypePlugins={[rehypeRaw, [rehypeSanitize, releaseNotesSanitizeSchema]]}
+                    components={{
+                        a: ({ node, children, ...props }) => {
+                            void node
+                            return (
+                                <a {...props} target="_blank" rel="noopener noreferrer">
+                                    {normalizeGitHubLinkLabel(children, props.href, autolinkContext)}
+                                </a>
+                            )
+                        },
+                        blockquote: ({ className, children }) => {
+                            const alert = githubAlerts.find(item => item.marker === className)
+                            if (!alert) return <blockquote>{children}</blockquote>
+                            return (
+                                <aside className={alert.color}>
+                                    <p className="flex items-center gap-2 font-semibold">
+                                        <alert.icon aria-hidden="true" size={16} />{alert.title}
+                                    </p>
+                                    <div className="text-foreground">{children}</div>
+                                </aside>
+                            )
+                        },
+                        table: ({ children }) => (
+                            <div className="overflow-x-auto">
+                                <table>{children}</table>
+                            </div>
+                        ),
+                    }}
+                >
+                    {release.body || t('dashboard.releaseNotes.noNotes')}
+                </ReactMarkdown>
             </div>
-        </>
+        </div>
     )
 }

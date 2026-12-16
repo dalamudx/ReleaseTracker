@@ -28,8 +28,8 @@ func (q *Queue) HasActiveTasks(ctx context.Context, allowFetch bool) (bool, erro
 	return cnt > 0, nil
 }
 
-// TaskExecutorInfo extracts executor_id, runtime_type, mode, and action from a task payload.
-func (q *Queue) TaskExecutorInfo(ctx context.Context, taskID int64) (executorID int64, runtimeType, mode, action string, err error) {
+// TaskExecutorInfo extracts executor_id, deployment_environment_type, mode, and action from a task payload.
+func (q *Queue) TaskExecutorInfo(ctx context.Context, taskID int64) (executorID int64, deploymentEnvironmentType, mode, action string, err error) {
 	var payloadRaw string
 	if err = q.db.QueryRowContext(ctx, `SELECT payload FROM tasks WHERE id=?`, taskID).Scan(&payloadRaw); err != nil {
 		return 0, "", "", "", err
@@ -41,9 +41,9 @@ func (q *Queue) TaskExecutorInfo(ctx context.Context, taskID int64) (executorID 
 	}
 	action, _ = payload["action"].(string)
 	if executorID > 0 {
-		runtimeType, mode, err = q.ExecutorRuntimeAndMode(ctx, executorID)
+		deploymentEnvironmentType, mode, err = q.ExecutorEnvironmentTypeAndMode(ctx, executorID)
 	}
-	return executorID, runtimeType, mode, strings.TrimSpace(action), err
+	return executorID, deploymentEnvironmentType, mode, strings.TrimSpace(action), err
 }
 
 // EnqueueScheduledTrackers enqueues scheduled fetch tasks for enabled trackers whose check interval has elapsed.
@@ -98,10 +98,10 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 	sshProbe := q.SSHDeploymentReadiness(sshruntime.ReadOwnedNativeState)
 	verifyManifest := source.ManifestMembership(q.DiscoverySource, nil)
 	return func(ctx context.Context, executor, verification readiness.Object) (readiness.Object, error) {
-		rtType := strings.ToLower(strings.TrimSpace(str(executor["runtime_type"])))
+		envType := strings.ToLower(strings.TrimSpace(str(executor["deployment_environment_type"])))
 		ref, _ := executor["target_ref"].(readiness.Object)
 		mode := strings.ToLower(strings.TrimSpace(str(ref["mode"])))
-		switch rtType {
+		switch envType {
 		case "docker", "podman":
 			if mode == "docker_compose" || mode == "podman_compose" {
 				return q.composeDeploymentReadiness(ctx, executor, verification)
@@ -116,7 +116,7 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 			return sshProbe(ctx, executor, verification)
 		case "kubernetes":
 			var connID int64
-			switch v := executor["runtime_connection_id"].(type) {
+			switch v := executor["deployment_environment_id"].(type) {
 			case int64:
 				connID = v
 			case float64:
@@ -125,7 +125,7 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 				connID, _ = v.Int64()
 			}
 			if connID <= 0 {
-				return nil, errors.New("missing kubernetes runtime_connection_id")
+				return nil, errors.New("missing kubernetes deployment_environment_id")
 			}
 			mat, err := q.RuntimeMaterial(ctx, connID)
 			if err != nil {
@@ -141,7 +141,7 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 			defer kube.Close()
 			return kube.DeploymentReadiness(verifyManifest)(ctx, executor, verification)
 		default:
-			return nil, errors.New("unsupported runtime_type for readiness probe")
+			return nil, errors.New("unsupported deployment_environment_type for readiness probe")
 		}
 	}
 }

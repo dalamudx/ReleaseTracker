@@ -121,7 +121,7 @@ func ComposePodConfiguration(members []any) (Object, error) {
 		}
 		netcfg, _ := row["network_config"].(Object)
 		// A member's own bridge is already projected with its address policy, not shared by the pod.
-		if row["runtime_type"] == "podman" && netcfg["network_mode"] == "bridge" {
+		if row["deployment_environment_type"] == "podman" && netcfg["network_mode"] == "bridge" {
 			continue
 		}
 		eps, _ := netcfg["endpoints"].(Object)

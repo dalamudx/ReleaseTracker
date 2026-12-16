@@ -27,7 +27,7 @@ func bindPodmanWrite(ctx context.Context, tx *sql.Tx, executor int64, snap field
 
 func podmanWriteMember(snap fields, owner map[string]string) (fields, error) {
 	id, name := str(snap["container_id"]), str(snap["container_name"])
-	if snap["runtime_type"] != "podman" || !configDigest.MatchString(id) || name == "" || name != strings.TrimLeft(strings.TrimSpace(name), "/") {
+	if snap["deployment_environment_type"] != "podman" || !configDigest.MatchString(id) || name == "" || name != strings.TrimLeft(strings.TrimSpace(name), "/") {
 		return nil, errWriteBlocked
 	}
 	cfg, ok := snap["create_config"].(fields)

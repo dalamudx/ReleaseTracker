@@ -8,7 +8,7 @@ for (const width of [1280, 390]) test(`explicit read-only recheck keeps original
   const writes: string[] = []
   let latest: { outcome: string; services?: { service: string; status: string; method: string; message: string }[] } | undefined
   const task = () => ({ id: 71, kind: "deploy", state: "failed", target_label: "service-a", attempts: 1, max_retries: 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, result: { phase: "completed", health_check: { outcome: "timeout" } }, target: {}, attempt_history: [], triggers: [] })
-  const executor = { id: 1, name: "service-a executor", runtime_type: "docker", enabled: true, update_mode: "manual", target_ref: { mode: "container", container_name: "service-a" }, status: { last_result: "failed" } }
+  const executor = { id: 1, name: "service-a executor", deployment_environment_type: "docker", enabled: true, update_mode: "manual", target_ref: { mode: "container", container_name: "service-a" }, status: { last_result: "failed" } }
   await page.route(url => url.pathname.startsWith("/api/"), async route => {
     const path = new URL(route.request().url()).pathname
     let data: unknown = { items: [], total: 0 }

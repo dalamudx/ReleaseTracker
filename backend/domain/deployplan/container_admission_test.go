@@ -2,7 +2,8 @@ package deployplan
 
 import (
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"os"
 	"reflect"
 	"strings"
@@ -10,9 +11,9 @@ import (
 )
 
 func TestContainerAdmissionScope(t *testing.T) {
-	m := runtimeconn.Material{Kind: "podman", Config: Object{}}
+	m := deployenv.Material{Kind: "podman", Config: Object{}}
 	ref := Object{"mode": "container", "container_name": "unit"}
-	snapshot := Object{"container_name": "unit", "container_id": "fixture-id", "runtime_type": "podman", "image": "nginx:1", "create_config": Object{"image": "nginx:1", "environment": []any{"TEST=private-value"}}}
+	snapshot := Object{"container_name": "unit", "container_id": "fixture-id", "deployment_environment_type": "podman", "image": "nginx:1", "create_config": Object{"image": "nginx:1", "environment": []any{"TEST=private-value"}}}
 	review := func() (Evidence, error) {
 		return ContainerAdmissionEvidence(m, ref, snapshot, "nginx:2", nil, nil, nil, []byte("test"))
 	}
@@ -27,7 +28,7 @@ func TestContainerAdmissionScope(t *testing.T) {
 	for _, tc := range []struct {
 		field string
 		value any
-	}{{"runtime_type", "docker"}, {"container_name", "peer"}, {"mode", "docker_compose"}, {"pod_id", "pod"}, {"snapshots", []any{}}, {"create_config", nil}} {
+	}{{"deployment_environment_type", "docker"}, {"container_name", "peer"}, {"mode", "docker_compose"}, {"pod_id", "pod"}, {"snapshots", []any{}}, {"create_config", nil}} {
 		old, present := snapshot[tc.field]
 		snapshot[tc.field] = tc.value
 		if _, err := review(); err != ErrEvidence {
@@ -64,7 +65,10 @@ func TestReleasedContainerAdmission(t *testing.T) {
 	}
 	for _, v := range cases {
 		t.Run(v.Name, func(t *testing.T) {
-			ev, err := ContainerAdmissionEvidence(runtimeconn.Material{Kind: v.Kind, Config: v.Config}, v.Ref, v.Snapshot, v.Target, v.Digest, v.Markers, v.Proofs, []byte("fixture"))
+			if !legacyjson.UpgradeSnapshot(v.Snapshot) {
+				t.Fatal("ambiguous archived environment type")
+			}
+			ev, err := ContainerAdmissionEvidence(deployenv.Material{Kind: v.Kind, Config: v.Config}, v.Ref, v.Snapshot, v.Target, v.Digest, v.Markers, v.Proofs, []byte("fixture"))
 			if err != nil {
 				t.Fatal(err)
 			}

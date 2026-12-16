@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/gin-gonic/gin"
 )
@@ -21,11 +21,11 @@ type managementCRUDStore interface {
 	DeleteRepositoryWebhook(ctx context.Context, hookID string) error
 	ListRepositoryWebhookDeliveries(ctx context.Context, hookID string) ([]map[string]any, error)
 	SystemBaseURL(ctx context.Context) (string, error)
-	GetRuntimeConnectionPublic(ctx context.Context, id int64) (map[string]any, error)
-	CreateRuntimeConnection(ctx context.Context, in executormgmt.RuntimeConnectionInput) (int64, error)
-	UpdateRuntimeConnection(ctx context.Context, id int64, in executormgmt.RuntimeConnectionInput) (string, error)
-	DeleteRuntimeConnection(ctx context.Context, id int64) (string, error)
-	MaterializeSSHProbe(ctx context.Context, raw map[string]any) (runtimeconn.Material, *runtimeconn.Material, error)
+	GetDeploymentEnvironmentPublic(ctx context.Context, id int64) (map[string]any, error)
+	CreateDeploymentEnvironment(ctx context.Context, in executormgmt.DeploymentEnvironmentInput) (int64, error)
+	UpdateDeploymentEnvironment(ctx context.Context, id int64, in executormgmt.DeploymentEnvironmentInput) (string, error)
+	DeleteDeploymentEnvironment(ctx context.Context, id int64) (string, error)
+	MaterializeSSHProbe(ctx context.Context, raw map[string]any) (deployenv.Material, *deployenv.Material, error)
 }
 
 func writeCRUDError(c *gin.Context, err error) {
@@ -54,13 +54,13 @@ func webhookBaseEndpoint(c *gin.Context, store managementCRUDStore) string {
 	return scheme + "://" + c.Request.Host
 }
 
-// RegisterManagementCRUD mounts task resolve, repository webhook CRUD/deliveries, and runtime connection CRUD + SSH probe routes.
+// RegisterManagementCRUD mounts task resolve, repository webhook CRUD/deliveries, and deployment environment CRUD + SSH probe routes.
 func RegisterManagementCRUD(
 	r gin.IRoutes,
 	store managementCRUDStore,
 	access identity.Access,
 	sshHostKey func(ctx context.Context, host string, port int) (map[string]any, error),
-	sshTest func(ctx context.Context, target runtimeconn.Material, proxy *runtimeconn.Material) (map[string]any, error),
+	sshTest func(ctx context.Context, target deployenv.Material, proxy *deployenv.Material) (map[string]any, error),
 ) {
 	// 1. Task manual resolution
 	r.POST("/api/tasks/:id/resolve", func(c *gin.Context) {
@@ -140,17 +140,17 @@ func RegisterManagementCRUD(
 		c.JSON(200, items)
 	})
 
-	// 3. Runtime Connections CRUD + SSH host-key / test
-	r.GET("/api/runtime-connections/:runtime_connection_id", func(c *gin.Context) {
+	// 3. Deployment Environments CRUD + SSH host-key / test
+	r.GET("/api/deployment-environments/:deployment_environment_id", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, false); !ok {
 			return
 		}
-		id, err := strconv.ParseInt(c.Param("runtime_connection_id"), 10, 64)
+		id, err := strconv.ParseInt(c.Param("deployment_environment_id"), 10, 64)
 		if err != nil || id <= 0 {
-			c.JSON(400, gin.H{"detail": "Invalid runtime connection ID"})
+			c.JSON(400, gin.H{"detail": "Invalid deployment environment ID"})
 			return
 		}
-		item, err := store.GetRuntimeConnectionPublic(c.Request.Context(), id)
+		item, err := store.GetDeploymentEnvironmentPublic(c.Request.Context(), id)
 		if err != nil {
 			writeCRUDError(c, err)
 			return
@@ -158,63 +158,63 @@ func RegisterManagementCRUD(
 		c.JSON(200, item)
 	})
 
-	r.POST("/api/runtime-connections", func(c *gin.Context) {
+	r.POST("/api/deployment-environments", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}
-		var in executormgmt.RuntimeConnectionInput
+		var in executormgmt.DeploymentEnvironmentInput
 		if err := c.ShouldBindJSON(&in); err != nil {
 			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
 			return
 		}
-		id, err := store.CreateRuntimeConnection(c.Request.Context(), in)
+		id, err := store.CreateDeploymentEnvironment(c.Request.Context(), in)
 		if err != nil {
 			writeCRUDError(c, err)
 			return
 		}
-		c.JSON(200, gin.H{"message": "Runtime connection " + strings.TrimSpace(in.Name) + " created", "id": id})
+		c.JSON(200, gin.H{"message": "Deployment environment " + strings.TrimSpace(in.Name) + " created", "id": id})
 	})
 
-	r.PUT("/api/runtime-connections/:runtime_connection_id", func(c *gin.Context) {
+	r.PUT("/api/deployment-environments/:deployment_environment_id", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}
-		id, err := strconv.ParseInt(c.Param("runtime_connection_id"), 10, 64)
+		id, err := strconv.ParseInt(c.Param("deployment_environment_id"), 10, 64)
 		if err != nil || id <= 0 {
-			c.JSON(400, gin.H{"detail": "Invalid runtime connection ID"})
+			c.JSON(400, gin.H{"detail": "Invalid deployment environment ID"})
 			return
 		}
-		var in executormgmt.RuntimeConnectionInput
+		var in executormgmt.DeploymentEnvironmentInput
 		if err := c.ShouldBindJSON(&in); err != nil {
 			c.JSON(400, gin.H{"detail": "Invalid JSON payload"})
 			return
 		}
-		name, err := store.UpdateRuntimeConnection(c.Request.Context(), id, in)
+		name, err := store.UpdateDeploymentEnvironment(c.Request.Context(), id, in)
 		if err != nil {
 			writeCRUDError(c, err)
 			return
 		}
-		c.JSON(200, gin.H{"message": "Runtime connection " + name + " updated", "updated_at": time.Now().UTC().Format("2006-01-02T15:04:05")})
+		c.JSON(200, gin.H{"message": "Deployment environment " + name + " updated", "updated_at": time.Now().UTC().Format("2006-01-02T15:04:05")})
 	})
 
-	r.DELETE("/api/runtime-connections/:runtime_connection_id", func(c *gin.Context) {
+	r.DELETE("/api/deployment-environments/:deployment_environment_id", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}
-		id, err := strconv.ParseInt(c.Param("runtime_connection_id"), 10, 64)
+		id, err := strconv.ParseInt(c.Param("deployment_environment_id"), 10, 64)
 		if err != nil || id <= 0 {
-			c.JSON(400, gin.H{"detail": "Invalid runtime connection ID"})
+			c.JSON(400, gin.H{"detail": "Invalid deployment environment ID"})
 			return
 		}
-		name, err := store.DeleteRuntimeConnection(c.Request.Context(), id)
+		name, err := store.DeleteDeploymentEnvironment(c.Request.Context(), id)
 		if err != nil {
 			writeCRUDError(c, err)
 			return
 		}
-		c.JSON(200, gin.H{"message": "Runtime connection " + name + " deleted"})
+		c.JSON(200, gin.H{"message": "Deployment environment " + name + " deleted"})
 	})
 
-	r.POST("/api/runtime-connections/ssh/host-key", func(c *gin.Context) {
+	r.POST("/api/deployment-environments/ssh/host-key", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}
@@ -240,7 +240,7 @@ func RegisterManagementCRUD(
 		c.JSON(200, out)
 	})
 
-	r.POST("/api/runtime-connections/ssh/test", func(c *gin.Context) {
+	r.POST("/api/deployment-environments/ssh/test", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, true); !ok {
 			return
 		}

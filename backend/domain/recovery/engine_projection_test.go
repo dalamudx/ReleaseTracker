@@ -3,6 +3,7 @@ package recovery
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
 	"os"
 	"reflect"
 	"strings"
@@ -12,7 +13,7 @@ import (
 func TestPodmanBridgeReview(t *testing.T) {
 	ep := Object{"NetworkID": "net-id", "IPAddress": "10.0.1.2", "MacAddress": "02:00:00:00:00:02"}
 	network := Object{"network_mode": "bridge", "endpoints": Object{"web": ep}}
-	snap := Object{"runtime_type": "podman", "container_id": "current", "create_config": Object{}, "network_config": network}
+	snap := Object{"deployment_environment_type": "podman", "container_id": "current", "create_config": Object{}, "network_config": network}
 	review := func() Diff {
 		c, err := CompareEngineContainer(snap, snap)
 		if err != nil {
@@ -46,9 +47,9 @@ func TestPodmanBridgeReview(t *testing.T) {
 func TestPodmanBridgeComposeReview(t *testing.T) {
 	ep := Object{"NetworkID": "network", "IPAddress": "10.0.1.2", "MacAddress": "02:00:00:00:00:02"}
 	network := Object{"network_mode": "bridge", "endpoints": Object{"web": ep}, "bridge_policies": Object{"web": "dynamic"}}
-	member := Object{"runtime_type": "podman", "container_id": "current", "container_name": "web", "create_config": Object{}, "network_config": network,
+	member := Object{"deployment_environment_type": "podman", "container_id": "current", "container_name": "web", "create_config": Object{}, "network_config": network,
 		"pod_id": "pod", "pod_relation_payload": Object{"pod_create_infra": true, "pod_shared_namespaces": []any{"ipc"}}}
-	group := Object{"runtime_type": "podman", "mode": "docker_compose", "project": "group", "snapshots": []any{member}}
+	group := Object{"deployment_environment_type": "podman", "mode": "docker_compose", "project": "group", "snapshots": []any{member}}
 	review := func() Diff {
 		t.Helper()
 		c, err := CompareEngineCompose("podman", group, group)
@@ -91,9 +92,12 @@ func TestReleasedEngineContainerProjection(t *testing.T) {
 		t.Fatal("invalid released projection cases", err)
 	}
 	for i, c := range cases {
+		if !legacyjson.UpgradeSnapshot(c.Executor) || !legacyjson.UpgradeSnapshot(c.Live) || !legacyjson.UpgradeSnapshot(c.Snapshot) {
+			t.Fatal("ambiguous archived environment type")
+		}
 		var compare Comparison
 		if c.Snapshot["mode"] == "docker_compose" {
-			compare, err = CompareEngineCompose(c.Executor["runtime_type"].(string), c.Live, c.Snapshot)
+			compare, err = CompareEngineCompose(c.Executor["deployment_environment_type"].(string), c.Live, c.Snapshot)
 		} else {
 			before, _ := json.Marshal(c.Snapshot)
 			got, e := ProjectEngineContainer(c.Snapshot)
@@ -122,8 +126,8 @@ func TestReleasedEngineContainerProjection(t *testing.T) {
 
 func TestEngineReviewBindsLiveIdentityAndHiddenChanges(t *testing.T) {
 	config := Object{"image": "nginx:2", "environment": []any{"A=fixture-private"}}
-	live := Object{"container_id": "live", "runtime_type": "docker", "create_config": config}
-	saved := Object{"container_id": "saved", "runtime_type": "docker", "create_config": Object{"image": "nginx:1", "environment": []any{"A=fixture-saved"}}}
+	live := Object{"container_id": "live", "deployment_environment_type": "docker", "create_config": config}
+	saved := Object{"container_id": "saved", "deployment_environment_type": "docker", "create_config": Object{"image": "nginx:1", "environment": []any{"A=fixture-saved"}}}
 	sign := func() string {
 		t.Helper()
 		c, err := CompareEngineContainer(live, saved)
@@ -144,7 +148,7 @@ func TestEngineReviewBindsLiveIdentityAndHiddenChanges(t *testing.T) {
 	if before == recreated || recreated == sign() {
 		t.Fatal("stale native fingerprint")
 	}
-	for _, invalid := range []Object{nil, {"runtime_type": "podman", "container_id": "live"}, {"runtime_type": "docker", "container_id": "live", "mode": "docker_compose"}} {
+	for _, invalid := range []Object{nil, {"deployment_environment_type": "podman", "container_id": "live"}, {"deployment_environment_type": "docker", "container_id": "live", "mode": "docker_compose"}} {
 		if _, err := CompareEngineContainer(invalid, saved); err == nil {
 			t.Fatal("missing or unrelated live evidence accepted")
 		}
@@ -161,7 +165,7 @@ func TestEngineProjectionRejectsMalformedEndpoint(t *testing.T) {
 func TestPodmanGroupReviewRequiresCurrentMembersAndMarkers(t *testing.T) {
 	labels := Object{"io.podman.compose.project": "group", "com.docker.compose.service": "api", "io.podman.compose.container-number": "2"}
 	markers := Object{"releasetracker.io/managed-by": "instance", "releasetracker.io/target-id": "target", "releasetracker.io/schema": "1"}
-	group := Object{"project": "group", "runtime_type": "podman", "mode": "docker_compose", "snapshots": []any{Object{"runtime_type": "podman", "container_name": "api-2", "container_id": "current", "create_config": Object{"labels": labels}}}}
+	group := Object{"project": "group", "deployment_environment_type": "podman", "mode": "docker_compose", "snapshots": []any{Object{"deployment_environment_type": "podman", "container_name": "api-2", "container_id": "current", "create_config": Object{"labels": labels}}}}
 	member := Object{"container_id": "current", "name": "api-2", "project": "group", "service": "api", "replica": "2", "marker_state": "approved_unmanaged", "markers": markers}
 	matches := func() bool {
 		c, err := CompareEngineCompose("podman", group, group)

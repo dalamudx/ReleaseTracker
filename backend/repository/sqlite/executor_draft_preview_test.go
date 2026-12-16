@@ -14,9 +14,9 @@ import (
 
 func TestExecutorDraftPreviewBindings(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(2,'k3s','kubernetes',1,'{}','now','now'),(3,'portainer','portainer',1,'{}','now','now'),(4,'podman','podman',1,'{}','now','now');
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(2,'k3s','kubernetes',1,'{}','now','now'),(3,'portainer','portainer',1,'{}','now','now'),(4,'podman','podman',1,'{}','now','now');
 INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(60,'ssh','ssh','','{}','now','now');
-INSERT INTO runtime_connections(id,name,type,enabled,credential_id,config,created_at,updated_at) VALUES(5,'jump','ssh',1,60,'{"allow_proxy":true}','now','now'),(6,'ssh','ssh',1,60,'{"proxy_connection_id":5}','now','now')`)
+INSERT INTO deployment_environments(id,name,type,enabled,credential_id,config,created_at,updated_at) VALUES(5,'jump','ssh',1,60,'{"allow_proxy":true}','now','now'),(6,'ssh','ssh',1,60,'{"proxy_connection_id":5}','now','now')`)
 	for _, tc := range []struct {
 		kind, mode, service string
 		connection          int64
@@ -27,7 +27,7 @@ INSERT INTO runtime_connections(id,name,type,enabled,credential_id,config,create
 	} {
 		t.Run(tc.kind+"/"+tc.mode, func(t *testing.T) {
 			cfg := executormgmt.ExecutorInput{
-				Name: "unsaved", RuntimeType: tc.kind, RuntimeConnectionID: tc.connection,
+				Name: "unsaved", DeploymentEnvironmentType: tc.kind, DeploymentEnvironmentID: tc.connection,
 				ImageSelectionMode: "use_tracker_image_and_tag", ImageReferenceMode: "tag",
 				TargetRef: fields{"mode": tc.mode, "enabled_fixture": true}, Enabled: point(false),
 			}
@@ -71,7 +71,7 @@ INSERT INTO runtime_connections(id,name,type,enabled,credential_id,config,create
 func TestExecutorDraftPreviewFailure(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	cfg := executormgmt.ExecutorInput{
-		Name: "draft", RuntimeType: "docker", RuntimeConnectionID: 1,
+		Name: "draft", DeploymentEnvironmentType: "docker", DeploymentEnvironmentID: 1,
 		TrackerSourceID: point(int64(10)), ChannelName: point("stable"), TargetRef: fields{"mode": "container"},
 	}
 	noRead := func(context.Context, ExecutorDraft, []byte) (deployplan.Evidence, error) {
@@ -89,7 +89,7 @@ func TestExecutorDraftPreviewFailure(t *testing.T) {
 	for _, drift := range []bool{false, true} {
 		out, err := q.PreviewExecutorConfiguration(t.Context(), nil, cfg, func(context.Context, ExecutorDraft, []byte) (deployplan.Evidence, error) {
 			if drift {
-				execQueue(t, q, `UPDATE runtime_connections SET enabled=0 WHERE id=1`)
+				execQueue(t, q, `UPDATE deployment_environments SET enabled=0 WHERE id=1`)
 				return deployplan.Evidence{ConfigurationDiff: fields{"scope": "container_configuration"}}, nil
 			}
 			return deployplan.Evidence{}, errors.New("private upstream error with runtime credential")
@@ -99,7 +99,7 @@ func TestExecutorDraftPreviewFailure(t *testing.T) {
 			t.Fatalf("unsafe failure response: %s, %v", wire, err)
 		}
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET enabled=1 WHERE id=1; UPDATE source_inventory_scans SET updated_at='changed' WHERE tracker_source_id=10`)
+	execQueue(t, q, `UPDATE deployment_environments SET enabled=1 WHERE id=1; UPDATE source_inventory_scans SET updated_at='changed' WHERE tracker_source_id=10`)
 	kube := cfg
 	kube.TargetRef = fields{"mode": "docker_compose"}
 	kube.ServiceBindings = []executormgmt.ServiceBindingInput{{Service: "api", TrackerSourceID: 10, ChannelName: "stable"}}
@@ -123,7 +123,7 @@ func TestExecutorDraftPreviewHelm(t *testing.T) {
 		{point(int64(1)), "fixture", oldDigest}, {point(int64(1)), "rebound", ""}, {nil, "fixture", ""},
 	} {
 		cfg := executormgmt.ExecutorInput{
-			Name: "unsaved-helm", RuntimeType: "kubernetes", RuntimeConnectionID: 1,
+			Name: "unsaved-helm", DeploymentEnvironmentType: "kubernetes", DeploymentEnvironmentID: 1,
 			TrackerSourceID: point(int64(10)), ChannelName: point("stable"),
 			TargetRef: fields{"mode": "helm_release", "namespace": "fixture", "release_name": tc.release, "chart_name": "rt-chart", "chart_digest": "draft-input-is-not-a-receipt"},
 		}
@@ -131,7 +131,7 @@ func TestExecutorDraftPreviewHelm(t *testing.T) {
 			if d.Chart["chart_version"] != "1.1.0" || str(d.Chart["chart_digest"]) != "" || d.Installed.Digest != tc.prior || len(d.Bindings) != 0 {
 				t.Fatal("incorrect frozen chart or installed receipt")
 			}
-			snapshot := fields{"mode": "helm_release", "runtime_type": "kubernetes", "namespace": "fixture", "release_name": tc.release, "chart_name": "rt-chart", "chart_version": "1.0.0", "revision": 2,
+			snapshot := fields{"mode": "helm_release", "deployment_environment_type": "kubernetes", "namespace": "fixture", "release_name": tc.release, "chart_name": "rt-chart", "chart_version": "1.0.0", "revision": 2,
 				"helm_configuration": fields{"schema": 1, "values": fields{"password": "private-helm-value"}, "manifest": "apiVersion: v1\nkind: ConfigMap\nmetadata: {name: fixture}\n"}}
 			return deployplan.HelmAdmissionEvidence(d.Material, d.Ref, snapshot, d.Chart, nil, nil, key)
 		})

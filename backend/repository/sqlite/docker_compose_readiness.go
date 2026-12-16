@@ -6,13 +6,13 @@ import (
 	"encoding/hex"
 	"reflect"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
-func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, executor, run int64) (fields, runtimeconn.Material, error) {
-	var zero runtimeconn.Material
+func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, executor, run int64) (fields, deployenv.Material, error) {
+	var zero deployenv.Material
 	var raw, identity string
 	var complete bool
 	var kind string
@@ -27,10 +27,10 @@ func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, e
 	if e != nil {
 		return nil, zero, e
 	}
-	if s.Identity != identity || s.Executor["runtime_type"] != kind || objMode(s.Executor["target_ref"]) != "docker_compose" {
+	if s.Identity != identity || s.Executor["deployment_environment_type"] != kind || objMode(s.Executor["target_ref"]) != "docker_compose" {
 		return nil, zero, errPayloadChanged
 	}
-	m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+	m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 	if e != nil {
 		return nil, zero, e
 	}
@@ -56,8 +56,8 @@ func (q *Queue) composeObservationPoint(ctx context.Context, tx *sql.Tx, task, e
 	return point, m, nil
 }
 
-func (q *Queue) composeNativeRead(ctx context.Context, task, executor, run int64) (point, row fields, m runtimeconn.Material, err error) {
-	load := func() (p fields, v runtimeconn.Material, e error) {
+func (q *Queue) composeNativeRead(ctx context.Context, task, executor, run int64) (point, row fields, m deployenv.Material, err error) {
+	load := func() (p fields, v deployenv.Material, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
 			var e error
 			p, v, e = q.composeObservationPoint(ctx, tx, task, executor, run)

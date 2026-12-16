@@ -24,6 +24,7 @@ func TestFetchDiagnostic(t *testing.T) {
 		{"github", "rest_first", 404, `{"message":"Not Found","documentation_url":"https://example.invalid/fixture-value"}`, "upstream_http_404", "", "Not Found"},
 		{"gitlab", "", 404, `{"message":"404 Project Not Found"}`, "upstream_http_404", "", "404 Project Not Found"},
 		{"gitea", "", 403, `{"message":"Permission denied"}`, "upstream_http_403", "", "Permission denied"},
+		{"cnb", "", 401, `{"errcode":16,"errmsg":"Not logged in"}`, "upstream_http_401", "", "Not logged in"},
 		{"helm", "", 503, `{"error":"Unavailable"}`, "upstream_http_503", "", "Unavailable"},
 		{"container", "", 404, `{"errors":[{"code":"NAME_UNKNOWN","message":"repository not known to registry","detail":"fixture-value"}]}`, "registry_repository_not_found", "NAME_UNKNOWN", "repository not known to registry"},
 		{"container", "", 401, `{"errors":[{"code":"UNAUTHORIZED","message":"Invalid fixture-value"}]}`, "registry_authentication_failed", "UNAUTHORIZED", ""},

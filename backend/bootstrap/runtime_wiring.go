@@ -6,17 +6,17 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"github.com/dalamudx/ReleaseTracker/backend/repository/sqlite"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/taskmgmt"
 	hookuc "github.com/dalamudx/ReleaseTracker/backend/usecase/webhook"
 	"github.com/gin-gonic/gin"
@@ -50,11 +50,11 @@ func (rc *runtimeClients) Close() {
 
 func planEvidenceReader(q *sqlite.Queue, rc *runtimeClients) taskmgmt.PlanEvidenceRead {
 	return func(ctx context.Context, executorID, taskID int64) (deployplan.Evidence, error) {
-		rtType, mode, err := q.ExecutorRuntimeAndMode(ctx, executorID)
+		envType, mode, err := q.ExecutorEnvironmentTypeAndMode(ctx, executorID)
 		if err != nil {
 			return deployplan.Evidence{}, err
 		}
-		switch rtType {
+		switch envType {
 		case "kubernetes":
 			if mode == "helm_release" {
 				return q.ReviewHelmDeploymentTask(ctx, executorID, taskID, helmrelease.ReadAdmission)
@@ -64,18 +64,18 @@ func planEvidenceReader(q *sqlite.Queue, rc *runtimeClients) taskmgmt.PlanEviden
 			return q.ReviewStackDeploymentTask(ctx, executorID, taskID, runtimeprobe.StackAdmissionReader(rc.portainers, executorID))
 		case "docker", "podman":
 			if mode == "docker_compose" || mode == "podman_compose" {
-				return q.ReviewComposeTask(ctx, executorID, taskID, rtType, runtimeprobe.ContainerAdmissionReader(rc.engines, executorID))
+				return q.ReviewComposeTask(ctx, executorID, taskID, envType, runtimeprobe.ContainerAdmissionReader(rc.engines, executorID))
 			}
-			return q.ReviewContainerDeploymentTask(ctx, executorID, taskID, rtType, runtimeprobe.ContainerAdmissionReader(rc.engines, executorID))
+			return q.ReviewContainerDeploymentTask(ctx, executorID, taskID, envType, runtimeprobe.ContainerAdmissionReader(rc.engines, executorID))
 		case "ssh":
 			return q.ReviewSSHDeploymentTask(ctx, executorID, taskID, sshruntime.ReadOwnedAdmission)
 		default:
-			return deployplan.Evidence{}, errors.New("unsupported executor runtime type")
+			return deployplan.Evidence{}, errors.New("unsupported executor deployment environment type")
 		}
 	}
 }
 
-func multiRuntimeRecoveryRead(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
+func multiRuntimeRecoveryRead(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Comparison, error) {
 	if m.Kind == "kubernetes" && ref["mode"] == "helm_release" {
 		return helmrelease.ReadRecovery(ctx, m, ref, snap)
 	}

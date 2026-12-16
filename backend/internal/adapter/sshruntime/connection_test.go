@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"maps"
 	"net"
@@ -37,8 +37,8 @@ func TestIsolatedHandshake(t *testing.T) {
 		t.Fatal("invalid fixture")
 	}
 	id := int64(5)
-	material := func(port int, pin, pw string, n int64) runtimeconn.Material {
-		return runtimeconn.Material{ID: n, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": port, "host_key": pin}, Secrets: map[string]any{"auth_method": "password", "password": pw}}
+	material := func(port int, pin, pw string, n int64) deployenv.Material {
+		return deployenv.Material{ID: n, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture", "port": port, "host_key": pin}, Secrets: map[string]any{"auth_method": "password", "password": pw}}
 	}
 	target, jump := material(v.Target, v.TargetPin, "target-only", 1), material(v.Jump, v.JumpPin, "jump-only", 2)
 	jump.Config["allow_proxy"] = true
@@ -49,7 +49,7 @@ func TestIsolatedHandshake(t *testing.T) {
 			m.Secrets = maps.Clone(m.Secrets)
 			j := jump
 			j.Config = maps.Clone(j.Config)
-			var p *runtimeconn.Material
+			var p *deployenv.Material
 			var want error
 			switch mode {
 			case "direct":
@@ -102,7 +102,7 @@ func TestIsolatedHandshake(t *testing.T) {
 					if e != nil {
 						t.Fatal(e)
 					}
-					owner := runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: "bound", Directory: "/real"}
+					owner := deployenv.SSHProjectOwner{RuntimeKey: key, Project: "bound", Directory: "/real"}
 					v, e := ReadSourceInputs(t.Context(), m, p, ref, owner)
 					if e != nil || len(v.files) != 2 || v.files["/linked/.env"] != nil || *v.files["/linked/compose.yml"] != "services: {}\r\n" {
 						t.Fatal("owned source input read", e)
@@ -139,7 +139,7 @@ func TestIsolatedHandshake(t *testing.T) {
 						t.Fatal("private render disclosed")
 					}
 					ref["write_strategy"] = "override"
-					_, e = inspectProject(t.Context(), m, p, ref, func(project ComposeProject, observed runtimeconn.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
+					_, e = inspectProject(t.Context(), m, p, ref, func(project ComposeProject, observed deployenv.SSHProjectOwner, fs *sftp.Client, _ *Connection) error {
 						src := "/linked/bound.yml"
 						override := "/linked/.releasetracker-bound.override.yml"
 						h := fileHash("services: {a: {image: 'nginx:1'}, b: {image: 'nginx:1'}}\n")
@@ -218,7 +218,7 @@ func TestIsolatedHandshake(t *testing.T) {
 }
 func TestSSHNoAmbientFallback(t *testing.T) {
 	id := int64(1)
-	m := runtimeconn.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture"}}
+	m := deployenv.Material{ID: 1, Kind: "ssh", CredentialID: &id, Config: map[string]any{"host": "127.0.0.1", "username": "fixture"}}
 	if _, e := Connect(t.Context(), m, nil); e != ErrPinRequired {
 		t.Fatal("missing host key permitted", e)
 	}

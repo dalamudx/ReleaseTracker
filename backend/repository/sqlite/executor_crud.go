@@ -9,8 +9,8 @@ import (
 	"maps"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/executormgmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 const defaultExecutorHealthCheckJSON = `{"strategy":"none","use_default_strategy":false,"failure_policy":"mark_failed","grace_period_seconds":0,"attempt_timeout_seconds":0,"interval_seconds":0,"probe_window_seconds":0,"services":null,"http":null,"tcp":null}`
@@ -66,24 +66,24 @@ func validateSourceBindingTx(ctx context.Context, tx *sql.Tx, sourceID int64, ch
 }
 
 type validatedExecutor struct {
-	Name                string
-	RuntimeType         string
-	RuntimeConnectionID int64
-	TrackerName         string
-	TrackerSourceID     *int64
-	ChannelName         *string
-	ServiceBindings     []executormgmt.ServiceBindingInput
-	Enabled             bool
-	UpdateMode          string
-	AutoUpdatePolicy    string
-	ImageSelectionMode  string
-	ImageReferenceMode  string
-	TargetRefJSON       string
-	TargetRefMap        map[string]any
-	MaintenanceJSON     *string
-	HealthCheckJSON     string
-	HealthCheckMap      map[string]any
-	Description         *string
+	Name                      string
+	DeploymentEnvironmentType string
+	DeploymentEnvironmentID   int64
+	TrackerName               string
+	TrackerSourceID           *int64
+	ChannelName               *string
+	ServiceBindings           []executormgmt.ServiceBindingInput
+	Enabled                   bool
+	UpdateMode                string
+	AutoUpdatePolicy          string
+	ImageSelectionMode        string
+	ImageReferenceMode        string
+	TargetRefJSON             string
+	TargetRefMap              map[string]any
+	MaintenanceJSON           *string
+	HealthCheckJSON           string
+	HealthCheckMap            map[string]any
+	Description               *string
 }
 
 func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.ExecutorInput, existingID *int64) (validatedExecutor, error) {
@@ -92,25 +92,25 @@ func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.Executo
 	if out.Name == "" {
 		return out, fmt.Errorf("%w: Executor name is required", executormgmt.ErrInvalidInput)
 	}
-	out.RuntimeType = strings.ToLower(strings.TrimSpace(in.RuntimeType))
-	if !validRuntimeTypes[out.RuntimeType] {
-		return out, fmt.Errorf("%w: Unsupported runtime_type", executormgmt.ErrInvalidInput)
+	out.DeploymentEnvironmentType = strings.ToLower(strings.TrimSpace(in.DeploymentEnvironmentType))
+	if !validDeploymentEnvironmentTypes[out.DeploymentEnvironmentType] {
+		return out, fmt.Errorf("%w: Unsupported deployment_environment_type", executormgmt.ErrInvalidInput)
 	}
-	if in.RuntimeConnectionID <= 0 {
-		return out, fmt.Errorf("%w: runtime_connection_id is required", executormgmt.ErrInvalidInput)
+	if in.DeploymentEnvironmentID <= 0 {
+		return out, fmt.Errorf("%w: deployment_environment_id is required", executormgmt.ErrInvalidInput)
 	}
 	var connType string
-	err := tx.QueryRowContext(ctx, `SELECT type FROM runtime_connections WHERE id=?`, in.RuntimeConnectionID).Scan(&connType)
+	err := tx.QueryRowContext(ctx, `SELECT type FROM deployment_environments WHERE id=?`, in.DeploymentEnvironmentID).Scan(&connType)
 	if errors.Is(err, sql.ErrNoRows) {
-		return out, fmt.Errorf("%w: Runtime connection not found", executormgmt.ErrInvalidInput)
+		return out, fmt.Errorf("%w: Deployment environment not found", executormgmt.ErrInvalidInput)
 	}
 	if err != nil {
 		return out, err
 	}
-	if strings.ToLower(strings.TrimSpace(connType)) != out.RuntimeType {
-		return out, fmt.Errorf("%w: Runtime connection type mismatch", executormgmt.ErrInvalidInput)
+	if strings.ToLower(strings.TrimSpace(connType)) != out.DeploymentEnvironmentType {
+		return out, fmt.Errorf("%w: Deployment environment type mismatch", executormgmt.ErrInvalidInput)
 	}
-	out.RuntimeConnectionID = in.RuntimeConnectionID
+	out.DeploymentEnvironmentID = in.DeploymentEnvironmentID
 	out.TargetRefMap = maps.Clone(in.TargetRef)
 	if out.TargetRefMap == nil {
 		out.TargetRefMap = map[string]any{}
@@ -119,7 +119,7 @@ func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.Executo
 	mode = strings.ToLower(strings.TrimSpace(mode))
 	stripDiscoveredServices(out.TargetRefMap)
 	expectedSrcType := "container"
-	if out.RuntimeType == "kubernetes" && mode == "helm_release" {
+	if out.DeploymentEnvironmentType == "kubernetes" && mode == "helm_release" {
 		expectedSrcType = "helm"
 	}
 	if len(in.ServiceBindings) > 0 {
@@ -248,8 +248,8 @@ func (q *Queue) CreateExecutor(ctx context.Context, in executormgmt.ExecutorInpu
 		if v.Description != nil {
 			desc = *v.Description
 		}
-		res, err := tx.ExecContext(ctx, `INSERT INTO executors(name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,auto_update_policy,image_selection_mode,image_reference_mode,target_ref,maintenance_window,health_check,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			v.Name, v.RuntimeType, v.RuntimeConnectionID, v.TrackerName, srcID, chName, boolInt(v.Enabled), v.UpdateMode, v.AutoUpdatePolicy, v.ImageSelectionMode, v.ImageReferenceMode, v.TargetRefJSON, mw, v.HealthCheckJSON, desc, nowISO, nowISO)
+		res, err := tx.ExecContext(ctx, `INSERT INTO executors(name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,update_mode,auto_update_policy,image_selection_mode,image_reference_mode,target_ref,maintenance_window,health_check,description,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			v.Name, v.DeploymentEnvironmentType, v.DeploymentEnvironmentID, v.TrackerName, srcID, chName, boolInt(v.Enabled), v.UpdateMode, v.AutoUpdatePolicy, v.ImageSelectionMode, v.ImageReferenceMode, v.TargetRefJSON, mw, v.HealthCheckJSON, desc, nowISO, nowISO)
 		if err != nil {
 			return err
 		}
@@ -313,8 +313,8 @@ func (q *Queue) UpdateExecutor(ctx context.Context, id int64, in executormgmt.Ex
 		if v.Description != nil {
 			desc = *v.Description
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE executors SET name=?,runtime_type=?,runtime_connection_id=?,tracker_name=?,tracker_source_id=?,channel_name=?,enabled=?,update_mode=?,auto_update_policy=?,image_selection_mode=?,image_reference_mode=?,target_ref=?,maintenance_window=?,health_check=?,description=?,updated_at=? WHERE id=?`,
-			v.Name, v.RuntimeType, v.RuntimeConnectionID, v.TrackerName, srcID, chName, boolInt(v.Enabled), v.UpdateMode, v.AutoUpdatePolicy, v.ImageSelectionMode, v.ImageReferenceMode, v.TargetRefJSON, mw, v.HealthCheckJSON, desc, nowISO, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE executors SET name=?,deployment_environment_type=?,deployment_environment_id=?,tracker_name=?,tracker_source_id=?,channel_name=?,enabled=?,update_mode=?,auto_update_policy=?,image_selection_mode=?,image_reference_mode=?,target_ref=?,maintenance_window=?,health_check=?,description=?,updated_at=? WHERE id=?`,
+			v.Name, v.DeploymentEnvironmentType, v.DeploymentEnvironmentID, v.TrackerName, srcID, chName, boolInt(v.Enabled), v.UpdateMode, v.AutoUpdatePolicy, v.ImageSelectionMode, v.ImageReferenceMode, v.TargetRefJSON, mw, v.HealthCheckJSON, desc, nowISO, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM executor_service_bindings WHERE executor_id=?`, id); err != nil {
@@ -364,16 +364,16 @@ func (q *Queue) DeleteExecutor(ctx context.Context, id int64) (string, error) {
 	return name, err
 }
 
-// AnalyzeSSHCompose validates an enabled SSH runtime connection and runs read-only compose analysis.
-func (q *Queue) AnalyzeSSHCompose(ctx context.Context, connID int64, target map[string]any, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error) {
-	var mat runtimeconn.Material
-	var proxy *runtimeconn.Material
+// AnalyzeSSHCompose validates an enabled SSH deployment environment and runs read-only compose analysis.
+func (q *Queue) AnalyzeSSHCompose(ctx context.Context, connID int64, target map[string]any, analyze func(context.Context, deployenv.Material, *deployenv.Material, map[string]any) (map[string]any, error)) (map[string]any, error) {
+	var mat deployenv.Material
+	var proxy *deployenv.Material
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
 		var kind string
 		var enabled bool
-		err := tx.QueryRowContext(ctx, `SELECT type, enabled FROM runtime_connections WHERE id=?`, connID).Scan(&kind, &enabled)
+		err := tx.QueryRowContext(ctx, `SELECT type, enabled FROM deployment_environments WHERE id=?`, connID).Scan(&kind, &enabled)
 		if errors.Is(err, sql.ErrNoRows) {
-			return fmt.Errorf("%w: Runtime connection not found", executormgmt.ErrNotFound)
+			return fmt.Errorf("%w: Deployment environment not found", executormgmt.ErrNotFound)
 		}
 		if err != nil {
 			return err
@@ -395,16 +395,16 @@ func (q *Queue) AnalyzeSSHCompose(ctx context.Context, connID int64, target map[
 }
 
 // PreviewSSHExecutor returns read-only SSH executor status, locked snapshots, and live compose analysis.
-func (q *Queue) PreviewSSHExecutor(ctx context.Context, executorID int64, analyze func(context.Context, runtimeconn.Material, *runtimeconn.Material, map[string]any) (map[string]any, error)) (map[string]any, error) {
+func (q *Queue) PreviewSSHExecutor(ctx context.Context, executorID int64, analyze func(context.Context, deployenv.Material, *deployenv.Material, map[string]any) (map[string]any, error)) (map[string]any, error) {
 	var connID int64
 	var refRaw string
-	var mat runtimeconn.Material
-	var proxy *runtimeconn.Material
+	var mat deployenv.Material
+	var proxy *deployenv.Material
 	var lockedSnapshots []int64
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		var rtType string
-		err := tx.QueryRowContext(ctx, `SELECT runtime_type, runtime_connection_id, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&rtType, &connID, &refRaw)
-		if errors.Is(err, sql.ErrNoRows) || rtType != "ssh" {
+		var envType string
+		err := tx.QueryRowContext(ctx, `SELECT deployment_environment_type, deployment_environment_id, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&envType, &connID, &refRaw)
+		if errors.Is(err, sql.ErrNoRows) || envType != "ssh" {
 			return fmt.Errorf("%w: SSH executor not found", executormgmt.ErrNotFound)
 		}
 		if err != nil {
@@ -454,9 +454,9 @@ func (q *Queue) EnqueueSSHRecovery(ctx context.Context, executorID, snapshotID i
 	}
 	var taskID int64
 	err := q.transaction(ctx, func(tx *sql.Tx) error {
-		var rtType string
-		err := tx.QueryRowContext(ctx, `SELECT runtime_type FROM executors WHERE id=?`, executorID).Scan(&rtType)
-		if errors.Is(err, sql.ErrNoRows) || rtType != "ssh" {
+		var envType string
+		err := tx.QueryRowContext(ctx, `SELECT deployment_environment_type FROM executors WHERE id=?`, executorID).Scan(&envType)
+		if errors.Is(err, sql.ErrNoRows) || envType != "ssh" {
 			return fmt.Errorf("%w: SSH executor not found", executormgmt.ErrNotFound)
 		}
 		if err != nil {

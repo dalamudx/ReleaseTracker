@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -42,7 +42,7 @@ func TestRecreatedRelease(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	r, e := Open(runtimeconn.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(raw)}}, Target{ns, "fixture", "rt-chart"})
+	r, e := Open(deployenv.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(raw)}}, Target{ns, "fixture", "rt-chart"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -73,7 +73,7 @@ func TestDedicatedRelease(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	r, e := Open(runtimeconn.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(raw)}}, Target{ns, "fixture", "rt-chart"})
+	r, e := Open(deployenv.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(raw)}}, Target{ns, "fixture", "rt-chart"})
 	if e != nil {
 		t.Fatal(e)
 	}

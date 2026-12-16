@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // The queue is deliberately not simulated here: this probe exercises the native replacement and its receipt boundary.
@@ -37,7 +37,7 @@ func TestOwnedPortainerTwoReplicas(t *testing.T) {
 		t.Fatal("not loopback")
 	}
 	ctx := t.Context()
-	m := runtimeconn.Material{Kind: "portainer", Config: recoveryObject{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: recoveryObject{"api_key": v.Key}}
+	m := deployenv.Material{Kind: "portainer", Config: recoveryObject{"base_url": v.Base, "endpoint_id": v.Endpoint}, Secrets: recoveryObject{"api_key": v.Key}}
 	owner := map[string]string{}
 	for _, k := range []string{"managed-by", "target-id", "schema", "deployment-id"} {
 		owner["releasetracker.io/"+k] = "fixture"

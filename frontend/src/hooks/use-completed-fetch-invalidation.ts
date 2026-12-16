@@ -27,6 +27,9 @@ export function useCompletedFetchInvalidation(tasks: readonly FetchTaskSnapshot[
             && !prior.some(old => old.id === task.id && old.state === task.state))
         previous.current = tasks
         if (!changed) {
+            if (started || prior && tasks.some(task => task.kind !== "fetch" && !prior.some(old => old.id === task.id && old.updated_at === task.updated_at && old.state === task.state))) {
+                void cache.invalidateQueries({ queryKey: ["stats"] })
+            }
             if (started) void cache.invalidateQueries({ queryKey: ["trackers"], predicate: query => typeof query.queryKey[1] === "object" })
             return
         }

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { MemoryRouter } from "react-router"
 import HistoryPage from "@/pages/History"
 import { useReleaseHistory } from "@/hooks/queries"
 import { SHARED_PAGE_SIZE_KEY } from "@/hooks/use-page-size"
@@ -47,8 +48,8 @@ const mockReleases = [
     prerelease: true,
     published_at: "2026-09-20T10:00:00Z",
     primary_source: { source_type: "gitea", source_key: "gitea_src", source_release_history_id: 1 },
-    body: "## Changelog\n- Bugfix A",
-    url: "https://gitea.example.test/release/v3.6.0-dev",
+    body: "## Changelog\n- Bugfix A !42",
+    url: "https://gitea.example.test/team/app/releases/tag/v3.6.0-dev",
   },
   {
     tracker_release_history_id: 102,
@@ -78,11 +79,20 @@ async function choose(label: string, option: string) {
 }
 
 describe("HistoryPage Filters and UI Interaction", () => {
+  it("passes the primary source to release notes when tracker_type is missing", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter><HistoryPage /></MemoryRouter>
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getAllByRole("button", { name: "dashboard.recentReleases.viewNotes" })[0])
+    expect(await screen.findByRole("link", { name: "!42" })).toHaveAttribute("href", "https://gitea.example.test/team/app/pulls/42")
+  })
   it("renders all enriched filter controls and handles reset", () => {
     const queryClient = new QueryClient()
     render(
       <QueryClientProvider client={queryClient}>
-        <HistoryPage />
+        <MemoryRouter><HistoryPage /></MemoryRouter>
       </QueryClientProvider>
     )
 
@@ -116,7 +126,11 @@ describe("HistoryPage Filters and UI Interaction", () => {
       if (saved === null) localStorage.removeItem(SHARED_PAGE_SIZE_KEY)
       else localStorage.setItem(SHARED_PAGE_SIZE_KEY, saved)
     })
-    render(<QueryClientProvider client={new QueryClient()}><HistoryPage /></QueryClientProvider>)
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><HistoryPage /></MemoryRouter></QueryClientProvider>)
+    for (const type of ["forgejo", "gitee", "gitcode", "cnb"]) {
+      await choose("history.filters.channelTypeLabel", `trackers.aggregate.detail.channelType.${type}`)
+      expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ source_type: type, skip: 0 }))
+    }
     const nextPage = () => fireEvent.click(screen.getByRole("button", { name: "pagination.nextPage" }))
     nextPage()
     expect(useReleaseHistory).toHaveBeenLastCalledWith(expect.objectContaining({ skip: 20 }))

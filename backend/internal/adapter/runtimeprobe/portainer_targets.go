@@ -66,7 +66,7 @@ func (p *Portainer) StackTargets(ctx context.Context) ([]map[string]any, error) 
 			}
 			image = svc.Image
 		}
-		out = append(out, map[string]any{"runtime_type": "portainer", "name": *name, "image": image, "target_ref": ref})
+		out = append(out, map[string]any{"deployment_environment_type": "portainer", "name": *name, "image": image, "target_ref": ref})
 	}
 	return out, nil
 }

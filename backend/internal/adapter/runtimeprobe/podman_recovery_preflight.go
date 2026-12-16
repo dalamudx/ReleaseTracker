@@ -10,7 +10,7 @@ import (
 // podmanRecoveryPreflight verifies the current recorded member, not the snapshot's historical member.
 // Only reads the native service; neither a matching name nor matching labels prove membership alone.
 func (e *Engine) podmanRecoveryPreflight(ctx context.Context, ref, snap, member map[string]any) (map[string]any, string, error) {
-	if !strings.HasSuffix(e.target, "/libpod/version") || snap["runtime_type"] != "podman" || !nativeContainerID.MatchString(text(member["container_id"])) {
+	if !strings.HasSuffix(e.target, "/libpod/version") || snap["deployment_environment_type"] != "podman" || !nativeContainerID.MatchString(text(member["container_id"])) {
 		return nil, "", ErrResponse
 	}
 	inspect, err := e.inspectContainer(ctx, ref)

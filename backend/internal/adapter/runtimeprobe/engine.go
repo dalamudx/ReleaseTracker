@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"io"
 	"net"
 	"net/http"

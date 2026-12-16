@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { api } from "@/api/client"
-import type { ExecutorTargetRef, RuntimeConnection, SSHComposeExecutorTargetRef } from "@/api/types"
+import type { ExecutorTargetRef, DeploymentEnvironment, SSHComposeExecutorTargetRef } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -53,7 +53,7 @@ const build = (next: Fields): SSHComposeExecutorTargetRef => ({
 
 export function SSHComposeTargetFields({connection, value, onChange, onReadinessChange, executorId = null}: {
     executorId?: number | null
-    connection: RuntimeConnection
+    connection: DeploymentEnvironment
     value: ExecutorTargetRef
     onChange: (value: ExecutorTargetRef) => void
     onReadinessChange?: (ready: boolean) => void
@@ -114,7 +114,7 @@ export function SSHComposeTargetFields({connection, value, onChange, onReadiness
             setError("")
             setResult(null)
             try {
-                const data = await api.analyzeSSHCompose({runtime_connection_id: connection.id, target}, controller.signal)
+                const data = await api.analyzeSSHCompose({deployment_environment_id: connection.id, target}, controller.signal)
                 if (request !== generation.current || controller.signal.aborted) return
                 if (data.selected_tool !== target.tool || !data.services.length) {
                     setError("sshExecutor.analyzeFirst")

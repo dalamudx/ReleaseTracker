@@ -21,8 +21,8 @@ import type {
   UpdateTrackerRequest,
   CreateCredentialRequest,
   UpdateCredentialRequest,
-  CreateRuntimeConnectionRequest,
-  UpdateRuntimeConnectionRequest,
+  CreateDeploymentEnvironmentRequest,
+  UpdateDeploymentEnvironmentRequest,
   CreateExecutorRequest,
   UpdateExecutorRequest,
   RepositoryWebhookInput,
@@ -38,7 +38,7 @@ export const queryKeys = {
   latestCurrentReleases: ["releases", "latest-current"] as const,
 
   // Trackers
-  trackers: (params?: { skip?: number; limit?: number; search?: string }) =>
+  trackers: (params?: { skip?: number; limit?: number; search?: string; failed?: boolean }) =>
     ["trackers", params] as const,
   tracker: (name: string) => ["trackers", name] as const,
   trackerConfig: (name: string) => ["trackers", name, "config"] as const,
@@ -74,10 +74,10 @@ export const queryKeys = {
   securityKeys: ["settings", "security-keys"] as const,
   metricsToken: ["settings", "metrics-token"] as const,
 
-  // Runtime Connections
-  runtimeConnections: (params?: { skip?: number; limit?: number; search?: string }) =>
-    ["runtime-connections", params] as const,
-  runtimeConnection: (id: number) => ["runtime-connections", id] as const,
+  // Deployment Environments
+  deploymentEnvironments: (params?: { skip?: number; limit?: number; search?: string }) =>
+    ["deployment-environments", params] as const,
+  deploymentEnvironment: (id: number) => ["deployment-environments", id] as const,
 
   // Executors
   executors: (params?: { skip?: number; limit?: number; search?: string }) =>
@@ -102,7 +102,8 @@ export function useStats() {
   return useQuery({
     queryKey: queryKeys.stats,
     queryFn: () => api.getStats(),
-    staleTime: 60_000, // Use cached data when switching pages within 1 minute
+    staleTime: 30_000,
+    refetchInterval: pollWhileAllowed(60_000),
     refetchOnWindowFocus: true,
   })
 }
@@ -111,13 +112,14 @@ export function useLatestCurrentReleases(limit: number = 6) {
   return useQuery({
     queryKey: [...queryKeys.latestCurrentReleases, limit],
     queryFn: () => api.getLatestCurrentReleases(limit),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: pollWhileAllowed(60_000),
   })
 }
 
 // ==================== Trackers ====================
 
-export function useTrackers(params?: { skip?: number; limit?: number; search?: string }, watchChecks = false) {
+export function useTrackers(params?: { skip?: number; limit?: number; search?: string; failed?: boolean }, watchChecks = false) {
   return useQuery({
     queryKey: queryKeys.trackers(params),
     queryFn: ({ signal }) => api.getTrackers(params, signal),
@@ -237,6 +239,16 @@ export function useReleaseHistory(params?: ReleaseHistoryParams) {
 }
 
 // ==================== Credentials ====================
+
+export function useRepositoryDirectory(enabled = true) {
+  return useQuery({
+    queryKey: ["credentials", "repositories"],
+    queryFn: ({ signal }) => api.getRepositoryDirectory(signal),
+    enabled,
+    staleTime: 0,
+    retry: false,
+  })
+}
 
 export function useCredentials(params?: { skip?: number; limit?: number }) {
   return useQuery({
@@ -475,42 +487,42 @@ export function useRotateEncryptionKey() {
   })
 }
 
-// ==================== Runtime Connections ====================
+// ==================== Deployment Environments ====================
 
-export function useRuntimeConnections(params?: {
+export function useDeploymentEnvironments(params?: {
   skip?: number
   limit?: number
   search?: string
 }) {
   return useQuery({
-    queryKey: queryKeys.runtimeConnections(params),
-    queryFn: ({ signal }) => api.getRuntimeConnections(params, signal),
+    queryKey: queryKeys.deploymentEnvironments(params),
+    queryFn: ({ signal }) => api.getDeploymentEnvironments(params, signal),
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   })
 }
 
-export function useRuntimeConnection(id: number | null) {
+export function useDeploymentEnvironment(id: number | null) {
   return useQuery({
-    queryKey: queryKeys.runtimeConnection(id!),
-    queryFn: () => api.getRuntimeConnection(id!),
+    queryKey: queryKeys.deploymentEnvironment(id!),
+    queryFn: () => api.getDeploymentEnvironment(id!),
     enabled: id !== null,
     staleTime: 60_000,
   })
 }
 
-export function useCreateRuntimeConnection() {
+export function useCreateDeploymentEnvironment() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (data: CreateRuntimeConnectionRequest) =>
-      api.createRuntimeConnection(data),
+    mutationFn: (data: CreateDeploymentEnvironmentRequest) =>
+      api.createDeploymentEnvironment(data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runtime-connections"] })
+      queryClient.invalidateQueries({ queryKey: ["deployment-environments"] })
     },
   })
 }
 
-export function useUpdateRuntimeConnection() {
+export function useUpdateDeploymentEnvironment() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({
@@ -518,20 +530,20 @@ export function useUpdateRuntimeConnection() {
       data,
     }: {
       id: number
-      data: UpdateRuntimeConnectionRequest
-    }) => api.updateRuntimeConnection(id, data),
+      data: UpdateDeploymentEnvironmentRequest
+    }) => api.updateDeploymentEnvironment(id, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runtime-connections"] })
+      queryClient.invalidateQueries({ queryKey: ["deployment-environments"] })
     },
   })
 }
 
-export function useDeleteRuntimeConnection() {
+export function useDeleteDeploymentEnvironment() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (id: number) => api.deleteRuntimeConnection(id),
+    mutationFn: (id: number) => api.deleteDeploymentEnvironment(id),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["runtime-connections"] })
+      queryClient.invalidateQueries({ queryKey: ["deployment-environments"] })
     },
   })
 }
@@ -582,6 +594,7 @@ export function useCreateExecutor() {
     mutationFn: (data: CreateExecutorRequest) => api.createExecutor(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }
@@ -593,6 +606,7 @@ export function useUpdateExecutor() {
       api.updateExecutor(id, data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }
@@ -603,6 +617,7 @@ export function useDeleteExecutor() {
     mutationFn: (id: number) => api.deleteExecutor(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["executors"] })
+      queryClient.invalidateQueries({ queryKey: queryKeys.stats })
     },
   })
 }

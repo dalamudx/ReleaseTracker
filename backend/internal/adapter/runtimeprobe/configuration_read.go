@@ -2,11 +2,11 @@ package runtimeprobe
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // ConfigurationImages returns display references only, never immutable deployment evidence.
-func ConfigurationImages(ctx context.Context, m runtimeconn.Material, ref map[string]any) (map[string]any, error) {
+func ConfigurationImages(ctx context.Context, m deployenv.Material, ref map[string]any) (map[string]any, error) {
 	images := map[string]any{}
 	var values map[string]string
 	var err error

@@ -3,7 +3,7 @@ package controller
 import (
 	"context"
 	"errors"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/gin-gonic/gin"
 	"io"
@@ -19,7 +19,7 @@ func probeBody(c *gin.Context) ([]byte, bool) {
 	if e != nil {
 		var large *http.MaxBytesError
 		if errors.As(e, &large) {
-			c.JSON(413, gin.H{"detail": "Runtime connection configuration is too large"})
+			c.JSON(413, gin.H{"detail": "Deployment environment configuration is too large"})
 		} else {
 			c.JSON(400, gin.H{"detail": "Invalid request body"})
 		}
@@ -29,7 +29,7 @@ func probeBody(c *gin.Context) ([]byte, bool) {
 }
 func probeError(c *gin.Context, e error) {
 	code := 500
-	detail := "Runtime connection lookup failed"
+	detail := "Deployment environment lookup failed"
 	switch e {
 	case identity.ErrInvalid, identity.ErrExpired, identity.ErrReset, identity.ErrRevoked:
 		code = 401
@@ -60,7 +60,7 @@ func probeUnchanged(c *gin.Context, id int64, before [32]byte, current domain.Ma
 		return false
 	}
 	if current.ID != id || before != after {
-		c.JSON(http.StatusConflict, gin.H{"detail": "Runtime connection changed during discovery. Refresh and retry."})
+		c.JSON(http.StatusConflict, gin.H{"detail": "Deployment environment changed during discovery. Refresh and retry."})
 		return false
 	}
 	return true
@@ -110,6 +110,6 @@ func RegisterRuntimeDiscovery(r gin.IRoutes, s ProbeStore, probe func(context.Co
 			c.JSON(200, gin.H{"items": items})
 		})
 	}
-	register("/api/runtime-connections/discover-kubernetes-namespaces", "kubernetes")
-	register("/api/runtime-connections/discover-portainer-endpoints", "portainer")
+	register("/api/deployment-environments/discover-kubernetes-namespaces", "kubernetes")
+	register("/api/deployment-environments/discover-portainer-endpoints", "portainer")
 }

@@ -33,7 +33,7 @@ Database backups include the configuration under **System Settings**. See [Track
 
 The scheduler prunes history and snapshots on its first run and hourly thereafter. Fetches also prune the affected tracker’s history. Back up before lowering limits. Save the settings before using **Clean now**.
 
-Release fetching, registries and runtime connections need no fake-IP exception. See [Reverse proxy and sub-paths](../operations/reverse-proxy.md) for inbound requests and [Backup, upgrade and keys](../operations/backup-and-upgrade.md#keys) for key rotation.
+Release fetching, registries and deployment environments need no fake-IP exception. See [Reverse proxy and sub-paths](../operations/reverse-proxy.md) for inbound requests and [Backup, upgrade and keys](../operations/backup-and-upgrade.md#keys) for key rotation.
 
 ## Runtime timeouts and retries {#operation-policy}
 

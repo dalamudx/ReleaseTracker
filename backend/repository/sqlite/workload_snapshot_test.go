@@ -138,7 +138,7 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 				t.Fatal("manual run differs from released enqueue", s.ID, receipt, err)
 			}
 		}
-		if s.Config["runtime_type"] == "kubernetes" {
+		if s.Config["deployment_environment_type"] == "kubernetes" {
 			testKubeQueueEvidence(t, q, s.ID, s.RunTask)
 		}
 	}
@@ -171,7 +171,7 @@ func TestReleasedWorkloadSnapshot(t *testing.T) {
 			t.Fatal("binding flag validation", e)
 		}
 	}
-	execQueue(t, q, `UPDATE runtime_connections SET config='{"in_cluster":true,"namespaces":["elsewhere"]}' WHERE type='kubernetes'`)
+	execQueue(t, q, `UPDATE deployment_environments SET config='{"in_cluster":true,"namespaces":["elsewhere"]}' WHERE type='kubernetes'`)
 	if e = q.transaction(ctx, func(tx *sql.Tx) error { _, e := storedDeploymentSnapshot(ctx, tx, cases[0].ID); return e }); e != errSnapshotUnsupported {
 		t.Fatal("unauthorized namespace", e)
 	}

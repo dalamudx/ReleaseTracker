@@ -2,8 +2,8 @@ package sshruntime
 
 import (
 	"context"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/pkg/sftp"
 	"maps"
 	"slices"
@@ -11,7 +11,7 @@ import (
 )
 
 // Read the same private evidence for a preview or a lock-held deployment.
-func (s *preparedSource) read(ctx context.Context, target runtimeconn.Material, ref map[string]any, want runtimeconn.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence, fs *sftp.Client, c *Connection) error {
+func (s *preparedSource) read(ctx context.Context, target deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices, admission *deployplan.Evidence, fs *sftp.Client, c *Connection) error {
 	p, owner, review := s.project, s.owner, &s.review
 	if len(key) == 0 {
 		return errProject

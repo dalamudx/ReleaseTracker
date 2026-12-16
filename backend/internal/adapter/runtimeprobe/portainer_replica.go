@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // replicaIntent does not confer write permission. Missing native identity leaves the ordinary review intact.
@@ -67,7 +67,7 @@ func (s StackReview) replicaIntent(c stackConfiguration, service, declared, dige
 
 // ReadStackReplicaReplacement is read-only. The create acknowledgement must supply the exact new ID;
 // never enroll an arbitrary container discovered after an ambiguous write.
-func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, ref, intent recoveryObject, key []byte, candidate string, owner map[string]string) (recoveryObject, error) {
+func ReadStackReplicaReplacement(ctx context.Context, m deployenv.Material, ref, intent recoveryObject, key []byte, candidate string, owner map[string]string) (recoveryObject, error) {
 	rows, err := ReadStackReplicaReplacements(ctx, m, ref, intent, key, []string{candidate}, owner)
 	if err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func ReadStackReplicaReplacement(ctx context.Context, m runtimeconn.Material, re
 }
 
 // ReadStackReplicaReplacements matches each returned container ID to its reviewed Compose slot.
-func ReadStackReplicaReplacements(ctx context.Context, m runtimeconn.Material, ref, intent recoveryObject, key []byte, candidates []string, owner map[string]string) ([]recoveryObject, error) {
+func ReadStackReplicaReplacements(ctx context.Context, m deployenv.Material, ref, intent recoveryObject, key []byte, candidates []string, owner map[string]string) ([]recoveryObject, error) {
 	members, multi := intent["members"].([]any)
 	if !multi {
 		members = []any{intent}

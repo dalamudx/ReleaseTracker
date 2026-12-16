@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"errors"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"testing"
 )
 
@@ -45,7 +45,7 @@ func checkRecoveryWriteBoundaries(t *testing.T, parent *Queue, dir string, c Cla
 				execQueue(t, q, `CREATE TRIGGER reject_safety BEFORE INSERT ON executor_snapshots BEGIN SELECT RAISE(ABORT,'fixture');END`)
 			}
 			writes := 0
-			prepare := func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Prepared, error) {
+			prepare := func(ctx context.Context, m deployenv.Material, ref, snap fields) (recovery.Prepared, error) {
 				comp, e := read(ctx, m, ref, snap)
 				return recoveryFault{comparison: comp, base: snap, beforePermit: func() {
 					if mode == "last-gate" {

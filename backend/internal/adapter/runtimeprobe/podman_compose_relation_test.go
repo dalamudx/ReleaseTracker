@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 func TestDedicatedPodmanComposeRelations(t *testing.T) {
@@ -38,7 +38,7 @@ func TestDedicatedPodmanComposeRelations(t *testing.T) {
 	if err = d.Decode(&expected); err != nil || len(expected.Members) != 3 {
 		t.Fatal("incomplete released group", err)
 	}
-	e, err := NewEngine(runtimeconn.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + filepath.Join(dir, "native.sock")}})
+	e, err := NewEngine(deployenv.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + filepath.Join(dir, "native.sock")}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestDedicatedPodmanComposeRelations(t *testing.T) {
 			t.Fatal("member configuration differs", m.Name)
 		}
 	}
-	ev, err := deployplan.ComposeAdmissionEvidence(runtimeconn.Material{Kind: "podman"}, map[string]any{"mode": "docker_compose", "project": "review"}, snap, map[string]string{"api": "fixture:new"}, nil, nil, []byte("fixture"))
+	ev, err := deployplan.ComposeAdmissionEvidence(deployenv.Material{Kind: "podman"}, map[string]any{"mode": "docker_compose", "project": "review"}, snap, map[string]string{"api": "fixture:new"}, nil, nil, []byte("fixture"))
 	if err != nil || ev.Configuration["runtime_configuration"] != expected.CanonicalHash {
 		t.Fatal("full native Compose state differs", err)
 	}

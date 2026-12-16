@@ -84,6 +84,7 @@ func RedactSnapshot(data map[string]any, runtime string) map[string]any {
 	}
 	if runtime == "portainer" || runtime == "kubernetes" {
 		delete(copy, "runtime_connection")
+		delete(copy, "deployment_environment")
 	}
 	if runtime == "portainer" {
 		if env, ok := copy["env"].([]any); ok {

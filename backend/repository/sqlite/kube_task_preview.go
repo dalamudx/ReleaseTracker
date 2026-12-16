@@ -3,8 +3,8 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"reflect"
 )
 
@@ -33,7 +33,7 @@ func (q *Queue) ReviewComposeTask(ctx context.Context, executor, task int64, kin
 
 type serviceTaskInputs struct {
 	Executor deploymentSnapshot
-	Material runtimeconn.Material
+	Material deployenv.Material
 	Bindings deployplan.BoundServices
 }
 
@@ -46,14 +46,14 @@ func (q *Queue) loadServiceTaskInputs(ctx context.Context, tx *sql.Tx, executor,
 	if err != nil {
 		return
 	}
-	if v.Executor.Executor["runtime_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
+	if v.Executor.Executor["deployment_environment_type"] != kind || objMode(v.Executor.Executor["target_ref"]) != mode {
 		return v, errSnapshotUnsupported
 	}
 	v.Bindings, err = serviceBindingsFromSnapshot(ctx, tx, executor, task, kind, inspection, v.Executor)
 	if err != nil {
 		return
 	}
-	v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["runtime_connection_id"].(int64))
+	v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["deployment_environment_id"].(int64))
 	return
 }
 func (q *Queue) reviewServiceDeploymentTask(ctx context.Context, executor, task int64, kind, mode string, read deployplan.ServiceAdmissionRead) (deployplan.Evidence, error) {

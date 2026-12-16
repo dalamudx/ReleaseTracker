@@ -29,6 +29,7 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 		}
 		return string(b)
 	}
+	execQueue(t, q, `UPDATE credentials SET type='github' WHERE name='synthetic'`)
 	execQueue(t, q, `INSERT INTO trackers(name,type,credential_name,created_at,updated_at,fetch_limit,fetch_timeout,fallback_tags,github_fetch_mode) VALUES('tracker','github','synthetic','now','now',4,9,1,'graphql_first')`)
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now')`)
 	execQueue(t, q, `INSERT INTO credentials(name,type,token,secrets,created_at,updated_at) VALUES('pull','docker',?,json_object('username',?,'password',?),'now','now')`, seal("unused-pull-token"), seal("pull-user"), seal("pull-secret"))
@@ -51,6 +52,10 @@ func TestDiscoverySourceUsesOnlyItsBoundCredential(t *testing.T) {
 	}), func(source.GitHubRelease) bool { return true })
 	if err != nil || count != 2 {
 		t.Fatal(count, err)
+	}
+	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.fallback_tags',json('false')) WHERE id=10`)
+	if override, err := q.DiscoverySource(ctx, 10); err != nil || override.FallbackTags {
+		t.Fatal("source should override inherited tag fallback", err)
 	}
 	oci, err := q.DiscoverySource(ctx, 11)
 	if err != nil || oci.AllowRedirects {
@@ -116,6 +121,7 @@ func TestConfiguredProviderRoutes(t *testing.T) {
 		{"helm", `{"repo":"https://helm.example/charts/","chart":"demo"}`, "helm.example", "/charts/index.yaml", "Authorization", "Bearer synthetic credential"},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
+			execQueue(t, q, `UPDATE credentials SET type=? WHERE name='synthetic'`, c.kind)
 			execQueue(t, q, `INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,credential_name,source_config,created_at,updated_at) VALUES(17,71,?,?,'synthetic',?,'now','now')`, c.kind, c.kind, c.config)
 			s, err := q.DiscoverySource(t.Context(), 17)
 			if err != nil {

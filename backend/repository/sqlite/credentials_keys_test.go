@@ -113,9 +113,9 @@ func TestCredentialsAndSecurityKeysLifecycle(t *testing.T) {
 	}
 	execQueue(t, q, `INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.metrics_token_digest',?,'2026-01-01')`, hex.EncodeToString(metricsSum[:])+":"+metricsEnc)
 
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'rc1','docker','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'rc1','docker','{}','2026-01-01','2026-01-01')`)
 	execQueue(t, q, `INSERT INTO trackers(name,type,credential_name,enabled,created_at,updated_at) VALUES('t1','github','legacy-plain',1,'2026-01-01','2026-01-01')`)
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex1','docker',1,'t1',1,'manual','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex1','docker',1,'t1',1,'manual','{}','2026-01-01','2026-01-01')`)
 	legacySnap := fields{"image": "nginx:1.25", "env": []string{"A=1"}}
 	legacyBytes, _ := legacyjson.SnapshotBytes(legacySnap)
 	legacyHash := sha256.Sum256(legacyBytes)

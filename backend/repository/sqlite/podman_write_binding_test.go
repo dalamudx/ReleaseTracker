@@ -12,7 +12,7 @@ func TestBindPodmanWrite(t *testing.T) {
 	ctx := t.Context()
 	id := strings.Repeat("a", 64)
 	cfg := fields{"name": "fixture"}
-	snap := fields{"runtime_type": "podman", "container_id": id, "container_name": "fixture", "create_config": cfg}
+	snap := fields{"deployment_environment_type": "podman", "container_id": id, "container_name": "fixture", "create_config": cfg}
 	owner := map[string]string{"releasetracker.io/managed-by": "install", "releasetracker.io/target-id": "executor:4", "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": "20"}
 	var binding fields
 	bind := func(tx *sql.Tx) error {
@@ -70,10 +70,10 @@ func TestBindPodmanComposeMembers(t *testing.T) {
 	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/target-id": "executor:4", "releasetracker.io/deployment-id": "20", "releasetracker.io/schema": "1"}
 	ref := fields{"mode": "docker_compose", "project": "review", "services": []any{"api"}}
 	row := func(id, name, svc string) fields {
-		return fields{"runtime_type": "podman", "compose_project": "review", "compose_service": svc, "container_id": strings.Repeat(id, 64), "container_name": name, "create_config": fields{"name": name, "labels": fields{"io.podman.compose.project": "review", "com.docker.compose.service": svc}}}
+		return fields{"deployment_environment_type": "podman", "compose_project": "review", "compose_service": svc, "container_id": strings.Repeat(id, 64), "container_name": name, "create_config": fields{"name": name, "labels": fields{"io.podman.compose.project": "review", "com.docker.compose.service": svc}}}
 	}
 	a, w := row("a", "api-1", "api"), row("b", "worker", "worker")
-	snap := fields{"mode": "docker_compose", "runtime_type": "podman", "project": "review", "snapshots": []any{w, a}}
+	snap := fields{"mode": "docker_compose", "deployment_environment_type": "podman", "project": "review", "snapshots": []any{w, a}}
 	bind := func(tx *sql.Tx) error {
 		b, e := bindPodmanCompose(ctx, tx, 4, ref, snap, owner, 10)
 		if e == nil && (b["target_fingerprint"] != "a219ca83af5ff531eea77d8aa6200a96ec79e39dd964930122d8c2a5ba8b0c59" || len(b["members"].([]any)) != 2 || b["members"].([]any)[0].(fields)["replica"] != "api-1") {

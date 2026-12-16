@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"math"
 	"reflect"
 	"strconv"
@@ -19,6 +19,7 @@ type DeploymentWrite struct {
 	resourceKey         string
 	replicaSubmitted    bool
 	composeSubmitted    bool
+	sameTagUpdate       bool
 	dockerCandidate     string
 	podmanLineage       fields
 	dockerMaterial      [32]byte
@@ -36,7 +37,7 @@ type Submission struct {
 
 func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Submission) error {
 	var point, row fields
-	var dockerMaterial runtimeconn.Material
+	var dockerMaterial deployenv.Material
 	if w.composeSubmitted {
 		var e error
 		point, row, dockerMaterial, e = q.composeNativeRead(ctx, w.task, w.executor, w.run)
@@ -138,7 +139,7 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			if e != nil || s.Identity != p["config_identity"] {
 				return errPayloadChanged
 			}
-			m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+			m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 			if e != nil || !reflect.DeepEqual(m, dockerMaterial) {
 				return errPayloadChanged
 			}
@@ -216,6 +217,9 @@ func (q *Queue) HandoffReadiness(ctx context.Context, w DeploymentWrite, sub Sub
 			if len(sub.Target) == 0 {
 				target = baseline
 			}
+		}
+		if w.sameTagUpdate {
+			diagnostics["same_tag_update"] = true
 		}
 		// A confirmed submission still needs the binding transitions above, even without a probe.
 		if !enabled {

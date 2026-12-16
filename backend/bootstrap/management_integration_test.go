@@ -120,25 +120,25 @@ func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	// 1. Runtime Connection CRUD
-	code, rc := doJSON("POST", "/api/runtime-connections", map[string]any{
+	// 1. Deployment Environment CRUD
+	code, rc := doJSON("POST", "/api/deployment-environments", map[string]any{
 		"name":    "local-docker",
 		"type":    "docker",
 		"enabled": true,
 		"config":  map[string]any{"socket": "/var/run/docker.sock"},
 	})
 	if code != 200 {
-		t.Fatalf("create runtime connection: %d %v", code, rc)
+		t.Fatalf("create deployment environment: %d %v", code, rc)
 	}
 	rcID := int64(rc["id"].(float64))
 
-	code, gotRC := doJSON("GET", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	code, gotRC := doJSON("GET", fmt.Sprintf("/api/deployment-environments/%d", rcID), nil)
 	if code != 200 || gotRC["name"] != "local-docker" {
-		t.Fatalf("get runtime connection: %d %v", code, gotRC)
+		t.Fatalf("get deployment environment: %d %v", code, gotRC)
 	}
-	code, _ = doJSON("PUT", fmt.Sprintf("/api/runtime-connections/%d", rcID), map[string]any{"name": "local-docker-updated"})
+	code, _ = doJSON("PUT", fmt.Sprintf("/api/deployment-environments/%d", rcID), map[string]any{"name": "local-docker-updated"})
 	if code != 200 {
-		t.Fatalf("update runtime connection: %d", code)
+		t.Fatalf("update deployment environment: %d", code)
 	}
 
 	// 2. Create tracker with one container source and one github source
@@ -228,53 +228,53 @@ func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 
 	// 4. Executor CRUD, GitHub source rejection, preview and connection deletion guard
 	code, badExec := doJSON("POST", "/api/executors", map[string]any{
-		"name":                  "bad-git-exec",
-		"runtime_type":          "docker",
-		"runtime_connection_id": rcID,
-		"tracker_source_id":     githubSrcID,
-		"channel_name":          "stable",
-		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+		"name":                        "bad-git-exec",
+		"deployment_environment_type": "docker",
+		"deployment_environment_id":   rcID,
+		"tracker_source_id":           githubSrcID,
+		"channel_name":                "stable",
+		"target_ref":                  map[string]any{"mode": "container", "container": "web"},
 	})
 	if code != 400 {
 		t.Fatalf("expected 400 when binding a GitHub source, got %d %v", code, badExec)
 	}
 	code, prev := doJSON("POST", "/api/executors/configuration-preview", map[string]any{
 		"configuration": map[string]any{
-			"name":                  "good-docker-exec",
-			"runtime_type":          "docker",
-			"runtime_connection_id": rcID,
-			"tracker_source_id":     containerSrcID,
-			"channel_name":          "stable",
-			"target_ref":            map[string]any{"mode": "container", "container": "web"},
+			"name":                        "good-docker-exec",
+			"deployment_environment_type": "docker",
+			"deployment_environment_id":   rcID,
+			"tracker_source_id":           containerSrcID,
+			"channel_name":                "stable",
+			"target_ref":                  map[string]any{"mode": "container", "container": "web"},
 		},
 	})
 	if code != 200 || prev["mutation_performed"] != false || prev["comparison_error"] != "no_deployable_version" || prev["configuration_diff"] != nil || prev["checked_at"] == nil {
 		t.Fatalf("configuration preview: %d %v", code, prev)
 	}
 	code, ex := doJSON("POST", "/api/executors", map[string]any{
-		"name":                  "good-docker-exec",
-		"runtime_type":          "docker",
-		"runtime_connection_id": rcID,
-		"tracker_source_id":     containerSrcID,
-		"channel_name":          "stable",
-		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+		"name":                        "good-docker-exec",
+		"deployment_environment_type": "docker",
+		"deployment_environment_id":   rcID,
+		"tracker_source_id":           containerSrcID,
+		"channel_name":                "stable",
+		"target_ref":                  map[string]any{"mode": "container", "container": "web"},
 	})
 	if code != 200 {
 		t.Fatalf("create executor: %d %v", code, ex)
 	}
 	exID := int64(ex["id"].(float64))
-	code, _ = doJSON("DELETE", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	code, _ = doJSON("DELETE", fmt.Sprintf("/api/deployment-environments/%d", rcID), nil)
 	if code != 409 {
-		t.Fatalf("expected 409 deleting referenced runtime connection, got %d", code)
+		t.Fatalf("expected 409 deleting referenced deployment environment, got %d", code)
 	}
 	code, _ = doJSON("PUT", fmt.Sprintf("/api/executors/%d", exID), map[string]any{
-		"name":                  "good-docker-exec-v2",
-		"runtime_type":          "docker",
-		"runtime_connection_id": rcID,
-		"tracker_source_id":     containerSrcID,
-		"channel_name":          "stable",
-		"auto_update_policy":    "minor",
-		"target_ref":            map[string]any{"mode": "container", "container": "web"},
+		"name":                        "good-docker-exec-v2",
+		"deployment_environment_type": "docker",
+		"deployment_environment_id":   rcID,
+		"tracker_source_id":           containerSrcID,
+		"channel_name":                "stable",
+		"auto_update_policy":          "minor",
+		"target_ref":                  map[string]any{"mode": "container", "container": "web"},
 	})
 	if code != 200 {
 		t.Fatalf("update executor: %d", code)
@@ -283,9 +283,9 @@ func TestManagementAPIAndWorkerLifecycle(t *testing.T) {
 	if code != 200 {
 		t.Fatalf("delete executor: %d", code)
 	}
-	code, _ = doJSON("DELETE", fmt.Sprintf("/api/runtime-connections/%d", rcID), nil)
+	code, _ = doJSON("DELETE", fmt.Sprintf("/api/deployment-environments/%d", rcID), nil)
 	if code != 200 {
-		t.Fatalf("delete runtime connection: %d", code)
+		t.Fatalf("delete deployment environment: %d", code)
 	}
 
 	// 5. Task resolve validation

@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func ScopedSnapshot(snap Object, scope string) (Object, error) {
@@ -24,7 +24,7 @@ func ScopedRead(read Read, scope string) Read {
 	if read == nil {
 		return nil
 	}
-	return func(ctx context.Context, m runtimeconn.Material, ref, snap Object) (Comparison, error) {
+	return func(ctx context.Context, m deployenv.Material, ref, snap Object) (Comparison, error) {
 		selected := scope
 		if selected == "" && ref["mode"] == "kubernetes_workload" && snap["recovery_scope"] == "workload_spec" {
 			selected = "container_images"
@@ -38,7 +38,7 @@ func ScopedRead(read Read, scope string) Read {
 }
 
 func ValidateHelmSnapshot(ref, snap Object) string {
-	if snap["runtime_type"] != "kubernetes" || snap["mode"] != "helm_release" || ref["mode"] != snap["mode"] {
+	if snap["deployment_environment_type"] != "kubernetes" || snap["mode"] != "helm_release" || ref["mode"] != snap["mode"] {
 		return "Snapshot is not a Helm release."
 	}
 	for _, key := range []string{"namespace", "release_name", "chart_name"} {

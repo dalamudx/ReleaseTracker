@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
 
@@ -59,7 +59,7 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 		t.Fatal("same name authorized unrecorded member", err)
 	}
 	execQueue(t, q, `UPDATE podman_target_lineages SET members=json_set(members,'$[0].container_id',(SELECT json_extract(target_ref,'$.container_id') FROM executors WHERE id=4)) WHERE executor_id=4`)
-	p, err = q.PreviewKubeSnapshot(t.Context(), string(auth), 4, &want.ID, true, func(ctx context.Context, m runtimeconn.Material, ref, snap fields) (recovery.Comparison, error) {
+	p, err = q.PreviewKubeSnapshot(t.Context(), string(auth), 4, &want.ID, true, func(ctx context.Context, m deployenv.Material, ref, snap fields) (recovery.Comparison, error) {
 		c, e := read(ctx, m, ref, snap)
 		if e == nil {
 			execQueue(t, q, `UPDATE podman_target_lineages SET generation=generation+1 WHERE executor_id=4`)
@@ -100,7 +100,7 @@ func TestPodmanLiveRecoveryReview(t *testing.T) {
 			if e = fork.db.QueryRow(`SELECT target_ref FROM executors WHERE id=4`).Scan(&previous); e != nil {
 				t.Fatal(e)
 			}
-			prepare := func(ctx context.Context, m runtimeconn.Material, ref, snap, member fields) (recovery.Prepared, error) {
+			prepare := func(ctx context.Context, m deployenv.Material, ref, snap, member fields) (recovery.Prepared, error) {
 				op, e := runtimeprobe.PreparePodmanRecovery(ctx, m, ref, snap, member)
 				if e != nil {
 					return nil, e

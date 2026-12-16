@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest"
 import type { TFunction } from "i18next"
 
 import type { TrackerStatus } from "@/api/types"
-import { createRuntimeConnection, createTracker } from "./factories"
+import { createDeploymentEnvironment, createTracker } from "./factories"
 import {
     buildExecutorImageTargetValue,
     buildExecutorReviewImageChanges,
@@ -11,7 +11,7 @@ import {
     buildExecutorFormValues,
     buildExecutorReviewItems,
     buildExecutorPayload,
-    buildRuntimeConnectionOptions,
+    buildDeploymentEnvironmentOptions,
     buildScopedReleaseChannels,
     buildTrackerSourceOptions,
     filterTrackersWithBindableSources,
@@ -83,8 +83,8 @@ function createTrackerSource(
 function createValues(overrides: Partial<ExecutorFormValues>): ExecutorFormValues {
     return {
         name: overrides.name ?? "executor",
-        runtime_type: overrides.runtime_type ?? "docker",
-        runtime_connection_id: overrides.runtime_connection_id ?? "1",
+        deployment_environment_type: overrides.deployment_environment_type ?? "docker",
+        deployment_environment_id: overrides.deployment_environment_id ?? "1",
         tracker_name: overrides.tracker_name ?? "tracker",
         tracker_source_id: overrides.tracker_source_id ?? "1",
         channel_name: overrides.channel_name ?? "stable",
@@ -151,8 +151,8 @@ describe("executor binding edit state helpers", () => {
     it("defaults and hydrates the executor image reference strategy", () => {
         const hydrated = buildExecutorFormValues({
             name: "executor",
-            runtime_type: "docker",
-            runtime_connection_id: 1,
+            deployment_environment_type: "docker",
+            deployment_environment_id: 1,
             tracker_name: "tracker",
             tracker_source_id: 1,
             channel_name: "stable",
@@ -174,8 +174,8 @@ describe("executor binding edit state helpers", () => {
     it("hydrates and builds editable HTTP health-check probe settings", () => {
         const hydrated = buildExecutorFormValues({
             name: "executor",
-            runtime_type: "docker",
-            runtime_connection_id: 1,
+            deployment_environment_type: "docker",
+            deployment_environment_id: 1,
             tracker_name: "tracker",
             tracker_source_id: 1,
             channel_name: "stable",
@@ -261,7 +261,7 @@ describe("executor binding edit state helpers", () => {
     it("validates health-check probe values before save", () => {
         const baseParams = {
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: createTracker({
                 sources: [
@@ -312,10 +312,10 @@ describe("executor binding edit state helpers", () => {
     })
 
     it("keeps currently bound disabled runtime visible in options", () => {
-        const disabledRuntime = createRuntimeConnection({ id: 9, name: "legacy-runtime", enabled: false })
-        const enabledRuntime = createRuntimeConnection({ id: 1, name: "active-runtime", enabled: true })
+        const disabledRuntime = createDeploymentEnvironment({ id: 9, name: "legacy-runtime", enabled: false })
+        const enabledRuntime = createDeploymentEnvironment({ id: 1, name: "active-runtime", enabled: true })
 
-        const options = buildRuntimeConnectionOptions(disabledRuntime, [enabledRuntime])
+        const options = buildDeploymentEnvironmentOptions(disabledRuntime, [enabledRuntime])
 
         expect(options.map((item) => item.name)).toEqual(["legacy-runtime", "active-runtime"])
     })
@@ -389,7 +389,7 @@ describe("executor binding edit state helpers", () => {
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "1" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: tracker,
             selectedTrackerBindableSources: [],
@@ -406,7 +406,7 @@ describe("executor binding edit state helpers", () => {
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "999" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: createTracker({ sources: [] }),
             selectedTrackerBindableSources: [],
@@ -438,7 +438,7 @@ describe("executor binding edit state helpers", () => {
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "1" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: tracker,
             selectedTrackerBindableSources: tracker.sources,
@@ -470,7 +470,7 @@ describe("executor binding edit state helpers", () => {
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "1" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: tracker,
             selectedTrackerBindableSources: tracker.sources,
@@ -586,14 +586,14 @@ describe("executor binding edit state helpers", () => {
         const targetMessage = getExecutorTargetValidationMessage({
             values,
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             selectedTargetRef: { container_name: "app", container_id: "abc" },
         })
 
         const bindingMessage = getExecutorBindingValidationMessage({
             values,
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: null,
             selectedTrackerBindableSources: [],
@@ -779,7 +779,7 @@ describe("executor binding edit state helpers", () => {
         const message = getExecutorValidationMessage({
             values: createValues({ channel_name: "stable", tracker_source_id: "1" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "docker", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "docker", enabled: true }),
             isContainerRuntime: true,
             selectedTracker: createTracker({
                 sources: [
@@ -824,9 +824,9 @@ describe("executor binding edit state helpers", () => {
     it("returns validation message when portainer runtime target is not a portainer stack", () => {
 
         const message = getExecutorTargetValidationMessage({
-            values: createValues({ runtime_type: "portainer" }),
+            values: createValues({ deployment_environment_type: "portainer" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "portainer", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "portainer", enabled: true }),
             selectedTargetRef: { mode: "container", container_name: "sample-web" },
         })
 
@@ -836,9 +836,9 @@ describe("executor binding edit state helpers", () => {
     it("returns validation message when portainer stack is missing canonical identity", () => {
 
         const message = getExecutorTargetValidationMessage({
-            values: createValues({ runtime_type: "portainer" }),
+            values: createValues({ deployment_environment_type: "portainer" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 1, type: "portainer", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 1, type: "portainer", enabled: true }),
             selectedTargetRef: {
                 mode: "portainer_stack",
                 endpoint_id: 2,
@@ -956,8 +956,8 @@ describe("executor binding edit state helpers", () => {
     it("normalizes legacy recover health-check policy while hydrating and saving", () => {
         const hydrated = buildExecutorFormValues({
             name: "executor",
-            runtime_type: "docker",
-            runtime_connection_id: 1,
+            deployment_environment_type: "docker",
+            deployment_environment_id: 1,
             tracker_name: "tracker",
             tracker_source_id: 1,
             channel_name: "stable",
@@ -1044,7 +1044,7 @@ describe("executor binding edit state helpers", () => {
 
         const payload = buildExecutorPayload({
             values: createValues({
-                runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "",
+                deployment_environment_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "",
                 image_reference_mode: mode,
             }),
             effectiveTrackerSourceId: "",
@@ -1090,7 +1090,7 @@ describe("executor binding edit state helpers", () => {
         })
 
         const payload = buildExecutorPayload({
-            values: createValues({ runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "" }),
+            values: createValues({ deployment_environment_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "" }),
             effectiveTrackerSourceId: "",
             selectedTargetRef: {
                 mode: "portainer_stack",
@@ -1137,7 +1137,7 @@ describe("executor binding edit state helpers", () => {
         })
 
         const payload = buildExecutorPayload({
-            values: createValues({ runtime_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "" }),
+            values: createValues({ deployment_environment_type: "portainer", tracker_name: "", tracker_source_id: "", channel_name: "" }),
             effectiveTrackerSourceId: "",
             selectedTargetRef: {
                 mode: "portainer_stack",
@@ -1398,14 +1398,14 @@ describe("executor binding edit state helpers", () => {
 
         const reviewItems = buildExecutorReviewItems({
             values: createValues({
-                runtime_type: "kubernetes",
+                deployment_environment_type: "kubernetes",
                 tracker_name: "certd-chart",
                 tracker_source_id: "2",
                 channel_name: "stable",
                 update_mode: "maintenance_window",
             }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 7, name: "k3s", type: "kubernetes" }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 7, name: "k3s", type: "kubernetes" }),
             selectedBindableSource: createTrackerSource({ id: 2, source_key: "chart", source_type: "helm" }),
             selectedTargetRef: {
                 mode: "helm_release",
@@ -1430,8 +1430,8 @@ describe("executor binding edit state helpers", () => {
 
         const payload = buildExecutorPayload({
             values: createValues({
-                runtime_type: "kubernetes",
-                runtime_connection_id: "7",
+                deployment_environment_type: "kubernetes",
+                deployment_environment_id: "7",
                 tracker_name: "certd-chart",
                 tracker_source_id: "2",
                 channel_name: "stable",
@@ -1444,8 +1444,8 @@ describe("executor binding edit state helpers", () => {
             trackers: [],
         })
 
-        expect(payload.runtime_type).toBe("kubernetes")
-        expect(payload.runtime_connection_id).toBe(7)
+        expect(payload.deployment_environment_type).toBe("kubernetes")
+        expect(payload.deployment_environment_id).toBe(7)
         expect(payload.tracker_name).toBe("certd-chart")
         expect(payload.tracker_source_id).toBe(2)
         expect(payload.channel_name).toBe("stable")
@@ -1473,9 +1473,9 @@ describe("executor binding edit state helpers", () => {
     it("builds review items for portainer stack grouped bindings", () => {
 
         const reviewItems = buildExecutorReviewItems({
-            values: createValues({ name: "portainer-executor", runtime_type: "portainer" }),
+            values: createValues({ name: "portainer-executor", deployment_environment_type: "portainer" }),
             t,
-            selectedRuntimeConnection: createRuntimeConnection({ id: 3, name: "portainer-prod", type: "portainer", enabled: true }),
+            selectedDeploymentEnvironment: createDeploymentEnvironment({ id: 3, name: "portainer-prod", type: "portainer", enabled: true }),
             selectedBindableSource: null,
             selectedTargetRef: {
                 mode: "portainer_stack",
@@ -1500,10 +1500,10 @@ describe("executor binding edit state helpers", () => {
         })
     })
 
-    describe.each(["docker", "portainer"] as const)("%s source-scoped image preview", (runtimeType) => {
+    describe.each(["docker", "portainer"] as const)("%s source-scoped image preview", (deploymentEnvironmentType) => {
         it.each([undefined, "", "   ", "3.6.0-dev"])("does not fall back to the global stable version when the dev version is %s", (version) => {
             const currentImage = "registry.example.com/canvas/nginx_frontend:3.6.0-dev-abc123"
-            const targetDisplay = buildExecutorTargetDisplay(runtimeType, runtimeType === "docker"
+            const targetDisplay = buildExecutorTargetDisplay(deploymentEnvironmentType, deploymentEnvironmentType === "docker"
                 ? { mode: "container", container_name: "frontend" }
                 : { mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "stack", stack_type: "standalone", services: [{ service: "frontend", image: currentImage }], service_count: 1 }, t)
             const tracker = createTracker({
@@ -1520,7 +1520,7 @@ describe("executor binding edit state helpers", () => {
             const binding = createServiceBinding({ service: "frontend", tracker_source_id: "9", channel_name: "prerelease" })
             const changes = buildExecutorReviewImageChanges({
                 targetDisplay, trackers: [tracker],
-                serviceBindings: runtimeType === "portainer" ? [binding] : [],
+                serviceBindings: deploymentEnvironmentType === "portainer" ? [binding] : [],
                 singleContainerBinding: binding, singleContainerCurrentImage: currentImage,
                 imageSelectionMode: "replace_tag_on_current_image", imageReferenceMode: "tag",
             })

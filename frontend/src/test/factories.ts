@@ -1,7 +1,7 @@
-import type { ExecutorListItem, RuntimeConnection, TrackerStatus } from "@/api/types"
+import type { ExecutorListItem, DeploymentEnvironment, TrackerStatus } from "@/api/types"
 
 /** A fresh connection for each test; callers override only the fields they exercise. */
-export function createRuntimeConnection(overrides: Partial<RuntimeConnection> = {}): RuntimeConnection {
+export function createDeploymentEnvironment(overrides: Partial<DeploymentEnvironment> = {}): DeploymentEnvironment {
   return {
     id: overrides.id ?? 1,
     name: overrides.name ?? "docker-prod",
@@ -18,8 +18,8 @@ export function createExecutor(overrides: Partial<ExecutorListItem> = {}): Execu
   return {
     id: 1,
     name: "sample-executor",
-    runtime_type: "docker",
-    runtime_connection_id: 1,
+    deployment_environment_type: "docker",
+    deployment_environment_id: 1,
     tracker_name: "sample-tracker",
     tracker_source_id: 1,
     channel_name: "stable",
@@ -38,7 +38,7 @@ export function createReleaseExecutor(overrides: Partial<ExecutorListItem> = {})
     tracker_name: "release-tracker",
     target_ref: { mode: "container", container_id: "abc123", container_name: "release-api" },
     description: null,
-    runtime_connection_name: "docker-prod",
+    deployment_environment_name: "docker-prod",
     status: null,
     ...overrides,
   })

@@ -73,7 +73,7 @@ func prepareNativeSSH(t *testing.T, q *Queue, access nativeSSHAccess, c nativeSS
 	cfg, _ := json.Marshal(fields{"host": "127.0.0.1", "port": access.Port, "username": "fixture", "host_key": access.Pin})
 	credentialID := 98 + id
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(?,?,'ssh','',?,'2026-01-01','2026-01-01')`, credentialID, c.Project, string(secrets))
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(?,?,'ssh',1,?,?,'2026-01-01','2026-01-01')`, id, c.Project, string(cfg), credentialID)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(?,?,'ssh',1,?,?,'2026-01-01','2026-01-01')`, id, c.Project, string(cfg), credentialID)
 	if id == 1 {
 		execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.m.daocloud.io","image":"library/alpine","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
 		wire := discoveryTransport(func(r *http.Request) (*http.Response, error) {
@@ -100,7 +100,7 @@ func prepareNativeSSH(t *testing.T, q *Queue, access nativeSSHAccess, c nativeSS
 	}
 	ref := fields{"mode": "ssh_compose", "project": c.Project, "working_dir": c.Directory, "config_files": []any{"compose.yml"}, "tool": "docker_compose", "write_strategy": c.Strategy}
 	refJSON, _ := json.Marshal(ref)
-	execQueue(t, q, `INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,image_reference_mode,target_ref,health_check,created_at,updated_at) VALUES(?,?,'ssh',?,'fixture',1,'immediate','tag',?,'{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":60,"readiness_interval_seconds":1,"readiness_stable_seconds":1}','2026-01-01','2026-01-01')`, id, c.Project, id, string(refJSON))
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,image_reference_mode,target_ref,health_check,created_at,updated_at) VALUES(?,?,'ssh',?,'fixture',1,'immediate','tag',?,'{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":60,"readiness_interval_seconds":1,"readiness_stable_seconds":1}','2026-01-01','2026-01-01')`, id, c.Project, id, string(refJSON))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(?,'b',10,'stable','2026-01-01','2026-01-01')`, id)
 	if c.Strategy == "override" {
 		window, _ := json.Marshal(fields{"timezone": "UTC", "start_time": "23:00", "end_time": "02:00", "days_of_week": []int{int(time.Now().UTC().Weekday()) % 7}})

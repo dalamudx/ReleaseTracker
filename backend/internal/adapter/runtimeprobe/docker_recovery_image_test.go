@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -20,7 +20,7 @@ func TestDockerRecoveryImage(t *testing.T) {
 		t.Run(c, func(t *testing.T) {
 			ev := map[string]any{"schema": json.Number("1"), "image_id": id, "config_observed": true}
 			cfg := map[string]any{}
-			snap := map[string]any{"runtime_type": "docker", "engine_identity": map[string]any{"schema": json.Number("1"), "kind": "docker", "daemon_id": "daemon-01"}, "recovery_evidence": ev, "create_config": cfg, "image": "fixture:old"}
+			snap := map[string]any{"deployment_environment_type": "docker", "engine_identity": map[string]any{"schema": json.Number("1"), "kind": "docker", "daemon_id": "daemon-01"}, "recovery_evidence": ev, "create_config": cfg, "image": "fixture:old"}
 			switch c {
 			case "tag-only":
 				ev["image_id"] = "fixture:old"
@@ -89,7 +89,7 @@ func TestDockerLiveRecoveryImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e, err := NewEngine(runtimeconn.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}})
+	e, err := NewEngine(deployenv.Material{Kind: "docker", Config: map[string]any{"socket": string(socket)}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,12 +3,12 @@ package runtimeprobe
 import (
 	"context"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // SubmitDockerContainer takes its manifest from the persisted binding, not an API argument.
-func SubmitDockerContainer(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string) error) error {
+func SubmitDockerContainer(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, bindings deployplan.BoundServices, owner map[string]string, point deployplan.StackCheckpoint, record func(context.Context, string) error) error {
 	b, ok := bindings[""]
 	if !ok || len(bindings) != 1 || m.Kind != "docker" || ref["mode"] != "container" || point == nil || record == nil {
 		return ErrResponse

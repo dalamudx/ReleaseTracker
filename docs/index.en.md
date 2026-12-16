@@ -18,7 +18,7 @@ ReleaseTracker tracks Git releases, container images and Helm charts. For releas
 | Tracker | Groups one or more version sources for a project |
 | Version source | A Git repository, Helm chart, or OCI registry providing versions |
 | Release channel | Filters source versions by release status and version rules |
-| Runtime connection | Access to Docker, Podman, Portainer, Kubernetes or an SSH host |
+| Deployment environment | Access to Docker, Podman, Portainer, Kubernetes or an SSH host |
 | Executor | Binds a container image or Helm chart channel to a target and applies updates according to policy |
 | Notifier | Sends release and execution events to Webhook, WeCom, Feishu, Telegram and other channels |
 
@@ -29,7 +29,7 @@ ReleaseTracker tracks Git releases, container images and Helm charts. For releas
 | I want to… | Documentation |
 | --- | --- |
 | Filter versions, configure a changelog or repository webhooks | [Trackers and version rules](guides/trackers.md) |
-| Connect private sources, container platforms or SSH hosts | [Credentials and runtimes](guides/runtime-connections.md) |
+| Connect private sources, container platforms or SSH hosts | [Credentials and deployment environments](guides/deployment-environments.md) |
 | Configure automatic updates, maintenance windows and approvals | [Executors and update policies](guides/executors.md) |
 | Validate an update or roll back | [Health checks and rollback](guides/health-and-rollback.md) |
 | Receive events or customize message templates | [Notifications](guides/notifications.md) |

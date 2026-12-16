@@ -264,6 +264,21 @@ describe("tracker current matrix presentation model", () => {
         expect(model.rows[0]?.sourceContributions[0]?.body).toBe("Release notes")
     })
 
+    it.each(["forgejo", "gitee", "gitcode", "cnb"] as const)("keeps prereleases out of %s release-only channels", (type) => {
+        const sources = [{
+            channel_key: "repo", channel_type: type, channel_rank: 0, channel_config: {}, enabled: true,
+            source_key: "repo", source_type: type,
+            release_channels: [{ release_channel_key: "stable", name: "stable", type: "release", enabled: true }],
+        }] satisfies AggregateTracker["sources"]
+        const item = {
+            tracker_name: "demo", tracker_release_history_id: 1, identity_key: "v1", digest: "repo-v1",
+            version: "1", name: "v1", tag_name: "v1", url: "https://example.com/v1", changelog_url: null,
+            published_at: "2026-01-01T00:00:00Z", created_at: "2026-01-01T00:00:00Z", body: null,
+            channel_name: null, prerelease: false, primary_source: { source_key: "repo", source_type: type, source_release_history_id: 1 },
+        } satisfies ReleaseHistoryItem
+        expect(buildTrackerHistoryMatrixPresentationModel(sources, [item]).rows).toHaveLength(1)
+        expect(buildTrackerHistoryMatrixPresentationModel(sources, [{ ...item, prerelease: true }]).rows).toHaveLength(0)
+    })
     it("builds the tracker version view from history rows that match channel regexes", () => {
         const stableSource = (
             key: string, type: "github" | "container" | "helm", rank: number, exclude_pattern?: string,

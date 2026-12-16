@@ -16,6 +16,7 @@ import (
 func TestTrackerUpstreamDiagnostic(t *testing.T) {
 	q, _ := newTestQueue(t)
 	ctx := t.Context()
+	execQueue(t, q, `UPDATE credentials SET type='github' WHERE name='synthetic'`)
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'cli','2026-01-01T00:00:00','2026-01-01T00:00:00');
 	INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,credential_name,source_config,created_at,updated_at)
 	VALUES(10,71,'github','github','synthetic','{"repo":"cli/cli1","fetch_mode":"graphql_first"}','2026-01-01T00:00:00','2026-01-01T00:00:00')`)

@@ -4,14 +4,14 @@ import (
 	"context"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 )
 
 // ContainerAdmissionReader never pulls or starts a container; the task owns the selected coordinate.
 func ContainerAdmissionReader(clients *pool.Pool[*Engine], executor int64) deployplan.ServiceAdmissionRead {
-	return func(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
+	return func(ctx context.Context, m deployenv.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
 		var v containerSample
 		err := clients.UseReviewed(ctx, executor, m, func(ctx context.Context, e *Engine) error {
 			var err error
@@ -21,7 +21,7 @@ func ContainerAdmissionReader(clients *pool.Pool[*Engine], executor int64) deplo
 		return v.evidence, err
 	}
 }
-func (e *Engine) containerAdmission(ctx context.Context, m runtimeconn.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
+func (e *Engine) containerAdmission(ctx context.Context, m deployenv.Material, ref deployplan.Object, key []byte, bindings deployplan.BoundServices) (containerSample, error) {
 	if (m.Kind == "docker" || m.Kind == "podman") && ref["mode"] == "docker_compose" {
 		return e.composeAdmission(ctx, m, ref, key, bindings)
 	}

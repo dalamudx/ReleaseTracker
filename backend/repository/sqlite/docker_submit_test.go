@@ -14,7 +14,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/taskmgmt"
 	"github.com/fernet/fernet-go"
 )
@@ -22,11 +22,11 @@ import (
 func TestDockerTLSQueueIdentity(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	ctx := t.Context()
-	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,created_at,updated_at) VALUES(99,'fixture','docker_runtime','','now','now');UPDATE runtime_connections SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99`)
+	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,created_at,updated_at) VALUES(99,'fixture','docker_runtime','','now','now');UPDATE deployment_environments SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99`)
 	for _, tc := range []struct {
 		name, change string
 		valid        bool
-	}{{"explicit TLS", "", true}, {"plaintext", `UPDATE runtime_connections SET config=json_set(config,'$.tls_verify',json('false'))`, false}, {"missing credential", `UPDATE runtime_connections SET credential_id=NULL`, false}, {"wrong credential", `UPDATE credentials SET type='portainer_runtime' WHERE id=99`, false}, {"embedded credentials", `UPDATE runtime_connections SET config=json_set(config,'$.socket','tcp://user@127.0.0.1:2376')`, false}} {
+	}{{"explicit TLS", "", true}, {"plaintext", `UPDATE deployment_environments SET config=json_set(config,'$.tls_verify',json('false'))`, false}, {"missing credential", `UPDATE deployment_environments SET credential_id=NULL`, false}, {"wrong credential", `UPDATE credentials SET type='portainer_runtime' WHERE id=99`, false}, {"embedded credentials", `UPDATE deployment_environments SET config=json_set(config,'$.socket','tcp://user@127.0.0.1:2376')`, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			tx, e := q.db.BeginTx(ctx, nil)
 			if e != nil {
@@ -129,7 +129,7 @@ func TestDedicatedDockerQueueUpdate(t *testing.T) {
 	}
 	data, _ := json.Marshal(sec)
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'dedicated','docker_runtime','',?,'now','now')`, string(data))
-	execQueue(t, q, `UPDATE runtime_connections SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99 WHERE id=1`)
+	execQueue(t, q, `UPDATE deployment_environments SET config='{"socket":"tcp://127.0.0.1:2376","tls_verify":true}',credential_id=99 WHERE id=1`)
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry','127.0.0.1:5000','$.image','review/app') WHERE id=10;UPDATE executors SET target_ref=json_object('mode','container','container_name','queue-source','container_id',?),image_selection_mode='use_tracker_image_and_tag',image_reference_mode='digest' WHERE id=1`, id)
 	compose := os.Getenv("RT_DOCKER_QUEUE_COMPOSE")
 	if compose != "" {

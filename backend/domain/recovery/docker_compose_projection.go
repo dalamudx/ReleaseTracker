@@ -8,7 +8,7 @@ func CompareEngineCompose(kind string, live, saved Object) (Comparison, error) {
 	}
 	projectGroup := func(group Object) (Object, Object, error) {
 		rows, _ := group["snapshots"].([]any)
-		if group["runtime_type"] != kind || group["mode"] != "docker_compose" || len(rows) == 0 {
+		if group["deployment_environment_type"] != kind || group["mode"] != "docker_compose" || len(rows) == 0 {
 			return nil, nil, ErrReview
 		}
 		containers := Object{}
@@ -17,7 +17,7 @@ func CompareEngineCompose(kind string, live, saved Object) (Comparison, error) {
 		for _, raw := range rows {
 			row, _ := raw.(Object)
 			name, _ := row["container_name"].(string)
-			if row["runtime_type"] != kind || name == "" || containers[name] != nil {
+			if row["deployment_environment_type"] != kind || name == "" || containers[name] != nil {
 				return nil, nil, ErrReview
 			}
 			config, err := ProjectEngineContainer(row)

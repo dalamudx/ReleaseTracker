@@ -9,8 +9,8 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/trackermgmt"
 )
 
-// ListRuntimeConnectionsPage returns paginated public runtime connection metadata (never secrets).
-func (q *Queue) ListRuntimeConnectionsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error) {
+// ListDeploymentEnvironmentsPage returns paginated public deployment environment metadata (never secrets).
+func (q *Queue) ListDeploymentEnvironmentsPage(ctx context.Context, skip, limit int, search string) (map[string]any, error) {
 	if skip < 0 {
 		skip = 0
 	}
@@ -28,11 +28,11 @@ func (q *Queue) ListRuntimeConnectionsPage(ctx context.Context, skip, limit int,
 		args = append(args, like, like, like)
 	}
 	var total int
-	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM runtime_connections"+where, args...).Scan(&total); err != nil {
+	if err := q.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM deployment_environments"+where, args...).Scan(&total); err != nil {
 		return nil, err
 	}
 	rows, err := q.db.QueryContext(ctx,
-		"SELECT id,name,type,enabled,config,description,credential_id,created_at,updated_at FROM runtime_connections"+where+" ORDER BY name ASC, id ASC LIMIT ? OFFSET ?",
+		"SELECT id,name,type,enabled,config,description,credential_id,created_at,updated_at FROM deployment_environments"+where+" ORDER BY name ASC, id ASC LIMIT ? OFFSET ?",
 		append(args, limit, skip)...,
 	)
 	if err != nil {
@@ -127,30 +127,32 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 	const order = ` ORDER BY t.created_at DESC,t.id DESC`
 	var channels map[string][]historyChannel
 	var total int
-	if f.Channel == nil {
+	if f.Channel == nil && !f.Recent {
 		if err := tx.QueryRowContext(ctx, `SELECT count(*)`+query, args...).Scan(&total); err != nil {
 			return nil, err
 		}
 		query += order + ` LIMIT ? OFFSET ?`
 		args = append(args, limit, skip)
 	} else {
-		channels, err = r.historyChannels(ctx, f.Tracker)
-		if err != nil {
-			return nil, err
-		}
-		cols := channels[f.Tracker]
 		var selected *historyChannel
-		for i := range cols {
-			if cols[i].Key == *f.Channel {
-				selected = &cols[i]
-				break
+		if f.Channel != nil {
+			channels, err = r.historyChannels(ctx, f.Tracker)
+			if err != nil {
+				return nil, err
+			}
+			for _, col := range channels[f.Tracker] {
+				if col.Key == *f.Channel {
+					selected = &col
+					break
+				}
+			}
+			if selected == nil {
+				return nil, trackermgmt.ErrChannelNotFound
 			}
 		}
-		if selected == nil {
-			return nil, trackermgmt.ErrChannelNotFound
-		}
-		// Evaluate channel rules before paging, loading release notes only for the requested page.
-		rows, err := tx.QueryContext(ctx, `SELECT t.id,h.tag_name,h.prerelease`+query+order, args...)
+		// Apply the same local timestamp and channel rules before pagination as on the dashboard.
+		now := q.now()
+		rows, err := tx.QueryContext(ctx, `SELECT t.id,h.tag_name,h.prerelease,t.created_at`+query+order, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -160,12 +162,19 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 			var id int64
 			var tag string
 			var pre bool
-			if err := rows.Scan(&id, &tag, &pre); err != nil {
+			var created string
+			if err := rows.Scan(&id, &tag, &pre, &created); err != nil {
 				return nil, err
 			}
-			ok, err := aliasMatches(selected.channelColumn, selected.kind, tag, pre)
-			if err != nil {
-				return nil, err
+			if f.Recent && !recentlyCollected(created, now) {
+				continue
+			}
+			ok := true
+			if selected != nil {
+				ok, err = aliasMatches(selected.channelColumn, selected.kind, tag, pre)
+				if err != nil {
+					return nil, err
+				}
 			}
 			if ok {
 				if total >= skip && len(ids) < limit {
@@ -227,14 +236,14 @@ func (q *Queue) ListGlobalReleasesPage(ctx context.Context, f trackermgmt.Histor
 	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
 }
 
-// ExecutorRuntimeAndMode returns an executor's runtime_type and target_ref.mode for runtime dispatch.
-func (q *Queue) ExecutorRuntimeAndMode(ctx context.Context, executorID int64) (string, string, error) {
-	var rtType, targetRef string
-	if err := q.db.QueryRowContext(ctx, `SELECT runtime_type, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&rtType, &targetRef); err != nil {
+// ExecutorEnvironmentTypeAndMode returns an executor's deployment_environment_type and target_ref.mode for runtime dispatch.
+func (q *Queue) ExecutorEnvironmentTypeAndMode(ctx context.Context, executorID int64) (string, string, error) {
+	var envType, targetRef string
+	if err := q.db.QueryRowContext(ctx, `SELECT deployment_environment_type, COALESCE(target_ref, '{}') FROM executors WHERE id=?`, executorID).Scan(&envType, &targetRef); err != nil {
 		return "", "", err
 	}
 	var ref map[string]any
 	_ = json.Unmarshal([]byte(targetRef), &ref)
 	mode, _ := ref["mode"].(string)
-	return strings.TrimSpace(rtType), strings.TrimSpace(mode), nil
+	return strings.TrimSpace(envType), strings.TrimSpace(mode), nil
 }

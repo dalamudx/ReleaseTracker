@@ -1,6 +1,9 @@
 package recovery
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // EngineSnapshotValidation checks single-container metadata. A changed ID needs a live name check.
 func EngineSnapshotValidation(runtime string, ref, snapshot Object) (string, error) {
@@ -27,8 +30,8 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect, g
 	if text(snapshot["container_id"]) == "" && text(snapshot["container_name"]) == "" {
 		return "snapshot must include container_id or container_name", nil
 	}
-	if (runtime != "docker" && runtime != "podman") || snapshot["runtime_type"] != runtime {
-		return "snapshot runtime_type does not match recovery runtime", nil
+	if (runtime != "docker" && runtime != "podman") || snapshot["deployment_environment_type"] != runtime {
+		return "snapshot deployment_environment_type does not match recovery runtime", nil
 	}
 	config, _ := snapshot["create_config"].(Object)
 	saved, created := name(snapshot["container_name"]), name(config["name"])
@@ -51,7 +54,7 @@ func validateEngineMetadata(runtime string, ref, snapshot Object, liveInspect, g
 		return "snapshot.create_config.image must match snapshot.image", nil
 	}
 	if pod, ok := snapshot["pod_id"].(string); !grouped && runtime == "podman" && ok && strings.TrimSpace(pod) != "" {
-		return "Podman container '" + text(snapshot["container_id"]) + "' is a member of pod '" + pod + "' and cannot be recreated independently", nil
+		return fmt.Sprintf("Podman container %q is a member of pod %q and cannot be recreated independently", text(snapshot["container_id"]), pod), nil
 	}
 	return "", nil
 }

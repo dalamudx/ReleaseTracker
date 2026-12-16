@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { AccountForm } from "./AccountForm"
 import { toast } from "sonner"
 import { api } from "@/api/client"
 import { validPasswordLength } from "@/lib/password"
@@ -72,7 +72,7 @@ export function UserSettingsDialog({ open, onOpenChange }: UserSettingsDialogPro
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-[425px]">
+            <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto p-4 sm:max-w-[425px] sm:p-6">
                 <DialogHeader>
                     <DialogTitle>{t('user.settings')}</DialogTitle>
                     <DialogDescription>
@@ -85,20 +85,8 @@ export function UserSettingsDialog({ open, onOpenChange }: UserSettingsDialogPro
                         <TabsTrigger value="security">{t('user.tabs.security')}</TabsTrigger>
                     </TabsList>
 
-                    <TabsContent value="account" className="space-y-4 pt-4">
-                        <div className="space-y-4 rounded-lg border p-4 bg-muted/50">
-                            <div className="flex items-center gap-4">
-                                <Avatar className="h-12 w-12">
-                                    <AvatarImage src={user.avatar_url} alt={user.username} />
-                                    <AvatarFallback>{user.username.charAt(0).toUpperCase()}</AvatarFallback>
-                                </Avatar>
-                                <div className="space-y-1">
-                                    <p className="font-medium leading-none">{user.username}</p>
-                                    <p className="text-sm text-muted-foreground">{user.email}</p>
-                                </div>
-                            </div>
-                        </div>
-
+                    <TabsContent value="account" forceMount className="min-w-0 pt-4 data-[state=inactive]:hidden">
+                        <AccountForm user={user} onClose={() => onOpenChange(false)} />
                     </TabsContent>
 
                     <TabsContent value="security" className="space-y-4 pt-4">

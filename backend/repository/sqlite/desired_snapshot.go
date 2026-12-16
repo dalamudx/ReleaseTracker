@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
@@ -83,11 +83,11 @@ func storedExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback 
 // SSH queue inspection does not enable the generic deployment writer. An SSH mutation also requires a pinned live project, reviewed files, lock and recovery snapshot.
 func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, sshRead bool) (deploymentSnapshot, error) {
 	var s deploymentSnapshot
-	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
+	e, err := modelRow(ctx, tx, `SELECT id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
 	if err != nil {
 		return s, err
 	}
-	connID, ok := e["runtime_connection_id"].(int64)
+	connID, ok := e["deployment_environment_id"].(int64)
 	if !ok || e["enabled"] != int64(1) || (e["update_mode"] != "immediate" && e["update_mode"] != "maintenance_window" && !(rollback && e["update_mode"] == "manual")) {
 		return s, errSnapshotUnsupported
 	}
@@ -135,7 +135,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	if err != nil {
 		return s, err
 	}
-	kind := str(e["runtime_type"])
+	kind := str(e["deployment_environment_type"])
 	stripDiscoveredServices(ref)
 	native := kind == "docker" || kind == "podman"
 	var allowed string
@@ -301,7 +301,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 	if err != nil {
 		return s, err
 	}
-	conn, err := modelRow(ctx, tx, `SELECT id,name,type,enabled,config,credential_id,secrets,description FROM runtime_connections WHERE id=?`, connID)
+	conn, err := modelRow(ctx, tx, `SELECT id,name,type,enabled,config,credential_id,secrets,description FROM deployment_environments WHERE id=?`, connID)
 	if err != nil {
 		return s, err
 	}
@@ -334,7 +334,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 			return s, errSnapshotUnsupported
 		} else if len(cfg) != 1 {
 			version := strings.TrimPrefix(str(cfg["api_version"]), "v")
-			if kind != "podman" || len(cfg) != 2 || !runtimeconn.ValidEngineAPIVersion(version) {
+			if kind != "podman" || len(cfg) != 2 || !deployenv.ValidEngineAPIVersion(version) {
 				return s, errSnapshotUnsupported
 			}
 		}
@@ -352,7 +352,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		}
 	} else if kind == "portainer" {
 		cid, ok := conn["credential_id"].(int64)
-		if !ok || cfg["endpoint_id"] != ref["endpoint_id"] || runtimeconn.ValidateProbe(runtimeconn.Material{Kind: kind, Config: cfg, CredentialID: &cid}) != nil {
+		if !ok || cfg["endpoint_id"] != ref["endpoint_id"] || deployenv.ValidateProbe(deployenv.Material{Kind: kind, Config: cfg, CredentialID: &cid}) != nil {
 			return s, errSnapshotUnsupported
 		}
 		var typ string
@@ -363,7 +363,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 			return s, errSnapshotUnsupported
 		}
 	} else if ref["mode"] == "kubernetes_workload" || ref["mode"] == "helm_release" && (conn["credential_id"] != nil || len(cfg) != 1 || cfg["in_cluster"] != true) {
-		m := runtimeconn.Material{Kind: kind, Config: cfg}
+		m := deployenv.Material{Kind: kind, Config: cfg}
 		if n := conn["credential_id"]; n != nil {
 			cid, ok := n.(int64)
 			if !ok {
@@ -378,7 +378,7 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 			}
 			m.CredentialID = &cid
 		}
-		if runtimeconn.ValidateProbe(m) != nil || !slices.Contains(runtimeconn.ConfiguredNamespaces(cfg), str(ref["namespace"])) {
+		if deployenv.ValidateProbe(m) != nil || !slices.Contains(deployenv.ConfiguredNamespaces(cfg), str(ref["namespace"])) {
 			return s, errSnapshotUnsupported
 		}
 	} else if conn["credential_id"] != nil || len(cfg) != 1 || cfg["in_cluster"] != true {
@@ -427,7 +427,8 @@ func readExecutorSnapshot(ctx context.Context, tx *sql.Tx, id int64, rollback, s
 		}
 	}
 	e["service_bindings"] = policy
-	raw, err := legacyjson.Sorted(fields{"executor": e, "connection": conn, "sources": sources}, true)
+	identity := legacyjson.ExecutorV1(e)
+	raw, err := legacyjson.Sorted(fields{"executor": identity, "connection": conn, "sources": sources}, true)
 	if err != nil {
 		return s, err
 	}

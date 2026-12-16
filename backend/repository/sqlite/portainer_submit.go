@@ -102,7 +102,7 @@ func (q *Queue) submitStack(ctx context.Context, c Claim, run int64, apply deplo
 				if e != nil || s.Identity != before.Executor.Identity {
 					return errPayloadChanged
 				}
-				m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["runtime_connection_id"].(int64))
+				m, e := q.runtimeMaterial(ctx, tx.QueryRowContext, s.Executor["deployment_environment_id"].(int64))
 				if e != nil || !reflect.DeepEqual(m, before.Material) {
 					return errPayloadChanged
 				}
@@ -181,7 +181,7 @@ func (q *Queue) saveStackWritePoint(ctx context.Context, tx *sql.Tx, id, run int
 	if p.replica {
 		kind = "standalone_replica"
 	}
-	if ev.Recovery != "stack_config" || s["runtime_type"] != "portainer" || s["stack_type"] != kind || s["project_name"] != ref["stack_name"] || s["stack_name"] != ref["stack_name"] || !sameBindingJSON(s["stack_id"], ref["stack_id"]) || !sameBindingJSON(s["endpoint_id"], ref["endpoint_id"]) || str(s["stack_file"]) == "" {
+	if ev.Recovery != "stack_config" || s["deployment_environment_type"] != "portainer" || s["stack_type"] != kind || s["project_name"] != ref["stack_name"] || s["stack_name"] != ref["stack_name"] || !sameBindingJSON(s["stack_id"], ref["stack_id"]) || !sameBindingJSON(s["endpoint_id"], ref["endpoint_id"]) || str(s["stack_file"]) == "" {
 		return errWriteBlocked
 	}
 	inv, _ := s["recovery_evidence"].(fields)

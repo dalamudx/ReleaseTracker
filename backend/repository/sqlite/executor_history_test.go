@@ -92,7 +92,7 @@ func releasedExecutorHTTP(t *testing.T, filename string, count int) {
 
 func TestExecutorHistoryPagination(t *testing.T) {
 	q, _ := newTestQueue(t)
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'fixture','docker',1,'{}','2026-01-01','2026-01-01');INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'fixture','2026-01-01','2026-01-01');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','2026-01-01','2026-01-01')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'fixture','docker',1,'{}','2026-01-01','2026-01-01');INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(1,'fixture','2026-01-01','2026-01-01');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'fixture','docker',1,'fixture',1,'immediate','{}','2026-01-01','2026-01-01')`)
 	for _, status := range []string{"success", "failed", "success"} {
 		execQueue(t, q, `INSERT INTO executor_run_history(executor_id,started_at,status,to_version,message,diagnostics,created_at) VALUES(1,'2026-01-01T12:00:00',?,'v2.0','Needle','{}','2026-01-01T12:00:00')`, status)
 	}

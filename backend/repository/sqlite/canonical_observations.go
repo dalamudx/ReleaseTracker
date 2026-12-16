@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/version"
 )
 
@@ -20,7 +21,7 @@ type canonicalMember struct {
 }
 
 func (m canonicalMember) repo() bool {
-	return m.kind == "github" || m.kind == "gitlab" || m.kind == "gitea"
+	return discovery.IsGit(m.kind)
 }
 func (m canonicalMember) alias() string {
 	if t := strings.TrimSpace(m.tag); t != "" {

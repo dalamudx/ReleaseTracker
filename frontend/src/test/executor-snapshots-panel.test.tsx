@@ -195,7 +195,7 @@ describe("ExecutorSnapshotsPanel", () => {
       createSnapshot({ id: 1, locked: true, recovery_scope: "ssh_files" }),
       createSnapshot({ id: 2, recovery_scope: "ssh_services" }),
     ]))
-    renderWithQueryClient(<ExecutorSnapshotsPanel executor={createExecutor({ runtime_type: "ssh" })} />)
+    renderWithQueryClient(<ExecutorSnapshotsPanel executor={createExecutor({ deployment_environment_type: "ssh" })} />)
     const [locked, normal] = await screen.findAllByTestId("executor-snapshot-item")
     expect(within(locked).getByText("sshExecutor.restoreFiles")).toBeEnabled()
     expect(within(locked).getByText("sshExecutor.verifyUnlock")).toBeEnabled()

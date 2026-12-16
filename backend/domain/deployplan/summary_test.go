@@ -6,6 +6,30 @@ import (
 	"testing"
 )
 
+func TestSameTagUpdate(t *testing.T) {
+	proof := Object{"target": []any{"stable", "sha256:" + strings.Repeat("a", 64)}, "same_artifact": false}
+	ev := Evidence{Configuration: Object{"current_image": "registry:5000/app:stable"}, VersionEvidence: []Object{proof}}
+	if ev.SameTagUpdate() {
+		t.Fatal("missing running image identity treated as a change")
+	}
+	proof["image_ids"] = []any{"sha256:" + strings.Repeat("b", 64)}
+	if !ev.SameTagUpdate() {
+		t.Fatal("same-tag container change missing")
+	}
+	proof["service"] = "web"
+	ev.Configuration["current_services"] = Object{"web": "app:old", "peer": "app:stable"}
+	if ev.SameTagUpdate() {
+		t.Fatal("another service's tag was used")
+	}
+	proof["service"] = "peer"
+	for _, same := range []any{true, nil, false} {
+		proof["same_artifact"] = same
+		if ev.SameTagUpdate() != (same == false) {
+			t.Fatalf("same_artifact=%v", same)
+		}
+	}
+}
+
 func TestPublicSummaryBoundary(t *testing.T) {
 	ev := Evidence{Runtime: "private-runtime-url", Target: "private-target", Configuration: Object{"environment": []any{"PASSWORD=private-value"}}, Recovery: "ssh_files", VersionEvidence: []Object{{"service": "web", "same_artifact": true, "private": "private-proof"}, {"service": "api", "same_artifact": false}}}
 	p := Object{"targets": []any{Object{"secret": "private-payload"}}, "private": "private-payload"}

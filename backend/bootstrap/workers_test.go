@@ -377,10 +377,10 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 		}
 	}
 	mustExec(`INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(1,'k8s','kubernetes_runtime','',?,'2026-01-01','2026-01-01')`, string(secJSON))
-	mustExec(`INSERT INTO runtime_connections(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'local-k8s','kubernetes',1,?,1,'2026-01-01','2026-01-01')`, string(cfgJSON))
+	mustExec(`INSERT INTO deployment_environments(id,name,type,enabled,config,credential_id,created_at,updated_at) VALUES(1,'local-k8s','kubernetes',1,?,1,'2026-01-01','2026-01-01')`, string(cfgJSON))
 	mustExec(`INSERT INTO aggregate_trackers(id,name,enabled,created_at,updated_at) VALUES(1,'nginx',1,'2026-01-01','2026-01-01')`)
 	mustExec(`INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,enabled,source_config,created_at,updated_at) VALUES(10,1,'img','container',1,?,'2026-01-01','2026-01-01')`, string(srcCfgJSON))
-	mustExec(`INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'web-deploy','kubernetes',1,'nginx',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5,"use_system_readiness_defaults":false,"readiness_interval_seconds":1,"readiness_stable_seconds":0,"readiness_attempt_timeout_seconds":2,"readiness_timeout_seconds":60}','2026-01-01','2026-01-01')`, string(refJSON))
+	mustExec(`INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'web-deploy','kubernetes',1,'nginx',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5,"use_system_readiness_defaults":false,"readiness_interval_seconds":1,"readiness_stable_seconds":0,"readiness_attempt_timeout_seconds":2,"readiness_timeout_seconds":60}','2026-01-01','2026-01-01')`, string(refJSON))
 	mustExec(`INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'web',10,'stable','2026-01-01','2026-01-01')`)
 	mustExec(`UPDATE executors SET image_reference_mode=?,auto_update_policy='all' WHERE id=1`, mode)
 	if disableReadiness {
@@ -661,11 +661,11 @@ func TestSSHSubmissionFromResultAndFinishDeploymentRun(t *testing.T) {
 	}
 	defer rawDB.Close()
 	nowSec := float64(time.Now().Unix())
-	_, err = rawDB.Exec(`INSERT INTO runtime_connections(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'ssh','ssh',1,'{}','2026-01-01','2026-01-01')`)
+	_, err = rawDB.Exec(`INSERT INTO deployment_environments(id,name,type,enabled,config,created_at,updated_at) VALUES(1,'ssh','ssh',1,'{}','2026-01-01','2026-01-01')`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = rawDB.Exec(`INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'ssh-app','ssh',1,'demo',1,'immediate','{"mode":"ssh_compose"}','{}','2026-01-01','2026-01-01')`)
+	_, err = rawDB.Exec(`INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'ssh-app','ssh',1,'demo',1,'immediate','{"mode":"ssh_compose"}','{}','2026-01-01','2026-01-01')`)
 	if err != nil {
 		t.Fatal(err)
 	}

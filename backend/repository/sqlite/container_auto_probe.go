@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/healthprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
@@ -69,11 +69,11 @@ func (q *Queue) containerApplicationProbe(ctx context.Context, executor, verific
 	default:
 		return "", readiness.ErrObservation
 	}
-	load := func() (m runtimeconn.Material, err error) {
+	load := func() (m deployenv.Material, err error) {
 		err = q.transaction(ctx, func(tx *sql.Tx) error {
 			var raw, kind string
 			var conn, id int64
-			err := tx.QueryRowContext(ctx, `SELECT id,target_ref,runtime_type,runtime_connection_id FROM executors WHERE id=? AND enabled=1`, executor["id"]).Scan(&id, &raw, &kind, &conn)
+			err := tx.QueryRowContext(ctx, `SELECT id,target_ref,deployment_environment_type,deployment_environment_id FROM executors WHERE id=? AND enabled=1`, executor["id"]).Scan(&id, &raw, &kind, &conn)
 			if err != nil {
 				return err
 			}
@@ -96,7 +96,7 @@ func (q *Queue) containerApplicationProbe(ctx context.Context, executor, verific
 					}
 				}
 			}
-			if err != nil || (kind != "docker" && kind != "podman") || kind != executor["runtime_type"] || !sameBindingJSON(conn, executor["runtime_connection_id"]) || !sameBindingJSON(saved, ref) {
+			if err != nil || (kind != "docker" && kind != "podman") || kind != executor["deployment_environment_type"] || !sameBindingJSON(conn, executor["deployment_environment_id"]) || !sameBindingJSON(saved, ref) {
 				return readiness.ErrObservation
 			}
 			m, err = q.runtimeMaterial(ctx, tx.QueryRowContext, conn)

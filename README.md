@@ -18,7 +18,7 @@
 
 </div>
 
-![仪表盘：过去七天的发布趋势、各渠道版本统计和最近发布](docs/images/dashboard-overview-zh.png)
+![仪表盘：待审批事项、未解决的失败、七天发布趋势、最近发布和执行](docs/images/dashboard-overview-zh.png)
 
 ## 为什么使用 ReleaseTracker？
 
@@ -67,7 +67,7 @@ flowchart TD
 
 | 版本来源 | 追踪与通知 | 可绑定部署目标 |
 | --- | :---: | --- |
-| GitHub / GitLab / Gitea | ✓ | 仅追踪通知 |
+| GitHub / GitLab / Gitea / Forgejo / Gitee / GitCode / CNB | ✓ | 仅追踪通知 |
 | OCI 容器镜像 | ✓ | Docker / Podman、Portainer、Kubernetes |
 | Helm Chart | ✓ | Helm Release |
 
@@ -144,14 +144,14 @@ docker logs releasetracker 2>&1 | grep "Setup code:" | tail -1
 
 在 **追踪器** 中新建项目，添加 GitHub 来源 `cli/cli`，启用 `stable` 渠道并选择 Release。保存后手动检查，即可查看版本和发布说明。
 
-接下来可以[订阅通知](https://dalamudx.github.io/ReleaseTracker/guides/notifications/)。如果还要更新服务，请添加 OCI 镜像或 Helm Chart 来源，[连接运行环境](https://dalamudx.github.io/ReleaseTracker/guides/runtime-connections/)后[绑定执行器](https://dalamudx.github.io/ReleaseTracker/guides/executors/)。
+接下来可以[订阅通知](https://dalamudx.github.io/ReleaseTracker/guides/notifications/)。如果还要更新服务，请添加 OCI 镜像或 Helm Chart 来源，[连接运行环境](https://dalamudx.github.io/ReleaseTracker/guides/deployment-environments/)后[绑定执行器](https://dalamudx.github.io/ReleaseTracker/guides/executors/)。
 
 ## 文档导航
 
 | 入门 | 使用指南 | 运维管理 |
 | --- | --- | --- |
 | [安装与首次运行](https://dalamudx.github.io/ReleaseTracker/getting-started/installation/) | [追踪器与版本规则](https://dalamudx.github.io/ReleaseTracker/guides/trackers/) | [备份、升级与恢复](https://dalamudx.github.io/ReleaseTracker/operations/backup-and-upgrade/) |
-| [运行时连接](https://dalamudx.github.io/ReleaseTracker/guides/runtime-connections/) | [执行器与更新策略](https://dalamudx.github.io/ReleaseTracker/guides/executors/) | [反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/) |
+| [部署环境](https://dalamudx.github.io/ReleaseTracker/guides/deployment-environments/) | [执行器与更新策略](https://dalamudx.github.io/ReleaseTracker/guides/executors/) | [反向代理](https://dalamudx.github.io/ReleaseTracker/operations/reverse-proxy/) |
 | [支持矩阵](https://dalamudx.github.io/ReleaseTracker/reference/support/) | [健康检查与回滚](https://dalamudx.github.io/ReleaseTracker/guides/health-and-rollback/) | [管理员与 OIDC](https://dalamudx.github.io/ReleaseTracker/operations/accounts-and-oidc/) |
 | [功能截图](FEATURES.md) | [消息通知](https://dalamudx.github.io/ReleaseTracker/guides/notifications/) | [故障排查](https://dalamudx.github.io/ReleaseTracker/reference/troubleshooting/) |
 

@@ -7,8 +7,8 @@ import (
 	"errors"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/taskmgmt"
 )
@@ -21,7 +21,7 @@ type deploymentPlanRead struct {
 	State            string
 	Pending          bool
 	Config           fields
-	Material         runtimeconn.Material
+	Material         deployenv.Material
 	Bindings         []executorBinding
 }
 
@@ -57,7 +57,7 @@ func (q *Queue) deploymentPlanRead(ctx context.Context, tx *sql.Tx, token string
 	if e != nil {
 		return v, taskmgmt.ErrPlanEvidence
 	}
-	v.Config, e = modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, v.Executor)
+	v.Config, e = modelRow(ctx, tx, `SELECT id,name,deployment_environment_type,deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, v.Executor)
 	if errors.Is(e, sql.ErrNoRows) {
 		e = q.supersedeDeletedExecutor(ctx, tx, id)
 		v.Deleted = e == nil
@@ -78,7 +78,7 @@ func (q *Queue) deploymentPlanRead(ctx context.Context, tx *sql.Tx, token string
 	if e != nil {
 		return v, taskmgmt.ErrPlanEvidence
 	}
-	connection, ok := v.Config["runtime_connection_id"].(int64)
+	connection, ok := v.Config["deployment_environment_id"].(int64)
 	if !ok {
 		return v, taskmgmt.ErrPlanEvidence
 	}

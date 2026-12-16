@@ -40,7 +40,7 @@ import {
 import { DataPagination } from "@/components/common/DataPagination"
 import { QueryErrorState } from "@/components/common/QueryErrorState"
 import { usePageSize } from "@/hooks/use-page-size"
-import { queryKeys, useExecutors, useRuntimeConnections, useSettings, useTrackers } from "@/hooks/queries"
+import { queryKeys, useExecutors, useDeploymentEnvironments, useSettings, useTrackers } from "@/hooks/queries"
 import { usePagedSearch } from "@/hooks/use-paged-search"
 import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -57,10 +57,10 @@ function getBrowserTimezone() {
 
 export default function ExecutorsPage() {
     const { t } = useTranslation()
-    const connections = useRuntimeConnections(EXECUTOR_PREREQUISITE_PAGE)
+    const connections = useDeploymentEnvironments(EXECUTOR_PREREQUISITE_PAGE)
     const sources = useTrackers(EXECUTOR_PREREQUISITE_PAGE)
     const settings = useSettings()
-    const runtimeConnections = connections.data?.items ?? []
+    const deploymentEnvironments = connections.data?.items ?? []
     const trackers = sources.data?.items ?? []
     const timezone = settings.data?.find(item => item.key === SYSTEM_TIMEZONE_SETTING_KEY)?.value
     const systemTimezone = typeof timezone === "string" && timezone.trim() ? timezone.trim() : getBrowserTimezone()
@@ -70,6 +70,7 @@ export default function ExecutorsPage() {
     const [executionHistorySheetOpen, setExecutionHistorySheetOpen] = useState(false)
     const [editingExecutorId, setEditingExecutorId] = useState<number | null>(null)
     const [deleteExecutorId, setDeleteExecutorId] = useState<number | null>(null)
+    const [runExecutorId, setRunExecutorId] = useState<number | null>(null)
     const [selectedExecutorId, setSelectedExecutorId] = useState<number | null>(null)
     const [selectedExecutorSnapshot, setSelectedExecutorSnapshot] = useState<ExecutorListItem | null>(null)
     const [executionHistoryRefreshKey, setExecutionHistoryRefreshKey] = useState(0)
@@ -184,13 +185,23 @@ export default function ExecutorsPage() {
         }, 2000)
     }, [queryClient, refreshExecutors])
 
+    const findExecutor = (id: number) => executors.find(item => item.id === id) ?? (selectedExecutorSnapshot?.id === id ? selectedExecutorSnapshot : null)
+    const runTarget = runExecutorId === null ? null : findExecutor(runExecutorId)
+    const canConfirmRun = runExecutorId !== null && runTarget?.enabled && !runTarget.invalid_config_error && !submittingExecutorIds.has(runExecutorId)
+
     const handleRun = (executorId: number) => {
         if (submittingExecutorIdsRef.current.has(executorId)) return
-        const executor = executors.find((item) => item.id === executorId) ?? (selectedExecutorSnapshot?.id === executorId ? selectedExecutorSnapshot : null)
-        if (executor && !executor.enabled) {
+        const executor = findExecutor(executorId)
+        if (!executor?.enabled) {
             toast.error(t('executors.toasts.runDisabled'))
             return
         }
+        if (!executor.invalid_config_error) setRunExecutorId(executorId)
+    }
+
+    const handleConfirmRun = () => {
+        if (!canConfirmRun || submittingExecutorIdsRef.current.has(runExecutorId)) return
+        const executorId = runExecutorId
 
         submittingExecutorIdsRef.current.add(executorId)
         setSubmittingExecutorIds(new Set(submittingExecutorIdsRef.current))
@@ -198,7 +209,7 @@ export default function ExecutorsPage() {
         void api.runExecutor(executorId).then((response) => {
             if ("task_id" in response) {
                 void queryClient.invalidateQueries({ queryKey: ["tasks", "page"] })
-                toast.info(t("tasks.submitted", { name: executor?.name ?? t("tasks.executorTarget", { id: executorId }), operation: t("tasks.kind.deploy") }), { id: toastId })
+                toast.info(t("tasks.submitted", { name: runTarget.name, operation: t("tasks.kind.deploy") }), { id: toastId })
                 setSelectedExecutorId(executorId)
                 pollExecutorRun(executorId, response)
                 return
@@ -208,9 +219,7 @@ export default function ExecutorsPage() {
                 : t('executors.toasts.runStarted')
             toast.success(message, { id: toastId })
             setSelectedExecutorId(executorId)
-            if (executor) {
-                setSelectedExecutorSnapshot(executor)
-            }
+            setSelectedExecutorSnapshot(runTarget)
             setExecutionHistoryRefreshKey((value) => value + 1)
             void refreshExecutors()
             pollExecutorRun(executorId, response)
@@ -253,15 +262,15 @@ export default function ExecutorsPage() {
     const selectedExecutor = executors.find((executor) => executor.id === selectedExecutorId) ?? selectedExecutorSnapshot
     const canViewSnapshots = selectedExecutor?.id != null
 
-    const hasRuntimeConnections = runtimeConnections.length > 0
+    const hasDeploymentEnvironments = deploymentEnvironments.length > 0
     const hasTrackers = trackers.length > 0
-    const addDisabled = prerequisitesLoading || !hasRuntimeConnections || !hasTrackers
+    const addDisabled = prerequisitesLoading || !hasDeploymentEnvironments || !hasTrackers
     const prerequisiteState = loading || prerequisitesLoading || prerequisiteError
         ? null
-        : !hasRuntimeConnections && !hasTrackers
+        : !hasDeploymentEnvironments && !hasTrackers
             ? 'both'
-            : !hasRuntimeConnections
-                ? 'runtime'
+            : !hasDeploymentEnvironments
+                ? 'deploymentEnvironment'
                 : !hasTrackers
                     ? 'tracker'
                     : null
@@ -334,15 +343,15 @@ export default function ExecutorsPage() {
                         </div>
 
                         <div className="flex flex-wrap gap-2">
-                            {!hasRuntimeConnections ? (
+                            {!hasDeploymentEnvironments ? (
                                 <Button asChild>
-                                    <Link to="/runtime-connections">
-                                        {t('executors.prerequisites.actions.runtimeConnections')}
+                                    <Link to="/deployment-environments">
+                                        {t('executors.prerequisites.actions.deploymentEnvironments')}
                                     </Link>
                                 </Button>
                             ) : null}
                             {!hasTrackers ? (
-                                <Button asChild variant={!hasRuntimeConnections ? 'outline' : 'default'}>
+                                <Button asChild variant={!hasDeploymentEnvironments ? 'outline' : 'default'}>
                                     <Link to="/trackers">
                                         {t('executors.prerequisites.actions.trackers')}
                                     </Link>
@@ -386,7 +395,7 @@ export default function ExecutorsPage() {
                 open={sheetOpen}
                 onOpenChange={setSheetOpen}
                 executorId={editingExecutorId}
-                runtimeConnections={runtimeConnections}
+                deploymentEnvironments={deploymentEnvironments}
                 trackers={trackers}
                 systemTimezone={systemTimezone}
                 onSuccess={refreshExecutors}
@@ -410,8 +419,8 @@ export default function ExecutorsPage() {
                         </SheetDescription>
                         {selectedExecutor?.id && (
                             <div className="flex flex-wrap items-center gap-2 pt-1">
-                                <Badge variant="outline">{selectedExecutor.runtime_type.toUpperCase()}</Badge>
-                                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={selectedExecutor.runtime_connection_name ?? undefined}>{selectedExecutor.runtime_connection_name}</span>
+                                <Badge variant="outline">{selectedExecutor.deployment_environment_type.toUpperCase()}</Badge>
+                                <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={selectedExecutor.deployment_environment_name ?? undefined}>{selectedExecutor.deployment_environment_name}</span>
                                 <Button variant="outline" size="sm" disabled={submittingExecutorIds.has(selectedExecutor.id)} onClick={() => handleEdit(selectedExecutor.id!)}><Edit className="size-3.5" />{t('common.edit')}</Button>
                                 <Button size="sm" disabled={!selectedExecutor.enabled || Boolean(selectedExecutor.invalid_config_error) || submittingExecutorIds.has(selectedExecutor.id)} onClick={() => handleRun(selectedExecutor.id!)}>
                                     {submittingExecutorIds.has(selectedExecutor.id) ? <Spinner className="size-3.5" /> : <Play className="size-3.5" />}{t('executors.actions.runNow')}
@@ -450,6 +459,20 @@ export default function ExecutorsPage() {
                 </SheetContent>
             </Sheet>
 
+            <AlertDialog open={runExecutorId !== null} onOpenChange={(open) => !open && setRunExecutorId(null)}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle className="[overflow-wrap:anywhere]">{t('executors.actions.runTitle', { name: runTarget?.name })}</AlertDialogTitle>
+                        <AlertDialogDescription>{t('executors.actions.runDescription')}</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+                        <AlertDialogAction disabled={!canConfirmRun} onClick={handleConfirmRun}>
+                            {t('executors.actions.runNow')}
+                        </AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
             <AlertDialog open={deleteExecutorId !== null} onOpenChange={(open) => !open && setDeleteExecutorId(null)}>
                 <AlertDialogContent>
                     <AlertDialogHeader>

@@ -29,6 +29,11 @@ var validTypes = map[string]bool{
 	"github":             true,
 	"gitlab":             true,
 	"gitea":              true,
+	"forgejo":            true,
+	"gitee":              true,
+	"gitcode":            true,
+	"cnb":                true,
+	"github_enterprise":  true,
 	"helm":               true,
 	"docker":             true,
 	"docker_runtime":     true,
@@ -52,19 +57,19 @@ type Credential struct {
 }
 
 type Serialized struct {
-	ID                      int64          `json:"id"`
-	Name                    string         `json:"name"`
-	Type                    string         `json:"type"`
-	Token                   string         `json:"token"`
-	Secrets                 map[string]any `json:"secrets"`
-	SecretKeys              []string       `json:"secret_keys"`
-	AuthMethod              any            `json:"auth_method,omitempty"`
-	HasAuthMethod           bool           `json:"-"`
-	Description             *string        `json:"description"`
-	CreatedAt               string         `json:"created_at"`
-	UpdatedAt               string         `json:"updated_at"`
-	RuntimeConnectionsCount int            `json:"runtime_connections_count"`
-	ReferenceCounts         map[string]int `json:"reference_counts"`
+	ID                          int64          `json:"id"`
+	Name                        string         `json:"name"`
+	Type                        string         `json:"type"`
+	Token                       string         `json:"token"`
+	Secrets                     map[string]any `json:"secrets"`
+	SecretKeys                  []string       `json:"secret_keys"`
+	AuthMethod                  any            `json:"auth_method,omitempty"`
+	HasAuthMethod               bool           `json:"-"`
+	Description                 *string        `json:"description"`
+	CreatedAt                   string         `json:"created_at"`
+	UpdatedAt                   string         `json:"updated_at"`
+	DeploymentEnvironmentsCount int            `json:"deployment_environments_count"`
+	ReferenceCounts             map[string]int `json:"reference_counts"`
 }
 
 func NormalizeTokenSecret(c *Credential) {
@@ -72,9 +77,7 @@ func NormalizeTokenSecret(c *Credential) {
 		c.Secrets = map[string]any{}
 	}
 	if c.Token != "" {
-		if _, ok := c.Secrets["token"]; !ok {
-			c.Secrets["token"] = c.Token
-		}
+		c.Secrets["token"] = c.Token
 	}
 	if c.Token == "" {
 		if tok, ok := c.Secrets["token"].(string); ok {
@@ -120,17 +123,29 @@ func Serialize(c Credential, runtimeCount int, refCounts map[string]int) map[str
 	}
 	maskedSecrets := MaskSecretValue(c.Secrets).(map[string]any)
 	out := map[string]any{
-		"id":                        c.ID,
-		"name":                      c.Name,
-		"type":                      c.Type,
-		"token":                     token,
-		"secrets":                   maskedSecrets,
-		"secret_keys":               keys,
-		"description":               c.Description,
-		"created_at":                c.CreatedAt,
-		"updated_at":                c.UpdatedAt,
-		"runtime_connections_count": runtimeCount,
-		"reference_counts":          refCounts,
+		"id":                            c.ID,
+		"name":                          c.Name,
+		"type":                          c.Type,
+		"token":                         token,
+		"secrets":                       maskedSecrets,
+		"secret_keys":                   keys,
+		"description":                   c.Description,
+		"created_at":                    c.CreatedAt,
+		"updated_at":                    c.UpdatedAt,
+		"deployment_environments_count": runtimeCount,
+		"reference_counts":              refCounts,
+	}
+	if HasInstance(c.Type) {
+		if value, _ := c.Secrets["instance"].(string); value != "" {
+			if base, err := RepositoryBase(c.Type, value, true); err == nil {
+				maskedSecrets["instance"] = base
+			}
+		}
+		if value, _ := c.Secrets["registry"].(string); c.Type == "gitlab" && value != "" {
+			if base, err := RepositoryBase("container", value, true); err == nil {
+				maskedSecrets["registry"] = base
+			}
+		}
 	}
 	if c.Type == "ssh" {
 		out["token"] = ""
@@ -188,21 +203,21 @@ func ValidateSSHSecrets(secrets map[string]any) error {
 }
 
 type References struct {
-	RuntimeConnections      []map[string]any `json:"runtime_connections"`
+	DeploymentEnvironments  []map[string]any `json:"deployment_environments"`
 	AggregateTrackerSources []map[string]any `json:"aggregate_tracker_sources"`
 	Trackers                []map[string]any `json:"trackers"`
 }
 
 func (r References) Counts() map[string]int {
 	return map[string]int{
-		"runtime_connections":       len(r.RuntimeConnections),
+		"deployment_environments":   len(r.DeploymentEnvironments),
 		"aggregate_tracker_sources": len(r.AggregateTrackerSources),
 		"trackers":                  len(r.Trackers),
 	}
 }
 
 func (r References) HasAny() bool {
-	return len(r.RuntimeConnections) > 0 || len(r.AggregateTrackerSources) > 0 || len(r.Trackers) > 0
+	return len(r.DeploymentEnvironments) > 0 || len(r.AggregateTrackerSources) > 0 || len(r.Trackers) > 0
 }
 
 type InUseError struct {

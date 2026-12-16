@@ -9,15 +9,16 @@ import (
 
 // Executors reads saved configuration only; listing never borrows a runtime client.
 func (p *Preview) Executors(ctx context.Context, skip, limit int, search string) (fields, error) {
+	table, column, typeColumn := p.environmentNames()
 	tx, err := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	from := ` FROM executors e LEFT JOIN runtime_connections rc ON rc.id=e.runtime_connection_id`
+	from := ` FROM executors e LEFT JOIN ` + table + ` rc ON rc.id=e.` + column
 	var args []any
 	if search = strings.ToLower(strings.TrimSpace(search)); search != "" {
-		from += ` WHERE LOWER(e.name) LIKE ? OR LOWER(COALESCE(e.description,'')) LIKE ? OR LOWER(COALESCE(e.tracker_name,'')) LIKE ? OR LOWER(e.runtime_type) LIKE ? OR LOWER(COALESCE(rc.name,'')) LIKE ?`
+		from += ` WHERE LOWER(e.name) LIKE ? OR LOWER(COALESCE(e.description,'')) LIKE ? OR LOWER(COALESCE(e.tracker_name,'')) LIKE ? OR LOWER(e.` + typeColumn + `) LIKE ? OR LOWER(COALESCE(rc.name,'')) LIKE ?`
 		for range 5 {
 			args = append(args, "%"+search+"%")
 		}
@@ -46,7 +47,7 @@ func (p *Preview) Executors(ctx context.Context, skip, limit int, search string)
 	}
 	items := []fields{}
 	for _, id := range ids {
-		item, e := executorListItem(ctx, tx, id)
+		item, e := p.executorListItem(ctx, tx, id)
 		if e != nil {
 			return nil, e
 		}
@@ -55,8 +56,22 @@ func (p *Preview) Executors(ctx context.Context, skip, limit int, search string)
 	return fields{"items": items, "total": total, "skip": skip, "limit": limit}, nil
 }
 
+func (p *Preview) environmentNames() (string, string, string) {
+	if p.archivedEnvironments {
+		return "runtime_connections", "runtime_connection_id", "runtime_type"
+	}
+	if p.archivedType {
+		return "deployment_environments", "deployment_environment_id", "runtime_type"
+	}
+	return "deployment_environments", "deployment_environment_id", "deployment_environment_type"
+}
+
 func executorSavedConfig(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
-	e, err := modelRow(ctx, tx, `SELECT id,name,runtime_type,runtime_connection_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
+	return readExecutorConfig(ctx, tx, id, "deployment_environment_id", "deployment_environment_type")
+}
+
+func readExecutorConfig(ctx context.Context, tx *sql.Tx, id int64, column, typeColumn string) (fields, error) {
+	e, err := modelRow(ctx, tx, `SELECT id,name,`+typeColumn+` AS deployment_environment_type,`+column+` AS deployment_environment_id,tracker_name,tracker_source_id,channel_name,enabled,image_selection_mode,image_reference_mode,update_mode,auto_update_policy,target_ref,maintenance_window,description,health_check FROM executors WHERE id=?`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +104,7 @@ func executorSavedConfig(ctx context.Context, tx *sql.Tx, id int64) (fields, err
 	}
 	ref := e["target_ref"].(fields)
 	mode := str(ref["mode"])
-	modeError := executorReadModeError(str(e["runtime_type"]), ref["mode"])
+	modeError := executorReadModeError(str(e["deployment_environment_type"]), ref["mode"])
 	if modeError == "" {
 		keys := map[string]string{
 			"container":           "mode container_id container_name",
@@ -186,21 +201,22 @@ func savedServiceBindings(ctx context.Context, tx *sql.Tx, id int64) ([]fields, 
 	return bindings, nil
 }
 
-func executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
-	e, err := executorSavedConfig(ctx, tx, id)
+func (p *Preview) executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
+	table, column, typeColumn := p.environmentNames()
+	e, err := readExecutorConfig(ctx, tx, id, column, typeColumn)
 	if err != nil {
 		return nil, err
 	}
 	ref := e["target_ref"].(fields)
 	var connection *string
-	if err = tx.QueryRowContext(ctx, `SELECT (SELECT name FROM runtime_connections WHERE id=?)`, e["runtime_connection_id"]).Scan(&connection); err != nil {
+	if err = tx.QueryRowContext(ctx, `SELECT (SELECT name FROM `+table+` WHERE id=?)`, e["deployment_environment_id"]).Scan(&connection); err != nil {
 		return nil, err
 	}
-	e["runtime_connection_name"] = connection
+	e["deployment_environment_name"] = connection
 	e["compose_ownership"] = nil
-	if e["runtime_type"] == "ssh" {
+	if e["deployment_environment_type"] == "ssh" {
 		var locked, verified, conflict bool
-		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executor_snapshots WHERE executor_id=? AND locked=1), EXISTS(SELECT 1 FROM ssh_compose_ownership WHERE executor_id=? AND coalesce(runtime_key,'')!=''), EXISTS(SELECT 1 FROM executors WHERE runtime_type='ssh' AND id!=? AND runtime_connection_id=? AND json_extract(target_ref,'$.project')=?)`, id, id, id, e["runtime_connection_id"], ref["project"]).Scan(&locked, &verified, &conflict); err != nil {
+		if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM executor_snapshots WHERE executor_id=? AND locked=1), EXISTS(SELECT 1 FROM ssh_compose_ownership WHERE executor_id=? AND coalesce(runtime_key,'')!=''), EXISTS(SELECT 1 FROM executors WHERE `+typeColumn+`='ssh' AND id!=? AND `+column+`=? AND json_extract(target_ref,'$.project')=?)`, id, id, id, e["deployment_environment_id"], ref["project"]).Scan(&locked, &verified, &conflict); err != nil {
 			return nil, err
 		}
 		switch {
@@ -299,13 +315,13 @@ func executorReadModeError(kind string, rawMode any) string {
 		if kind == "docker" || kind == "podman" {
 			return ""
 		}
-		return "target_ref.mode 'docker_compose' is only supported when runtime_type is 'docker' or 'podman'"
+		return "target_ref.mode 'docker_compose' is only supported when deployment_environment_type is 'docker' or 'podman'"
 	case "portainer_stack":
-		return "target_ref.mode 'portainer_stack' is only supported when runtime_type is 'portainer'"
+		return "target_ref.mode 'portainer_stack' is only supported when deployment_environment_type is 'portainer'"
 	case "kubernetes_workload":
-		return "target_ref.mode 'kubernetes_workload' is only supported when runtime_type is 'kubernetes'"
+		return "target_ref.mode 'kubernetes_workload' is only supported when deployment_environment_type is 'kubernetes'"
 	case "helm_release":
-		return "target_ref.mode 'helm_release' is only supported when runtime_type is 'kubernetes'"
+		return "target_ref.mode 'helm_release' is only supported when deployment_environment_type is 'kubernetes'"
 	default:
 		return "target_ref.mode must be one of: container, portainer_stack, docker_compose, kubernetes_workload, helm_release"
 	}

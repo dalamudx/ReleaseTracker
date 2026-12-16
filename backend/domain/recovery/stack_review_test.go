@@ -9,11 +9,11 @@ import (
 func TestStackReviewScope(t *testing.T) {
 	ref := Object{"mode": "portainer_stack", "endpoint_id": json.Number("1"), "stack_id": json.Number("2"), "stack_name": "app", "stack_type": "standalone"}
 	snap := maps.Clone(ref)
-	snap["runtime_type"] = "portainer"
+	snap["deployment_environment_type"] = "portainer"
 	if !SameStackTarget(ref, snap) {
 		t.Fatal("rejected selected Stack")
 	}
-	for k, v := range (Object{"stack_id": json.Number("3"), "endpoint_id": "1", "stack_name": nil, "stack_type": "swarm", "runtime_type": "docker"}) {
+	for k, v := range (Object{"stack_id": json.Number("3"), "endpoint_id": "1", "stack_name": nil, "stack_type": "swarm", "deployment_environment_type": "docker"}) {
 		other := maps.Clone(snap)
 		other[k] = v
 		if SameStackTarget(ref, other) {
@@ -45,7 +45,7 @@ func TestStackReviewScope(t *testing.T) {
 				bindings = append(bindings, Object{"service": s})
 			}
 			c := NewStackComparison(ref, tc.before, tc.after)
-			d, err := c.Review([]byte("fixture"), Object{"target_ref": ref, "runtime_type": "portainer", "service_bindings": bindings}, Object{}, snap, 1)
+			d, err := c.Review([]byte("fixture"), Object{"target_ref": ref, "deployment_environment_type": "portainer", "service_bindings": bindings}, Object{}, snap, 1)
 			if (d.Fingerprint != nil) != tc.ok || (err == nil) != tc.ok {
 				t.Fatal("unexpected authority", err)
 			}

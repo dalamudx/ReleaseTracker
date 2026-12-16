@@ -3,6 +3,14 @@ import type { TFunction } from "i18next"
 import type { ReleaseNotesSubject } from "@/api/types"
 import { CHANNEL_LABELS } from "@/lib/channel"
 
+export function getReleaseSourceUrl(release: Pick<ReleaseNotesSubject, "changelog_url" | "url">) {
+    for (const href of [release.changelog_url, release.url]) {
+        if (!href) continue
+        const url = URL.parse(href)
+        if (url && /^https?:$/.test(url.protocol) && !url.username && !url.password) return url.href
+    }
+}
+
 export function getReleaseChannelDisplayLabel(
     release: Pick<ReleaseNotesSubject, "channel_name"> & {
         channel_keys?: string[]

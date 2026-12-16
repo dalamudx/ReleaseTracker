@@ -5,7 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/gin-gonic/gin"
 	"io"
@@ -24,16 +24,16 @@ func TestDiscoveryRechecksLiveInputs(t *testing.T) {
 		status         int
 	}{
 		{"unchanged", "", 200},
-		{"renamed", `UPDATE runtime_connections SET name='renamed' WHERE id=20`, 200},
-		{"endpoint changed", `UPDATE runtime_connections SET config=json_set(config,'$.endpoint_id',2) WHERE id=20`, 409},
+		{"renamed", `UPDATE deployment_environments SET name='renamed' WHERE id=20`, 200},
+		{"endpoint changed", `UPDATE deployment_environments SET config=json_set(config,'$.endpoint_id',2) WHERE id=20`, 409},
 		{"credential rotated", `UPDATE credentials SET secrets='{"api_key":"new-test-key"}' WHERE id=20`, 409},
-		{"connection removed", `DELETE FROM runtime_connections WHERE id=20`, 404},
+		{"connection removed", `DELETE FROM deployment_environments WHERE id=20`, 404},
 		{"session revoked", `DELETE FROM sessions`, 401},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q, _ := newTestQueue(t)
 			token := fixtureApprover(t, q)
-			execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(20,'test','portainer_runtime','','{"api_key":"old-test-key"}','now','now'); INSERT INTO runtime_connections(id,name,type,enabled,credential_id,config,created_at,updated_at) VALUES(20,'test','portainer',1,20,'{"base_url":"https://fixture.invalid","endpoint_id":1}','now','now')`)
+			execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(20,'test','portainer_runtime','','{"api_key":"old-test-key"}','now','now'); INSERT INTO deployment_environments(id,name,type,enabled,credential_id,config,created_at,updated_at) VALUES(20,'test','portainer',1,20,'{"base_url":"https://fixture.invalid","endpoint_id":1}','now','now')`)
 			calls := 0
 			router := gin.New()
 			controller.RegisterRuntimeDiscovery(router, q, func(ctx context.Context, m domain.Material) (any, error) {
@@ -46,7 +46,7 @@ func TestDiscoveryRechecksLiveInputs(t *testing.T) {
 				}
 				return []string{"private-endpoint-name"}, nil
 			})
-			req := httptest.NewRequest("POST", "/api/runtime-connections/discover-portainer-endpoints", strings.NewReader(`{"id":20}`))
+			req := httptest.NewRequest("POST", "/api/deployment-environments/discover-portainer-endpoints", strings.NewReader(`{"id":20}`))
 			req.Header.Set("Authorization", "Bearer "+token)
 			w := httptest.NewRecorder()
 			router.ServeHTTP(w, req)
@@ -178,7 +178,7 @@ func TestReleasedRuntimeDiscoveryHTTP(t *testing.T) {
 	})
 	for _, v := range port {
 		b, _ := json.Marshal(v.Body)
-		r := httptest.NewRequest("POST", "/api/runtime-connections/discover-portainer-endpoints", strings.NewReader(string(b)))
+		r := httptest.NewRequest("POST", "/api/deployment-environments/discover-portainer-endpoints", strings.NewReader(string(b)))
 		r.Header.Set("Authorization", "Bearer "+string(token))
 		w := httptest.NewRecorder()
 		pr.ServeHTTP(w, r)
@@ -197,7 +197,7 @@ func TestReleasedRuntimeDiscoveryHTTP(t *testing.T) {
 			execQueue(t, q, `DELETE FROM sessions`)
 		}
 		raw, _ := json.Marshal(tc.Body)
-		req := httptest.NewRequest("POST", "/api/runtime-connections/discover-kubernetes-namespaces", strings.NewReader(string(raw)))
+		req := httptest.NewRequest("POST", "/api/deployment-environments/discover-kubernetes-namespaces", strings.NewReader(string(raw)))
 		if tc.Label == "no-csrf" {
 			req.Header.Set("Cookie", "releasetracker-access="+string(token))
 		} else {

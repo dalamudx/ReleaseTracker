@@ -6,6 +6,7 @@ import { getCsrfToken } from "@/lib/browser-session"
 import { toast } from "sonner"
 import { useTranslation } from "react-i18next"
 import { AuthContext } from "@/context/auth-context"
+import type { ProfileChange } from "@/api/types"
 import type { AuthUser, LoginData, SetupData } from "@/types/auth"
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -82,5 +83,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         toast.success(t('auth.setup.success'))
     }, [t])
 
-    return <AuthContext.Provider value={{user, isLoading, login, setup, logout, isAuthenticated: !!user}}>{children}</AuthContext.Provider>
+    const updateProfile = async (data: ProfileChange) => {
+        const profile = await client.updateProfile(data)
+        setUser(current => current && current === user ? { ...current, email: profile.email, avatar_url: profile.avatar_url } : current)
+    }
+
+    return <AuthContext.Provider value={{user, isLoading, login, setup, updateProfile, logout, isAuthenticated: !!user}}>{children}</AuthContext.Provider>
 }

@@ -33,8 +33,12 @@ func seedIntentFixtures(t *testing.T, q *Queue) {
 	t.Helper()
 	nowISO := time.Now().UTC().Format("2006-01-02T15:04:05")
 	nowTS := float64(time.Now().Unix())
-	execQueue(t, q, "INSERT OR IGNORE INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?)", nowISO, nowISO)
-	execQueue(t, q, "INSERT OR IGNORE INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','docker',1,'app',1,'immediate','{}',?,?)", nowISO, nowISO)
+	table, binding, typeColumn := "deployment_environments", "deployment_environment_id", "deployment_environment_type"
+	if q.legacy {
+		table, binding, typeColumn = "runtime_connections", "runtime_connection_id", "runtime_type"
+	}
+	execQueue(t, q, "INSERT OR IGNORE INTO "+table+"(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?)", nowISO, nowISO)
+	execQueue(t, q, "INSERT OR IGNORE INTO executors(id,name,"+typeColumn+","+binding+",tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(1,'ex','docker',1,'app',1,'immediate','{}',?,?)", nowISO, nowISO)
 	execQueue(t, q, "INSERT OR IGNORE INTO notifiers(id,name,type,url,events,enabled,created_at,updated_at) VALUES(1,'n','webhook','https://example.test/h','[\"error\",\"new_release\"]',1,?,?)", nowISO, nowISO)
 	execQueue(t, q, "INSERT OR IGNORE INTO aggregate_trackers(id,name,description,enabled,created_at,updated_at) VALUES(1,'app','App',1,?,?)", nowISO, nowISO)
 	execQueue(t, q, "INSERT OR IGNORE INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_key,source_type,source_config,source_rank,enabled,created_at,updated_at) VALUES(11,1,'gh','github','{}',0,1,?,?)", nowISO, nowISO)
@@ -48,11 +52,11 @@ func seedIntentFixtures(t *testing.T, q *Queue) {
 
 	execQueue(t, q, "INSERT INTO deployment_plans(id,task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at) VALUES(10,501,1,'t','fp','ik','eh','{}','approved','manual',?,?)", nowTS, nowTS+3600)
 	execQueue(t, q, "INSERT INTO executor_run_history(id,executor_id,from_version,to_version,status,started_at,created_at) VALUES(20,1,'1.0','1.1','running',?,?)", nowISO, nowISO)
-	execQueue(t, q, "INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at,state) VALUES(501,20,1,'s','{}','{}','{}',?,?,?,'waiting')", nowTS, nowTS+600, nowTS)
+	execQueue(t, q, "INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at,state) VALUES(501,20,1,'s',json_object(?,1,?,'docker'),'{}','{}',?,?,?,'waiting')", binding, typeColumn, nowTS, nowTS+600, nowTS)
 	execQueue(t, q, "INSERT INTO executor_snapshots(id,executor_id,snapshot_data,created_at,updated_at) VALUES(40,1,'{}',?,?)", nowISO, nowISO)
 	execQueue(t, q, "INSERT INTO executor_snapshot_claims(snapshot_id,executor_id,executor_run_id,claimed_at) VALUES(40,1,20,?)", nowISO)
 	execQueue(t, q, "INSERT INTO executor_desired_state(executor_id,desired_state_revision,desired_target,desired_target_fingerprint,pending,claimed_by,claimed_at,claim_until,last_completed_revision,created_at,updated_at) VALUES(1,'rev-5','{}','fp',1,'w1',?,?,'rev-2',?,?)", nowISO, nowISO, nowISO, nowISO)
-	execQueue(t, q, "INSERT INTO executor_notification_intents(run_id,final_result,payload,notify_health_result,status,attempts,available_at,created_at) VALUES(20,'success','{}',1,'pending',0,?,?)", nowTS, nowTS)
+	execQueue(t, q, "INSERT INTO executor_notification_intents(run_id,final_result,payload,notify_health_result,status,attempts,available_at,created_at) VALUES(20,'success',json_object(?,'docker'),1,'pending',0,?,?)", typeColumn, nowTS, nowTS)
 	execQueue(t, q, "INSERT INTO deployment_admission_events(id,plan_id,event,payload,created_at,attempts,due_at,expanded_at) VALUES(60,10,'executor_approval_required','{}',?,0,?,NULL)", nowTS, nowTS)
 	execQueue(t, q, "INSERT INTO repository_webhooks(id,tracker_source_id,provider,enabled,auth_mode,secret,config,source_identity,generation,created_at,updated_at) VALUES('wh-1',11,'github',1,'hmac','s','{}','gh:app',1,?,?)", nowTS, nowTS)
 	execQueue(t, q, "INSERT INTO webhook_deliveries(id,webhook_id,delivery_key,payload_hash,summary,state,received_at) VALUES(1,'wh-1','dk','ph','{}','accepted',?)", nowTS)
@@ -1005,6 +1009,12 @@ func testOnlineRestore(t *testing.T, current bool) {
 	if harness.CurrentQueue().legacy {
 		t.Fatal("online restore installed a legacy database")
 	}
+	eqQuery(t, harness.CurrentQueue(), "c", `SELECT d.name FROM deployment_environments d JOIN executors e ON e.deployment_environment_id=d.id
+		JOIN deployment_observations o ON o.executor_id=e.id WHERE o.task_id=501 AND d.id=json_extract(o.executor_config,'$.deployment_environment_id')
+		AND json_type(o.executor_config,'$.runtime_connection_id') IS NULL
+		AND e.deployment_environment_type=json_extract(o.executor_config,'$.deployment_environment_type')
+		AND json_type(o.executor_config,'$.runtime_type') IS NULL`)
+	eqQuery(t, harness.CurrentQueue(), "docker", `SELECT json_extract(payload,'$.deployment_environment_type') FROM executor_notification_intents WHERE run_id=20 AND json_type(payload,'$.runtime_type') IS NULL`)
 	// Restored DB has Asia/Shanghai again, fetch task 503 was ALSO cancelled, and scheduler stays paused until review.
 	var tz string
 	if err := harness.CurrentQueue().db.QueryRow("SELECT value FROM settings WHERE key='system.timezone'").Scan(&tz); err != nil || tz != "Asia/Shanghai" {

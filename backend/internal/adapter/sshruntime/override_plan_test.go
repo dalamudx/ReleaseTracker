@@ -2,7 +2,7 @@ package sshruntime
 
 import (
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"os"
 	"reflect"
 	"strings"
@@ -42,8 +42,8 @@ func TestReleasedOverride(t *testing.T) {
 			for name := range v.Targets {
 				current[name] = v.Rendered["services"].(map[string]any)[name].(map[string]any)["image"].(string)
 			}
-			m := runtimeconn.Material{Kind: "ssh", ID: 7, Config: map[string]any{"host": "fixture.invalid", "port": 22, "username": "reader", "host_key": "fixture-pin"}, Secrets: map[string]any{"password": "not-for-snapshot"}}
-			point, e := v.Target.deploymentSnapshot(m, runtimeconn.SSHProjectOwner{Project: v.Target.Project, Directory: v.Target.Dir}, strings.Repeat("a", 32), SourceInputs{v.Inputs}, p, sum, current, nil)
+			m := deployenv.Material{Kind: "ssh", ID: 7, Config: map[string]any{"host": "fixture.invalid", "port": 22, "username": "reader", "host_key": "fixture-pin"}, Secrets: map[string]any{"password": "not-for-snapshot"}}
+			point, e := v.Target.deploymentSnapshot(m, deployenv.SSHProjectOwner{Project: v.Target.Project, Directory: v.Target.Dir}, strings.Repeat("a", 32), SourceInputs{v.Inputs}, p, sum, current, nil)
 			wire, _ := json.Marshal(point)
 			want, _ := json.Marshal(v.Recovery)
 			if e != nil || string(wire) != string(want) {

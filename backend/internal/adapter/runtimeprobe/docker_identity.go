@@ -9,13 +9,13 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 var daemonID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9:._-]{7,255}$`)
 
-func dockerIdentityRoute(m runtimeconn.Material, socket string, tls bool) map[string]any {
+func dockerIdentityRoute(m deployenv.Material, socket string, tls bool) map[string]any {
 	if !identityText(socket) {
 		return nil
 	}

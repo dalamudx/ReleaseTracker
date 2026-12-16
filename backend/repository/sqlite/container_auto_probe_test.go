@@ -75,9 +75,9 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 		return
 	}
 	q, _, _ := runExecutorFixture(t)
-	execQueue(t, q, `UPDATE runtime_connections SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
-	execQueue(t, q, `UPDATE executors SET runtime_type=?,target_ref=json_object('mode','container','container_name',?) WHERE id=1`, kind, name)
-	executor := fields{"id": 1, "name": name, "runtime_type": kind, "runtime_connection_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": fields{"strategy": "auto", "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}}
+	execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type=?,target_ref=json_object('mode','container','container_name',?) WHERE id=1`, kind, name)
+	executor := fields{"id": 1, "name": name, "deployment_environment_type": kind, "deployment_environment_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": fields{"strategy": "auto", "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}}
 	if strategy := os.Getenv("RT_AUTO_MODE"); strategy == "tcp" || strategy == "http" {
 		profile := executor["health_check"].(fields)
 		profile["strategy"] = strategy
@@ -162,10 +162,10 @@ func TestContainerAutoReadinessAfterRestart(t *testing.T) {
 			})}
 			go srv.Serve(ln)
 			defer srv.Close()
-			execQueue(t, q, `UPDATE runtime_connections SET type=?,config=json_object('socket',?) WHERE id=1`, kind, "unix://"+socket)
-			execQueue(t, q, `UPDATE executors SET runtime_type=?,target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, kind, id)
+			execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?) WHERE id=1`, kind, "unix://"+socket)
+			execQueue(t, q, `UPDATE executors SET deployment_environment_type=?,target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, kind, id)
 			profile := fields{"strategy": "auto", "attempt_timeout_seconds": 1, "readiness_attempt_timeout_seconds": 2, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}
-			cfg := fields{"id": 1, "name": "demo", "runtime_type": kind, "runtime_connection_id": 1, "target_ref": fields{"mode": "container", "container_name": "nginx"}, "health_check": profile}
+			cfg := fields{"id": 1, "name": "demo", "deployment_environment_type": kind, "deployment_environment_id": 1, "target_ref": fields{"mode": "container", "container_name": "nginx"}, "health_check": profile}
 			target := fields{"kind": "container", "containers": fields{"container": []any{fields{"id": id, "image_id": image, "image": "nginx:2", "restart_count": 0}}}}
 			seedAutoObservation(t, q, cfg, target, "nginx:2")
 			at := time.Unix(1000, 0).UTC()

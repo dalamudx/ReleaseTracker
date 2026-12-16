@@ -3,7 +3,7 @@ package runtimeprobe
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"io"
 	"net/http"
 	"os"
@@ -54,7 +54,7 @@ func TestReleasedPortainerIdentity(t *testing.T) {
 				}
 				return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(string(raw))), Header: http.Header{}}, nil
 			})
-			client, e := newPortainer(runtimeconn.Material{Kind: "portainer", Config: map[string]any{"base_url": "https://fixture.invalid/prefix", "endpoint_id": 4}, Secrets: map[string]any{"api_key": "fixture"}}, wire)
+			client, e := newPortainer(deployenv.Material{Kind: "portainer", Config: map[string]any{"base_url": "https://fixture.invalid/prefix", "endpoint_id": 4}, Secrets: map[string]any{"api_key": "fixture"}}, wire)
 			if e != nil {
 				t.Fatal(e)
 			}

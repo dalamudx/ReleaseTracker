@@ -5,12 +5,12 @@ import (
 	"maps"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // ReadDockerComposeReplacements never enrolls new members from discovery: each selected ID must have a saved receipt.
-func ReadDockerComposeReplacements(ctx context.Context, m runtimeconn.Material, key []byte, p map[string]any) (map[string]any, error) {
+func ReadDockerComposeReplacements(ctx context.Context, m deployenv.Material, key []byte, p map[string]any) (map[string]any, error) {
 	rows, _ := p["members"].([]any)
 	if (m.Kind != "docker" && m.Kind != "podman") || len(rows) == 0 || text(p["project"]) == "" {
 		return nil, ErrWorkloadChanged

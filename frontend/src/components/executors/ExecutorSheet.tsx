@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next"
 
 import { api } from "@/api/client"
 import { ExecutorConfigurationPreview } from "./ExecutorConfigurationPreview"
-import type { HealthCheckProfile, RuntimeConnection, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
+import type { HealthCheckProfile, DeploymentEnvironment, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import {
     Sheet,
@@ -31,7 +31,7 @@ import {
     buildExecutorFormValues,
     buildExecutorPayload,
     buildExecutorReviewItems,
-    buildRuntimeConnectionOptions,
+    buildDeploymentEnvironmentOptions,
     buildScopedReleaseChannels,
     buildTrackerSourceOptions,
     createDefaultExecutorValues,
@@ -69,7 +69,7 @@ interface ExecutorSheetProps {
     open: boolean
     onOpenChange: (open: boolean) => void
     executorId: number | null
-    runtimeConnections: RuntimeConnection[]
+    deploymentEnvironments: DeploymentEnvironment[]
     trackers: TrackerStatus[]
     systemTimezone: string
     onSuccess: () => void
@@ -93,7 +93,7 @@ export function ExecutorSheet(props: ExecutorSheetProps) {
 function ExecutorSheetForm({
     onOpenChange,
     executorId,
-    runtimeConnections,
+    deploymentEnvironments,
     trackers,
     systemTimezone,
     onSuccess,
@@ -115,21 +115,21 @@ function ExecutorSheetForm({
     const [existingHealthCheck, setExistingHealthCheck] = useState<HealthCheckProfile | null>(null)
     const stepScrollRef = useRef<HTMLDivElement | null>(null)
 
-    const enabledRuntimeConnections = useMemo(
-        () => runtimeConnections.filter((connection) => connection.enabled),
-        [runtimeConnections],
+    const enabledDeploymentEnvironments = useMemo(
+        () => deploymentEnvironments.filter((connection) => connection.enabled),
+        [deploymentEnvironments],
     )
 
     const form = useForm<ExecutorFormValues>({
         defaultValues: {
-            ...createDefaultExecutorValues(executorId === null ? enabledRuntimeConnections[0] : undefined),
+            ...createDefaultExecutorValues(executorId === null ? enabledDeploymentEnvironments[0] : undefined),
             maintenance_timezone: systemTimezone,
         },
     })
 
     const formValues = useWatch({ control: form.control }) as ExecutorFormValues
-    const runtimeConnectionId = formValues.runtime_connection_id
-    const runtimeType = formValues.runtime_type
+    const deploymentEnvironmentId = formValues.deployment_environment_id
+    const deploymentEnvironmentType = formValues.deployment_environment_type
     const updateMode = formValues.update_mode
     const imageSelectionMode = formValues.image_selection_mode
     const imageReferenceMode = formValues.image_reference_mode
@@ -137,32 +137,32 @@ function ExecutorSheetForm({
     const trackerSourceId = formValues.tracker_source_id
 
 
-    const currentRuntimeConnection = useMemo(
-        () => runtimeConnections.find((connection) => String(connection.id) === runtimeConnectionId) ?? null,
-        [runtimeConnections, runtimeConnectionId],
+    const currentDeploymentEnvironment = useMemo(
+        () => deploymentEnvironments.find((connection) => String(connection.id) === deploymentEnvironmentId) ?? null,
+        [deploymentEnvironments, deploymentEnvironmentId],
     )
 
-    const selectedRuntimeConnection = useMemo(
-        () => currentRuntimeConnection,
-        [currentRuntimeConnection],
+    const selectedDeploymentEnvironment = useMemo(
+        () => currentDeploymentEnvironment,
+        [currentDeploymentEnvironment],
     )
 
-    const runtimeConnectionOptions = useMemo(() => {
-        return buildRuntimeConnectionOptions(currentRuntimeConnection, enabledRuntimeConnections)
-    }, [currentRuntimeConnection, enabledRuntimeConnections])
+    const deploymentEnvironmentOptions = useMemo(() => {
+        return buildDeploymentEnvironmentOptions(currentDeploymentEnvironment, enabledDeploymentEnvironments)
+    }, [currentDeploymentEnvironment, enabledDeploymentEnvironments])
 
-    const isContainerRuntime = runtimeType === "docker" || runtimeType === "podman" || runtimeType === "kubernetes"
+    const isContainerRuntime = deploymentEnvironmentType === "docker" || deploymentEnvironmentType === "podman" || deploymentEnvironmentType === "kubernetes"
     const isHelmReleaseBinding = isHelmReleaseTarget(selectedTargetRef)
 
     const selectedTargetNamespace = typeof selectedTargetRef.namespace === "string" ? selectedTargetRef.namespace : ""
 
     const configuredDiscoveryNamespaces = useMemo(() => {
-        const namespaces = getConfiguredKubernetesNamespaces(selectedRuntimeConnection)
+        const namespaces = getConfiguredKubernetesNamespaces(selectedDeploymentEnvironment)
         if (selectedTargetNamespace && !namespaces.includes(selectedTargetNamespace)) {
             return [selectedTargetNamespace, ...namespaces]
         }
         return namespaces
-    }, [selectedRuntimeConnection, selectedTargetNamespace])
+    }, [selectedDeploymentEnvironment, selectedTargetNamespace])
 
     const selectedTracker = useMemo(
         () => trackers.find((tracker) => tracker.name === trackerName) ?? null,
@@ -191,7 +191,7 @@ function ExecutorSheetForm({
     const isGroupedBinding = usesGroupedServiceBindings(selectedTargetRef)
 
     const singleContainerBinding = useMemo<ExecutorServiceBindingFormValue | null>(() => {
-        if (isGroupedBinding || (runtimeType !== "docker" && runtimeType !== "podman") || !hasContainerRuntimeTarget(selectedTargetRef)) {
+        if (isGroupedBinding || (deploymentEnvironmentType !== "docker" && deploymentEnvironmentType !== "podman") || !hasContainerRuntimeTarget(selectedTargetRef)) {
             return null
         }
 
@@ -205,7 +205,7 @@ function ExecutorSheetForm({
             tracker_source_id: effectiveTrackerSourceId,
             channel_name: formValues.channel_name,
         }
-    }, [effectiveTrackerSourceId, formValues.channel_name, isGroupedBinding, runtimeType, selectedTargetRef, trackerName])
+    }, [effectiveTrackerSourceId, formValues.channel_name, isGroupedBinding, deploymentEnvironmentType, selectedTargetRef, trackerName])
 
     const currentBindableSource = useMemo(
         () => allTrackerContainerSources.find((source) => String(source.id) === effectiveTrackerSourceId) ?? null,
@@ -245,10 +245,10 @@ function ExecutorSheetForm({
         () => getExecutorTargetValidationMessage({
             values: formValues,
             t,
-            selectedRuntimeConnection,
+            selectedDeploymentEnvironment,
             selectedTargetRef,
         }),
-        [formValues, selectedRuntimeConnection, selectedTargetRef, t],
+        [formValues, selectedDeploymentEnvironment, selectedTargetRef, t],
     )
 
     const bindingValidationMessage = useMemo(
@@ -257,26 +257,26 @@ function ExecutorSheetForm({
             : getExecutorBindingValidationMessage({
                 values: formValues,
                 t,
-                selectedRuntimeConnection,
+                selectedDeploymentEnvironment,
                 isContainerRuntime,
                 selectedTracker,
                 selectedTrackerBindableSources,
                 trackerSourceId,
                 selectedBindableSource,
             }),
-        [formValues, isGroupedBinding, isContainerRuntime, selectedBindableSource, selectedRuntimeConnection, selectedTracker, selectedTrackerBindableSources, serviceBindingValidationMessage, t, trackerSourceId],
+        [formValues, isGroupedBinding, isContainerRuntime, selectedBindableSource, selectedDeploymentEnvironment, selectedTracker, selectedTrackerBindableSources, serviceBindingValidationMessage, t, trackerSourceId],
     )
 
     const reviewItems = useMemo(
         () => buildExecutorReviewItems({
             values: formValues,
             t,
-            selectedRuntimeConnection,
+            selectedDeploymentEnvironment,
             selectedBindableSource,
             selectedTargetRef,
             serviceBindings,
         }),
-        [formValues, selectedBindableSource, selectedRuntimeConnection, selectedTargetRef, serviceBindings, t],
+        [formValues, selectedBindableSource, selectedDeploymentEnvironment, selectedTargetRef, serviceBindings, t],
     )
 
     const validationMessage = useMemo(
@@ -285,7 +285,7 @@ function ExecutorSheetForm({
                 return getExecutorValidationMessage({
                     values: formValues,
                     t,
-                    selectedRuntimeConnection,
+                    selectedDeploymentEnvironment,
                     isContainerRuntime,
                     selectedTracker,
                     selectedTrackerBindableSources,
@@ -298,7 +298,7 @@ function ExecutorSheetForm({
             const targetMessage = getExecutorTargetValidationMessage({
                 values: formValues,
                 t,
-                selectedRuntimeConnection,
+                selectedDeploymentEnvironment,
                 selectedTargetRef,
             })
             if (targetMessage) {
@@ -324,7 +324,7 @@ function ExecutorSheetForm({
 
             return null
         },
-        [containerCompatibleTrackers, formValues, isGroupedBinding, isContainerRuntime, isHelmReleaseBinding, selectedBindableSource, selectedRuntimeConnection, selectedTargetRef, selectedTracker, selectedTrackerBindableSources, serviceBindingValidationMessage, serviceBindings, t, trackerSourceId],
+        [containerCompatibleTrackers, formValues, isGroupedBinding, isContainerRuntime, isHelmReleaseBinding, selectedBindableSource, selectedDeploymentEnvironment, selectedTargetRef, selectedTracker, selectedTrackerBindableSources, serviceBindingValidationMessage, serviceBindings, t, trackerSourceId],
     )
 
     useEffect(() => {
@@ -375,7 +375,7 @@ function ExecutorSheetForm({
                 setCurrentServiceImages(config.current_images ?? null)
                 const currentImage = typeof config.current_image === "string" && config.current_image.trim().length > 0
                     ? config.current_image.trim()
-                    : getSingleContainerCurrentImage(config.runtime_type, config.target_ref ?? EMPTY_TARGET_REF)
+                    : getSingleContainerCurrentImage(config.deployment_environment_type, config.target_ref ?? EMPTY_TARGET_REF)
                 setSelectedSingleContainerImage(currentImage)
                 setServiceBindings(buildExecutorServiceBindingValues(config, trackers))
                 setExistingHealthCheck(config.health_check ?? null)
@@ -393,7 +393,7 @@ function ExecutorSheetForm({
     }, [executorId, form, systemTimezone, t, trackers])
 
     useEffect(() => {
-        if (selectedRuntimeConnection?.type !== "kubernetes") {
+        if (selectedDeploymentEnvironment?.type !== "kubernetes") {
             if (selectedDiscoveryNamespace) {
                 void Promise.resolve().then(() => setSelectedDiscoveryNamespace(""))
             }
@@ -422,7 +422,7 @@ function ExecutorSheetForm({
                 setDiscoveryMessage(null)
             })
         }
-    }, [configuredDiscoveryNamespaces, selectedDiscoveryNamespace, selectedRuntimeConnection, selectedTargetNamespace])
+    }, [configuredDiscoveryNamespaces, selectedDiscoveryNamespace, selectedDeploymentEnvironment, selectedTargetNamespace])
 
     useLayoutEffect(() => {
         const scrollContainer = stepScrollRef.current
@@ -439,32 +439,32 @@ function ExecutorSheetForm({
     }, [step])
 
     useEffect(() => {
-        if (!selectedRuntimeConnection) {
+        if (!selectedDeploymentEnvironment) {
             return
         }
 
         if (
-            selectedRuntimeConnection.type !== "docker"
-            && selectedRuntimeConnection.type !== "podman"
-            && selectedRuntimeConnection.type !== "kubernetes"
-            && selectedRuntimeConnection.type !== "portainer"
-            && selectedRuntimeConnection.type !== "ssh"
+            selectedDeploymentEnvironment.type !== "docker"
+            && selectedDeploymentEnvironment.type !== "podman"
+            && selectedDeploymentEnvironment.type !== "kubernetes"
+            && selectedDeploymentEnvironment.type !== "portainer"
+            && selectedDeploymentEnvironment.type !== "ssh"
         ) {
             return
         }
 
-        if (form.getValues("runtime_type") !== selectedRuntimeConnection.type) {
-            form.setValue("runtime_type", selectedRuntimeConnection.type, { shouldDirty: true })
+        if (form.getValues("deployment_environment_type") !== selectedDeploymentEnvironment.type) {
+            form.setValue("deployment_environment_type", selectedDeploymentEnvironment.type, { shouldDirty: true })
         }
-    }, [form, selectedRuntimeConnection])
+    }, [form, selectedDeploymentEnvironment])
 
     const handleDiscoverTargets = async () => {
-        if (!selectedRuntimeConnection) {
-            toast.error(t("executors.validation.runtimeRequired"))
+        if (!selectedDeploymentEnvironment) {
+            toast.error(t("executors.validation.deploymentEnvironmentRequired"))
             return
         }
 
-        if (selectedRuntimeConnection.type === "kubernetes" && !selectedDiscoveryNamespace) {
+        if (selectedDeploymentEnvironment.type === "kubernetes" && !selectedDiscoveryNamespace) {
             toast.error(t("executors.discovery.namespaceRequired"))
             return
         }
@@ -474,9 +474,9 @@ function ExecutorSheetForm({
 
         try {
             const response = await api.discoverExecutorTargets(
-                selectedRuntimeConnection.id,
+                selectedDeploymentEnvironment.id,
                 buildExecutorTargetDiscoveryParams(
-                    selectedRuntimeConnection,
+                    selectedDeploymentEnvironment,
                     selectedDiscoveryNamespace,
                 ),
             )
@@ -508,7 +508,7 @@ function ExecutorSheetForm({
 
             if (matched && JSON.stringify(matched.target_ref) === currentTarget) {
                 setSelectedTargetRef(matched.target_ref)
-                setSelectedSingleContainerImage(getSingleContainerCurrentImage(selectedRuntimeConnection.type, { ...matched.target_ref, image: matched.image }))
+                setSelectedSingleContainerImage(getSingleContainerCurrentImage(selectedDeploymentEnvironment.type, { ...matched.target_ref, image: matched.image }))
                 return
             }
 
@@ -526,20 +526,20 @@ function ExecutorSheetForm({
         }
     }
 
-    const handleSelectRuntimeConnection = (value: string) => {
-        const currentConnectionId = currentRuntimeConnection ? String(currentRuntimeConnection.id) : form.getValues("runtime_connection_id")
+    const handleSelectDeploymentEnvironment = (value: string) => {
+        const currentConnectionId = currentDeploymentEnvironment ? String(currentDeploymentEnvironment.id) : form.getValues("deployment_environment_id")
         if (value === currentConnectionId) {
             return
         }
 
         form.setValue("allow_never_pull_override", false)
-        form.setValue("runtime_connection_id", value, { shouldDirty: true })
-        const connection = enabledRuntimeConnections.find((item) => String(item.id) === value)
+        form.setValue("deployment_environment_id", value, { shouldDirty: true })
+        const connection = enabledDeploymentEnvironments.find((item) => String(item.id) === value)
         if (
             connection
             && (connection.type === "docker" || connection.type === "podman" || connection.type === "kubernetes" || connection.type === "portainer" || connection.type === "ssh")
         ) {
-            form.setValue("runtime_type", connection.type, { shouldDirty: true })
+            form.setValue("deployment_environment_type", connection.type, { shouldDirty: true })
         }
         setDiscoveredTargets([])
         setSshTargetReady(connection?.type !== "ssh")
@@ -578,7 +578,7 @@ function ExecutorSheetForm({
         }
         setSelectedTargetRef(nextTargetRef)
         setCurrentServiceImages(null)
-        setSelectedSingleContainerImage(getSingleContainerCurrentImage(runtimeType, { ...nextTargetRef, image: target.image }))
+        setSelectedSingleContainerImage(getSingleContainerCurrentImage(deploymentEnvironmentType, { ...nextTargetRef, image: target.image }))
         setServiceBindings([])
         setDiscoveryMessage(null)
         setStep("binding")
@@ -640,7 +640,7 @@ function ExecutorSheetForm({
 
     const handleStepChange = (nextStep: StepKey) => {
         if (!configReady) return
-        if (runtimeType === "ssh" && nextStep !== "target" && !sshTargetReady) {
+        if (deploymentEnvironmentType === "ssh" && nextStep !== "target" && !sshTargetReady) {
             toast.error(t("sshExecutor.analysisIncomplete"))
             return
         }
@@ -650,11 +650,11 @@ function ExecutorSheetForm({
     const handleNext = async () => {
         if (!configReady) return
         if (step === "target") {
-            if (runtimeType === "ssh" && !sshTargetReady) {
+            if (deploymentEnvironmentType === "ssh" && !sshTargetReady) {
                 toast.error(t("sshExecutor.analysisIncomplete"))
                 return
             }
-            const valid = await form.trigger(["name", "runtime_connection_id"])
+            const valid = await form.trigger(["name", "deployment_environment_id"])
             if (!valid) {
                 return
             }
@@ -789,9 +789,9 @@ function ExecutorSheetForm({
                                     <ExecutorSheetTargetSection
                                         executorId={executorId}
                                         form={form}
-                                        runtimeType={runtimeType}
-                                        selectedRuntimeConnection={selectedRuntimeConnection}
-                                        enabledRuntimeConnections={runtimeConnectionOptions}
+                                        deploymentEnvironmentType={deploymentEnvironmentType}
+                                        selectedDeploymentEnvironment={selectedDeploymentEnvironment}
+                                        enabledDeploymentEnvironments={deploymentEnvironmentOptions}
                                         discovering={discovering}
                                          discoveryMessage={discoveryMessage}
                                          selectedTargetRef={selectedTargetRef}
@@ -800,7 +800,7 @@ function ExecutorSheetForm({
                                          selectedDiscoveryNamespace={selectedDiscoveryNamespace}
                                          onDiscoverTargets={handleDiscoverTargets}
                                          onSelectDiscoveryNamespace={handleSelectDiscoveryNamespace}
-                                         onSelectRuntimeConnection={handleSelectRuntimeConnection}
+                                         onSelectDeploymentEnvironment={handleSelectDeploymentEnvironment}
                                          onSelectTarget={handleSelectTarget}
                                          onSSHChange={(next) => {
                                              if (next.project !== selectedTargetRef.project || next.working_dir !== selectedTargetRef.working_dir) {
@@ -821,7 +821,7 @@ function ExecutorSheetForm({
                                         effectiveTrackerSourceId={effectiveTrackerSourceId}
                                         selectedTrackerBindableSources={trackerSourceOptions}
                                         scopedReleaseChannels={scopedReleaseChannels}
-                                        runtimeType={runtimeType}
+                                        deploymentEnvironmentType={deploymentEnvironmentType}
                                         selectedTargetRef={selectedTargetRef}
                                         serviceBindings={serviceBindings}
                                         currentImages={currentServiceImages}
@@ -850,7 +850,7 @@ function ExecutorSheetForm({
                                         reviewItems={reviewItems}
                                         trackers={containerCompatibleTrackers}
                                         serviceBindings={serviceBindings}
-                                        runtimeType={runtimeType}
+                                        deploymentEnvironmentType={deploymentEnvironmentType}
                                         selectedTargetRef={selectedTargetRef}
                                         imageSelectionMode={imageSelectionMode}
                                         imageReferenceMode={imageReferenceMode}
@@ -888,7 +888,7 @@ function ExecutorSheetForm({
                                         {executorId === null ? t("executors.actions.create") : t("common.save")}
                                     </Button>
                                 ) : (
-                                    <Button type="button" onClick={handleNext} disabled={!configReady || (step === "target" && runtimeType === "ssh" && !sshTargetReady)}>
+                                    <Button type="button" onClick={handleNext} disabled={!configReady || (step === "target" && deploymentEnvironmentType === "ssh" && !sshTargetReady)}>
                                         {t("executors.actions.continue")}
                                         <ArrowRight className="h-4 w-4" />
                                     </Button>

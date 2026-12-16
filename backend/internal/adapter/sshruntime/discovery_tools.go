@@ -2,14 +2,14 @@ package sshruntime
 
 import (
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"golang.org/x/crypto/ssh"
 	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-type ToolProbe = runtimeconn.ToolProbe
+type ToolProbe = deployenv.ToolProbe
 type probeResult struct {
 	out, stderr string
 	ok          bool

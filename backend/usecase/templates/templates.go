@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"math"
 	"net/url"
 	"regexp"
@@ -98,7 +99,7 @@ var Words = map[string]map[string]string{
 		"service_changes":    "服务变更",
 		"verification":       "服务核验",
 		"view_details":       "查看详情",
-		"runtime":            "运行时",
+		"runtime":            "部署环境类型",
 		"result":             "结果",
 		"from_version":       "原版本",
 		"to_version":         "目标版本",
@@ -141,7 +142,7 @@ var Words = map[string]map[string]string{
 		"service_changes":    "Service changes",
 		"verification":       "Readiness check",
 		"view_details":       "View details",
-		"runtime":            "Runtime",
+		"runtime":            "Deployment environment type",
 		"result":             "Result",
 		"from_version":       "From version",
 		"to_version":         "Target version",
@@ -450,7 +451,7 @@ func healthCheckPerformed(payload map[string]any) bool {
 func SanitizePayload(payload map[string]any) map[string]any {
 	allowedKeys := []string{
 		"entity", "executor_id", "executor_name", "tracker_name", "tracker_source_id",
-		"runtime_type", "target_mode", "run_id", "status", "started_at", "finished_at",
+		"deployment_environment_type", "target_mode", "run_id", "status", "started_at", "finished_at",
 		"from_version", "to_version",
 	}
 	res := map[string]any{}
@@ -711,7 +712,7 @@ func ContextFor(event string, payload any, language string, tpl *Template, tzNam
 	switch p := payload.(type) {
 	case ReleasePayload:
 		ctx["subject"] = map[string]any{"name": SafeText(p.TrackerName, 500)}
-		isGit := p.TrackerType == "github" || p.TrackerType == "gitlab" || p.TrackerType == "gitea" || p.TrackerType == "forgejo"
+		isGit := discovery.IsGit(p.TrackerType)
 		pubAt := ""
 		if p.TrackerType != "container" {
 			pubAt = FormatLocalizedTime(p.PublishedAt, tzName)
@@ -767,7 +768,7 @@ func ContextFor(event string, payload any, language string, tpl *Template, tzNam
 			resLabel = words["unknown"]
 		}
 		ctx["result"] = map[string]any{"status": status, "label": resLabel}
-		ctx["runtime"] = SafeText(safe["runtime_type"], 500)
+		ctx["runtime"] = SafeText(safe["deployment_environment_type"], 500)
 		ctx["from_version"] = SafeText(safe["from_version"], 500)
 		ctx["to_version"] = SafeText(safe["to_version"], 500)
 
@@ -929,12 +930,12 @@ func SamplePayload(event, scenario string) any {
 		status = "skipped"
 	}
 	payload := map[string]any{
-		"entity":        "executor_run",
-		"executor_name": "Sample executor",
-		"status":        status,
-		"runtime_type":  "ssh",
-		"from_version":  "1.2.0",
-		"to_version":    "1.3.0",
+		"entity":                      "executor_run",
+		"executor_name":               "Sample executor",
+		"status":                      status,
+		"deployment_environment_type": "ssh",
+		"from_version":                "1.2.0",
+		"to_version":                  "1.3.0",
 	}
 	count := 2
 	if scenario == "many" {

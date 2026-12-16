@@ -14,13 +14,13 @@ func releaseNotesModel(raw string) (fields, error) {
 	err := json.Unmarshal([]byte(raw), &v)
 	return v, err
 }
-func (p *Preview) TrackerPage(ctx context.Context, skip, limit int, search string) (fields, error) {
+func (p *Preview) TrackerPage(ctx context.Context, skip, limit int, search string, failed bool) (fields, error) {
 	tx, e := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if e != nil {
 		return nil, e
 	}
 	defer tx.Rollback()
-	rows, total, e := trackerPage(ctx, tx, skip, limit, search)
+	rows, total, e := trackerPage(ctx, tx, skip, limit, search, failed)
 	if e != nil {
 		return nil, e
 	}

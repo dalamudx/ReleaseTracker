@@ -22,7 +22,7 @@ export function taskPageOptions({ state = "all", kind = "all", skip = 0, limit =
             search: search || undefined,
         }, signal),
         staleTime: activeInterval,
-        refetchInterval: ({ state }) => pollInterval(state.error, !!state.data?.items.some(task => isActiveTask(task.state))),
+        refetchInterval: ({ state }) => pollInterval(state.error, !!state.data?.items.some(task => isActiveTask(task.state) || task.failure_status === "processing")),
     })
 }
 
@@ -32,6 +32,6 @@ export function taskDetailOptions(id: number | null) {
         queryFn: () => api.getTask(id!),
         enabled: id !== null,
         staleTime: activeInterval,
-        refetchInterval: ({ state }) => pollInterval(state.error, !!state.data && isActiveTask(state.data.state)),
+        refetchInterval: ({ state }) => pollInterval(state.error, !!state.data && (isActiveTask(state.data.state) || state.data.failure_status === "processing")),
     })
 }

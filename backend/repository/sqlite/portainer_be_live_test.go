@@ -17,13 +17,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
-	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/runtimeconn"
+	pool "github.com/dalamudx/ReleaseTracker/backend/usecase/deployenv"
 	"github.com/fernet/fernet-go"
 )
 
@@ -109,7 +109,7 @@ func TestLivePortainerBEEdgeStackLifecycle(t *testing.T) {
 	})
 
 	ctx := t.Context()
-	mat := runtimeconn.Material{
+	mat := deployenv.Material{
 		Kind:    "portainer",
 		Config:  map[string]any{"base_url": baseURL, "endpoint_id": json.Number(strconv.FormatInt(epID, 10))},
 		Secrets: map[string]any{"api_key": apiKey},
@@ -169,8 +169,8 @@ func TestLivePortainerBEEdgeStackLifecycle(t *testing.T) {
 	cfgJSON, _ := json.Marshal(fields{"base_url": baseURL, "endpoint_id": epID})
 	refJSON, _ := json.Marshal(fields{"mode": "portainer_stack", "endpoint_id": epID, "stack_id": stackID, "stack_name": stackName, "stack_type": "standalone"})
 	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(99,'be-live','portainer_runtime','',?,'now','now')`, string(secJSON))
-	execQueue(t, q, `UPDATE runtime_connections SET type='portainer',config=?,credential_id=99 WHERE id=1`, string(cfgJSON))
-	execQueue(t, q, `UPDATE executors SET runtime_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='use_tracker_image_and_tag',health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":120,"readiness_interval_seconds":2,"readiness_stable_seconds":1}' WHERE id=1`, string(refJSON))
+	execQueue(t, q, `UPDATE deployment_environments SET type='portainer',config=?,credential_id=99 WHERE id=1`, string(cfgJSON))
+	execQueue(t, q, `UPDATE executors SET deployment_environment_type='portainer',tracker_source_id=NULL,channel_name=NULL,target_ref=?,image_selection_mode='use_tracker_image_and_tag',health_check='{"readiness_enabled":true,"use_system_readiness_defaults":false,"readiness_timeout_seconds":120,"readiness_interval_seconds":2,"readiness_stable_seconds":1}' WHERE id=1`, string(refJSON))
 	execQueue(t, q, `INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now'),(1,'worker',10,'stable','now','now')`)
 	execQueue(t, q, `UPDATE aggregate_tracker_sources SET source_config=json_set(source_config,'$.registry',?,'$.image',?) WHERE id=10`, registry, image)
 	if err := q.transaction(ctx, func(tx *sql.Tx) error {

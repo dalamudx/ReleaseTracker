@@ -1,9 +1,9 @@
 package sshruntime
 
-import "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+import "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 
 // Keep pre-update file bytes only in the private snapshot. The caller must encrypt it before committing a remote change.
-func (p ComposeProject) deploymentSnapshot(m runtimeconn.Material, owner runtimeconn.SSHProjectOwner, token string, in SourceInputs, plan LiteralImagePlan, summary map[string]any, current, markers map[string]string) (map[string]any, error) {
+func (p ComposeProject) deploymentSnapshot(m deployenv.Material, owner deployenv.SSHProjectOwner, token string, in SourceInputs, plan LiteralImagePlan, summary map[string]any, current, markers map[string]string) (map[string]any, error) {
 	before, ok := in.files[plan.file]
 	planID, _ := summary["plan_id"].(string)
 	if !ok || m.Kind != "ssh" || m.ID <= 0 || p.Project != owner.Project || !lockToken.MatchString(token) || !fileDigest.MatchString(planID) || len(current) == 0 {

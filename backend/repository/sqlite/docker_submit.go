@@ -4,7 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"maps"
 	"reflect"
 	"strings"
@@ -18,7 +18,7 @@ func (q *Queue) SubmitDockerContainer(ctx context.Context, c Claim, run int64, a
 	if apply == nil {
 		return DeploymentWrite{}, errWriteBlocked
 	}
-	return q.submitNativeContainer(ctx, c, run, "docker", func(ctx context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string) error) error {
+	return q.submitNativeContainer(ctx, c, run, "docker", func(ctx context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices, owner map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string) error) error {
 		return apply(ctx, m, ref, key, b, owner, func(ctx context.Context, ev deployplan.Evidence, s, base fields) error {
 			_, err := point(ctx, ev, s, base)
 			return err
@@ -103,7 +103,7 @@ func (q *Queue) submitNativeContainer(ctx context.Context, c Claim, run int64, k
 		engine, _ := snap["engine_identity"].(fields)
 		name := str(ref["container_name"])
 		id := str(ref["container_id"])
-		if !ok || len(before.Bindings) != 1 || ev.Recovery != "container_config" || snap["runtime_type"] != kind || !configDigest.MatchString(previous) || image == "" || saved["image"] != image || ev.Configuration["current_image"] != image || name != "" && snap["container_name"] != name || id != "" && !strings.HasPrefix(previous, id) || kind == "docker" && (str(engine["daemon_id"]) == "" || engine["kind"] != "docker") || base["kind"] != "container" {
+		if !ok || len(before.Bindings) != 1 || ev.Recovery != "container_config" || snap["deployment_environment_type"] != kind || !configDigest.MatchString(previous) || image == "" || saved["image"] != image || ev.Configuration["current_image"] != image || name != "" && snap["container_name"] != name || id != "" && !strings.HasPrefix(previous, id) || kind == "docker" && (str(engine["daemon_id"]) == "" || engine["kind"] != "docker") || base["kind"] != "container" {
 			return errWriteBlocked
 		}
 		iid := str(proof["image_id"])

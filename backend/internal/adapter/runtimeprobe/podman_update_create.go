@@ -15,7 +15,7 @@ import (
 // Build a native create spec only for the pulled ID and the approved repository manifest.
 func (e *Engine) podmanUpdateCreate(ctx context.Context, snap map[string]any, pin, pulledID string) (map[string]any, error) {
 	repo, digest, ok := dockerUpdatePin(pin)
-	if !ok || !pinnedDigest.MatchString(pulledID) || !strings.HasSuffix(e.target, "/libpod/version") || snap["runtime_type"] != "podman" {
+	if !ok || !pinnedDigest.MatchString(pulledID) || !strings.HasSuffix(e.target, "/libpod/version") || snap["deployment_environment_type"] != "podman" {
 		return nil, ErrResponse
 	}
 	var image struct {

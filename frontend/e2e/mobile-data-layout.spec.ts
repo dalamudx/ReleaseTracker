@@ -5,8 +5,8 @@ const trackerNames = Array.from({length:15},(_,i)=>`mobile-nginx-${i+1}`)
 const source={id:1,source_key:"image",source_type:"container",source_config:{registry:"docker.io",image:"library/nginx"},enabled:true,source_rank:0,release_channels:[{release_channel_key:"stable",name:"stable",enabled:true,type:"release",last_version:"1.30.0",deploy_alias:"stable"}]}
 const trackers=trackerNames.map((name,i)=>({id:i+1,name,enabled:true,primary_changelog_source_key:"image",sources:[{...source,id:i+1}],channels:[],interval:360,fetch_limit:10,fetch_timeout:15,status:{last_check:published,last_version:"1.30.0",error:null,source_count:1,enabled_source_count:1,source_types:["container"]}}))
 const releases=Array.from({length:6},(_,i)=>({tracker_release_history_id:i+1,identity_key:`digest:${i}`,tracker_name:`mobile-release-${i+1}`,tracker_type:"container",primary_source_type:"container",primary_source:{source_key:"image",source_type:"container",source_release_history_id:i+1},name:"NGINX release",tag_name:`1.30.${i}-alpine-long-platform-release`,version:`1.30.${i}`,published_at:published,created_at:published,projected_at:published,url:"https://example.invalid/nginx",body:"# Release\n\nMobile release notes content.",prerelease:false,digest:"sha256:"+"a".repeat(64),channel_name:"stable",channel_keys:["stable"]}))
-const executors=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-executor-${i+1}`,runtime_type:"docker",runtime_connection_id:1,tracker_name:trackers[0].name,tracker_source_id:1,enabled:true,update_mode:"manual",image_selection_mode:"replace_tag_on_current_image",image_reference_mode:"tag",target_ref:{mode:"container",container_name:"isolated-nginx"},status:null}))
-const credentials=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-credential-${i+1}`,type:"github",description:"Isolated mobile layout example",created_at:published,runtime_connections_count:0}))
+const executors=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-executor-${i+1}`,deployment_environment_type:"docker",deployment_environment_id:1,tracker_name:trackers[0].name,tracker_source_id:1,enabled:true,update_mode:"manual",image_selection_mode:"replace_tag_on_current_image",image_reference_mode:"tag",target_ref:{mode:"container",container_name:"isolated-nginx"},status:null}))
+const credentials=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-credential-${i+1}`,type:"github",description:"Isolated mobile layout example",created_at:published,deployment_environments_count:0}))
 const runtimes=Array.from({length:8},(_,i)=>({id:i+1,name:`mobile-runtime-${i+1}`,type:"docker",enabled:true,config:{socket:"unix:///var/run/docker.sock"},secrets:{},endpoint:"unix:///var/run/docker.sock",description:"Isolated fixture only"}))
 const tasks=Array.from({length:8},(_,i)=>({id:i+1,kind:"fetch",state:i===0?"running":"succeeded",target_label:`mobile-task-${i+1}`,attempts:1,max_retries:3,due_at:1790000000,created_at:1790000000,updated_at:1790000000,result:{},target:{tracker_name:trackerNames[0]},error_code:null}))
 const notifiers=Array.from({length:8},(_,i)=>({id:`mobile-notifier-${i+1}`,name:`mobile-notifier-${i+1}`,type:"webhook",enabled:true,url:"https://example.invalid/hook",events:[],config:{},channel_names:[],tracker_names:[],template_id:null}))
@@ -18,7 +18,7 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   const url=new URL(route.request().url());const path=url.pathname
   const send=(data:unknown)=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(data)})
   if(path==="/api/auth/me")return send({id:1,username:"mobile-fixture",is_admin:true})
-  if(path==="/api/stats")return send({total_trackers:15,total_releases:45,recent_releases:6,latest_update:published,channel_stats:{stable:45},release_type_stats:{release:45},daily_stats:Array.from({length:7},(_,i)=>({date:`2026-09-${24+i}`,count:3,channels:{stable:i+1}}))})
+  if(path==="/api/stats")return send({total_trackers:15,enabled_trackers:12,total_executors:37,enabled_executors:23,total_releases:45,recent_releases:6,latest_update:published,channel_stats:{stable:45},release_type_stats:{release:45},daily_stats:Array.from({length:30},(_,i)=>({date:`2026-09-${String(i+1).padStart(2,"0")}`,channels:i<23?{preview:1}:{stable:i-22}})),unknown_published:2,failed_trackers:2,pending_approvals:1,needs_attention:1,failed_executions:1,running_tasks:1,recent_executions:[{id:227,kind:"recover",state:"succeeded",updated_at:1790000000,target_label:"nginx-recovery",from_version:"1.28",to_version:"1.27"},{id:228,kind:"deploy",state:"succeeded",updated_at:1790000000,target_label:"nginx-web",from_version:"nginx:stable",to_version:"nginx:stable",same_tag_update:true}]})
   if(path==="/api/releases/latest")return send(releases)
   if(path==="/api/releases")return send({items:releases,total:6})
   if(path==="/api/trackers")return send({items:trackers,total:15})
@@ -30,10 +30,10 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   }
   if(path==="/api/executors")return send({items:executors,total:8})
   if(path==="/api/credentials")return send({items:credentials,total:8})
-  if(path==="/api/runtime-connections")return send({items:runtimes,total:8})
+  if(path==="/api/deployment-environments")return send({items:runtimes,total:8})
   if(path==="/api/tasks")return send(tasks)
   if(path==="/api/notifiers")return send({items:notifiers,total:8})
-  if(path==="/api/settings/security-keys")return send({jwt_secret:{configured:true,fingerprint:"fixture",active_sessions:1},encryption_key:{configured:true,fingerprint:"fixture",undecryptable_count:0,inventory:{credentials_token:0,credentials_secrets:0,oauth_provider_client_secret:0,runtime_connection_secrets:0}}})
+  if(path==="/api/settings/security-keys")return send({jwt_secret:{configured:true,fingerprint:"fixture",active_sessions:1},encryption_key:{configured:true,fingerprint:"fixture",undecryptable_count:0,inventory:{credentials_token:0,credentials_secrets:0,oauth_provider_client_secret:0,deployment_environment_secrets:0}}})
   if(path==="/api/webhooks/repositories")return send([{id:"mobile-repo-hook",tracker_name:trackerNames[0],tracker_source_id:1,source_key:"image",provider:"github",enabled:true,release_published:true,workflow_success:true,endpoint_url:"https://example.invalid/hook",secret_configured:true}])
   if(path==="/api/oidc-providers")return send([{id:1,name:"Mobile SSO",slug:"mobile-sso",issuer_url:`https://identity.example.invalid/application/${"a".repeat(48)}`,enabled:true}])
   if(path==="/api/oidc-providers/admin-binding")return send({bound:true,subject:"a".repeat(64),provider_id:1,provider_slug:"mobile-sso"})
@@ -42,6 +42,53 @@ async function setup(page:Page,width:number,height:number,language="zh"){
   return send({items:[],total:0})
  })
 }
+
+test("dashboard distinguishes initial errors, stale results and a successful empty response", async ({ page }) => {
+  await setup(page, 390, 844)
+  let fail = true
+  await page.route("**/api/stats", route => fail ? route.fulfill({ status: 503, json: {} }) : route.fallback())
+  await page.goto("/")
+  await expect(page.getByRole("alert").filter({ hasText: "数据加载失败" })).toBeVisible()
+  await expect(page.getByTestId("executors-total-count")).toHaveCount(0)
+  await expect(page.getByText("mobile-release-6", { exact: true })).toBeVisible()
+  fail = false
+  await page.getByRole("button", { name: "重试", exact: true }).click()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("37")
+  await expect(page.getByText("同标签镜像更新 · nginx:stable")).toBeVisible()
+  fail = true
+  await page.getByRole("button", { name: "刷新", exact: true }).click()
+  await expect(page.getByText(/刷新失败，当前显示上次数据/)).toBeVisible()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("37")
+  await page.route("**/api/stats", route => route.fulfill({ json: { total_trackers: 0, enabled_trackers: 0, total_executors: 0, enabled_executors: 0, total_releases: 0, recent_releases: 0, recent_executions: [], daily_stats: [] } }))
+  await page.route("**/api/releases/latest*", route => route.fulfill({ json: [] }))
+  await page.getByRole("button", { name: "刷新", exact: true }).click()
+  await expect(page.getByTestId("executors-total-count")).toHaveText("0")
+  await expect(page.getByText("需要关注")).toHaveCount(0)
+  await expect(page.getByText("暂无部署或恢复任务")).toBeVisible()
+  await expect(page.getByText("未找到发布版本")).toBeVisible()
+})
+
+test("dashboard drill-down links request matching list filters and open the selected execution", async ({ page }) => {
+  await setup(page, 1280, 800)
+  await page.route("**/api/tasks/227", route => route.fulfill({ json: { ...tasks[1], id: 227, target_label: "nginx-recovery", kind: "recover" } }))
+  for (const [path, query, endpoint] of [
+    ["history", "recent=true", "releases"], ["trackers", "failed=true", "trackers"],
+    ["tasks", "category=approval", "tasks"], ["tasks", "category=unresolved", "tasks"],
+    ["tasks", "category=attention", "tasks"], ["tasks", "category=running", "tasks"],
+  ]) {
+    await page.goto("/")
+    const requested = page.waitForRequest(req => {
+      const url = new URL(req.url())
+      return url.pathname === `/api/${endpoint}` && url.search.includes(query)
+    })
+    await page.locator(`main a[href="/${path}?${query}"]`).click()
+    await requested
+  }
+  await page.goto("/")
+  await page.getByRole("link", { name: /nginx-recovery/ }).click()
+  await expect(page).toHaveURL(/tasks\?task=227/)
+  await expect(page.getByText("nginx-recovery", { exact: true })).toBeVisible()
+})
 
 for(const size of [{width:390,height:640},{width:320,height:568},{width:768,height:1024},{width:844,height:390},{width:1280,height:800}]){
  test(`mobile dashboard and tracker data ${size.width}`,async({page},testInfo)=>{
@@ -60,7 +107,10 @@ for(const size of [{width:390,height:640},{width:320,height:568},{width:768,heig
   const svg=trend.locator(".recharts-surface")
   expect((await svg.boundingBox())!.height).toBeGreaterThanOrEqual(200)
   if(size.width>=1280)expect((await recent.boundingBox())!.x).toBeGreaterThanOrEqual((await trend.boundingBox())!.x+(await trend.boundingBox())!.width)
-  else expect((await recent.boundingBox())!.y).toBeGreaterThanOrEqual((await trend.boundingBox())!.y+(await trend.boundingBox())!.height)
+  else expect((await recent.boundingBox())!.y+(await recent.boundingBox())!.height).toBeLessThanOrEqual(trendBounds.y)
+  await trend.getByRole("button",{name:"30 天"}).click()
+  await expect(trend.getByText("51",{exact:true})).toBeVisible()
+  await expect(page.getByRole("link",{name:/nginx-recovery/})).toHaveAttribute("href","/tasks?task=227")
   const last=recent.getByText("mobile-release-6",{exact:true});await last.scrollIntoViewIfNeeded();await expect(last).toBeVisible()
   await page.screenshot({path:testInfo.outputPath("mobile-recent.png")})
   expect(await recent.evaluate(n=>n.scrollWidth<=n.clientWidth)).toBe(true)
@@ -127,7 +177,7 @@ test.describe("touch layouts", () => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await expect(actions).toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 640, height: 360 })
-    await page.goto("/runtime-connections")
+    await page.goto("/deployment-environments")
     await expect(page.getByText("mobile-runtime-1", { exact: true })).toBeVisible()
     await expect(actions).toBeInViewport({ ratio: 1 })
   })
@@ -188,7 +238,7 @@ for (const width of [320, 1280]) {
 
 for(const language of ["zh","en"]) for(const width of [320,390]) test(`audit remaining mobile pages ${language} ${width} with nonempty data`,async({page},testInfo)=>{
  await setup(page,width,640,language);const errors:string[]=[];page.on("pageerror",e=>errors.push(e.message));const reports=[]
- for(const [route,text] of [["/executors","mobile-executor-1"],["/tasks","mobile-task-1"],["/history","mobile-release-1"],["/credentials","mobile-credential-1"],["/runtime-connections","mobile-runtime-1"],["/webhooks","mobile-notifier-1"],["/settings",""]]){
+ for(const [route,text] of [["/executors","mobile-executor-1"],["/tasks","mobile-task-1"],["/history","mobile-release-1"],["/credentials","mobile-credential-1"],["/deployment-environments","mobile-runtime-1"],["/webhooks","mobile-notifier-1"],["/settings",""]]){
   await page.goto(route)
   if(text)await expect(page.getByText(text,{exact:true}).first()).toBeVisible()
   await expect(page.locator("main")).toBeVisible()

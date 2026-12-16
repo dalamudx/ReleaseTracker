@@ -21,17 +21,32 @@ const sourceBodyLimit = 32 << 20
 type GitHubRelease = discovery.Release
 
 type GitHub struct {
-	Repo, Mode, Token string
-	Transport         http.RoundTripper
+	Repo, Mode, Token, Instance string
+	TagsOnly                    bool
+	Transport                   http.RoundTripper
+	Timeout                     time.Duration
 }
 
 var errGitHubPayload = errors.New("github_invalid_response")
 
-func githubOrigin(u *url.URL) bool {
-	return u != nil && u.Scheme == "https" && strings.EqualFold(u.Hostname(), "api.github.com") && (u.Port() == "" || u.Port() == "443") && u.User == nil
+func githubEndpoints(instance string) (api, web string, err error) {
+	web, err = discovery.GitHubInstance(instance)
+	if err != nil {
+		return "", "", errProviderURL
+	}
+	if web == "https://github.com" {
+		return githubAPI, web, nil
+	}
+	return web + "/api/v3", web, nil
 }
 
-func (g GitHub) request(ctx context.Context, endpoint string, query any, out any) error {
+type githubClient struct {
+	GitHub
+	api, web    *url.URL
+	owner, name string
+}
+
+func (g *githubClient) request(ctx context.Context, endpoint string, query any, out any) error {
 	method := http.MethodGet
 	var body io.Reader
 	if query != nil {
@@ -43,7 +58,7 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 		method = http.MethodPost
 	}
 	req, err := http.NewRequestWithContext(ctx, method, endpoint, body)
-	if err != nil || !githubOrigin(req.URL) {
+	if err != nil || !sameRegistryOrigin(g.api, req.URL) {
 		return errProviderURL
 	}
 	if query != nil {
@@ -54,8 +69,12 @@ func (g GitHub) request(ctx context.Context, endpoint string, query any, out any
 	if g.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+g.Token)
 	}
-	client := http.Client{Transport: g.Transport, Timeout: 15 * time.Second, CheckRedirect: func(next *http.Request, via []*http.Request) error {
-		if !githubOrigin(next.URL) || len(via) >= 10 {
+	timeout := g.Timeout
+	if timeout <= 0 {
+		timeout = 15 * time.Second
+	}
+	client := http.Client{Transport: g.Transport, Timeout: timeout, CheckRedirect: func(next *http.Request, via []*http.Request) error {
+		if !sameRegistryOrigin(g.api, next.URL) || len(via) >= 10 {
 			return http.ErrUseLastResponse
 		}
 		return nil
@@ -119,8 +138,8 @@ func release(tag, name, link string, pre bool, body *string, published string) G
 	source := "upstream_release"
 	return GitHubRelease{Name: name, Tag: tag, Version: tag, URL: link, Prerelease: pre, Body: body, Published: sourceDate(published), PublishedSource: &source}
 }
-func (g GitHub) tag(tag string, sha *string, body, date string) GitHubRelease {
-	return GitHubRelease{Name: tag, Tag: tag, Version: tag, URL: "https://github.com/" + g.Repo + "/releases/tag/" + tag, Body: &body, Commit: sha, SourceCreated: sourceDate(date)}
+func (g *githubClient) tag(tag string, sha *string, body, date string) GitHubRelease {
+	return GitHubRelease{Name: tag, Tag: tag, Version: tag, URL: g.web.String() + "/" + g.Repo + "/releases/tag/" + url.PathEscape(tag), Body: &body, Commit: sha, SourceCreated: sourceDate(date)}
 }
 
 // Fetch applies the caller's channel predicate before deciding whether tags are needed.
@@ -133,25 +152,42 @@ func (g GitHub) Fetch(ctx context.Context, limit int, fallback bool, include fun
 	if include == nil {
 		return nil, errors.New("missing_github_channel_predicate")
 	}
-	switch g.Mode {
-	case "rest_first":
-		return g.rest(ctx, limit, fallback, include)
-	case "graphql_first":
+	api, web, err := githubEndpoints(g.Instance)
+	if err != nil {
+		return nil, err
+	}
+	client := githubClient{GitHub: g, owner: owner, name: name}
+	if client.api, err = url.Parse(api); err != nil {
+		return nil, errProviderURL
+	}
+	if client.web, err = url.Parse(web); err != nil {
+		return nil, errProviderURL
+	}
+	fetch := client.rest
+	if g.Mode == "graphql_first" {
 		if g.Token == "" {
 			return nil, errors.New("github_token_required")
 		}
-		return g.graph(ctx, owner, name, limit, fallback, include)
-	default:
+		fetch = client.graph
+	} else if g.Mode != "rest_first" {
 		return nil, errors.New("unsupported_github_fetch_mode")
 	}
+	rows, err := fetch(ctx, limit, g.TagsOnly, include)
+	if err != nil || g.TagsOnly || !fallback || len(rows) > 0 {
+		return rows, err
+	}
+	return fetch(ctx, limit, true, include)
 }
 func repoPart(s string) bool {
 	return s != "" && s != "." && s != ".." && strings.Trim(s, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_.") == ""
 }
 
-func (g GitHub) rest(ctx context.Context, limit int, fallback bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
-	base := githubAPI + "/repos/" + g.Repo
+func (g *githubClient) rest(ctx context.Context, limit int, tagsOnly bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
+	base := g.api.String() + "/repos/" + g.Repo
 	page := "?per_page=" + strconv.Itoa(limit)
+	if tagsOnly {
+		return g.restTags(ctx, base+"/tags"+page, include)
+	}
 	var list []struct {
 		Tag        string `json:"tag_name"`
 		Name       string
@@ -168,7 +204,8 @@ func (g GitHub) rest(ctx context.Context, limit int, fallback bool, include func
 	}
 	rows := []GitHubRelease{}
 	for _, v := range list {
-		if v.Tag == "" || v.Link == "" {
+		link, err := url.Parse(v.Link)
+		if v.Tag == "" || err != nil || !sameRegistryOrigin(g.web, link) {
 			return nil, errGitHubPayload
 		}
 		r := release(v.Tag, v.Name, v.Link, v.Prerelease, v.Body, v.Published)
@@ -184,19 +221,21 @@ func (g GitHub) rest(ctx context.Context, limit int, fallback bool, include func
 			rows = append(rows, r)
 		}
 	}
-	if len(rows) > 0 || !fallback {
-		return rows, nil
-	}
+	return rows, nil
+}
+
+func (g *githubClient) restTags(ctx context.Context, endpoint string, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
 	var tags []struct {
 		Name   string
 		Commit struct{ SHA, URL string }
 	}
-	if err := g.request(ctx, base+"/tags"+page, nil, &tags); err != nil {
+	if err := g.request(ctx, endpoint, nil, &tags); err != nil {
 		return nil, err
 	}
 	if tags == nil {
 		return nil, errGitHubPayload
 	}
+	rows := []GitHubRelease{}
 	for _, v := range tags {
 		if v.Name == "" {
 			return nil, errGitHubPayload
@@ -259,25 +298,31 @@ type graphResponse struct {
 	Data struct{ Repository *graphRepo }
 }
 
-func (g GitHub) graph(ctx context.Context, owner, name string, limit int, fallback bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
-	fetch := func(query string) (graphRepo, error) {
-		var out graphResponse
-		err := g.request(ctx, githubAPI+"/graphql", map[string]any{"query": query, "variables": map[string]any{"owner": owner, "name": name, "limit": limit}}, &out)
-		if err != nil {
-			return graphRepo{}, err
-		}
-		if out.Data.Repository == nil {
-			return graphRepo{}, errGitHubPayload
-		}
-		return *out.Data.Repository, nil
+func (g *githubClient) graph(ctx context.Context, limit int, tagsOnly bool, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
+	query := releaseQuery
+	if tagsOnly {
+		query = tagsQuery
 	}
-	repo, err := fetch(releaseQuery)
-	if err != nil {
+	endpoint := strings.TrimSuffix(g.api.String(), "/v3") + "/graphql"
+	variables := map[string]any{"owner": g.owner, "name": g.name, "limit": limit}
+	var out graphResponse
+	if err := g.request(ctx, endpoint, map[string]any{"query": query, "variables": variables}, &out); err != nil {
 		return nil, err
+	}
+	repo := out.Data.Repository
+	if repo == nil {
+		return nil, errGitHubPayload
+	}
+	if tagsOnly {
+		return g.graphTags(repo, include)
+	}
+	if repo.Releases.Nodes == nil {
+		return nil, errGitHubPayload
 	}
 	rows := []GitHubRelease{}
 	for _, v := range repo.Releases.Nodes {
-		if v.TagName == "" || v.URL == "" {
+		link, err := url.Parse(v.URL)
+		if v.TagName == "" || err != nil || !sameRegistryOrigin(g.web, link) {
 			return nil, errGitHubPayload
 		}
 		r := release(v.TagName, v.Name, v.URL, v.IsPrerelease, v.Description, v.PublishedAt)
@@ -291,13 +336,14 @@ func (g GitHub) graph(ctx context.Context, owner, name string, limit int, fallba
 			rows = append(rows, r)
 		}
 	}
-	if len(rows) > 0 || !fallback {
-		return rows, nil
+	return rows, nil
+}
+
+func (g *githubClient) graphTags(repo *graphRepo, include func(GitHubRelease) bool) ([]GitHubRelease, error) {
+	if repo.Refs.Nodes == nil {
+		return nil, errGitHubPayload
 	}
-	repo, err = fetch(tagsQuery)
-	if err != nil {
-		return nil, err
-	}
+	rows := []GitHubRelease{}
 	for _, v := range repo.Refs.Nodes {
 		if v.Name == "" {
 			return nil, errGitHubPayload

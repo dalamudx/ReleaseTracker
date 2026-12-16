@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"encoding/json"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"strings"
 )
 
@@ -36,7 +37,7 @@ func (p projectionReader) readFields(ctx context.Context, query string, args ...
 	return rows, rs.Err()
 }
 func aliasMatches(col channelColumn, kind string, tag string, pre bool) (bool, error) {
-	if col.Type != nil && (kind == "" || kind == "github" || kind == "gitea" || kind == "gitlab") && (*col.Type == "release" && pre || *col.Type == "prerelease" && !pre) {
+	if col.Type != nil && (kind == "" || discovery.IsGit(kind)) && (*col.Type == "release" && pre || *col.Type == "prerelease" && !pre) {
 		return false, nil
 	}
 	if col.ruleErr != nil {

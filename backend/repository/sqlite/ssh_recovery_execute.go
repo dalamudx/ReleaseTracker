@@ -4,12 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"reflect"
 )
 
 // ExecuteClaimedSSHRecovery consumes an explicit recovery task only. The snapshot remains locked until native verification and remote unlock both succeed.
-func (q *Queue) ExecuteClaimedSSHRecovery(ctx context.Context, c Claim, apply runtimeconn.SSHRecoveryApply) error {
+func (q *Queue) ExecuteClaimedSSHRecovery(ctx context.Context, c Claim, apply deployenv.SSHRecoveryApply) error {
 	if apply == nil || c.Kind != "recover" {
 		return errWriteBlocked
 	}

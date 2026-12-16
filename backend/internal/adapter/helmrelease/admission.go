@@ -5,13 +5,13 @@ import (
 	"reflect"
 	"time"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
 
 // ReadAdmission captures an existing release and workload markers. Old coordinates alone cannot establish the installed chart digest.
-func ReadAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]any, key []byte, selected map[string]any, installed Artifact) (deployplan.Evidence, error) {
+func ReadAdmission(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, selected map[string]any, installed Artifact) (deployplan.Evidence, error) {
 	var zero deployplan.Evidence
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
@@ -42,7 +42,7 @@ func ReadAdmission(ctx context.Context, m runtimeconn.Material, ref map[string]a
 	return s.admissionEvidence(m, ref, key, selected, installed, markers)
 }
 
-func (s Snapshot) admissionEvidence(m runtimeconn.Material, ref map[string]any, key []byte, selected map[string]any, installed Artifact, markers []map[string]any) (deployplan.Evidence, error) {
+func (s Snapshot) admissionEvidence(m deployenv.Material, ref map[string]any, key []byte, selected map[string]any, installed Artifact, markers []map[string]any) (deployplan.Evidence, error) {
 	if s.Facts.Status != "deployed" || s.Facts.RecordUID == "" || s.Facts.Revision < 1 {
 		return deployplan.Evidence{}, errIdentity
 	}

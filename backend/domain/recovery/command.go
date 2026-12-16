@@ -2,11 +2,11 @@ package recovery
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 // Read is trusted adapter code. Observed and desired configurations are never accepted as HTTP input.
-type Read func(context.Context, runtimeconn.Material, Object, Object) (Comparison, error)
+type Read func(context.Context, deployenv.Material, Object, Object) (Comparison, error)
 type Receipt struct {
 	ID    int64  `json:"task_id"`
 	State string `json:"status"`

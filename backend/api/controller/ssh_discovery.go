@@ -2,16 +2,16 @@ package controller
 
 import (
 	"context"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/gin-gonic/gin"
 )
 
 type sshDiscoverer interface {
-	DiscoverSSHProjects(context.Context, string, []byte, runtimeconn.SSHDiscoveryRead) (runtimeconn.ProjectDiscovery, error)
+	DiscoverSSHProjects(context.Context, string, []byte, deployenv.SSHDiscoveryRead) (deployenv.ProjectDiscovery, error)
 }
 
 // RegisterSSHDiscovery is for the live administrator server, never the frozen preview.
-func RegisterSSHDiscovery(r gin.IRoutes, s sshDiscoverer, probe runtimeconn.SSHDiscoveryRead) {
+func RegisterSSHDiscovery(r gin.IRoutes, s sshDiscoverer, probe deployenv.SSHDiscoveryRead) {
 	r.POST("/api/executors/ssh/compose/discover", func(c *gin.Context) {
 		token, ok := sessionToken(c, true)
 		if !ok {

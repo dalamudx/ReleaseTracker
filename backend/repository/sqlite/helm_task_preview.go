@@ -5,18 +5,18 @@ import (
 	"database/sql"
 	"reflect"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // ReviewHelmDeploymentTask reads the selected chart and installed receipt, then rechecks them after remote reads. It grants no write permission.
-func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int64, read func(context.Context, runtimeconn.Material, map[string]any, []byte, map[string]any, deployplan.HelmArtifact) (deployplan.Evidence, error)) (deployplan.Evidence, error) {
+func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int64, read func(context.Context, deployenv.Material, map[string]any, []byte, map[string]any, deployplan.HelmArtifact) (deployplan.Evidence, error)) (deployplan.Evidence, error) {
 	if read == nil {
 		return deployplan.Evidence{}, deployplan.ErrEvidence
 	}
 	type inputs struct {
 		Executor  deploymentSnapshot
-		Material  runtimeconn.Material
+		Material  deployenv.Material
 		Payload   string
 		Selected  fields
 		Installed deployplan.HelmArtifact
@@ -38,7 +38,7 @@ func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int
 			if err != nil {
 				return err
 			}
-			if v.Executor.Executor["runtime_type"] != "kubernetes" || objMode(v.Executor.Executor["target_ref"]) != "helm_release" {
+			if v.Executor.Executor["deployment_environment_type"] != "kubernetes" || objMode(v.Executor.Executor["target_ref"]) != "helm_release" {
 				return errSnapshotUnsupported
 			}
 			if p["config_identity"] != v.Executor.Identity || !baseline && scope != v.Executor.ResourceKey {
@@ -66,7 +66,7 @@ func (q *Queue) ReviewHelmDeploymentTask(ctx context.Context, executor, task int
 			if err != nil {
 				return err
 			}
-			v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["runtime_connection_id"].(int64))
+			v.Material, err = q.runtimeMaterial(ctx, tx.QueryRowContext, v.Executor.Executor["deployment_environment_id"].(int64))
 			return err
 		})
 		return

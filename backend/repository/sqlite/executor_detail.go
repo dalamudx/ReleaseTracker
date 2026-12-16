@@ -14,7 +14,7 @@ func (p *Preview) Executor(ctx context.Context, id int64) (fields, error) {
 		return nil, err
 	}
 	defer tx.Rollback()
-	item, err := executorListItem(ctx, tx, id)
+	item, err := p.executorListItem(ctx, tx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, executormgmt.ErrNotFound
 	}

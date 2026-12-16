@@ -54,7 +54,7 @@ func engineMemberReview(kind string, inspect map[string]any, image string, ident
 			network["dropped_empty_network_count"] = json.Number(strconv.Itoa(dropped))
 		}
 	}
-	out := map[string]any{"runtime_type": kind, "container_id": id, "container_name": name, "image": image, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}
+	out := map[string]any{"deployment_environment_type": kind, "container_id": id, "container_name": name, "image": image, "create_config": cfg, "network_config": network, "recovery_evidence": map[string]any{"schema": json.Number("1"), "image_id": "sha256:" + imageID, "config_observed": true, "healthcheck": obj(inspect["Config"])["Healthcheck"]}}
 	out["host_config"] = host
 	out["pod_relation_payload"] = map[string]any{}
 	switch kind {

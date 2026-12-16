@@ -187,7 +187,7 @@ func (q *Queue) finish(ctx context.Context, c Claim, end Completion, runID int64
 			var from, to *string
 			run := runSettlement{run: runID, status: status, message: stringValueOrNil(end.Message)}
 			err := tx.QueryRowContext(ctx, `SELECT result,r.executor_id,r.started_at,r.from_version,r.to_version,
-				json_object('name',e.name,'runtime_type',e.runtime_type,'target_ref',json(e.target_ref),'tracker_name',e.tracker_name,'tracker_source_id',e.tracker_source_id)
+				json_object('name',e.name,'deployment_environment_type',e.deployment_environment_type,'target_ref',json(e.target_ref),'tracker_name',e.tracker_name,'tracker_source_id',e.tracker_source_id)
 				FROM tasks t JOIN executor_run_history r ON r.id=json_extract(t.result,'$.run_id') AND r.executor_id=json_extract(t.payload,'$.executor_id')
 				JOIN executors e ON e.id=r.executor_id WHERE t.id=? AND t.owner=? AND t.state='running' AND t.lease_until>? AND t.kind='deploy'
 				AND r.id=? AND r.status IN ('queued','running') AND r.finished_at IS NULL`, c.ID, c.Owner, now, runID).Scan(&receipt, &run.executor, &run.start, &from, &to, &raw)

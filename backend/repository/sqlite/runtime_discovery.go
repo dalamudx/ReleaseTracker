@@ -5,7 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	domain "github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	domain "github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 )
 
@@ -27,7 +27,7 @@ func (q *Queue) ProbeMaterial(ctx context.Context, token, kind string, body []by
 		config := "{}"
 		if draft.ID != nil {
 			m.ID = *draft.ID
-			if e := tx.QueryRowContext(ctx, `SELECT type,config,credential_id FROM runtime_connections WHERE id=?`, m.ID).Scan(&m.Kind, &config, &m.CredentialID); errors.Is(e, sql.ErrNoRows) {
+			if e := tx.QueryRowContext(ctx, `SELECT type,config,credential_id FROM deployment_environments WHERE id=?`, m.ID).Scan(&m.Kind, &config, &m.CredentialID); errors.Is(e, sql.ErrNoRows) {
 				return domain.ErrConnectionMissing
 			} else if e != nil {
 				return e

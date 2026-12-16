@@ -2,8 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react"
 import { useForm } from "react-hook-form"
 import { describe, expect, it, vi } from "vitest"
 
-import type { ExecutorTargetRef, RuntimeConnection, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
-import { createRuntimeConnection } from "./factories"
+import type { ExecutorTargetRef, DeploymentEnvironment, RuntimeTargetDiscoveryItem, TrackerStatus } from "@/api/types"
+import { createDeploymentEnvironment } from "./factories"
 import { ExecutorSheetBindingSection, ExecutorSheetReviewSection, ExecutorSheetTargetSection } from "@/components/executors/ExecutorSheetSections"
 import { getGroupedBindingServiceOptions } from "@/components/executors/executorSheetHelpers"
 import type { ExecutorFormValues } from "@/components/executors/executorSheetHelpers"
@@ -30,8 +30,8 @@ vi.mock("react-i18next", async (importOriginal) => {
 function createFormValues(overrides: Partial<ExecutorFormValues> = {}): ExecutorFormValues {
   return {
     name: overrides.name ?? "portainer-executor",
-    runtime_type: overrides.runtime_type ?? "docker",
-    runtime_connection_id: overrides.runtime_connection_id ?? "1",
+    deployment_environment_type: overrides.deployment_environment_type ?? "docker",
+    deployment_environment_id: overrides.deployment_environment_id ?? "1",
     tracker_name: overrides.tracker_name ?? "",
     tracker_source_id: overrides.tracker_source_id ?? "",
     channel_name: overrides.channel_name ?? "",
@@ -104,15 +104,15 @@ function createTracker(): TrackerStatus {
 }
 
 function renderTargetSection({
-  runtimeType = "docker",
-  runtimeConnection = createRuntimeConnection(),
+  deploymentEnvironmentType = "docker",
+  deploymentEnvironment = createDeploymentEnvironment(),
   discoveredTargets,
   selectedTargetRef,
   configuredDiscoveryNamespaces,
   selectedDiscoveryNamespace,
 }: {
-  runtimeType?: ExecutorFormValues["runtime_type"]
-  runtimeConnection?: RuntimeConnection
+  deploymentEnvironmentType?: ExecutorFormValues["deployment_environment_type"]
+  deploymentEnvironment?: DeploymentEnvironment
   discoveredTargets: RuntimeTargetDiscoveryItem[]
   selectedTargetRef: Record<string, unknown>
   configuredDiscoveryNamespaces?: string[]
@@ -123,16 +123,16 @@ function renderTargetSection({
 
   function Wrapper() {
     const form = useForm<ExecutorFormValues>({
-      defaultValues: createFormValues({ runtime_type: runtimeType }),
+      defaultValues: createFormValues({ deployment_environment_type: deploymentEnvironmentType }),
     })
 
     return (
       <Form {...form}>
         <ExecutorSheetTargetSection
           form={form}
-          runtimeType={runtimeType}
-          selectedRuntimeConnection={runtimeConnection}
-          enabledRuntimeConnections={[runtimeConnection]}
+          deploymentEnvironmentType={deploymentEnvironmentType}
+          selectedDeploymentEnvironment={deploymentEnvironment}
+          enabledDeploymentEnvironments={[deploymentEnvironment]}
           discovering={false}
           discoveryMessage={null}
           selectedTargetRef={selectedTargetRef}
@@ -141,7 +141,7 @@ function renderTargetSection({
           selectedDiscoveryNamespace={selectedDiscoveryNamespace}
           onDiscoverTargets={onDiscoverTargets}
           onSelectDiscoveryNamespace={onSelectDiscoveryNamespace}
-          onSelectRuntimeConnection={vi.fn()}
+          onSelectDeploymentEnvironment={vi.fn()}
           onSelectTarget={vi.fn()}
         />
       </Form>
@@ -163,8 +163,8 @@ describe("ExecutorSheet Portainer grouping", () => {
   })
   it("renders kubernetes namespace selector from configured namespaces", () => {
     renderTargetSection({
-      runtimeType: "kubernetes",
-      runtimeConnection: createRuntimeConnection({
+      deploymentEnvironmentType: "kubernetes",
+      deploymentEnvironment: createDeploymentEnvironment({
         type: "kubernetes",
         config: { namespaces: ["apps", "monitoring"] },
       }),
@@ -181,7 +181,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("renders kubernetes workloads as one workload-level target with nested containers", () => {
     const kubernetesTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "kubernetes",
+      deployment_environment_type: "kubernetes",
       name: "deployment/worker",
       image: null,
       target_ref: {
@@ -198,8 +198,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     }
 
     renderTargetSection({
-      runtimeType: "kubernetes",
-      runtimeConnection: createRuntimeConnection({ type: "kubernetes", name: "k8s-prod" }),
+      deploymentEnvironmentType: "kubernetes",
+      deploymentEnvironment: createDeploymentEnvironment({ type: "kubernetes", name: "k8s-prod" }),
       configuredDiscoveryNamespaces: ["apps"],
       selectedDiscoveryNamespace: "apps",
       discoveredTargets: [kubernetesTarget],
@@ -217,8 +217,8 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("uses selected namespace when discovering kubernetes targets", async () => {
     const { onDiscoverTargets } = renderTargetSection({
-      runtimeType: "kubernetes",
-      runtimeConnection: createRuntimeConnection({
+      deploymentEnvironmentType: "kubernetes",
+      deploymentEnvironment: createDeploymentEnvironment({
         type: "kubernetes",
         config: { namespaces: ["apps"] },
       }),
@@ -235,7 +235,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("renders helm release app version in target detail grid", () => {
     const helmTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "kubernetes",
+      deployment_environment_type: "kubernetes",
       name: "helm/sample-ci-5-1772603248",
       image: null,
       target_ref: {
@@ -251,8 +251,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     }
 
     renderTargetSection({
-      runtimeType: "kubernetes",
-      runtimeConnection: createRuntimeConnection({ type: "kubernetes", name: "k8s-prod" }),
+      deploymentEnvironmentType: "kubernetes",
+      deploymentEnvironment: createDeploymentEnvironment({ type: "kubernetes", name: "k8s-prod" }),
       configuredDiscoveryNamespaces: ["sample-ci"],
       selectedDiscoveryNamespace: "sample-ci",
       discoveredTargets: [helmTarget],
@@ -267,7 +267,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("renders standalone container selections with the simple target detail grid", () => {
     const containerTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "docker",
+      deployment_environment_type: "docker",
       name: "sample-web",
       image: "sample-web:latest",
       target_ref: {
@@ -292,7 +292,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("renders portainer stacks as one stack-level target with nested service metadata", () => {
     const portainerStackTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "portainer",
+      deployment_environment_type: "portainer",
       name: "release-stack",
       image: null,
       target_ref: {
@@ -312,8 +312,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     }
 
     renderTargetSection({
-      runtimeType: "portainer",
-      runtimeConnection: createRuntimeConnection({ type: "portainer", name: "portainer-prod" }),
+      deploymentEnvironmentType: "portainer",
+      deploymentEnvironment: createDeploymentEnvironment({ type: "portainer", name: "portainer-prod" }),
       discoveredTargets: [portainerStackTarget],
       selectedTargetRef: portainerStackTarget.target_ref,
     })
@@ -330,7 +330,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("renders compose projects as one project-level target with nested services", () => {
     const composeTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "podman",
+      deployment_environment_type: "podman",
       name: "sample-worker",
       image: "docker.io/example/worker-agent:trixie",
       target_ref: {
@@ -346,8 +346,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     }
 
     renderTargetSection({
-      runtimeType: "podman",
-      runtimeConnection: createRuntimeConnection({ type: "podman", name: "dev-socket" }),
+      deploymentEnvironmentType: "podman",
+      deploymentEnvironment: createDeploymentEnvironment({ type: "podman", name: "dev-socket" }),
       discoveredTargets: [composeTarget],
       selectedTargetRef: composeTarget.target_ref,
     })
@@ -362,7 +362,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
   it("keeps docker compose wording for docker runtime compose projects", () => {
     const composeTarget: RuntimeTargetDiscoveryItem = {
-      runtime_type: "docker",
+      deployment_environment_type: "docker",
       name: "release-stack",
       image: null,
       target_ref: {
@@ -378,8 +378,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     }
 
     renderTargetSection({
-      runtimeType: "docker",
-      runtimeConnection: createRuntimeConnection({ type: "docker", name: "docker-prod" }),
+      deploymentEnvironmentType: "docker",
+      deploymentEnvironment: createDeploymentEnvironment({ type: "docker", name: "docker-prod" }),
       discoveredTargets: [composeTarget],
       selectedTargetRef: composeTarget.target_ref,
     })
@@ -393,7 +393,7 @@ describe("ExecutorSheet Portainer grouping", () => {
 
     function Wrapper() {
       const form = useForm<ExecutorFormValues>({
-        defaultValues: createFormValues({ runtime_type: "portainer" }),
+        defaultValues: createFormValues({ deployment_environment_type: "portainer" }),
       })
 
       return (
@@ -406,7 +406,7 @@ describe("ExecutorSheet Portainer grouping", () => {
             effectiveTrackerSourceId=""
             selectedTrackerBindableSources={[]}
             scopedReleaseChannels={[]}
-            runtimeType="portainer"
+            deploymentEnvironmentType="portainer"
             selectedTargetRef={{
               mode: "portainer_stack",
               endpoint_id: 2,
@@ -448,7 +448,7 @@ describe("ExecutorSheet Portainer grouping", () => {
     expect(screen.getByRole("button", { name: "executors.binding.addServiceBinding" })).toBeEnabled()
   })
 
-  it.each(["docker", "portainer"] as const)("shows an unavailable target instead of a stable fallback for %s", (runtimeType) => {
+  it.each(["docker", "portainer"] as const)("shows an unavailable target instead of a stable fallback for %s", (deploymentEnvironmentType) => {
     const tracker = createTracker()
     tracker.sources[0].release_channels = [
       ...(tracker.sources[0].release_channels ?? []),
@@ -460,11 +460,11 @@ describe("ExecutorSheet Portainer grouping", () => {
       <ExecutorSheetReviewSection
         reviewItems={[]}
         trackers={[tracker]}
-        serviceBindings={runtimeType === "portainer" ? [binding] : []}
+        serviceBindings={deploymentEnvironmentType === "portainer" ? [binding] : []}
         singleContainerBinding={binding}
         singleContainerCurrentImage={currentImage}
-        runtimeType={runtimeType}
-        selectedTargetRef={runtimeType === "docker"
+        deploymentEnvironmentType={deploymentEnvironmentType}
+        selectedTargetRef={deploymentEnvironmentType === "docker"
           ? { mode: "container", container_name: "frontend" }
           : { mode: "portainer_stack", endpoint_id: 2, stack_id: 11, stack_name: "stack", stack_type: "standalone", services: [{ service: "frontend", image: currentImage }], service_count: 1 }}
         imageSelectionMode="replace_tag_on_current_image"
@@ -478,7 +478,7 @@ describe("ExecutorSheet Portainer grouping", () => {
     expect(screen.queryByText("executors.review.targetImageDeferred")).not.toBeInTheDocument()
   })
 
-  it.each(["portainer", "kubernetes"] as const)("renders %s review service bindings and shared image changes", (runtimeType) => {
+  it.each(["portainer", "kubernetes"] as const)("renders %s review service bindings and shared image changes", (deploymentEnvironmentType) => {
     render(
       <ExecutorSheetReviewSection
         reviewItems={[
@@ -494,8 +494,8 @@ describe("ExecutorSheet Portainer grouping", () => {
             channel_name: "stable",
           },
         ]}
-        runtimeType={runtimeType}
-        selectedTargetRef={runtimeType === "kubernetes" ? {
+        deploymentEnvironmentType={deploymentEnvironmentType}
+        selectedTargetRef={deploymentEnvironmentType === "kubernetes" ? {
           mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "service-a",
           services: [{service: "api", image: "ghcr.io/acme/api:1.0"}], service_count: 1,
         } : {
@@ -519,8 +519,8 @@ describe("ExecutorSheet Portainer grouping", () => {
     expect(screen.getByText("正式版")).toBeInTheDocument()
   })
 
-  it.each(["portainer", "kubernetes"] as const)("uses live %s images in review without mutating the target", (runtimeType) => {
-    const target = runtimeType === "kubernetes" ? {
+  it.each(["portainer", "kubernetes"] as const)("uses live %s images in review without mutating the target", (deploymentEnvironmentType) => {
+    const target = deploymentEnvironmentType === "kubernetes" ? {
       mode: "kubernetes_workload", namespace: "apps", kind: "Deployment", name: "app",
       services: [{ service: "api", image: "ghcr.io/acme/api:stale" }],
     } : {
@@ -532,7 +532,7 @@ describe("ExecutorSheet Portainer grouping", () => {
     const props = {
       reviewItems: [], trackers: [createTracker()],
       serviceBindings: [{service: "api", tracker_name: "release-tracker", tracker_source_id: "9", channel_name: "stable"}],
-      runtimeType, selectedTargetRef: target, imageSelectionMode: "use_tracker_image_and_tag" as const,
+      deploymentEnvironmentType, selectedTargetRef: target, imageSelectionMode: "use_tracker_image_and_tag" as const,
       imageReferenceMode: "tag" as const, validationMessage: null,
     }
     const { rerender } = render(<ExecutorSheetReviewSection {...props} currentImages={{api: liveImage}} />)

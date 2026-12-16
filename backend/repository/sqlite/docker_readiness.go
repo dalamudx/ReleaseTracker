@@ -6,13 +6,13 @@ import (
 	"encoding/json"
 	"reflect"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	rt "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
 // A candidate ID alone is not an acknowledgement. Only the successful submitter can hand off.
-func (q *Queue) dockerHandoff(ctx context.Context, w DeploymentWrite) (point, row fields, material runtimeconn.Material, err error) {
+func (q *Queue) dockerHandoff(ctx context.Context, w DeploymentWrite) (point, row fields, material deployenv.Material, err error) {
 	var raw string
 	key := "$.docker_submission"
 	if w.podmanLineage != nil {
@@ -35,7 +35,7 @@ func (q *Queue) dockerHandoff(ctx context.Context, w DeploymentWrite) (point, ro
 		err = e
 		return
 	}
-	conn, ok := conf["runtime_connection_id"].(json.Number)
+	conn, ok := conf["deployment_environment_id"].(json.Number)
 	if !ok {
 		err = errWriteBlocked
 		return
@@ -65,15 +65,15 @@ func (q *Queue) dockerDeploymentReadiness(ctx context.Context, executor, v field
 	point, _ := v["readiness_context"].(fields)
 	ref, _ := executor["target_ref"].(fields)
 	id := str(point["candidate_id"])
-	kind := str(executor["runtime_type"])
+	kind := str(executor["deployment_environment_type"])
 	if kind != "docker" && kind != "podman" || ref["mode"] != "container" || !configDigest.MatchString(id) {
 		return nil, errWriteBlocked
 	}
-	load := func() (m runtimeconn.Material, e error) {
+	load := func() (m deployenv.Material, e error) {
 		e = q.transaction(ctx, func(tx *sql.Tx) error {
 			var raw string
 			var conn int64
-			err := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,?),e.runtime_connection_id FROM tasks t JOIN deployment_observations o ON o.task_id=t.id JOIN executors e ON e.id=o.executor_id WHERE o.run_id=? AND o.executor_id=? AND e.enabled=1 AND e.runtime_type=? AND e.runtime_connection_id=? AND json_extract(e.target_ref,'$.container_id')=? AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=? AND json_extract(e.target_ref,'$.mode')='container' AND t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1`, "$."+kind+"_submission", v["run_id"], executor["id"], kind, executor["runtime_connection_id"], id, str(ref["container_name"])).Scan(&raw, &conn)
+			err := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,?),e.deployment_environment_id FROM tasks t JOIN deployment_observations o ON o.task_id=t.id JOIN executors e ON e.id=o.executor_id WHERE o.run_id=? AND o.executor_id=? AND e.enabled=1 AND e.deployment_environment_type=? AND e.deployment_environment_id=? AND json_extract(e.target_ref,'$.container_id')=? AND coalesce(json_extract(e.target_ref,'$.container_name'),'')=? AND json_extract(e.target_ref,'$.mode')='container' AND t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1`, "$."+kind+"_submission", v["run_id"], executor["id"], kind, executor["deployment_environment_id"], id, str(ref["container_name"])).Scan(&raw, &conn)
 			if err != nil {
 				return err
 			}

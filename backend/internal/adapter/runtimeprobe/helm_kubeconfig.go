@@ -2,15 +2,15 @@ package runtimeprobe
 
 import (
 	"encoding/json"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"k8s.io/client-go/rest"
 	"os"
 	"slices"
 )
 
 // HelmKubeconfig reconstructs a single namespace/context from the same restricted transport material as discovery. Never pass user kubeconfig plugins, file paths or process defaults to the Helm subprocess.
-func HelmKubeconfig(m runtimeconn.Material, namespace string) ([]byte, error) {
-	if !label.MatchString(namespace) || len(namespace) > 63 || !slices.Contains(runtimeconn.ConfiguredNamespaces(m.Config), namespace) {
+func HelmKubeconfig(m deployenv.Material, namespace string) ([]byte, error) {
+	if !label.MatchString(namespace) || len(namespace) > 63 || !slices.Contains(deployenv.ConfiguredNamespaces(m.Config), namespace) {
 		return nil, ErrNamespace
 	}
 	cfg, e := kubeConfig(m, rest.InClusterConfig)

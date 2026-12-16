@@ -9,8 +9,8 @@ import type { ExecutorListItem } from "@/api/types"
 assertNoActWarnings()
 
 const executor = {
-    id: 1, name: "probe", enabled: true, runtime_type: "kubernetes",
-    runtime_connection_id: 1, tracker_name: "probe", tracker_source_id: 1,
+    id: 1, name: "probe", enabled: true, deployment_environment_type: "kubernetes",
+    deployment_environment_id: 1, tracker_name: "probe", tracker_source_id: 1,
     channel_name: "stable", update_mode: "manual", target_ref: {mode: "kubernetes_workload", namespace: "test", kind: "Deployment", name: "probe"},
     status: {last_result: "health_checking"},
 } as ExecutorListItem

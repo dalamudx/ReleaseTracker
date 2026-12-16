@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func TestIsolatedK3sPodDiagnosis(t *testing.T) {
@@ -24,7 +24,7 @@ func TestIsolatedK3sPodDiagnosis(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := NewKubernetes(runtimeconn.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(access)}})
+	k, err := NewKubernetes(deployenv.Material{Kind: "kubernetes", Config: map[string]any{"namespace": ns}, Secrets: map[string]any{"kubeconfig": string(access)}})
 	if err != nil {
 		t.Fatal(err)
 	}

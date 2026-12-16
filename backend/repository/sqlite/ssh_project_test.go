@@ -6,7 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 	"os"
 	"path/filepath"
@@ -14,12 +14,12 @@ import (
 	"testing"
 )
 
-func sshOwnerFixture(t *testing.T) (*Queue, runtimeconn.SSHProjectOwner) {
+func sshOwnerFixture(t *testing.T) (*Queue, deployenv.SSHProjectOwner) {
 	t.Helper()
 	q, _ := newTestQueue(t)
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(`["docker", "isolated-daemon"]`)))
-	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(50,'target','ssh','','{"auth_method":"password","password":"target-only"}','now','now'),(51,'jump','ssh','','{"auth_method":"password","password":"jump-only"}','now','now');INSERT INTO runtime_connections(id,name,type,config,credential_id,created_at,updated_at) VALUES(50,'target','ssh','{}',50,'now','now'),(51,'jump','ssh','{"allow_proxy":true}',51,'now','now');INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{}','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(20,'bound','ssh',50,'tracker','immediate','{"mode":"ssh_compose","project":"app","tool":"docker_compose","working_dir":"/linked","config_files":["compose.yaml"],"write_strategy":"source"}','now','now');INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(20,'selected',10,'stable','now','now');INSERT INTO ssh_compose_ownership(executor_id,runtime_key,project,working_dir) VALUES(20,?,'app','/real')`, key)
-	return q, runtimeconn.SSHProjectOwner{RuntimeKey: key, Project: "app", Directory: "/real"}
+	execQueue(t, q, `INSERT INTO credentials(id,name,type,token,secrets,created_at,updated_at) VALUES(50,'target','ssh','','{"auth_method":"password","password":"target-only"}','now','now'),(51,'jump','ssh','','{"auth_method":"password","password":"jump-only"}','now','now');INSERT INTO deployment_environments(id,name,type,config,credential_id,created_at,updated_at) VALUES(50,'target','ssh','{}',50,'now','now'),(51,'jump','ssh','{"allow_proxy":true}',51,'now','now');INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'tracker','now','now');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{}','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,update_mode,target_ref,created_at,updated_at) VALUES(20,'bound','ssh',50,'tracker','immediate','{"mode":"ssh_compose","project":"app","tool":"docker_compose","working_dir":"/linked","config_files":["compose.yaml"],"write_strategy":"source"}','now','now');INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(20,'selected',10,'stable','now','now');INSERT INTO ssh_compose_ownership(executor_id,runtime_key,project,working_dir) VALUES(20,?,'app','/real')`, key)
+	return q, deployenv.SSHProjectOwner{RuntimeKey: key, Project: "app", Directory: "/real"}
 }
 func TestSSHProjectReservation(t *testing.T) {
 	q, owner := sshOwnerFixture(t)
@@ -33,7 +33,7 @@ func TestSSHProjectReservation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := validatedExecutor{RuntimeType: "ssh", RuntimeConnectionID: 50, TargetRefMap: ref}
+	v := validatedExecutor{DeploymentEnvironmentType: "ssh", DeploymentEnvironmentID: 50, TargetRefMap: ref}
 	r := sshReservation{owner: owner}
 	if err := q.transaction(ctx, func(tx *sql.Tx) error {
 		var err error
@@ -68,7 +68,7 @@ func TestSSHProjectOwner(t *testing.T) {
 				execQueue(t, q, s)
 			}
 			calls := 0
-			e := q.CheckSSHProjectOwner(t.Context(), 20, func(context.Context, runtimeconn.Material, *runtimeconn.Material, fields) (runtimeconn.SSHProjectOwner, error) {
+			e := q.CheckSSHProjectOwner(t.Context(), 20, func(context.Context, deployenv.Material, *deployenv.Material, fields) (deployenv.SSHProjectOwner, error) {
 				calls++
 				switch mode {
 				case "other-engine":
@@ -118,7 +118,7 @@ func TestLiveSSHProjectOwner(t *testing.T) {
 	m, j := config(v.Target, v.TargetPin), config(v.Jump, v.JumpPin)
 	set := func(id int, v fields) {
 		b, _ := json.Marshal(v)
-		execQueue(t, q, `UPDATE runtime_connections SET config=? WHERE id=?`, string(b), id)
+		execQueue(t, q, `UPDATE deployment_environments SET config=? WHERE id=?`, string(b), id)
 	}
 	set(50, m)
 	check := func(ok bool) {

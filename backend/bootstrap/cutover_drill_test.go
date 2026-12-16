@@ -160,7 +160,7 @@ func TestM5_62_63_64_CutoverFailureAndRollbackDrills(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		trPage, err := q.PreviewReader().TrackerPage(ctx, 0, 20, "")
+		trPage, err := q.PreviewReader().TrackerPage(ctx, 0, 20, "", false)
 		if err != nil || trPage["total"] != 1 {
 			q.Close()
 			t.Fatalf("preflight trackers mismatch: page=%v err=%v", trPage, err)

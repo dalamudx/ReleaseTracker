@@ -1,5 +1,7 @@
-export type TrackerChannelType = 'github' | 'gitlab' | 'gitea' | 'helm' | 'container'
-export type TrackerSourceType = 'github' | 'gitlab' | 'gitea' | 'helm' | 'container'
+export type GitSourceType = 'github' | 'gitlab' | 'gitea' | 'forgejo' | 'gitee' | 'gitcode' | 'cnb'
+export type TrackerSourceType = GitSourceType | 'helm' | 'container'
+export type TrackerChannelType = TrackerSourceType
+export type GitMode = 'release_first' | 'releases' | 'tags'
 export type TrackerChangelogPolicy = 'primary_channel' | 'primary_source'
 export type ReleaseNotesSource = 'release_notes' | 'custom_changelog'
 export type ChangelogRefStrategy = 'default_branch' | 'release_tag' | 'configured_ref'
@@ -44,6 +46,7 @@ export interface ReleaseArtifactRevision {
 }
 
 export interface ReleaseHistoryParams {
+    recent?: boolean
     tracker?: string
     skip?: number
     limit?: number
@@ -210,6 +213,8 @@ export interface TrackerChannel {
         image?: string
         registry?: string
         fetch_mode?: GitHubFetchMode
+        git_mode?: GitMode
+        fallback_tags?: boolean
     }
     release_channels?: ReleaseChannelInput[]
     channel_rank: number
@@ -217,15 +222,7 @@ export interface TrackerChannel {
     updated_at?: string
     source_key?: string
     source_type?: TrackerSourceType
-    source_config?: {
-        repo?: string
-        project?: string
-        instance?: string
-        chart?: string
-        image?: string
-        registry?: string
-        fetch_mode?: GitHubFetchMode
-    }
+    source_config?: TrackerChannel['channel_config']
     source_rank?: number
 }
 
@@ -406,7 +403,29 @@ export interface SourceReleaseObservationResponse {
     items: SourceReleaseObservationItem[]
 }
 
+export interface RecentExecution {
+    id: number
+    kind: 'deploy' | 'recover'
+    state: import('./task-types').TaskState | 'blocked'
+    target_label: string
+    updated_at: number
+    from_version?: string
+    to_version?: string
+    same_tag_update?: boolean
+}
+
 export interface ReleaseStats {
+    enabled_trackers: number
+    failed_trackers: number
+    total_executors: number
+    enabled_executors: number
+    pending_approvals: number
+    failed_executions: number
+    processing_failures: number
+    needs_attention: number
+    running_tasks: number
+    recent_executions: RecentExecution[]
+    unknown_published: number
     total_releases: number
     total_trackers: number
     latest_update: string | null
@@ -417,9 +436,8 @@ export interface ReleaseStats {
 }
 
 export type CredentialType =
-    | 'github'
-    | 'gitlab'
-    | 'gitea'
+    | GitSourceType
+    | 'github_enterprise'
     | 'helm'
     | 'docker'
     | 'docker_runtime'
@@ -427,6 +445,19 @@ export type CredentialType =
     | 'kubernetes_runtime'
     | 'portainer_runtime'
     | 'ssh'
+
+export interface RepositoryOption {
+    id: number
+    name: string
+    type: CredentialType
+    instance?: string
+    registry?: string
+}
+
+export interface RepositoryDirectory {
+    items: RepositoryOption[]
+    addresses: { type: TrackerChannelType; address: string; count: number }[]
+}
 
 export interface ApiCredential {
     id: number
@@ -438,8 +469,8 @@ export interface ApiCredential {
     auth_method?: 'password' | 'private_key'
     description?: string | null
     created_at: string
-    runtime_connections_count?: number
-    reference_counts?: Partial<Record<"runtime_connections" | "aggregate_tracker_sources" | "trackers", number>>
+    deployment_environments_count?: number
+    reference_counts?: Partial<Record<"deployment_environments" | "aggregate_tracker_sources" | "trackers", number>>
 }
 
 export interface CredentialReferenceItem {
@@ -457,11 +488,16 @@ export interface CredentialReferencesResponse {
     deletable: boolean
 }
 
+export interface ProfileChange {
+    email?: string
+    avatar_png?: string
+}
+
 export interface User {
     id: number
     username: string
     email: string
-    avatar_url?: string
+    avatar_url?: string | null
 }
 
 export interface TokenPair {
@@ -584,7 +620,7 @@ export interface SecurityKeyInventory {
     credentials_token: number
     credentials_secrets: number
     oauth_provider_client_secret: number
-    runtime_connection_secrets: number
+    deployment_environment_secrets: number
 }
 
 export interface SecurityKeysStatus {
@@ -627,8 +663,7 @@ export interface PaginatedResponse<T> {
     limit?: number
 }
 
-export type RuntimeType = 'docker' | 'podman' | 'kubernetes' | 'portainer' | 'ssh'
-export type RuntimeConnectionType = RuntimeType | 'ssh'
+export type DeploymentEnvironmentType = 'docker' | 'podman' | 'kubernetes' | 'portainer' | 'ssh'
 export type ExecutorUpdateMode = 'manual' | 'maintenance_window' | 'immediate'
 export type ImageSelectionMode = 'replace_tag_on_current_image' | 'use_tracker_image_and_tag'
 export type ImageReferenceMode = 'digest' | 'tag'
@@ -739,10 +774,10 @@ export interface MaintenanceWindowConfig {
     end_time: string
 }
 
-export interface RuntimeConnection {
+export interface DeploymentEnvironment {
     id: number
     name: string
-    type: RuntimeConnectionType
+    type: DeploymentEnvironmentType
     enabled: boolean
     config: Record<string, unknown>
     credential_id?: number | null
@@ -758,7 +793,7 @@ export interface RuntimeConnection {
 }
 
 export interface RuntimeTargetDiscoveryItem {
-    runtime_type: RuntimeType
+    deployment_environment_type: DeploymentEnvironmentType
     name: string
     target_ref: ExecutorTargetRef
     image?: string | null
@@ -831,8 +866,8 @@ export interface ExecutorConfig {
     compose_ownership?: "verified" | "verification_required" | "conflict" | "recovery_required" | null
     id?: number | null
     name: string
-    runtime_type: RuntimeType
-    runtime_connection_id: number
+    deployment_environment_type: DeploymentEnvironmentType
+    deployment_environment_id: number
     tracker_name: string
     tracker_source_id?: number | null
     channel_name?: string | null
@@ -1009,22 +1044,22 @@ export interface RollbackResponse {
 }
 
 export interface ExecutorListItem extends ExecutorConfig {
-    runtime_connection_name?: string | null
+    deployment_environment_name?: string | null
     status?: ExecutorStatus | null
 }
 
 export interface ExecutorDetail {
     id: number
     name: string
-    runtime_type: RuntimeType
+    deployment_environment_type: DeploymentEnvironmentType
     tracker_name: string
     enabled: boolean
     update_mode: ExecutorUpdateMode
     auto_update_policy?: "all" | "minor" | "patch"
     image_selection_mode?: ImageSelectionMode | null
     image_reference_mode?: ImageReferenceMode | null
-    runtime_connection_id: number
-    runtime_connection_name?: string | null
+    deployment_environment_id: number
+    deployment_environment_name?: string | null
     status?: ExecutorStatus | null
     latest_run?: ExecutorRunHistory | null
 }
@@ -1039,6 +1074,7 @@ export type CreateTrackerRequest = Omit<AggregateTracker, 'id' | 'status' | 'cre
     primary_changelog_source_key: string
     channels: ReleaseChannelInput[]
     sources: Array<{
+        id?: number | null
         source_key: string
         source_type: string
         enabled: boolean
@@ -1085,9 +1121,9 @@ export interface UpdateSettingRequest {
 export type CreateExecutorRequest = ExecutorConfig
 export type UpdateExecutorRequest = Partial<ExecutorConfig>
 
-export interface CreateRuntimeConnectionRequest {
+export interface CreateDeploymentEnvironmentRequest {
     name: string
-    type: RuntimeConnectionType
+    type: DeploymentEnvironmentType
     enabled?: boolean
     config: Record<string, unknown>
     credential_id?: number | null
@@ -1095,4 +1131,4 @@ export interface CreateRuntimeConnectionRequest {
     description?: string | null
 }
 
-export type UpdateRuntimeConnectionRequest = Partial<CreateRuntimeConnectionRequest>
+export type UpdateDeploymentEnvironmentRequest = Partial<CreateDeploymentEnvironmentRequest>

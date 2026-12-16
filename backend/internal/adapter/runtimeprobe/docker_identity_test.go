@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 )
 
 func TestReleasedDockerIdentity(t *testing.T) {
@@ -35,7 +35,7 @@ func TestReleasedDockerIdentity(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.Name, func(t *testing.T) {
-			e, err := NewEngine(runtimeconn.Material{Kind: "docker", Config: tc.Config, CredentialID: tc.Credential})
+			e, err := NewEngine(deployenv.Material{Kind: "docker", Config: tc.Config, CredentialID: tc.Credential})
 			if err != nil {
 				t.Fatal(err)
 			}

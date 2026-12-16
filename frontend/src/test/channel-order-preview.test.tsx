@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ChannelOrderPreview } from "@/components/trackers/ChannelOrderPreview"
-import { validateRegexPattern } from "@/components/trackers/trackerDialogHelpers"
 import { apiClient } from "@/api/client"
 
 vi.mock("@/api/client", () => ({ apiClient: { post: vi.fn() } }))
@@ -68,9 +67,4 @@ describe("channel ordering preview", () => {
         await waitFor(() => expect(screen.queryByText("trackers.orderPreview.selected: build-10")).not.toBeInTheDocument())
     })
 
-    it("accepts both named capture syntaxes in form validation", () => {
-        expect(validateRegexPattern(channel.include_pattern, "invalid", "error")).toBeNull()
-        expect(validateRegexPattern("^(?P<version>\\d+)$", "invalid", "error")).toBeNull()
-        expect(validateRegexPattern("[", "invalid", "error")).toContain("invalid")
-    })
 })

@@ -4,11 +4,13 @@ title: 执行器与更新策略
 
 # 执行器与更新策略
 
-执行器把来源的发布渠道绑定到实际服务。创建前先确认[版本筛选](trackers.md#verify)和[运行时连接](runtime-connections.md#verify)正确，并检查目标的[支持范围](../reference/support.md#runtimes)。
+执行器把来源的发布渠道绑定到实际服务。创建前先确认[版本筛选](trackers.md#verify)和[部署环境](deployment-environments.md#verify)正确，并检查目标的[支持范围](../reference/support.md#runtimes)。
+
+选择部署环境后，执行器会自动使用该环境的类型。通过 API 创建或修改执行器时，`deployment_environment_type` 必须与 `deployment_environment_id` 指向的环境类型一致。升级会保留已有绑定，无需重新选择环境。
 
 ## 创建与绑定 {#bindings}
 
-1. 新建执行器，选择运行时连接并发现目标。
+1. 新建执行器，选择部署环境并发现目标。
 2. 绑定已启用的来源和发布渠道：容器与分组服务绑定 OCI 镜像，Helm Release 绑定 Helm Chart；Git 发行版不能直接绑定。
 3. 首次建议使用手动模式，核对目标版本后再启用自动更新。
 
@@ -19,7 +21,7 @@ title: 执行器与更新策略
 
 ## 远程 Compose 目标（SSH） {#ssh-compose}
 
-选择[SSH 主机连接](runtime-connections.md#ssh)后可自动发现远程 Compose 项目，也可手动填写工作目录、Compose 文件（按加载顺序）、环境文件和 Profiles。点击 **分析** 只读解析项目、Compose 工具与服务版本来源。
+选择[SSH 部署环境](deployment-environments.md#ssh)后可自动发现远程 Compose 项目，也可手动填写工作目录、Compose 文件（按加载顺序）、环境文件和 Profiles。点击 **分析** 只读解析项目、Compose 工具与服务版本来源。
 
 | 写入方式 | 说明 |
 | --- | --- |

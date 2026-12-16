@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/gin-gonic/gin"
 )
@@ -36,11 +36,11 @@ func TestExecutorConfigurationRuntime(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	execQueue(t, q, `INSERT INTO runtime_connections(id,name,type,enabled,config,secrets,created_at,updated_at) VALUES(20,'fixture','portainer',1,json_object('base_url',?,'endpoint_id',1),'{"api_key":"fixture-token"}','now','now')`, srv.URL)
-	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(20,'edit','now','now');INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(20,'edit','portainer',20,'edit',0,'immediate','{"mode":"portainer_stack","endpoint_id":1,"stack_id":2,"stack_name":"fixture","stack_type":"standalone"}','now','now')`)
+	execQueue(t, q, `INSERT INTO deployment_environments(id,name,type,enabled,config,secrets,created_at,updated_at) VALUES(20,'fixture','portainer',1,json_object('base_url',?,'endpoint_id',1),'{"api_key":"fixture-token"}','now','now')`, srv.URL)
+	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(20,'edit','now','now');INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(20,'edit','portainer',20,'edit',0,'immediate','{"mode":"portainer_stack","endpoint_id":1,"stack_id":2,"stack_name":"fixture","stack_type":"standalone"}','now','now')`)
 	read := runtimeprobe.ConfigurationImages
 	route := gin.New()
-	controller.RegisterExecutorConfiguration(route, q, func(ctx context.Context, m runtimeconn.Material, ref map[string]any) (fields, error) {
+	controller.RegisterExecutorConfiguration(route, q, func(ctx context.Context, m deployenv.Material, ref map[string]any) (fields, error) {
 		return read(ctx, m, ref)
 	})
 	get := func(want int) fields {
@@ -60,38 +60,38 @@ func TestExecutorConfigurationRuntime(t *testing.T) {
 	if calls.Load() != 2 || result["current_image"] != "nginx:1" || len(images) != 3 || images["a"] != "nginx:1" || images["b"] != "nginx:1" || images["build"] != nil {
 		t.Fatal(result, calls.Load())
 	}
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
 		return fields{"a": "one", "b": "two"}, nil
 	}
 	if r := get(200); r["current_image"] != nil || len(r["current_images"].(fields)) != 2 {
 		t.Fatal(r)
 	}
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
 		return fields{"a": "partial"}, errors.New("private error")
 	}
 	if r := get(200); r["current_image"] != nil || len(r["current_images"].(fields)) != 0 {
 		t.Fatal(r)
 	}
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
 		execQueue(t, q, `UPDATE executors SET name='changed' WHERE id=20`)
 		return fields{"a": "old"}, nil
 	}
 	if r := get(200); r["name"] != "changed" || len(r["current_images"].(fields)) != 0 {
 		t.Fatal(r)
 	}
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
-		execQueue(t, q, `UPDATE runtime_connections SET secrets='{"api_key":"rotated"}' WHERE id=20`)
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
+		execQueue(t, q, `UPDATE deployment_environments SET secrets='{"api_key":"rotated"}' WHERE id=20`)
 		return fields{"a": "old"}, nil
 	}
 	if r := get(200); len(r["current_images"].(fields)) != 0 {
 		t.Fatal(r)
 	}
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
 		execQueue(t, q, `DELETE FROM sessions`)
 		return fields{"a": "revoked"}, nil
 	}
 	get(401)
-	read = func(context.Context, runtimeconn.Material, map[string]any) (fields, error) {
+	read = func(context.Context, deployenv.Material, map[string]any) (fields, error) {
 		t.Fatal("revoked session reached runtime")
 		return nil, nil
 	}

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 func TestReleasedEngineCapture(t *testing.T) {
@@ -35,7 +35,7 @@ func TestReleasedEngineCapture(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Kind+"/"+c.Name, func(t *testing.T) {
 			if c.Name == "isolated-native" {
-				e, err := NewEngine(runtimeconn.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + os.Getenv("RT_CAPTURE_SOCKET")}})
+				e, err := NewEngine(deployenv.Material{Kind: "podman", Config: map[string]any{"socket": "unix://" + os.Getenv("RT_CAPTURE_SOCKET")}})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -48,7 +48,7 @@ func TestReleasedEngineCapture(t *testing.T) {
 				if err != nil || image != c.Snapshot["image"] {
 					t.Fatal("native image differs", err)
 				}
-				ev, err := fixtureContainerAdmission(t, e, runtimeconn.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_id": c.Container["Id"], "container_name": "fixture"}, "next")
+				ev, err := fixtureContainerAdmission(t, e, deployenv.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_id": c.Container["Id"], "container_name": "fixture"}, "next")
 				if err != nil || c.State == "" || ev.Configuration["runtime_configuration"] != c.State {
 					t.Fatal("live admission state differs", err)
 				}
@@ -107,11 +107,11 @@ func TestReleasedEngineCapture(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				ev, err := deployplan.ContainerAdmissionEvidence(runtimeconn.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_name": "fixture"}, got, "fixture:next", nil, nil, nil, []byte("fixture"))
+				ev, err := deployplan.ContainerAdmissionEvidence(deployenv.Material{Kind: c.Kind}, map[string]any{"mode": "container", "container_name": "fixture"}, got, "fixture:next", nil, nil, nil, []byte("fixture"))
 				if err != nil || c.State == "" || ev.Configuration["runtime_configuration"] != c.State {
 					t.Fatal("private admission state differs", err)
 				}
-				for _, key := range []string{"runtime_type", "image", "container_name", "container_id", "engine_identity", "create_config", "recovery_evidence", "network_config", "host_config", "pod_relation_payload"} {
+				for _, key := range []string{"deployment_environment_type", "image", "container_name", "container_id", "engine_identity", "create_config", "recovery_evidence", "network_config", "host_config", "pod_relation_payload"} {
 					if !reflect.DeepEqual(got[key], c.Snapshot[key]) {
 						t.Errorf("release differs in %s", key)
 					}

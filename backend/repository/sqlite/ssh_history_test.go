@@ -100,7 +100,7 @@ func historySSHServer(t *testing.T, q *Queue, command func(string) (string, bool
 	})
 	pin := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey())))
 	execQueue(t, q, `UPDATE credentials SET secrets=json_set(secrets,'$.password',?) WHERE id=50`, password)
-	execQueue(t, q, `UPDATE runtime_connections SET config=json_object('host','127.0.0.1','port',?,'username','fixture','host_key',?) WHERE id=50`, listener.Addr().(*net.TCPAddr).Port, pin)
+	execQueue(t, q, `UPDATE deployment_environments SET config=json_object('host','127.0.0.1','port',?,'username','fixture','host_key',?) WHERE id=50`, listener.Addr().(*net.TCPAddr).Port, pin)
 }
 
 func TestSSHHistoryRecovery(t *testing.T) {

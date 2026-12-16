@@ -10,8 +10,8 @@ import (
 	"reflect"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 type dockerRecovery struct {
@@ -22,7 +22,7 @@ type dockerRecovery struct {
 	created, stable       string
 }
 
-func PrepareDockerRecovery(ctx context.Context, m runtimeconn.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
+func PrepareDockerRecovery(ctx context.Context, m deployenv.Material, ref, snap recovery.Object) (recovery.Prepared, error) {
 	if m.Kind != "docker" {
 		return nil, ErrResponse
 	}

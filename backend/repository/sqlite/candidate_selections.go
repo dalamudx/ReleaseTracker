@@ -138,7 +138,7 @@ func refreshSourceSelections(ctx context.Context, tx *sql.Tx, id int64, selected
 					if err != nil {
 						return err
 					}
-					e := tx.QueryRowContext(ctx, `SELECT h.version FROM source_release_history s JOIN tracker_release_history h ON h.aggregate_tracker_id=? AND (h.primary_source_release_history_id=s.id OR EXISTS(SELECT 1 FROM tracker_release_history_sources x WHERE x.tracker_release_history_id=h.id AND x.source_release_history_id=s.id)) WHERE s.tracker_source_id=? AND s.immutable_key=? AND h.merged_into_tracker_release_history_id IS NULL ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, parent, id, identity, actual).Scan(&display)
+					e := tx.QueryRowContext(ctx, `SELECT h.version FROM source_release_history s JOIN tracker_release_history h ON h.aggregate_tracker_id=? AND (h.primary_source_release_history_id=s.id OR EXISTS(SELECT 1 FROM tracker_release_history_sources x WHERE x.tracker_release_history_id=h.id AND x.source_release_history_id=s.id)) WHERE s.tracker_source_id=? AND s.immutable_key=? AND h.merged_into_tracker_release_history_id IS NULL ORDER BY EXISTS(SELECT 1 FROM source_release_history p WHERE p.id=h.primary_source_release_history_id AND p.source_type IN ('github','gitlab','gitea','forgejo','gitee','gitcode','cnb')) DESC,(h.version=?) DESC,h.id DESC LIMIT 1`, parent, id, identity, actual).Scan(&display)
 					if e != nil && !errors.Is(e, sql.ErrNoRows) {
 						return e
 					}

@@ -4,6 +4,13 @@ import {
     boundExecutorLabels,
     buildTrackerPayload,
     createDefaultValues,
+    getEffectivePrimarySourceKey,
+    parseContainerReference,
+    parseGitLocation,
+    supportsReleaseTypeFilter,
+    detectGitType,
+    getCredentialTypeFilter,
+    githubOrigin,
     getEffectiveCustomChangelogSourceKey,
     getSupportedChangelogSources,
 } from "@/components/trackers/trackerDialogHelpers"
@@ -83,6 +90,88 @@ describe("tracker dialog payload serialization", () => {
     })
 })
 
+describe("tracker source normalization", () => {
+    it("parses Git clone and browser links without query parameters or fragments", () => {
+        expect(parseGitLocation("github", "https://github.com/owner/repo.git/?tab=readme#top")?.path).toBe("owner/repo")
+        expect(parseGitLocation("github", "git@github.com:owner/repo.git")?.path).toBe("owner/repo")
+        expect(parseGitLocation("github", "https://gitlab.com/team/app")).toBeNull()
+        expect(parseGitLocation("gitlab", "https://gitlab.com/group/sub/repo/-/releases")).toEqual({ instance: "https://gitlab.com", path: "group/sub/repo" })
+        expect(parseGitLocation("gitea", "https://code.example.org/git/team/repo.git")).toEqual({ instance: "https://code.example.org/git", path: "team/repo" })
+    })
+
+    it.each([
+        ["gitee", "https://gitee.com/team/repo/releases/tag/v1", "team/repo"],
+        ["gitcode", "git@gitcode.com:org/name.git", "org/name"],
+        ["gitcode", "https://atomgit.com/mindspore/mindspore", "mindspore/mindspore"],
+        ["cnb", "https://cnb.cool/org/sub/name/-/releases?x=1", "org/sub/name"],
+    ] as const)("recognizes %s and only sends supported Git fields", (type, url, repo) => {
+        expect(detectGitType(url, "github")).toBe(type)
+        expect(parseGitLocation(type, url)).toEqual({ path: repo, instance: undefined })
+        expect(parseGitLocation(type, "https://other.example.org/group/team")).toBeNull()
+        const values = createDefaultValues()
+        const source = values.sources[0]
+        source.source_type = type
+        source.source_config = { repo, instance: "https://wrong.test", project: "1", fetch_mode: "graphql_first", git_mode: "tags", fallback_tags: true }
+        expect(buildTrackerPayload(values, "source-1").sources[0].source_config).toEqual({ repo, git_mode: "tags" })
+        expect(getSupportedChangelogSources(values)).toEqual([source])
+        expect(getCredentialTypeFilter(type)).toEqual([type])
+        expect(supportsReleaseTypeFilter(type)).toBe(true)
+    })
+
+    it("keeps GitHub Server origins distinct from GitHub.com and rejects invalid addresses", () => {
+        const instance = "https://enterprise.test:8443"
+        expect(parseGitLocation("github", `${instance}/org/repo.git`)).toEqual({ path: "org/repo", instance })
+        expect(getCredentialTypeFilter("github", instance)).toEqual(["github_enterprise"])
+        expect(getCredentialTypeFilter("github", "https://GITHUB.com:443/")).toEqual(["github"])
+        for (const value of ["http://server.test", "https://server.test/api/v3", "https://user@server.test", "https://server.test:0", "https://server.test?x"]) {
+            expect(githubOrigin(value)).toBeNull()
+            expect(getCredentialTypeFilter("github", value)).toEqual([])
+        }
+    })
+
+    it.each(["forgejo", "gitea"] as const)("keeps %s subpaths for anonymous HTTP links and ignores release suffixes", type => {
+        const instance = "http://git.example.test/base"
+        for (const suffix of [".git", "/releases", "/releases/tag/v2"]) {
+            expect(parseGitLocation(type, `${instance}/org/repo${suffix}`)).toEqual({ path: "org/repo", instance })
+        }
+        expect(getCredentialTypeFilter(type)).toEqual(["gitea", "forgejo"])
+    })
+
+    it("distinguishes registry ports, image tags, digests and unqualified Docker Hub paths", () => {
+        expect(parseContainerReference("nginx:alpine")).toMatchObject({ registry: "docker.io", image: "library/nginx", tag: "alpine" })
+        expect(parseContainerReference("registry-1.docker.io/nginx")).toMatchObject({ image: "library/nginx" })
+        expect(parseContainerReference("docker.io.example.org/nginx")).toMatchObject({ image: "nginx" })
+        expect(parseContainerReference("mirror.docker.io/nginx")).toMatchObject({ image: "nginx" })
+        expect(parseContainerReference("nginx:v1\\.2")).toBeNull()
+        expect(parseContainerReference("localhost:5000/team/web@sha256:abc123")).toMatchObject({ registry: "localhost:5000", image: "team/web", digest: "sha256:abc123", tag: undefined })
+        expect(parseContainerReference("web", "registry.example.org")).toMatchObject({ image: "web", registry: "registry.example.org" })
+        expect(parseContainerReference("team/app:bad tag")).toBeNull()
+    })
+
+    it("retains explicitly disabled fallback and legacy GitLab prereleases without offering them for new channels", () => {
+        const values = createDefaultValues()
+        values.fallback_tags = true
+        const source = values.sources[0]
+        source.source_type = "gitlab"
+        source.source_config = { project: "123", fallback_tags: false }
+        source.release_channels[0].type = "prerelease"
+        const result = buildTrackerPayload(values, source.source_key).sources[0]
+        expect(result.source_config).toEqual({ project: "123", instance: "https://gitlab.com", fallback_tags: false })
+        expect(result.release_channels[0].type).toBe("prerelease")
+        expect(supportsReleaseTypeFilter("gitlab")).toBe(false)
+    })
+
+    it("keeps a disabled source as primary only when all are disabled, never for custom notes", () => {
+        const values = createDefaultValues()
+        values.sources[0].enabled = false
+        expect(getEffectivePrimarySourceKey(values)).toBe("source-1")
+        expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
+        values.sources.push({ ...values.sources[0], enabled: true, source_type: "helm", source_key: "chart", originalKey: "chart" })
+        expect(getEffectivePrimarySourceKey(values)).toBe("chart")
+        expect(getEffectiveCustomChangelogSourceKey(values)).toBe("")
+    })
+})
+
 describe("getSupportedChangelogSources", () => {
     it("returns empty array when no repository sources exist", () => {
         const values = createDefaultValues()
@@ -101,7 +190,7 @@ describe("getSupportedChangelogSources", () => {
         expect(supported).toHaveLength(0)
     })
 
-    it("returns only github/gitlab/gitea sources", () => {
+    it("returns only enabled Git sources", () => {
         const values = createDefaultValues()
         values.sources = [
             {

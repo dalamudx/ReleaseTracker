@@ -112,10 +112,10 @@ func TestSanitizationRedactsSecretsAndPreservesHealthFields(t *testing.T) {
 
 	// Nil service fields must not turn into "<nil>", and probe_diagnostics.health=nil marks native_health_absent.
 	deployCtx := ContextFor("executor_run_success", map[string]any{
-		"entity":        "executor_run",
-		"executor_name": "demo",
-		"status":        "success",
-		"runtime_type":  "docker",
+		"entity":                      "executor_run",
+		"executor_name":               "demo",
+		"status":                      "success",
+		"deployment_environment_type": "docker",
 		"services": []any{
 			map[string]any{"service": "web", "status": "success"},
 		},

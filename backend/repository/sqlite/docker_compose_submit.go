@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 )
 
 // SubmitDockerCompose checkpoints the entire baseline, but records write receipts only for selected members.
@@ -19,7 +19,7 @@ func (q *Queue) SubmitDockerCompose(ctx context.Context, c Claim, run int64, app
 	if apply == nil {
 		return w, errWriteBlocked
 	}
-	return q.submitCompose(ctx, c, run, "docker", func(ctx context.Context, m runtimeconn.Material, ref fields, key []byte, b deployplan.BoundServices, o map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
+	return q.submitCompose(ctx, c, run, "docker", func(ctx context.Context, m deployenv.Material, ref fields, key []byte, b deployplan.BoundServices, o map[string]string, point deployplan.ContainerCheckpoint, record func(context.Context, string, string) error) error {
 		return apply(ctx, m, ref, key, b, o, func(ctx context.Context, ev deployplan.Evidence, s, base fields) error {
 			_, err := point(ctx, ev, s, base)
 			return err
@@ -97,7 +97,7 @@ func (q *Queue) submitCompose(ctx context.Context, c Claim, run int64, kind stri
 		}
 		rows, _ := snap["snapshots"].([]any)
 		engine, _ := snap["engine_identity"].(fields)
-		if len(writes) == 0 || len(rows) == 0 || kind == "docker" && (engine["kind"] != "docker" || str(engine["daemon_id"]) == "") || snap["runtime_type"] != kind || snap["mode"] != "docker_compose" || snap["project"] != ref["project"] || base["kind"] != "docker_compose" {
+		if len(writes) == 0 || len(rows) == 0 || kind == "docker" && (engine["kind"] != "docker" || str(engine["daemon_id"]) == "") || snap["deployment_environment_type"] != kind || snap["mode"] != "docker_compose" || snap["project"] != ref["project"] || base["kind"] != "docker_compose" {
 			return errWriteBlocked
 		}
 		peers := fields{}

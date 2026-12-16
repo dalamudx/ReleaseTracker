@@ -5,15 +5,15 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
-	"github.com/dalamudx/ReleaseTracker/backend/domain/runtimeconn"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
 )
 
-func validSSHPointLock(owner runtimeconn.SSHProjectOwner, p fields) bool {
+func validSSHPointLock(owner deployenv.SSHProjectOwner, p fields) bool {
 	t := str(p["lock_token"])
 	if len(t) != 32 || strings.ToLower(t) != t || str(p["lock_path"]) != owner.LockPath() {
 		return false

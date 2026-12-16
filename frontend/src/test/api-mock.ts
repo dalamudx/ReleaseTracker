@@ -19,6 +19,7 @@ export function createTaskApiMock() {
     runTaskNow: vi.fn<typeof api.runTaskNow>(),
     retryTask: vi.fn<typeof api.retryTask>(),
     resolveTask: vi.fn<typeof api.resolveTask>(),
+    resolveFailure: vi.fn<typeof api.resolveFailure>(),
     recheckTask: vi.fn<typeof api.recheckTask>(),
     recheckBaseline: vi.fn<typeof api.recheckBaseline>(),
     clearFinishedTasks: vi.fn<typeof api.clearFinishedTasks>(),

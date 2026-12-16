@@ -44,7 +44,7 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 	nowTS := float64(now.Unix())
 
 	// Seed full legal parent chain (FK=ON): tracker -> 2 sources -> fetch runs -> releases + aliases + observations,
-	// runtime_connection -> executor -> runs -> snapshots + claims, notifier -> outboxes.
+	// deployment_environment -> executor -> runs -> snapshots + claims, notifier -> outboxes.
 	execQueue(t, q, `
 		INSERT INTO aggregate_trackers(id,name,enabled,description,changelog_policy,release_notes_config,created_at,updated_at)
 		VALUES(1,'app',1,'App','primary','{}',?,?);
@@ -55,9 +55,9 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 		      (11,1,'extra','github',1,'{"repo":"o/r"}',1,?,?);
 		UPDATE aggregate_trackers SET primary_changelog_source_id=10 WHERE id=1;
 
-		INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at)
+		INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at)
 		VALUES(1,'local','docker','{}',?,?);
-		INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at)
+		INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at)
 		VALUES(1,'ex','docker',1,'app',1,'immediate','{}',?,?);
 		INSERT INTO executor_service_bindings(id,executor_id,service,tracker_source_id,channel_name,created_at,updated_at)
 		VALUES(1,1,'web',10,'stable',?,?);
@@ -242,7 +242,7 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 
 	// --- Test E: Source removal with legal parents (bound source rejected; unbound source removed cleanly under FK=ON) ---
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
-		_, e := (trackerCommands{tx: tx, now: now}).removals(ctx, 1, []string{"extra"}, false)
+		_, e := (trackerCommands{tx: tx, now: now}).removals(ctx, 1, []int64{11}, false)
 		return e
 	})
 	if err == nil {
@@ -250,7 +250,7 @@ func TestFKOnRetentionCleanupProtectionAndNotificationDedupe(t *testing.T) {
 	}
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		cmd := trackerCommands{tx: tx, now: now}
-		ids, e := cmd.removals(ctx, 1, []string{"primary"}, false)
+		ids, e := cmd.removals(ctx, 1, []int64{10}, false)
 		if e != nil {
 			return e
 		}
@@ -294,8 +294,8 @@ func TestRetentionCleanupAndSnapshotDeleteHTTP(t *testing.T) {
 
 	nowISO := "2026-10-20T12:00:00"
 	execQueue(t, q, `
-		INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?);
-		INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at)
+		INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?);
+		INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at)
 		VALUES(1,'ex','docker',1,'app',1,'immediate','{}',?,?);
 		INSERT INTO executor_run_history(id,executor_id,from_version,to_version,status,started_at,created_at) VALUES(10,1,'1','2','failed',?,?);
 		INSERT INTO executor_snapshots(id,executor_id,snapshot_data,trigger,executor_run_id,locked,created_at,updated_at) VALUES
@@ -478,11 +478,11 @@ func TestCandidateIndexReadWriteReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec("INSERT INTO runtime_connections(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?)", nowISO, nowISO); err != nil {
+	if _, err := tx.Exec("INSERT INTO deployment_environments(id,name,type,config,created_at,updated_at) VALUES(1,'c','docker','{}',?,?)", nowISO, nowISO); err != nil {
 		t.Fatal(err)
 	}
 	for e := 1; e <= 40; e++ {
-		if _, err := tx.Exec("INSERT INTO executors(id,name,runtime_type,runtime_connection_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(?,?,'docker',1,'app',1,'immediate','{}',?,?)", e, fmt.Sprintf("ex-%d", e), nowISO, nowISO); err != nil {
+		if _, err := tx.Exec("INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,created_at,updated_at) VALUES(?,?,'docker',1,'app',1,'immediate','{}',?,?)", e, fmt.Sprintf("ex-%d", e), nowISO, nowISO); err != nil {
 			t.Fatal(err)
 		}
 	}

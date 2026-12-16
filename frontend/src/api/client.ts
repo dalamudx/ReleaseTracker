@@ -8,6 +8,7 @@ import type {
     SelectionDiagnostics,
     ReleaseStats,
     ApiCredential,
+    RepositoryDirectory,
     CredentialReferencesResponse,
     Notifier,
     RepositoryWebhook,
@@ -22,9 +23,10 @@ import type {
     UpdateCredentialRequest,
     AuthLoginRequest,
     AuthRegisterRequest,
+    ProfileChange,
     ChangePasswordRequest,
     UpdateSettingRequest,
-    RuntimeConnection,
+    DeploymentEnvironment,
     RuntimeTargetDiscoveryItem,
     PortainerEndpointDiscoveryItem,
     ExecutorListItem,
@@ -34,8 +36,8 @@ import type {
     ExecutorRunResponse,
     CreateExecutorRequest,
     UpdateExecutorRequest,
-    CreateRuntimeConnectionRequest,
-    UpdateRuntimeConnectionRequest,
+    CreateDeploymentEnvironmentRequest,
+    UpdateDeploymentEnvironmentRequest,
     PaginatedSnapshots,
     WorkloadRecoveryScope,
     SnapshotDetail,
@@ -260,8 +262,9 @@ export const api = {
     recheckTask: (id: number) => apiClient.post<TaskReceipt>(`/api/tasks/${id}/recheck`).then(res => res.data),
     recheckBaseline: (id: number) => apiClient.post(`/api/tasks/${id}/baseline/recheck`).then(res => res.data),
     resolveTask: (id: number) => apiClient.post(`/api/tasks/${id}/resolve`, { remote_stopped: true, state_verified: true }).then(res => res.data),
+    resolveFailure: (id: number, note: string) => apiClient.post(`/api/tasks/${id}/resolve-failure`, { note }).then(res => res.data),
     getStats: () => apiClient.get<ReleaseStats>('/api/stats').then(res => res.data),
-    getTrackers: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+    getTrackers: (params?: { skip?: number, limit?: number, search?: string, failed?: boolean }, signal?: AbortSignal) =>
         apiClient.get<{ items: AggregateTracker[], total: number }>('/api/trackers', { params, signal }).then(res => res.data),
     getLatestCurrentReleases: (limit?: number) => {
         const config = limit !== undefined ? { params: { limit } } : undefined
@@ -299,10 +302,12 @@ export const api = {
     })),
 
     // Credentials
+    getRepositoryDirectory: (signal?: AbortSignal) =>
+        apiClient.get<RepositoryDirectory>('/api/credentials/repositories', { signal }).then(res => res.data),
     getCredentials: (params?: { skip?: number, limit?: number }, signal?: AbortSignal) =>
         apiClient.get<{ items: ApiCredential[], total: number }>('/api/credentials', { params, signal }).then(res => res.data),
     getCredentialReferences: (id: number) => apiClient.get<CredentialReferencesResponse>(`/api/credentials/${id}/references`).then(res => res.data),
-    createCredential: (data: CreateCredentialRequest) => apiClient.post('/api/credentials', data).then(res => res.data),
+    createCredential: (data: CreateCredentialRequest) => apiClient.post<{ id: number }>('/api/credentials', data).then(res => res.data),
     updateCredential: (id: number, data: UpdateCredentialRequest) => apiClient.put(`/api/credentials/${id}`, data).then(res => res.data),
     deleteCredential: (id: number) => apiClient.delete(`/api/credentials/${id}`).then(res => res.data),
 
@@ -343,6 +348,7 @@ export const api = {
         apiClient.get<User>('/api/auth/me', {
             headers: options?.suppressAuthRedirect ? { [AUTH_REDIRECT_HEADER]: 'true' } : undefined,
         }).then(res => res.data),
+    updateProfile: (data: ProfileChange) => apiClient.patch<Pick<User, 'email' | 'avatar_url'>>('/api/auth/me', data).then(res => res.data),
     changePassword: (data: ChangePasswordRequest) => apiClient.post('/api/auth/change-password', data).then(res => res.data),
 
     // Settings
@@ -357,25 +363,25 @@ export const api = {
     rotateJwtSecret: (data: RotateSecurityKeyRequest) => apiClient.post<RotateJwtSecretResponse>('/api/settings/security-keys/jwt-secret', data).then(res => res.data),
     rotateEncryptionKey: (data: RotateSecurityKeyRequest) => apiClient.post<RotateEncryptionKeyResponse>('/api/settings/security-keys/encryption-key', data).then(res => res.data),
 
-    // Runtime Connections
-    discoverSSHCompose: (runtimeConnectionId: number, signal?: AbortSignal) =>
-        apiClient.post<{items: Array<{id: string; engine: string; project: string; working_dir: string; config_files: string[]; env_files: string[]; profiles: string[]; tool: string | null; tool_choices: string[]; write_strategy: 'source' | 'override'; services: string[]; warnings: string[]; owner?: {executor_id: number; name: string} | null; ownership_verified?: boolean}>; tools: Array<{tool: string; engine: string; available: boolean; reason: string | null; alias_of?: string}>; warnings: string[]; truncated: boolean; read_only: boolean}>('/api/executors/ssh/compose/discover', {runtime_connection_id: runtimeConnectionId}, {signal}).then(res => res.data),
+    // Deployment Environments
+    discoverSSHCompose: (deploymentEnvironmentId: number, signal?: AbortSignal) =>
+        apiClient.post<{items: Array<{id: string; engine: string; project: string; working_dir: string; config_files: string[]; env_files: string[]; profiles: string[]; tool: string | null; tool_choices: string[]; write_strategy: 'source' | 'override'; services: string[]; warnings: string[]; owner?: {executor_id: number; name: string} | null; ownership_verified?: boolean}>; tools: Array<{tool: string; engine: string; available: boolean; reason: string | null; alias_of?: string}>; warnings: string[]; truncated: boolean; read_only: boolean}>('/api/executors/ssh/compose/discover', {deployment_environment_id: deploymentEnvironmentId}, {signal}).then(res => res.data),
     analyzeSSHCompose: (data: Record<string, unknown>, signal?: AbortSignal) =>
         apiClient.post<{ tools: Array<{tool: string; available: boolean; reason: string | null}>; selected_tool: string | null; requires_tool_selection: boolean; services: Array<{service: string; image: string | null; expression: string | null; source: string; variable: string | null; write_file: string | null; safe_to_edit: boolean; warnings: string[]}> }>('/api/executors/ssh/compose/analyze', data, {signal}).then(res => res.data),
-    discoverSSHHostKey: (data: Partial<RuntimeConnection>) =>
-        apiClient.post<{ host_key: string; fingerprint: string; verified: boolean }>('/api/runtime-connections/ssh/host-key', data).then(res => res.data),
-    testSSHConnection: (data: Partial<RuntimeConnection>) =>
-        apiClient.post<{ success: boolean }>('/api/runtime-connections/ssh/test', data).then(res => res.data),
-    getRuntimeConnections: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
-        apiClient.get<PaginatedResponse<RuntimeConnection>>('/api/runtime-connections', { params, signal }).then(res => res.data),
-    getRuntimeConnection: (id: number) => apiClient.get<RuntimeConnection>(`/api/runtime-connections/${id}`).then(res => res.data),
-    discoverKubernetesNamespaces: (data: Partial<RuntimeConnection>) =>
-        apiClient.post<{ items: string[] }>('/api/runtime-connections/discover-kubernetes-namespaces', data).then(res => res.data),
-    discoverPortainerEndpoints: (data: Partial<RuntimeConnection>) =>
-        apiClient.post<{ items: PortainerEndpointDiscoveryItem[] }>('/api/runtime-connections/discover-portainer-endpoints', data).then(res => res.data),
-    createRuntimeConnection: (data: CreateRuntimeConnectionRequest) => apiClient.post<{ message: string, id: number }>('/api/runtime-connections', data).then(res => res.data),
-    updateRuntimeConnection: (id: number, data: UpdateRuntimeConnectionRequest) => apiClient.put<{ message: string, updated_at: string }>(`/api/runtime-connections/${id}`, data).then(res => res.data),
-    deleteRuntimeConnection: (id: number) => apiClient.delete<{ message: string }>(`/api/runtime-connections/${id}`).then(res => res.data),
+    discoverSSHHostKey: (data: Partial<DeploymentEnvironment>) =>
+        apiClient.post<{ host_key: string; fingerprint: string; verified: boolean }>('/api/deployment-environments/ssh/host-key', data).then(res => res.data),
+    testSSHConnection: (data: Partial<DeploymentEnvironment>) =>
+        apiClient.post<{ success: boolean }>('/api/deployment-environments/ssh/test', data).then(res => res.data),
+    getDeploymentEnvironments: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
+        apiClient.get<PaginatedResponse<DeploymentEnvironment>>('/api/deployment-environments', { params, signal }).then(res => res.data),
+    getDeploymentEnvironment: (id: number) => apiClient.get<DeploymentEnvironment>(`/api/deployment-environments/${id}`).then(res => res.data),
+    discoverKubernetesNamespaces: (data: Partial<DeploymentEnvironment>) =>
+        apiClient.post<{ items: string[] }>('/api/deployment-environments/discover-kubernetes-namespaces', data).then(res => res.data),
+    discoverPortainerEndpoints: (data: Partial<DeploymentEnvironment>) =>
+        apiClient.post<{ items: PortainerEndpointDiscoveryItem[] }>('/api/deployment-environments/discover-portainer-endpoints', data).then(res => res.data),
+    createDeploymentEnvironment: (data: CreateDeploymentEnvironmentRequest) => apiClient.post<{ message: string, id: number }>('/api/deployment-environments', data).then(res => res.data),
+    updateDeploymentEnvironment: (id: number, data: UpdateDeploymentEnvironmentRequest) => apiClient.put<{ message: string, updated_at: string }>(`/api/deployment-environments/${id}`, data).then(res => res.data),
+    deleteDeploymentEnvironment: (id: number) => apiClient.delete<{ message: string }>(`/api/deployment-environments/${id}`).then(res => res.data),
 
     getExecutors: (params?: { skip?: number, limit?: number, search?: string }, signal?: AbortSignal) =>
         apiClient.get<PaginatedResponse<ExecutorListItem>>('/api/executors', { params, signal }).then(res => res.data),
@@ -386,8 +392,8 @@ export const api = {
     getExecutorHistory: (id: number, params?: { skip?: number, limit?: number, status?: 'success' | 'failed' | 'skipped', search?: string }, signal?: AbortSignal) =>
         apiClient.get<PaginatedResponse<ExecutorRunHistory>>(`/api/executors/${id}/history`, { params, signal }).then(res => res.data),
     clearExecutorHistory: (id: number) => apiClient.delete<{ message: string, deleted: number }>(`/api/executors/${id}/history`).then(res => res.data),
-    discoverExecutorTargets: (runtimeConnectionId: number, params?: { namespace?: string }) =>
-        apiClient.get<PaginatedResponse<RuntimeTargetDiscoveryItem>>(`/api/executors/runtime-connections/${runtimeConnectionId}/targets`, { params }).then(res => res.data),
+    discoverExecutorTargets: (deploymentEnvironmentId: number, params?: { namespace?: string }) =>
+        apiClient.get<PaginatedResponse<RuntimeTargetDiscoveryItem>>(`/api/executors/deployment-environments/${deploymentEnvironmentId}/targets`, { params }).then(res => res.data),
     createExecutor: (data: CreateExecutorRequest) => apiClient.post('/api/executors', data).then(res => res.data),
     updateExecutor: (id: number, data: UpdateExecutorRequest) => apiClient.put(`/api/executors/${id}`, data).then(res => res.data),
     deleteExecutor: (id: number) => apiClient.delete(`/api/executors/${id}`).then(res => res.data),

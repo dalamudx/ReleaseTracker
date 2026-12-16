@@ -14,17 +14,29 @@ import (
 )
 
 type credentialsStore interface {
+	RepositoryDirectory(context.Context) (credentials.RepositoryDirectory, error)
 	CountCredentials(context.Context) (int, error)
 	ListCredentialsPaginated(context.Context, int, int) ([]credentials.Credential, error)
 	GetCredential(context.Context, int64) (*credentials.Credential, error)
 	GetCredentialReferences(context.Context, credentials.Credential) (credentials.References, error)
-	GetRuntimeConnectionCountsByCredentialIDs(context.Context, []int64) (map[int64]int, error)
+	GetDeploymentEnvironmentCountsByCredentialIDs(context.Context, []int64) (map[int64]int, error)
 	CreateCredential(context.Context, credentials.Credential) (int64, error)
 	UpdateCredential(context.Context, int64, credentials.UpdatePatch) (string, error)
 	DeleteCredential(context.Context, int64) (string, error)
 }
 
 func RegisterCredentials(r gin.IRoutes, store credentialsStore, access identity.Access) {
+	r.GET("/api/credentials/repositories", func(c *gin.Context) {
+		if _, ok := requireAdminForOIDC(c, access, false); !ok {
+			return
+		}
+		directory, err := store.RepositoryDirectory(c.Request.Context())
+		if err != nil {
+			c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
+			return
+		}
+		c.JSON(200, directory)
+	})
 	r.GET("/api/credentials", func(c *gin.Context) {
 		if _, ok := requireAdminForOIDC(c, access, false); !ok {
 			return
@@ -60,7 +72,7 @@ func RegisterCredentials(r gin.IRoutes, store credentialsStore, access identity.
 		for _, item := range list {
 			ids = append(ids, item.ID)
 		}
-		rcCounts, err := store.GetRuntimeConnectionCountsByCredentialIDs(c.Request.Context(), ids)
+		rcCounts, err := store.GetDeploymentEnvironmentCountsByCredentialIDs(c.Request.Context(), ids)
 		if err != nil {
 			c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
 			return
@@ -95,7 +107,7 @@ func RegisterCredentials(r gin.IRoutes, store credentialsStore, access identity.
 			c.JSON(404, gin.H{"detail": "Credential not found"})
 			return
 		}
-		rcCounts, err := store.GetRuntimeConnectionCountsByCredentialIDs(c.Request.Context(), []int64{id})
+		rcCounts, err := store.GetDeploymentEnvironmentCountsByCredentialIDs(c.Request.Context(), []int64{id})
 		if err != nil {
 			c.JSON(503, gin.H{"detail": identity.ErrUnavailable.Error()})
 			return

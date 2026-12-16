@@ -213,7 +213,7 @@ describe("ExecutorExecutionHistoryPanel image rendering", () => {
     render(
       <ExecutorExecutionHistoryPanel
         executor={createExecutor({
-          runtime_type: "portainer",
+          deployment_environment_type: "portainer",
           target_ref: {
             mode: "portainer_stack",
             endpoint_id: 2,
@@ -248,7 +248,7 @@ describe("ExecutorExecutionHistoryPanel image rendering", () => {
       <ExecutorExecutionHistoryPanel
         executor={createExecutor({
           name: "certd-executor",
-          runtime_type: "kubernetes",
+          deployment_environment_type: "kubernetes",
           target_ref: {
             mode: "helm_release",
             namespace: "apps",
@@ -282,8 +282,8 @@ describe("ExecutorExecutionHistoryPanel image rendering", () => {
       <ExecutorExecutionHistoryPanel
         executor={createExecutor({
           name: "test",
-          runtime_type: "ssh",
-          runtime_connection_name: "example-ssh",
+          deployment_environment_type: "ssh",
+          deployment_environment_name: "example-ssh",
           enabled: true,
           update_mode: "manual",
           tracker_name: "affine",

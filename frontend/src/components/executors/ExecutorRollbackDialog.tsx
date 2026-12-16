@@ -50,7 +50,7 @@ export function ExecutorRollbackDialog({
     const { t } = useTranslation()
     const rollbackMutation = useRollbackExecutor()
     const [scope, setScope] = useState<WorkloadRecoveryScope>("container_images")
-    const recoveryScope = executor?.runtime_type === "kubernetes" && isKubernetesWorkloadTarget(executor.target_ref) &&
+    const recoveryScope = executor?.deployment_environment_type === "kubernetes" && isKubernetesWorkloadTarget(executor.target_ref) &&
         snapshot?.recovery_scope === "workload_spec" ? scope : undefined
     const preview = useExecutorRollbackPreview(open ? executor?.id ?? null : null, snapshot?.id ?? null, recoveryScope)
     const [confirmText, setConfirmText] = useState("")
