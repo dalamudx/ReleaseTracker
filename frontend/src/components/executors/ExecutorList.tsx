@@ -125,7 +125,7 @@ export function ExecutorList({
                         <TableHead className="hidden w-[17%] xl:table-cell">
                             {t("executors.table.tracker")}
                         </TableHead>
-                        <TableHead className="hidden w-24 sm:table-cell">{t("executors.table.status")}</TableHead>
+                        <TableHead className="hidden w-28 sm:table-cell">{t("executors.table.status")}</TableHead>
                         <TableHead className="hidden w-24 lg:table-cell">{t("executors.table.lastRun")}</TableHead>
                         <TableHead className="w-36 text-right">{t("executors.table.actions")}</TableHead>
                     </TableRow>
@@ -152,6 +152,21 @@ export function ExecutorList({
                             const lastRunAt = executor.status?.last_run_at ?? null
                             const isSelected = executor.id === selectedExecutorId
                             const hasError = Boolean(executor.invalid_config_error)
+                            const check = executor.runtime_check
+                            const observations = !hasError && executor.enabled && (
+                                <>
+                                    {executor.last_target_match_at && (
+                                        <div className="text-xs text-muted-foreground" title={new Date(executor.last_target_match_at * 1000).toLocaleString(i18n.language)}>
+                                            {t("executors.targetMatched")}
+                                        </div>
+                                    )}
+                                    {check && (
+                                        <div className={check.outcome === "healthy" ? "text-xs text-success" : "text-xs text-warning"} title={new Date(check.checked_at * 1000).toLocaleString(i18n.language)}>
+                                            {t("executors.lastInspection", { result: t(`readiness.outcome.${check.outcome}`, { defaultValue: t("readiness.outcome.unknown") }) })}
+                                        </div>
+                                    )}
+                                </>
+                            )
                             const isPending = Boolean(executor.id && submittingExecutorIds?.has(executor.id))
                             const referenceLabel = isHelmReleaseTarget(executor.target_ref)
                                 ? t("executors.referenceModes.chart")
@@ -222,9 +237,10 @@ export function ExecutorList({
                                                 ) : (
                                                     <Badge variant={lastResult ? STATUS_VARIANT_MAP[lastResult] : "outline"} className="h-5 gap-1 text-[10px]">
                                                         {lastResult ? STATUS_ICON_MAP[lastResult] : null}
-                                                        {t(lastResult ? `executors.results.${lastResult}` : "executors.results.idle")}
+                                                        {lastResult ? t("executors.lastResult", { result: t(`executors.results.${lastResult}`) }) : t("executors.results.idle")}
                                                     </Badge>
                                                 )}
+                                            {observations}
                                             </div>
                                         </div>
                                     </TableCell>
@@ -312,6 +328,7 @@ export function ExecutorList({
                                                     </Badge>
                                                 )}
                                             </div>
+                                            {observations}
                                             <div className="text-[11px] uppercase tracking-wide text-muted-foreground">
                                                 {t(`executors.modes.${executor.update_mode}`)}
                                             </div>

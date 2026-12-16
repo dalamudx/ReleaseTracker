@@ -9,6 +9,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
 )
 
 func TestManualWindowWriteBoundary(t *testing.T) {
@@ -115,7 +116,7 @@ func TestAutomaticWindowWriteBoundary(t *testing.T) {
 		})
 	}
 }
-func TestKubeAdmissionFailureReasons(t *testing.T) {
+func TestAdmissionFailureReasons(t *testing.T) {
 	for _, tc := range []struct {
 		cause error
 		prior int
@@ -126,6 +127,9 @@ func TestKubeAdmissionFailureReasons(t *testing.T) {
 		{deployplan.ErrKubeManifest, 0, "queued"},
 		{deployplan.ErrKubeManifest, evidencePatience - 1, "needs_attention"},
 		{runtimeprobe.ErrArtifactEvidence, 0, "queued"},
+		{runtimeprobe.ErrAuth, 0, "needs_attention"},
+		{sshruntime.ErrConfig, 0, "needs_attention"},
+		{errSSHOwner, 0, "needs_attention"},
 	} {
 		t.Run(tc.cause.Error()+"/"+tc.state, func(t *testing.T) {
 			q, token, _ := runExecutorFixture(t)
@@ -139,6 +143,30 @@ func TestKubeAdmissionFailureReasons(t *testing.T) {
 			}
 			eqQuery(t, q, tc.state+":"+tc.cause.Error(), `SELECT state||':'||error_code FROM tasks WHERE id=? AND attempts=0 AND owner IS NULL`, job.ID)
 		})
+	}
+}
+
+func TestAdmissionReasonAndCancellation(t *testing.T) {
+	q, token, _ := runExecutorFixture(t)
+	job, err := q.RunExecutor(t.Context(), token, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.Join(errors.New("private-ssh-detail"), sshruntime.ErrAuth)
+	if err := q.AdmissionReadFailed(t.Context(), *take(t, q, "deploy", 1, job.ID), cause); err != nil {
+		t.Fatal(err)
+	}
+	eqQuery(t, q, "queued:"+sshruntime.ErrAuth.Error(), `SELECT state||':'||json_extract(result,'$.admission_reason') FROM tasks WHERE id=? AND attempts=0 AND result NOT LIKE '%private-ssh-detail%'`, job.ID)
+	if ok, err := q.CancelTask(t.Context(), token, job.ID); err != nil || !ok {
+		t.Fatal(ok, err)
+	}
+	item, err := q.TaskDetail(t.Context(), job.ID)
+	if err != nil || item == nil || item.State != "cancelled" || item.ErrorCode != nil || item.Message != nil {
+		t.Fatal(item, err)
+	}
+	eqQuery(t, q, "1", `SELECT json_extract(result,'$.admission_evidence_failures') FROM tasks WHERE id=?`, job.ID)
+	if code, permanent := admissionReason(errors.New("private")); code != "admission_evidence_unavailable" || permanent {
+		t.Fatal(code, permanent)
 	}
 }
 

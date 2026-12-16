@@ -99,6 +99,12 @@ func scanPublicTask(row interface{ Scan(...any) error }) (v tasklist.Item, err e
 			return v, errors.New("invalid task result")
 		}
 	}
+	if v.State == "cancelled" && v.Kind == "deploy" && v.ErrorCode != nil {
+		switch *v.ErrorCode {
+		case "admission_evidence_unavailable", "kube_manifest_unverified", "deployment_artifact_evidence_unavailable":
+			v.ErrorCode, v.Message = nil, nil
+		}
+	}
 	var fields map[string]json.RawMessage
 	if err = json.Unmarshal(payload, &fields); err != nil || fields == nil {
 		return v, errors.New("invalid task target")

@@ -7,6 +7,24 @@ import (
 	"testing"
 )
 
+func TestAdmissionReason(t *testing.T) {
+	for _, tc := range []struct {
+		err       error
+		code      string
+		permanent bool
+	}{
+		{ErrPinMismatch, "ssh_host_key_unverified", true},
+		{errImagePlan, "invalid_compose_image_plan", true},
+		{errProject, "ssh_compose_project_unverified", false},
+		{errDiscovery, "ssh_discovery_unverified", false},
+		{errIdentity, "ssh_inspection_failed", false},
+	} {
+		if code, permanent := AdmissionReason(tc.err); code != tc.code || permanent != tc.permanent {
+			t.Errorf("%v: %s, permanent=%t", tc.err, code, permanent)
+		}
+	}
+}
+
 func TestReleasedComposeProject(t *testing.T) {
 	p := os.Getenv("RT_SSH_PROJECT")
 	if p == "" {

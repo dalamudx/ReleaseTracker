@@ -2,6 +2,7 @@ package helmrelease
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"time"
 
@@ -9,6 +10,15 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 )
+
+func AdmissionReason(err error) string {
+	for _, reason := range []error{errIdentity, errChanged, errCommand, errDigest} {
+		if errors.Is(err, reason) {
+			return reason.Error()
+		}
+	}
+	return ""
+}
 
 // ReadAdmission captures an existing release and workload markers. Old coordinates alone cannot establish the installed chart digest.
 func ReadAdmission(ctx context.Context, m deployenv.Material, ref map[string]any, key []byte, selected map[string]any, installed Artifact) (deployplan.Evidence, error) {
@@ -36,7 +46,10 @@ func ReadAdmission(ctx context.Context, m deployenv.Material, ref map[string]any
 		return zero, e
 	}
 	again, e := r.facts(ctx)
-	if e != nil || !reflect.DeepEqual(s.Facts, again) {
+	if e != nil {
+		return zero, e
+	}
+	if !reflect.DeepEqual(s.Facts, again) {
 		return zero, errChanged
 	}
 	return s.admissionEvidence(m, ref, key, selected, installed, markers)

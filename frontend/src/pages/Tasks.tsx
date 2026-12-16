@@ -9,7 +9,7 @@ import { memo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { useTranslation } from "react-i18next"
-import { readinessReason, taskErrorLabel } from "@/lib/task-errors"
+import { precheckSummary, readinessReason, taskErrorLabel } from "@/lib/task-errors"
 import { SourceDiagnostics } from "@/components/UpstreamDiagnostic"
 import "@/i18n/version-policy"
 import {
@@ -370,6 +370,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
 
     const waiting = (task.state === "queued" || task.state === "retry_wait") && !task.approval_pending
     const summaryTime = waiting ? task.due_at : task.created_at
+    const precheck = precheckSummary(t, task)
+    const retryingCheck = precheck && waiting
+    const timeLabel = waiting ? t(retryingCheck ? "tasks.nextCheck" : "tasks.due", { time: time(summaryTime) }) : time(summaryTime)
     const showAttempts = task.attempts > 1 || task.state === "retry_wait"
     const explainedByCheck = readinessReason(t, result?.health_check?.message) && result?.health_check?.message === task.message
     const deploymentError = !explainedByCheck && task.kind === "deploy" && !task.approval_pending && (task.state === "failed" || task.state === "needs_attention")
@@ -377,6 +380,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         : ""
 
     const summaryNote = (() => {
+        if (precheck) return { text: precheck, tone: waiting ? "warning" as const : "destructive" as const }
         const asRecord = (value: unknown) => (value && typeof value === "object" ? (value as Record<string, unknown>) : null)
         const healthCheck = asRecord(task.result?.health_check)
         const healthRecheck = asRecord(task.result?.health_recheck)
@@ -470,7 +474,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
                         </div>
                         <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1">
-                            {task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
+                            {retryingCheck ? (
+                                <Badge variant="warning">{t("tasks.precheckRetry")}</Badge>
+                            ) : task.state === "queued" && !task.approval_pending && !task.error_code && task.run_now_requested_at != null ? (
                                 <Badge variant="info">{t("tasks.runNowPriority")}</Badge>
                             ) : (
                                 <TaskStateBadge state={task.state} phase={task.result?.phase} waitingFor={task.error_code} review={task.approval_pending ? (planBlocked ? "blocked" : "pending") : undefined} />
@@ -483,9 +489,11 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </span>
                             )}
                         </div>
-                        <div data-testid="task-summary-time" className={cn("col-span-2 col-start-1 row-start-3 flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums @[760px]:col-span-1 @[760px]:col-start-3 @[760px]:row-start-1", waiting && "font-medium text-warning")} title={waiting ? t("tasks.due", { time: time(summaryTime) }) : time(summaryTime)}>
+                        <div data-testid="task-summary-time" className={cn("col-span-2 col-start-1 row-start-3 flex min-w-0 items-center gap-1 text-xs text-muted-foreground tabular-nums @[760px]:col-span-1 @[760px]:col-start-3 @[760px]:row-start-1", waiting && "font-medium text-warning")} title={timeLabel}>
                             {waiting ? <Timer className="size-3 shrink-0" aria-hidden="true" /> : <Clock className="size-3 shrink-0" aria-hidden="true" />}
-                            <time className="truncate" dateTime={new Date(summaryTime * 1000).toISOString()} aria-label={waiting ? t("tasks.due", { time: time(summaryTime) }) : undefined}>{time(summaryTime)}</time>
+                            <time className="truncate" dateTime={new Date(summaryTime * 1000).toISOString()} aria-label={waiting ? timeLabel : undefined}>
+                                {retryingCheck ? t("tasks.nextCheck", { time: new Date(summaryTime * 1000).toLocaleTimeString(i18n.language, { hour12: false }) }) : time(summaryTime)}
+                            </time>
                         </div>
                         <CollapsibleTrigger asChild>
                             <Button variant="ghost" size="icon" className="col-start-2 row-start-1 size-8 justify-self-end @[760px]:col-start-4" aria-label={t("tasks.details", { id: task.id })}>
@@ -551,7 +559,9 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
                             {waiting && task.kind !== "deploy" && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /><time dateTime={new Date(task.created_at * 1000).toISOString()}>{time(task.created_at)}</time></div>}
-                            {deploymentError ? <DeploymentError message={deploymentError} /> : !explainedByCheck && task.error_code && !task.approval_pending && !fetchFailure && (
+                            {precheck ? (
+                                <p className={cn("break-words text-xs font-medium", waiting ? "text-warning" : "text-destructive")}>{precheck}</p>
+                            ) : deploymentError ? <DeploymentError message={deploymentError} /> : task.state !== "cancelled" && !explainedByCheck && task.error_code && !task.approval_pending && !fetchFailure && (
                                 <p className={cn("break-words text-xs font-medium", task.state === "failed" || task.state === "needs_attention" ? "text-destructive" : "text-muted-foreground")}>
                                     {task.error_code === "target_applied" ? t("tasks.targetApplied") : taskErrorLabel(t, task.error_code)}
                                     {waiting && ` · ${t("tasks.due", { time: time(task.due_at) })}`}
@@ -562,8 +572,8 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             ) : (
                                 <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{task.message || taskErrorLabel(t, task.error_code || "fetch_failed")}</p>
                             ))}
-                            {!explainedByCheck && !deploymentError && !fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.message}</p>}
-                            {task.state === "needs_attention" && (
+                            {task.state !== "cancelled" && !explainedByCheck && !deploymentError && !fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.message}</p>}
+                            {task.state === "needs_attention" && !precheck && (
                                 <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                                     <p className="leading-relaxed">{t("tasks.attention")}</p>
@@ -724,18 +734,18 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                     <AlertDialog>
                                         <AlertDialogTrigger asChild>
                                             <Button variant="outline" size="sm" className="border-destructive/40 text-destructive hover:bg-destructive/10" disabled={action.isPending}>
-                                                {t("tasks.resolve")}
+                                                {t(precheck ? "tasks.closePrecheck" : "tasks.resolve")}
                                             </Button>
                                         </AlertDialogTrigger>
                                         <AlertDialogContent>
                                             <AlertDialogHeader>
-                                                <AlertDialogTitle>{t("tasks.resolve")}</AlertDialogTitle>
-                                                <AlertDialogDescription>{t("tasks.resolveDescription")}</AlertDialogDescription>
+                                                <AlertDialogTitle>{t(precheck ? "tasks.closePrecheck" : "tasks.resolve")}</AlertDialogTitle>
+                                                <AlertDialogDescription>{t(precheck ? "tasks.closePrecheckDescription" : "tasks.resolveDescription")}</AlertDialogDescription>
                                             </AlertDialogHeader>
                                             <AlertDialogFooter>
                                                 <AlertDialogCancel>{t("common.cancel")}</AlertDialogCancel>
                                                 <AlertDialogAction onClick={() => action.mutate("resolve")}>
-                                                    {t("tasks.resolveConfirm")}
+                                                    {t(precheck ? "tasks.closePrecheck" : "tasks.resolveConfirm")}
                                                 </AlertDialogAction>
                                             </AlertDialogFooter>
                                         </AlertDialogContent>

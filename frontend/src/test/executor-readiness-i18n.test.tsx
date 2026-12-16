@@ -24,6 +24,15 @@ describe.each([
     ["zh", "等待部署就绪", "镜像拉取暂时失败，正在只读复检（不会再次部署）"],
     ["en", "Waiting for readiness", "Image pull temporarily failed; verifying readiness without redeploying"],
 ])("real executor translations (%s)", (language, status, reason) => {
+    it("distinguishes last execution, target match and runtime health", async () => {
+        await i18n.changeLanguage(language)
+        const observed: ExecutorListItem = { ...executor, status: { executor_id: 1, last_result: "failed" }, last_target_match_at: 1700000000, runtime_check: { checked_at: 1700000100, outcome: "unhealthy" } }
+        render(<ExecutorList executors={[observed]} loading={false} onEdit={() => {}} onDelete={() => {}} onRun={() => {}} onViewExecutionHistory={() => {}} onSelect={() => {}} selectedExecutorId={null} />)
+        expect(screen.getAllByText(i18n.t("executors.targetMatched"))).toHaveLength(2)
+        expect(screen.getAllByText(i18n.t("executors.lastInspection", { result: i18n.t("readiness.outcome.unhealthy") }))).toHaveLength(2)
+        expect(screen.getByText(i18n.t("executors.results.failed"))).toBeInTheDocument()
+    })
+
     it("falls back to localized labels for future status keys", async () => {
         await i18n.changeLanguage(language)
         render(<ReadinessSummary result={{outcome:"future_outcome", services:[{service:"probe", status:"future_status", method:"future_method", message:"future_reason"}]}} />)
