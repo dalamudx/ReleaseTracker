@@ -9,7 +9,7 @@ import { memo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router"
 import { useTranslation } from "react-i18next"
-import { taskErrorLabel } from "@/lib/task-errors"
+import { readinessReason, taskErrorLabel } from "@/lib/task-errors"
 import { SourceDiagnostics } from "@/components/UpstreamDiagnostic"
 import "@/i18n/version-policy"
 import {
@@ -371,7 +371,8 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
     const waiting = (task.state === "queued" || task.state === "retry_wait") && !task.approval_pending
     const summaryTime = waiting ? task.due_at : task.created_at
     const showAttempts = task.attempts > 1 || task.state === "retry_wait"
-    const deploymentError = task.kind === "deploy" && !task.approval_pending && (task.state === "failed" || task.state === "needs_attention")
+    const explainedByCheck = readinessReason(t, result?.health_check?.message) && result?.health_check?.message === task.message
+    const deploymentError = !explainedByCheck && task.kind === "deploy" && !task.approval_pending && (task.state === "failed" || task.state === "needs_attention")
         ? [...new Set([task.error_code && taskErrorLabel(t, task.error_code), task.message?.trim()].filter(Boolean))].join("\n")
         : ""
 
@@ -413,6 +414,8 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
             }
             const latestHealth = healthRecheck ?? healthCheck
             if (latestHealth && typeof latestHealth.outcome === "string" && latestHealth.outcome !== "healthy" && latestHealth.outcome !== "pending") {
+                const diagnostic = readinessReason(t, latestHealth.message)
+                if (diagnostic) return { text: diagnostic }
                 const headline = task.error_code ? taskErrorLabel(t, task.error_code) : `${t("readiness.summary")}: ${outcomeLabel(latestHealth.outcome)}`
                 const affected = serviceNames(latestHealth, true) || serviceNames(latestHealth)
                 return { text: affected ? `${headline} · ${affected}` : headline }
@@ -548,7 +551,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </div>
                             )}
                             {waiting && task.kind !== "deploy" && <div className="flex items-center gap-1 text-xs text-muted-foreground"><Clock className="size-3" aria-hidden="true" /><time dateTime={new Date(task.created_at * 1000).toISOString()}>{time(task.created_at)}</time></div>}
-                            {deploymentError ? <DeploymentError message={deploymentError} /> : task.error_code && !task.approval_pending && !fetchFailure && (
+                            {deploymentError ? <DeploymentError message={deploymentError} /> : !explainedByCheck && task.error_code && !task.approval_pending && !fetchFailure && (
                                 <p className={cn("break-words text-xs font-medium", task.state === "failed" || task.state === "needs_attention" ? "text-destructive" : "text-muted-foreground")}>
                                     {task.error_code === "target_applied" ? t("tasks.targetApplied") : taskErrorLabel(t, task.error_code)}
                                     {waiting && ` · ${t("tasks.due", { time: time(task.due_at) })}`}
@@ -559,7 +562,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                             ) : (
                                 <p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{task.message || taskErrorLabel(t, task.error_code || "fetch_failed")}</p>
                             ))}
-                            {!deploymentError && !fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.message}</p>}
+                            {!explainedByCheck && !deploymentError && !fetchFailure && task.message && task.error_code !== "target_applied" && <p className="whitespace-pre-wrap text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.message}</p>}
                             {task.state === "needs_attention" && (
                                 <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                                     <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />

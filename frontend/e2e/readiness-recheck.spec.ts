@@ -64,3 +64,25 @@ for (const width of [1280, 390]) test(`explicit read-only recheck keeps original
   expect(writes).toEqual(["POST /api/tasks/71/recheck"])
   expect(errors).toEqual([])
 })
+
+for (const language of ["en", "zh"]) test(`incomplete Helm evidence is explained once in ${language}`, async ({ page }) => {
+  await page.setViewportSize({ width: language === "zh" ? 390 : 1280, height: 900 })
+  await page.addInitScript(() => { document.cookie = "releasetracker-csrf=fixture-csrf; path=/"; localStorage.setItem("language", localStorage.getItem("language") ?? "en") })
+  await page.addInitScript(lang => localStorage.setItem("language", lang), language)
+  const message = "Helm deployment evidence incomplete"
+  const task = { id: 72, kind: "recover", state: "needs_attention", target_label: "chart", attempts: 1, max_retries: 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000, error_code: "readiness_unsupported", message, result: { phase: "completed", readiness_recheck: true, health_check: { outcome: "unsupported", message, services: [] } }, target: {}, attempt_history: [], triggers: [] }
+  await page.route(url => url.pathname.startsWith("/api/"), async route => {
+    const path = new URL(route.request().url()).pathname
+    expect(route.request().method()).toBe("GET")
+    const json = path === "/api/auth/me" ? { id: 1, username: "fixture-admin", is_admin: true }
+      : path === "/api/tasks" ? [task] : path === "/api/tasks/72" ? task : path === "/api/settings" ? [] : { items: [], total: 0 }
+    await route.fulfill({ json })
+  })
+  await page.goto("/tasks")
+  const reason = language === "zh" ? "请人工核对发布历史" : "Check the release history manually"
+  await expect(page.getByTestId("task-summary-note")).toContainText(reason)
+  await page.getByRole("button", { name: /72/ }).click()
+  await expect(page.getByText(reason)).toBeVisible()
+  await expect(page.getByText(message, { exact: true })).toHaveCount(0)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})

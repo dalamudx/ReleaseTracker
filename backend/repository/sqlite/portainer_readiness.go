@@ -80,12 +80,32 @@ func (q *Queue) StackDeploymentReadiness(read func(context.Context, deployenv.Ma
 			return nil, e
 		}
 		point, _ := verification["readiness_context"].(fields)
+		if len(point) == 0 {
+			return fields{"outcome": "unsupported", "message": "Portainer submission evidence incomplete", "services": []any{}}, nil
+		}
 		load := func() (m deployenv.Material, err error) {
 			err = q.transaction(ctx, func(tx *sql.Tx) error {
 				var identity, saved string
-				e := tx.QueryRowContext(ctx, `SELECT json_extract(t.payload,'$.config_identity'),json_extract(t.payload,'$.stack_submission') FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=? AND o.run_id=? AND o.state='waiting' AND t.kind='deploy' AND t.state='running' AND t.owner IS NULL AND t.resource_key='readiness:'||t.id AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.result,'$.mutation_complete')=1`, executorID, verification["run_id"]).Scan(&identity, &saved)
+				var watchTask sql.NullInt64
+				e := tx.QueryRowContext(ctx, `SELECT json_extract(d.payload,'$.config_identity'),json_extract(d.payload,'$.stack_submission'),
+					CASE WHEN EXISTS(SELECT 1`+observableReadiness+`
+					AND o.state='waiting' AND o.executor_id=original.executor_id AND o.run_id=original.run_id
+					AND (o.task_id=original.task_id OR (parent.task_id IS NOT NULL AND original.state IN ('completed','blocked') AND original.outcome!='healthy')))
+					THEN 0 ELSE (SELECT o.task_id`+watchCandidates+` AND o.executor_id=original.executor_id AND o.run_id=original.run_id) END
+					FROM deployment_observations original JOIN tasks d ON d.id=original.task_id
+					WHERE original.executor_id=? AND original.run_id=? AND d.kind='deploy'
+					AND json_extract(d.payload,'$.executor_id')=original.executor_id AND json_extract(d.result,'$.run_id')=original.run_id
+					AND json_extract(d.result,'$.mutation_complete')=1`, executorID, verification["run_id"]).Scan(&identity, &saved, &watchTask)
 				if e != nil {
 					return e
+				}
+				if !watchTask.Valid {
+					return errWriteBlocked
+				}
+				if watchTask.Int64 != 0 {
+					if _, e := readWatchInput(ctx, tx, watchTask.Int64); e != nil {
+						return e
+					}
 				}
 				sub, e := materialJSON(&saved)
 				if e != nil || !reflect.DeepEqual(point, sub) {

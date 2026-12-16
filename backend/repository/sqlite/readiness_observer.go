@@ -10,7 +10,26 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
-func (q *Queue) applicationProbe(p readiness.Probe) readiness.Probe {
+func (q *Queue) applicationProbe(native readiness.Probe, executor, run int64) readiness.Probe {
+	p := func(ctx context.Context, cfg, v fields) (fields, error) {
+		ref, _ := cfg["target_ref"].(fields)
+		target, _ := v["target"].(fields)
+		if ref["mode"] == "helm_release" && target["workloads"] != nil {
+			version, reason, err := legacyHelmVersion(ctx, q.db.QueryRowContext, executor, run, cfg, v)
+			if err != nil {
+				return nil, err
+			}
+			if reason != "" {
+				outcome := "unsupported"
+				if reason == "Helm deployment target changed" {
+					outcome = "superseded"
+				}
+				return fields{"outcome": outcome, "message": reason, "services": []any{}}, nil
+			}
+			v["legacy_helm_chart_version"] = version
+		}
+		return native(ctx, cfg, v)
+	}
 	c := outboundhttp.Client{Setting: func(ctx context.Context, key string) (string, error) {
 		var raw string
 		e := q.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key=?),'')`, key).Scan(&raw)
@@ -59,7 +78,7 @@ func (q *Queue) ObserveReadiness(ctx context.Context, probe readiness.Probe) (bo
 	if p, _ := o.Verification["readiness_context"].(fields); (o.Executor["deployment_environment_type"] == "docker" || o.Executor["deployment_environment_type"] == "podman") && p["members"] != nil && p["peer_hash"] != nil {
 		probe = q.composeDeploymentReadiness
 	}
-	dec, e := readiness.Evaluate(ctx, o, q.now, q.applicationProbe(probe))
+	dec, e := readiness.Evaluate(ctx, o, q.now, q.applicationProbe(probe, executor, run))
 	if e != nil {
 		return false, e
 	}

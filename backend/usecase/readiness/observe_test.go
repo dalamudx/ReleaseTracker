@@ -10,6 +10,21 @@ import (
 	"time"
 )
 
+func TestDeadlinePreservesUnknownReason(t *testing.T) {
+	o := Observation{
+		Executor:     Object{"health_check": Object{"readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 5}},
+		Verification: Object{}, Deadline: 10,
+		Previous: Object{"outcome": "unknown", "message": "helm_release_identity_unverified"},
+	}
+	dec, err := Evaluate(t.Context(), o, func() time.Time { return time.Unix(10, 0) }, func(context.Context, Object, Object) (Object, error) {
+		t.Fatal("unexpected probe after deadline")
+		return nil, nil
+	})
+	if err != nil || dec.State != "finalizing" || dec.Outcome != "unknown" || dec.Result["message"] != o.Previous["message"] {
+		t.Fatal(dec, err)
+	}
+}
+
 func TestReleasedTransitions(t *testing.T) {
 	p := os.Getenv("RT_READINESS_CASES")
 	if p == "" {

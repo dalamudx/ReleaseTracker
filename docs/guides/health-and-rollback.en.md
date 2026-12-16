@@ -32,6 +32,12 @@ Readiness observation follows the executor's "On failure" setting:
 
 Neither reverts a completed update; a changed or unobservable target goes to manual handling. Probe failures record only a categorized reason (timeout, connection refused, unexpected status, ...), never URLs or response bodies.
 
+Once the service recovers, expand the original deployment in the task queue and select **Recheck readiness**. This only reads the live state; it never redeploys. If the same deployment is stably ready, the original task and executor are updated while the initial failure and recheck history are retained.
+
+You can also recheck from the current **Needs attention** check. It verifies the original deployment and reuses any queued or running check for that run. Repeated failures keep one active block without deleting previous results. A successful check clears only that deployment’s readiness blocks. Queued deployments may then start.
+
+For older Helm tasks without a revision UID, ReleaseTracker checks the chart version, digest and revision against the original task, run history and current binding. It then verifies release status, workload ownership, UIDs, images and Pod readiness. A rolling restart alone does not invalidate the check. If evidence is incomplete or the target changed, follow the task's instructions for manual review. Rechecking does not create proof of archive installation.
+
 ## Kubernetes image pull grace {#image-pull}
 
 When new Deployment Pods hit recoverable pull errors (timeouts, transient disconnects, registry 5xx), readiness expiry enters a read-only grace period: rechecks run every 30–120 seconds without redeploying or consuming attempts (restarts keep the original deadline). Missing images, auth errors, CrashLoopBackOff, and OOM do not qualify.

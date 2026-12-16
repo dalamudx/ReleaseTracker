@@ -211,3 +211,89 @@ func TestReleasedReadinessRecheck(t *testing.T) {
 		})
 	}
 }
+
+func TestReadinessRecheckChain(t *testing.T) {
+	ctx := t.Context()
+	q, token, _ := runExecutorFixture(t)
+	now := time.Now()
+	q.now = func() time.Time { return now }
+	execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,started_at,finished_at,status,created_at) VALUES(1,1,'2026-01-01T00:00:00','2026-01-01T00:10:00','failed','now');
+INSERT INTO executor_status(executor_id,last_result,updated_at) VALUES(1,'failed','now');
+INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,max_retries,attempts,due_at,created_at,updated_at,result) VALUES
+(1,'deploy','readiness:1','original','demo','{"executor_id":1}','failed',0,1,0,0,0,'{"run_id":1,"mutation_complete":true,"health_check":{"outcome":"timeout"}}'),
+(2,'deploy','deployment-mutations','next','demo','{"executor_id":1}','queued',0,0,0,0,0,NULL);
+INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at,state,outcome)
+VALUES(1,1,1,'*','{"id":1,"deployment_environment_type":"docker","target_ref":{"mode":"container"}}','{"source":"original"}','{"status":"success"}',0,60,0,'completed','timeout')`)
+	check := func(from int64, outcome string, legacy bool) int64 {
+		t.Helper()
+		r, err := q.RecheckReadiness(ctx, token, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		eqQuery(t, q, "1", `SELECT json_extract(payload,'$.observation_task_id') FROM tasks WHERE id=?`, r.ID)
+		if legacy {
+			execQueue(t, q, `UPDATE tasks SET payload=json_set(payload,'$.observation_task_id',?) WHERE id=?`, from, r.ID)
+			execQueue(t, q, `UPDATE deployment_observations SET verification='{"source":"intermediate"}' WHERE task_id=?`, from)
+		}
+		if joined, err := q.RecheckReadiness(ctx, token, 1); err != nil || joined != r {
+			t.Fatal("duplicate queued check", joined, err)
+		}
+		if err := q.BeginReadinessRecheck(ctx, *take(t, q, "recover", 1, r.ID)); err != nil {
+			t.Fatal(err)
+		}
+		if joined, err := q.RecheckReadiness(ctx, token, from); err != nil || joined.ID != r.ID || joined.State != "running" {
+			t.Fatal("duplicate running check", joined, err)
+		}
+		eqQuery(t, q, "1:1", `SELECT json_extract(t.payload,'$.observation_task_id')||':'||json_extract(o.finalization,'$.recheck_of') FROM tasks t JOIN deployment_observations o ON o.task_id=t.id WHERE t.id=?`, r.ID)
+		for range 3 {
+			ok, err := q.ObserveReadiness(ctx, func(_ context.Context, _ fields, v fields) (fields, error) {
+				if v["source"] != "original" {
+					t.Fatal("reused intermediate evidence")
+				}
+				return fields{"outcome": outcome, "services": []any{}}, nil
+			})
+			if !ok || err != nil {
+				t.Fatal("probe", ok, err)
+			}
+			if done, err := q.FinalizeReadiness(ctx); err != nil {
+				t.Fatal(err)
+			} else if done {
+				return r.ID
+			}
+			now = now.Add(20 * time.Second)
+		}
+		t.Fatal("check did not settle")
+		return 0
+	}
+	first := check(1, "unsupported", false)
+	second := check(first, "superseded", true)
+	eqQuery(t, q, "failed:readiness_unsupported", `SELECT state||':'||error_code FROM tasks WHERE id=?`, first)
+	eqQuery(t, q, "needs_attention", `SELECT state FROM tasks WHERE id=?`, second)
+	take(t, q, "deploy", 1, 0)
+	// An older run on the same executor must keep its independent lock.
+	execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,started_at,finished_at,status,created_at) VALUES(-1,1,'2025-01-01T00:00:00','2025-01-01T00:10:00','failed','then');
+INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,max_retries,attempts,due_at,created_at,updated_at,result)
+SELECT 50,kind,'readiness:50','other','demo',payload,state,0,1,0,0,0,json_set(result,'$.run_id',-1) FROM tasks WHERE id=?;
+INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at,state,outcome)
+VALUES(50,-1,1,'*','{}','{}','{}',0,10,0,'blocked','unsupported')`, second)
+	// Simulate duplicate blocked rows left by an older server.
+	execQueue(t, q, `UPDATE tasks SET state='needs_attention' WHERE id=?`, first)
+	for range 2 {
+		if _, err := q.RecoverExpired(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		eqQuery(t, q, "2", `SELECT count(*) FROM tasks WHERE state='needs_attention'`)
+	}
+	check(second, "unhealthy", false)
+	take(t, q, "deploy", 1, 0)
+	check(first, "healthy", false)
+	eqQuery(t, q, "succeeded:timeout:healthy", `SELECT state||':'||json_extract(result,'$.initial_readiness_failure.outcome')||':'||json_extract(result,'$.health_recheck.outcome') FROM tasks WHERE id=1`)
+	eqQuery(t, q, "success:4", `SELECT status||':'||json_array_length(diagnostics,'$.health_rechecks') FROM executor_run_history WHERE id=1`)
+	eqQuery(t, q, "50", `SELECT group_concat(id) FROM tasks WHERE state='needs_attention'`)
+	take(t, q, "deploy", 1, 0)
+	execQueue(t, q, `UPDATE tasks SET state='failed' WHERE id=50`)
+	if _, err := q.RecheckReadiness(ctx, token, first); err != taskmgmt.ErrReadinessRecheck {
+		t.Fatal("reopened a successful deployment", err)
+	}
+	take(t, q, "deploy", 1, 2)
+}

@@ -47,6 +47,9 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					}
 					out = obj{"apiVersion": "apps/v1", "kind": kind, "metadata": obj{"name": "fixture", "namespace": "test", "uid": uid, "generation": gen, "resourceVersion": "12"}, "spec": obj{"replicas": 1, "selector": obj{"matchLabels": obj{"app": "fixture"}}, "template": obj{"spec": obj{"containers": []obj{container}}}}, "status": obj{"observedGeneration": 2, "replicas": 1, "readyReplicas": 1, "updatedReplicas": 1, "availableReplicas": 1, "conditions": []obj{{"type": "Progressing", "status": "True", "reason": "NewReplicaSetAvailable"}}}}
 					status := out.(obj)["status"].(obj)
+					meta := out.(obj)["metadata"].(obj)
+					meta["labels"] = obj{"app.kubernetes.io/managed-by": "Helm"}
+					meta["annotations"] = obj{"meta.helm.sh/release-name": "chart", "meta.helm.sh/release-namespace": "test"}
 					if v.mode == "deadline" {
 						status["conditions"] = []obj{{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}}
 					}
@@ -140,9 +143,27 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer k.Close()
+			if v.mode == "matched" {
+				for _, tc := range []struct{ release, uid, image, want string }{
+					{"chart", "target", image, "healthy"},
+					{"other", "target", image, "superseded"},
+					{"chart", "replacement", image, "superseded"},
+					{"chart", "target", "nginx:old", "superseded"},
+					{"chart", "", image, "unsupported"},
+				} {
+					workloads := obj{"Deployment/fixture": obj{"kind": kind, "metadata": obj{"uid": tc.uid, "generation": json.Number("1")}, "containers": []any{obj{"name": "web", "image": tc.image}}}}
+					got, err := k.HelmWorkloadReadiness(t.Context(), "test", tc.release, workloads)
+					if err != nil || got["outcome"] != tc.want {
+						t.Fatalf("legacy Helm %+v: %v %v", tc, got, err)
+					}
+				}
+			}
 			gen := json.Number("2")
 			target := obj{"kind": "kubernetes_workload", "submitted_images": obj{"web": image}, "workloads": obj{kind + "/fixture": obj{"metadata": obj{"uid": "target", "generation": gen}}}}
 			digests := obj{"web": dig}
+			if v.mode == "matched" || v.mode == "later-generation" || v.mode == "wrong-digest" {
+				target["workloads"].(obj)[kind+"/fixture"].(obj)["template_fingerprint"] = strings.Repeat("a", 64)
+			}
 			if v.mode == "no-proof" {
 				delete(digests, "web")
 			}

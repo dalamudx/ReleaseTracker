@@ -16,9 +16,9 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 	done := false
 	e := q.transaction(ctx, func(tx *sql.Tx) error {
 		var id, run, executor int64
-		var conf, final, res, start, outcome string
+		var conf, final, res, start, outcome, verification string
 		var parent *int64
-		e := tx.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.finalization,o.result,r.started_at,o.outcome,parent.task_id`+observableReadiness+` AND o.state='finalizing' AND (parent.task_id IS NOT NULL OR json_extract(t.result,'$.mutation_complete')=1) ORDER BY o.due_at,o.task_id LIMIT 1`).Scan(&id, &run, &executor, &conf, &final, &res, &start, &outcome, &parent)
+		e := tx.QueryRowContext(ctx, `SELECT o.task_id,o.run_id,o.executor_id,o.executor_config,o.finalization,o.result,r.started_at,o.outcome,parent.task_id,o.verification`+observableReadiness+` AND o.state='finalizing' AND (parent.task_id IS NOT NULL OR json_extract(t.result,'$.mutation_complete')=1) ORDER BY o.due_at,o.task_id LIMIT 1`).Scan(&id, &run, &executor, &conf, &final, &res, &start, &outcome, &parent, &verification)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
@@ -75,7 +75,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		original := id
 		current := true
 		if parent != nil {
-			e = tx.QueryRowContext(ctx, `SELECT t.id, r.id=(SELECT max(id) FROM executor_run_history WHERE executor_id=r.executor_id) FROM tasks t JOIN deployment_observations o ON o.task_id=t.id JOIN executor_run_history r ON r.id=o.run_id AND r.executor_id=o.executor_id WHERE o.run_id=? AND o.executor_id=? AND t.kind='deploy' AND t.id<=? AND json_extract(t.payload,'$.executor_id')=o.executor_id AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.result,'$.mutation_complete')=1 AND o.state IN ('completed','blocked') AND o.outcome!='healthy'`, run, executor, *parent).Scan(&original, &current)
+			e = tx.QueryRowContext(ctx, `SELECT t.id, r.id=(SELECT max(id) FROM executor_run_history WHERE executor_id=r.executor_id)`+recheckDeployment, run, executor, *parent).Scan(&original, &current)
 			if e != nil {
 				return e
 			}
@@ -85,6 +85,25 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 			diagnostics = fields{}
 		}
 		kind := str(cfg["deployment_environment_type"])
+		if status == "success" && ref["mode"] == "helm_release" {
+			v, err := materialJSON(&verification)
+			if err != nil {
+				return err
+			}
+			target, _ := v["target"].(fields)
+			if target["workloads"] != nil {
+				_, reason, err := legacyHelmVersion(ctx, tx.QueryRowContext, executor, run, cfg, v)
+				if err != nil {
+					return err
+				}
+				if reason != "" {
+					current = false
+					status, state, obs, outcome = "failed", "needs_attention", "blocked", "superseded"
+					msg, code = reason, "readiness_superseded"
+					h["outcome"], h["message"], h["services"] = outcome, msg, []any{}
+				}
+			}
+		}
 		if current && status == "success" && (kind == "docker" || kind == "podman") && ref["mode"] == "container" {
 			// Fence a rebind between the last successful probe and this commit.
 			var valid int
@@ -143,6 +162,12 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 			return e
 		}
 		if parent != nil {
+			// In-flight legacy checks may have updated an intermediate task instead of the deployment.
+			if *parent != original || !current && outcome == "superseded" {
+				if _, e = tx.ExecContext(ctx, `UPDATE tasks SET result=json_set(result,'$.health_recheck',json(?)),updated_at=? WHERE id=?`, string(hb), stamp, original); e != nil {
+					return e
+				}
+			}
 			if e = settleRecheckRun(ctx, tx, id, original, run, executor, current, status == "success", h, string(hb), date, stamp); e != nil {
 				return e
 			}
@@ -167,7 +192,7 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		if n, e := r.RowsAffected(); e != nil || n != 1 {
 			return errRunActive
 		}
-		if parent != nil && outcome == "healthy" {
+		if parent != nil && current && status == "success" {
 			if _, e = tx.ExecContext(ctx, `UPDATE tasks SET state='failed',error_code='readiness_reconciled',updated_at=? WHERE state='needs_attention' AND id IN (SELECT task_id FROM deployment_observations WHERE run_id=? AND executor_id=?)`, stamp, run, executor); e != nil {
 				return e
 			}
@@ -179,6 +204,9 @@ func (q *Queue) FinalizeReadiness(ctx context.Context) (bool, error) {
 		}
 		_, e = tx.ExecContext(ctx, `UPDATE deployment_observations SET state=?,outcome=?,result=?,finished_at=? WHERE task_id=?`, obs, outcome, string(hb), stamp, id)
 		done = e == nil
+		if e == nil && parent != nil && obs == "blocked" {
+			return compactReadinessBlocks(ctx, tx, run)
+		}
 		return e
 	})
 	return done && e == nil, e

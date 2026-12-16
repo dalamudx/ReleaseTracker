@@ -9,6 +9,7 @@ import (
 
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployenv"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/recovery"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
@@ -142,14 +143,7 @@ func DeploymentReadiness(ctx context.Context, m deployenv.Material, cfg, v readi
 	ns, _ := ref["namespace"].(string)
 	name, _ := ref["release_name"].(string)
 	chart, _ := ref["chart_name"].(string)
-	r, err := Open(m, Target{Namespace: ns, Name: name, Chart: chart})
-	if err != nil {
-		return nil, err
-	}
 	target, _ := v["target"].(map[string]any)
-	if target["kind"] != "helm_release" {
-		return readiness.Object{"outcome": "unknown", "message": "Submitted helm target unavailable", "services": []any{}}, nil
-	}
 	rel, _ := target["release"].(map[string]any)
 	var wantRev int
 	switch n := rel["version"].(type) {
@@ -163,17 +157,53 @@ func DeploymentReadiness(ctx context.Context, m deployenv.Material, cfg, v readi
 	}
 	wantVer, _ := target["chart_version"].(string)
 	wantUID, _ := target["revision_uid"].(string)
-	if wantRev <= 0 || wantVer == "" {
-		return readiness.Object{"outcome": "unknown", "message": "Submitted helm revision evidence unavailable", "services": []any{}}, nil
+	// Only the repository can corroborate a pre-receipt deployment against the original run.
+	workloads, _ := target["workloads"].(readiness.Object)
+	version, _ := v["legacy_helm_chart_version"].(string)
+	legacy := len(workloads) > 0 && version != "" && target["chart_version"] == nil && target["revision_uid"] == nil && target["chart_digest"] == nil
+	modern := target["workloads"] == nil && wantVer != "" && wantUID != ""
+	if target["kind"] != "helm_release" || wantRev <= 0 || (!modern && !legacy) {
+		return readiness.Object{"outcome": "unsupported", "message": "Helm deployment evidence incomplete", "services": []any{}}, nil
 	}
-	live, err := r.Snapshot(ctx)
+	r, err := Open(m, Target{Namespace: ns, Name: name, Chart: chart})
+	if err != nil {
+		return nil, err
+	}
+	if modern {
+		live, err := r.Snapshot(ctx)
+		if err != nil {
+			return readiness.Object{"outcome": "unknown", "message": err.Error(), "services": []any{}}, nil
+		}
+		return revisionReadiness(live.Facts, wantRev, wantVer, wantUID), ctx.Err()
+	}
+	live, err := r.facts(ctx)
 	if err != nil {
 		return readiness.Object{"outcome": "unknown", "message": err.Error(), "services": []any{}}, nil
 	}
-	if ctx.Err() != nil {
-		return nil, ctx.Err()
+	if live.Revision != wantRev || live.Version != version {
+		return readiness.Object{"outcome": "superseded", "message": "Helm deployment target changed", "services": []any{}}, nil
 	}
-	return revisionReadiness(live.Facts, wantRev, wantVer, wantUID), nil
+	if live.Status != "deployed" {
+		return revisionReadiness(live, wantRev, version, ""), nil
+	}
+	k, err := runtimeprobe.NewKubernetes(m)
+	if err != nil {
+		return nil, err
+	}
+	defer k.Close()
+	result, err := k.HelmWorkloadReadiness(ctx, ns, name, workloads)
+	if err != nil || result["outcome"] != "healthy" {
+		return result, err
+	}
+	// Fence a release change while reading the workloads, including a reused revision number.
+	again, err := r.facts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if again != live {
+		return readiness.Object{"outcome": "superseded", "message": "Helm deployment target changed", "services": []any{}}, nil
+	}
+	return result, nil
 }
 
 func revisionReadiness(live facts, wantRev int, wantVer, wantUID string) readiness.Object {

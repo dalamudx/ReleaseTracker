@@ -6,6 +6,12 @@ import { ReadinessSummary } from "@/components/executors/ReadinessSummary"
 beforeEach(async () => { await i18n.changeLanguage("en") })
 
 describe("readiness diagnostic compatibility", () => {
+  it.each(["en", "zh"])("explains incomplete Helm evidence without service rows (%s)", async language => {
+    await i18n.changeLanguage(language)
+    render(<ReadinessSummary result={{ outcome: "unsupported", message: "Helm deployment evidence incomplete", services: [] }} />)
+    expect(screen.getByText(i18n.t("readiness.messages.helm_evidence_missing"))).toBeVisible()
+    expect(document.body.textContent).not.toContain("Helm deployment evidence incomplete")
+  })
   it.each([undefined, null, false, "healthy", {}, { services: [] }])("does not invent readiness for legacy or missing data: %j", result => {
     const { container } = render(<ReadinessSummary result={result} />)
     expect(container).toBeEmptyDOMElement()
