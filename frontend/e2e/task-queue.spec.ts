@@ -158,7 +158,7 @@ for (const width of [1280, 390]) {
             created_at: 1789704900,
             updated_at: 1789705000,
             error_code: null,
-            message: null,
+            message: "Deployment ready after recheck",
             result: {
                 phase: "completed",
                 run_id: 40,
@@ -202,6 +202,7 @@ for (const width of [1280, 390]) {
             expect(right.y).toBeLessThan(left.y)
         }
         const history = page.locator("details").filter({ hasText: "执行历程" })
+        await expect(page.getByText("Deployment ready after recheck", { exact: true })).toHaveCount(0)
         await expect(history.locator("ol")).toBeHidden()
         await history.locator("summary").click()
         await expect(history.locator("ol")).toBeVisible()

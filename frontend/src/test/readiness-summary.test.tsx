@@ -42,6 +42,17 @@ describe("readiness diagnostic compatibility", () => {
     expect(row).not.toHaveTextContent(/已就绪|运行状态|Running|healthcheck/)
     expect(document.body).not.toHaveTextContent(/重新部署/)
   })
+  it.each([
+    ["healthy", "text-success"], ["unhealthy", "text-destructive"], ["timeout", "text-destructive"],
+    ["pending", "text-info"], ["degraded", "text-warning"], ["unknown", "text-warning"],
+    ["superseded", "text-warning"], ["unsupported", "text-muted-foreground"], ["not_checked", "text-muted-foreground"],
+  ])("pairs the deployment readiness label with its status icon: %s", (outcome, tone) => {
+    render(<ReadinessSummary deployment result={{ outcome }} />)
+    const label = screen.getByText(`Readiness: ${i18n.t(`readiness.outcome.${outcome}`)}`)
+    const icon = label.querySelector("svg")
+    expect(icon).toHaveClass(tone)
+    expect(icon).toHaveAttribute("aria-hidden", "true")
+  })
   it("announces pending without a success claim and tolerates incomplete observations", () => {
     render(<ReadinessSummary result={{ outcome: "pending", elapsed_seconds: Infinity, services: [null, false, "bad", {}] }} />)
     expect(screen.getByRole("status")).toHaveTextContent(i18n.t("readiness.outcome.pending"))
