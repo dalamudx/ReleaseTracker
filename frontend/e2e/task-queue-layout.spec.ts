@@ -12,10 +12,11 @@ for (const width of [1280, 1920, 390]) {
                 id: 17 + i, state, kind: i === 0 ? "fetch" : "deploy",
                 target_label: i === 0 ? "affine-production-container-with-a-very-long-target-name" : `project-${i}`,
                 attempts: i === 0 ? 2 : 1, max_retries: i === 0 ? 3 : 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000,
-                error_code: i === 0 ? "upstream_timeout" : null, message: i === 0 ? "Registry request timed out" : null,
+                error_code: i === 0 ? "upstream_timeout" : null, message: i === 0 ? "Registry request timed out" : i === 2 ? "Deployment ready" : null,
                 target: {},
-                result: i === 2 ? { phase: "completed", health_check: { outcome: "healthy", elapsed_seconds: 6, services: [{ service: "web", status: "healthy", method: "runtime_state", message: "Running; no healthcheck configured" }] } } : {},
-                triggers: [], attempt_history: [],
+                result: i === 2 ? { phase: "completed", run_id: 479, health_check: { outcome: "healthy", update_duration_seconds: 1, elapsed_seconds: 87.5,
+                    services: [{ service: "web", status: "healthy", method: "kubernetes_rollout" }] } } : {},
+                triggers: [{ trigger_mode: "automatic" }], attempt_history: [{ id: 1, attempt: 1, state, started_at: 1789704902 }],
             }))
             const tasks = [...initial, { ...initial[1], id: 20, state: "queued", attempts: 0, target_label: "agent", error_code: "admission_evidence_unavailable",
                 result: { admission_evidence_failures: 9, admission_reason: "ssh_authentication_or_connection_failed" } }]
@@ -62,6 +63,14 @@ for (const width of [1280, 1920, 390]) {
             expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
             await page.screenshot({path: testInfo.outputPath(`rt-tasks-${width}-${language}.png`)})
             await expect(page.getByTestId("task-summary-note").first()).toHaveText("Registry request timed out")
+            await rows.nth(2).getByRole("button").click()
+            await expect(page.getByText("#479", {exact: true})).toBeVisible()
+            await expect(page.getByText("Deployment ready", {exact: true})).toHaveCount(0)
+            const update = await page.getByText(language === "zh" ? "更新耗时 1 秒" : "Update 1s", {exact: true}).boundingBox()
+            const wait = await page.getByText(language === "zh" ? "就绪等待 88 秒" : "Readiness 88s", {exact: true}).boundingBox()
+            expect(update!.y).toBe(wait!.y)
+            await expect(page.locator("details summary")).not.toContainText("(1)")
+            expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
             await rows.first().getByRole("button").click()
             await expect(page.getByText("Registry request timed out", {exact: true})).toHaveCount(1)
             await expect(page.getByText("Registry request timed out", {exact: true})).toBeVisible()

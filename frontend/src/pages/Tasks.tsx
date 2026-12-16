@@ -187,11 +187,11 @@ function DeploymentOverview({ task, detail, plan, blocked, time }: {
     const split = fields.length > 0 && Boolean(plan || checks)
     if (!fields.length && !plan && !checks) return null
 
-    return <div className={cn("grid min-w-0 gap-y-3 text-xs [overflow-wrap:anywhere]", split && "@[760px]:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] @[1000px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]")}>
-        {fields.length > 0 && <section className={cn("min-w-0 space-y-2", split && "@[760px]:pr-5")}>
+    return <div className={cn("grid min-w-0 gap-y-3 text-xs [overflow-wrap:anywhere]", split && "@[760px]:grid-cols-[clamp(18rem,36%,25rem)_minmax(0,1fr)]")}>
+        {fields.length > 0 && <section className={cn("min-w-0 space-y-1.5", split && "@[760px]:pr-5")}>
             <h3 className="text-sm font-medium">{t("tasks.executionInfo")}</h3>
-            <dl className={split ? "grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5" : "flex flex-wrap gap-x-6 gap-y-2"}>
-                {fields.map(([label, value]) => <div key={label} className={split ? "col-span-full grid grid-cols-subgrid" : "flex min-w-0 gap-2"}>
+            <dl className="flex flex-wrap gap-x-5 gap-y-1.5">
+                {fields.map(([label, value]) => <div key={label} className="flex min-w-0 gap-2">
                     <dt className="shrink-0 text-muted-foreground">{label}</dt>
                     <dd className="min-w-0 tabular-nums">{value}</dd>
                 </div>)}
@@ -384,7 +384,11 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
     const retryingCheck = precheck && waiting
     const timeLabel = waiting ? t(retryingCheck ? "tasks.nextCheck" : "tasks.due", { time: time(summaryTime) }) : time(summaryTime)
     const showAttempts = task.attempts > 1 || task.state === "retry_wait"
-    const explainedByCheck = readinessReason(t, result?.health_check?.message) && result?.health_check?.message === task.message
+    const explainedByCheck = (readinessReason(t, result?.health_check?.message) && result?.health_check?.message === task.message)
+        || (task.kind === "deploy" && task.state === "succeeded" && (
+            (task.message === "Deployment ready" && result?.health_check?.outcome === "healthy")
+            || (task.message === "Deployment ready after recheck" && result?.health_recheck?.outcome === "healthy")
+        ))
     const deploymentError = !explainedByCheck && task.kind === "deploy" && !task.approval_pending && (task.state === "failed" || task.state === "needs_attention")
         ? [...new Set([task.error_code && taskErrorLabel(t, task.error_code), task.message?.trim()].filter(Boolean))].join("\n")
         : ""
@@ -530,7 +534,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                         </p>
                     )}
                     <CollapsibleContent>
-                        <div className={cn("mt-3 border-t border-border/60 pt-4", task.kind === "deploy" ? "flex flex-col gap-3" : "space-y-3")}>
+                        <div className={cn("mt-3 border-t border-border/60", task.kind === "deploy" ? "flex flex-col gap-3 pt-3" : "space-y-3 pt-4")}>
                             {task.kind === "deploy" ? (
                                 <DeploymentOverview task={task} detail={detail.data} plan={task.approval_pending ? plan.data : undefined} blocked={planBlocked} time={time} />
                             ) : <ReadinessChecks checks={result} />}
@@ -712,7 +716,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                         <summary className="flex w-fit cursor-pointer items-center gap-1.5 font-medium text-muted-foreground hover:text-foreground">
                                             <History className="size-3.5" />
                                             {t("tasks.timeline")}
-                                            {task.kind === "deploy" && attempts.length > 0 && <span className="tabular-nums">({attempts.length})</span>}
+                                            {task.kind === "deploy" && attempts.length > 1 && <span className="tabular-nums">({attempts.length})</span>}
                                             <ChevronDown className="size-3.5 group-open/history:rotate-180" />
                                         </summary>
                                         {attempts.length > 0 && <ol className="space-y-2 border-l pl-3">

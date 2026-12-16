@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { CircleCheck } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
@@ -42,10 +43,13 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
     const visible = limited && !expanded ? services.slice(0, serviceLimit) : services
     const outcome = (value: unknown) => typeof value === "string" ? t(`readiness.outcome.${value}`, { defaultValue: t("readiness.outcome.unknown") }) : "—"
     return <div className={cn("min-w-0 text-xs [overflow-wrap:anywhere]", muted ? "space-y-1 border-t border-border/50 pt-1.5" : "space-y-1.5", !muted && !deployment && "py-1")} role={data.outcome === "pending" ? "status" : undefined}>
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground tabular-nums">
-            <span className={cn(!muted && "font-medium text-foreground", deployment && "mr-auto", deployment && !muted && "text-sm")}>{t(`readiness.${label}`)}: {outcome(data.outcome)}</span>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5 text-muted-foreground tabular-nums">
+            <span className={cn(!muted && "font-medium text-foreground", deployment && !muted && "flex items-center gap-1.5 text-sm")}>
+                {deployment && !muted && data.outcome === "healthy" && <CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />}
+                {t(`readiness.${label}`)}: {outcome(data.outcome)}
+            </span>
             {deployment && services.length > 1 && <span>{t("tasks.servicesReady", { ready: services.filter(s => s.status === "healthy").length, total: services.length })}</span>}
-            <span className={deployment && services.length > 1 ? "flex basis-full flex-wrap gap-x-3 empty:hidden" : "contents"}>
+            <span className={deployment ? cn("flex flex-wrap gap-x-5 gap-y-1 empty:hidden", !muted && "basis-full") : "contents"}>
                 {typeof data.update_duration_seconds === "number" && Number.isFinite(data.update_duration_seconds) && <span>{t("readiness.updateElapsed", { count: Math.round(data.update_duration_seconds) })}</span>}
                 {typeof data.elapsed_seconds === "number" && Number.isFinite(data.elapsed_seconds) && <span>{t("readiness.elapsed", { count: Math.round(data.elapsed_seconds) })}</span>}
             </span>
@@ -63,14 +67,14 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
                 const reason = typeof message === "string" && message && !(message === "image_pull_retrying" && data.message === message) ? translateReason(message) : ""
                 const running = stateOnly && service.status === "healthy"
                 const showStatus = running || services.length > 1 || service.status !== data.outcome
-                return <li key={index} className={deployment ? "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 @[360px]/services:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)]" : "flex flex-wrap items-baseline gap-x-2 gap-y-0.5"}>
+                return <li key={index} className={deployment && showStatus ? "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 @[360px]/services:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)]" : "flex flex-wrap items-baseline gap-x-2 gap-y-0.5"}>
                     <span className="min-w-0 font-medium text-foreground">{typeof name === "string" ? name : "—"}</span>
                     {showStatus && (
                         <span className={service.status === "healthy" ? "text-success" : service.status === "unhealthy" || service.status === "timeout" ? "text-destructive" : "text-foreground"}>
                             {running ? t("readiness.running") : outcome(service.status)}
                         </span>
                     )}
-                    <span className={deployment ? cn("col-span-full flex min-w-0 flex-wrap gap-x-2 empty:hidden", showStatus ? "@[360px]/services:col-span-1" : "@[360px]/services:col-span-2") : "contents"}>
+                    <span className={deployment && showStatus ? "col-span-full flex min-w-0 flex-wrap gap-x-2 empty:hidden @[360px]/services:col-span-1" : "contents"}>
                         {method && <span>{method}</span>}
                         {reason && <span>{reason}</span>}
                         {typeof service.status_code === "number" && <span>{t("readiness.messages.status_code", { code: service.status_code })}</span>}
