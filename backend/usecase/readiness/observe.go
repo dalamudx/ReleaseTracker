@@ -103,7 +103,7 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 		if result["outcome"] != "unknown" {
 			result["outcome"] = "timeout"
 		}
-		if !kube || result["outcome"] != "unknown" || result["message"] != ImageUnverified {
+		if message, _ := result["message"].(string); result["outcome"] != "unknown" || message == "" {
 			result["message"] = "Readiness deadline exceeded"
 		}
 	}

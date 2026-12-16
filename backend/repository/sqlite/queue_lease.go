@@ -244,6 +244,9 @@ func (q *Queue) RecoverExpired(ctx context.Context, all bool) (int64, error) {
 		now := q.now()
 		stamp := epoch(now)
 		if all { // Only exclusive startup may retire runs left by the previous process.
+			if err := compactReadinessBlocks(ctx, tx, 0); err != nil {
+				return err
+			}
 			// A lease alone is not a write. Never replay an attempt or an observation.
 			r, err := tx.ExecContext(ctx, `UPDATE tasks SET state='queued',owner=NULL,lease_until=NULL,updated_at=?
 				WHERE kind='deploy' AND state='running' AND owner IS NOT NULL AND attempts=0 AND NOT approval_pending

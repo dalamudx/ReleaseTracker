@@ -73,8 +73,10 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 	digests, _ := v["target_digests"].(map[string]any)
 	at, _ := v["submitted_at"].(json.Number)
 	submitted, te := at.Float64()
-	if e != nil || te != nil || gen <= 0 || uid == "" || target["kind"] != "kubernetes_workload" || len(images) == 0 || sub["template_fingerprint"] != nil {
-		return result("unknown", "Submitted workload evidence unavailable"), nil
+	// Older clients also stored a template hash. Never use it to excuse a generation change.
+	fingerprint, _ := sub["template_fingerprint"].(string)
+	if e != nil || te != nil || gen <= 0 || uid == "" || target["kind"] != "kubernetes_workload" || len(images) == 0 || sub["template_fingerprint"] != nil && !pinnedDigest.MatchString("sha256:"+fingerprint) {
+		return result("unsupported", "Submitted workload evidence unavailable"), nil
 	}
 	base, _ := v["baseline"].(map[string]any)
 	previous, _ := base["workloads"].(map[string]any)
@@ -140,7 +142,14 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 			}
 		}
 	}
-	n, outcome, reason := doc.rollout(gen)
+	return k.rolloutReadiness(ctx, doc, expected, cfg, v, submitted, verify, restoring)
+}
+
+func (k *Kubernetes) rolloutReadiness(ctx context.Context, doc workloadDocument, expected map[string]string, cfg, v readiness.Object, submitted float64, verify func(context.Context, int64, string, string, string) string, restoring bool) (readiness.Object, error) {
+	kind, name, ns, uid := doc.Kind, doc.Metadata.Name, doc.Metadata.Namespace, doc.Metadata.UID
+	digests, _ := v["target_digests"].(map[string]any)
+	var e error
+	n, outcome, reason := doc.rollout(doc.Metadata.Generation)
 	diagnose := !restoring && kind == "Deployment" && outcome == "pending"
 	if outcome != "healthy" && !diagnose {
 		return result(outcome, reason), nil

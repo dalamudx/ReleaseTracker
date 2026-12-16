@@ -28,6 +28,11 @@ describe("read-only readiness recheck", () => {
   it.each<HealthOutcome>(["healthy", "pending", "not_checked"])("does not recheck %s", outcome => {
     expect(canRecheckReadiness({ ...task(), result: { phase: "completed", health_check: { outcome } } })).toBe(false)
   })
+  it("offers another check on the active block but not on historical checks", () => {
+    const check = { ...task(), kind: "recover" as const, result: { ...task().result, readiness_recheck: true } }
+    expect(canRecheckReadiness({ ...check, state: "needs_attention" })).toBe(true)
+    expect(canRecheckReadiness({ ...check, state: "failed" })).toBe(false)
+  })
   it("excludes active, incomplete, fetch and already checking tasks", () => {
     for (const state of ["queued", "running", "retry_wait"] as const) expect(canRecheckReadiness({ ...task(), state })).toBe(false)
     expect(canRecheckReadiness({ ...task(), kind: "fetch" })).toBe(false)

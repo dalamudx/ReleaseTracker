@@ -2,6 +2,7 @@ import { useState } from "react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
+import { readinessReason } from "@/lib/task-errors"
 
 const serviceLimit = 5
 
@@ -34,6 +35,7 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
     if (typeof data.outcome !== "string") return null
     const fallback = (value: string, key: "method" | "messages") => /^[a-z][a-z0-9_]*$/.test(value) ? t(`readiness.${key}.other`) : value
     const translateReason = (value: string) => t(`readiness.messages.${value}`, { defaultValue: fallback(value, "messages") })
+    const diagnostic = readinessReason(t, data.message)
     const services = Array.isArray(data.services) ? data.services.filter((item): item is Record<string, unknown> => !!item && typeof item === "object") : []
     if (deployment) services.sort((a, b) => Number(a.status === "healthy") - Number(b.status === "healthy"))
     const limited = deployment && services.length > serviceLimit
@@ -49,6 +51,7 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
             </span>
         </div>
         {data.message === "image_pull_retrying" && <p>{translateReason(data.message)}</p>}
+        {diagnostic && <p>{diagnostic}</p>}
         {data.service_interruption_risk === true && <p className="font-medium text-destructive" role="alert">{t("readiness.messages.recreate_interruption")}</p>}
         {services.length > 0 && <ul className={deployment ? "@container/services space-y-1.5 text-muted-foreground" : "space-y-1 text-muted-foreground"}>
             {visible.map((service, index) => {

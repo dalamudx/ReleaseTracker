@@ -226,6 +226,36 @@ func TestStackTaskWriteScope(t *testing.T) {
 				}
 				executor, _ := materialJSON(&conf)
 				v, _ := materialJSON(&verification)
+				if got, err := probe(ctx, executor, fields{}); err != nil || got["outcome"] != "unsupported" {
+					t.Fatal("missing Stack evidence should stop the probe", got, err)
+				}
+				// A scheduled check must still read the submission after the deployment has settled.
+				execQueue(t, q, `UPDATE tasks SET state='succeeded' WHERE id=?`, id)
+				execQueue(t, q, `UPDATE deployment_observations SET state='completed',outcome='healthy' WHERE task_id=?`, id)
+				execQueue(t, q, `UPDATE executor_run_history SET status='success' WHERE id=?`, run)
+				execQueue(t, q, `INSERT OR REPLACE INTO settings(key,value,updated_at) VALUES('system.runtime_health_interval_seconds','300','now')`)
+				reads := 0
+				watch := q.StackDeploymentReadiness(func(_ context.Context, _ deployenv.Material, _, point fields) (fields, fields, error) {
+					reads++
+					if point["engine_id"] != "fixture" {
+						t.Fatal("watch did not use submitted stack")
+					}
+					return fields{"kind": "portainer_stack"}, fields{}, nil
+				})
+				if saved, err := q.CheckRuntimeHealth(ctx, id, watch); !saved || err != nil || reads != 1 {
+					t.Fatal("stack watch", saved, err, reads)
+				}
+				// Only an active recheck may reuse a failed deployment's submission.
+				execQueue(t, q, `UPDATE executor_run_history SET status='failed' WHERE id=?`, run)
+				execQueue(t, q, `UPDATE tasks SET state='failed' WHERE id=?`, id)
+				execQueue(t, q, `UPDATE deployment_observations SET state='completed',outcome='timeout' WHERE task_id=?`, id)
+				if _, err := probe(ctx, executor, v); err == nil {
+					t.Fatal("inactive observation authorized a read")
+				}
+				execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,max_retries,due_at,created_at,updated_at,result)
+					SELECT id+1,'recover','readiness:'||(id+1),'recheck','fixture',json_object('action','readiness_recheck','executor_id',1,'observation_task_id',id),'running',0,0,0,0,json_set(result,'$.readiness_recheck',json('true')) FROM tasks WHERE id=?`, id)
+				execQueue(t, q, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at)
+					SELECT task_id+1,run_id,executor_id,resource_scope,executor_config,verification,json_set(finalization,'$.recheck_of',task_id),0,60,0 FROM deployment_observations WHERE task_id=?`, id)
 				if got, err := probe(ctx, executor, v); err != errPayloadChanged || got != nil {
 					t.Fatal("accepted stale Stack read after rebind", err)
 				}

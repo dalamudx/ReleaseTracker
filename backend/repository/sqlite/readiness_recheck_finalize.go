@@ -7,6 +7,20 @@ import (
 	"maps"
 )
 
+// Keep the broadest live lock, then the newest. Preserve each failed observation and its reason.
+func compactReadinessBlocks(ctx context.Context, tx *sql.Tx, run int64) error {
+	_, err := tx.ExecContext(ctx, `WITH ranked AS (
+		SELECT t.id,row_number() OVER (PARTITION BY o.executor_id,o.run_id
+			ORDER BY (o.resource_scope='*') DESC,o.started_at DESC,t.id DESC) AS position
+		FROM tasks t JOIN deployment_observations o ON o.task_id=t.id
+		WHERE t.state='needs_attention' AND o.state='blocked' AND (?=0 OR o.run_id=?)
+		AND json_extract(t.result,'$.run_id')=o.run_id AND json_extract(t.payload,'$.executor_id')=o.executor_id
+		AND ((t.kind='deploy' AND json_extract(t.result,'$.mutation_complete')=1)
+			OR (t.kind='recover' AND json_extract(t.payload,'$.action')='readiness_recheck'))
+	) UPDATE tasks SET state='failed' WHERE id IN (SELECT id FROM ranked WHERE position>1)`, run, run)
+	return err
+}
+
 // Rechecks keep the failed attempt as evidence. A later deployment makes this result historical only.
 func settleRecheckRun(ctx context.Context, tx *sql.Tx, id, original, run, executor int64, current, healthy bool, h fields, health, date string, stamp float64) error {
 	var raw *string
