@@ -30,6 +30,29 @@ func TestSameTagUpdate(t *testing.T) {
 	}
 }
 
+func TestPublicSameTagUpdates(t *testing.T) {
+	from, to := "sha256:"+strings.Repeat("b", 64), "sha256:"+strings.Repeat("a", 64)
+	proof := Object{"service": "web", "target": []any{"stable", to}, "same_artifact": false, "image_ids": []any{"private-registry/web@" + from}}
+	ev := Evidence{Configuration: Object{"mode": "kubernetes_workload", "current_services": Object{"web": "private-registry/web:stable"}}, VersionEvidence: []Object{proof, {"service": "db", "same_artifact": true}}}
+	summary, err := PublicSummary("fixture", nil, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := summary["same_tag_updates"].([]Object)
+	if len(updates) != 1 || updates[0]["service"] != "web" || updates[0]["tag"] != "stable" || updates[0]["current_digest"] != from || updates[0]["target_digest"] != to || len(updates[0]) != 4 {
+		t.Fatal(updates)
+	}
+	ev.Configuration["mode"] = "compose"
+	proof["image_ids"] = []any{from}
+	if update := ev.sameTagUpdate(proof); update["current_digest"] != nil || update["target_digest"] != to {
+		t.Fatal("engine ID exposed as registry digest", update)
+	}
+	proof["target"] = []any{"stable", "invalid"}
+	if ev.SameTagUpdate() {
+		t.Fatal("invalid target digest accepted")
+	}
+}
+
 func TestPublicSummaryBoundary(t *testing.T) {
 	ev := Evidence{Runtime: "private-runtime-url", Target: "private-target", Configuration: Object{"environment": []any{"PASSWORD=private-value"}}, Recovery: "ssh_files", VersionEvidence: []Object{{"service": "web", "same_artifact": true, "private": "private-proof"}, {"service": "api", "same_artifact": false}}}
 	p := Object{"targets": []any{Object{"secret": "private-payload"}}, "private": "private-payload"}

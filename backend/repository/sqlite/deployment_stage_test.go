@@ -186,6 +186,36 @@ func TestDeploymentStageAtomicRefresh(t *testing.T) {
 	}
 }
 
+func TestDeploymentStageRefreshDriftSummary(t *testing.T) {
+	q, c, ev := stageFixture(t)
+	var installation string
+	if err := q.db.QueryRow(`SELECT installation_id FROM managed_deployment_identity WHERE singleton=1`).Scan(&installation); err != nil {
+		t.Fatal(err)
+	}
+	ev.Markers = []fields{{"releasetracker.io/managed-by": installation, "releasetracker.io/target-id": "fixture", "releasetracker.io/schema": "1"}}
+	review, err := deployplan.ReviewTask(c.ID, fields{"config_identity": "fixture"}, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execQueue(t, q, `INSERT INTO managed_targets(target_id,executor_id,identity_key,baseline,last_task_id,created_at,updated_at) VALUES('fixture',1,?,'previous',99,0,0)`, review.IdentityKey)
+	p, err := q.StageDeployment(t.Context(), c, ev)
+	if err != nil || p.Reason != "configuration_drift" || p.Summary["baseline_task_id"] != json.Number("99") {
+		t.Fatal(p, err)
+	}
+	execQueue(t, q, `UPDATE deployment_plans SET summary=json_remove(summary,'$.baseline_task_id') WHERE task_id=100`)
+	err = q.transaction(t.Context(), func(tx *sql.Tx) error {
+		refreshed, err := q.stageDeployment(t.Context(), tx, c, ev, time.Unix(103, 0), true)
+		if err == nil && (refreshed.ID != p.ID || refreshed.Fingerprint != p.Fingerprint || refreshed.State != "pending" || !reflect.DeepEqual(refreshed.Summary, p.Summary)) {
+			t.Fatal(refreshed)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eqQuery(t, q, "queued:1:0", `SELECT state||':'||approval_pending||':'||attempts FROM tasks WHERE id=100`)
+}
+
 func TestDeploymentStageRestorationRollback(t *testing.T) {
 	q, c, ev := stageFixture(t)
 	var installation string

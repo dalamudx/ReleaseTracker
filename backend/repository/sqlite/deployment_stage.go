@@ -257,6 +257,9 @@ func (q *Queue) stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev dep
 	if len(identityReview) > 0 {
 		summary["helm_identity_review"] = identityReview
 	}
+	if reason == "configuration_drift" && target != nil && target.LastTask != nil {
+		summary["baseline_task_id"] = *target.LastTask
+	}
 	due := now
 	if authorized && pending {
 		delay, err := q.deploymentWindowDelay(ctx, tx, c.ID, clock)
@@ -281,14 +284,14 @@ func (q *Queue) stageDeployment(ctx context.Context, tx *sql.Tx, c Claim, ev dep
 	if storedReason == "" {
 		storedReason = "managed"
 	}
+	data, err := json.Marshal(summary)
+	if err != nil {
+		return nil, err
+	}
 	id := oldID
 	if old != nil {
-		_, e = tx.ExecContext(ctx, `UPDATE deployment_plans SET state=?,reason=?,expires_at=?,approved_at=?,approved_by=? WHERE id=?`, state, storedReason, expires, approvedAt, approvedBy, id)
+		_, e = tx.ExecContext(ctx, `UPDATE deployment_plans SET state=?,reason=?,summary=?,expires_at=?,approved_at=?,approved_by=? WHERE id=?`, state, storedReason, string(data), expires, approvedAt, approvedBy, id)
 	} else {
-		data, err := json.Marshal(summary)
-		if err != nil {
-			return nil, err
-		}
 		r, err := tx.ExecContext(ctx, `INSERT INTO deployment_plans(task_id,executor_id,target_id,fingerprint,identity_key,evidence_hash,summary,state,reason,created_at,expires_at,approved_at,approved_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`, c.ID, executor, targetID, review.Fingerprint, review.IdentityKey, review.EvidenceHash, string(data), state, storedReason, now, expires, approvedAt, approvedBy)
 		if err != nil {
 			return nil, err

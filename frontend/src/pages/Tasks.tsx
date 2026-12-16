@@ -51,6 +51,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { cn } from "@/lib/utils"
 import { canRecheckReadiness } from "@/lib/readiness"
+import { buildReleaseIdentityPrefix } from "@/pages/historyHelpers"
 import {
     InputGroup,
     InputGroupAddon,
@@ -203,11 +204,18 @@ function DeploymentOverview({ task, detail, plan, blocked, time }: {
                     {formatApprovalReason(t, plan.reason) ?? t(blocked ? "tasks.planBlockedTitle" : "tasks.approvalRequired")}
                 </h3>
                 {policy && policy !== plan.reason && <p className="font-medium text-warning">{formatApprovalReason(t, policy)}</p>}
-                {!blocked && plan.expires_at > 0 && <p className="text-muted-foreground">{t("tasks.approvalExpires", { time: time(plan.expires_at) })}</p>}
+                {!blocked && <p className="flex flex-wrap gap-x-3 text-muted-foreground">
+                    {plan.summary.baseline_task_id && <span>{t("tasks.baselineTask", { id: plan.summary.baseline_task_id })}</span>}
+                    {plan.expires_at > 0 && <span>{t("tasks.approvalExpires", { time: time(plan.expires_at) })}</span>}
+                </p>}
             </div>}
             {checks && <ReadinessChecks checks={result} deployment />}
         </div>}
     </div>
+}
+
+function ImageDigest({ digest }: { digest: string }) {
+    return <code title={digest} aria-label={digest}>{buildReleaseIdentityPrefix({ digest, commit_sha: null })}</code>
 }
 
 function DeploymentError({ message }: { message: string }) {
@@ -361,6 +369,8 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
     const planBlocked = (plan.data?.state ?? task.result?.deployment_plan_state) === "blocked" || (!plan.data && task.error_code === "target_identity_changed")
     const summary = plan.data?.summary
     const diff = summary?.configuration_diff
+    const updates = summary?.same_tag_updates
+    const noConfigChanges = diff && !diff.lines.length && !diff.truncated
     const externalVersion = summary?.helm_identity_review?.external_chart_version
     const scope = summary?.recovery_scope
     const planError = approvalError ?? (plan.isError ? "common.unexpectedError" : null)
@@ -595,6 +605,22 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                         <>
                                             {externalVersion && <p role="alert" className="font-medium text-warning">{t("tasks.helmExternalChartVersion", externalVersion)}</p>}
                                             {diff?.pins_observed_addresses && <p role="alert" className="font-medium text-warning">{t("tasks.pinsObservedAddresses")}</p>}
+                                            {(diff || !!updates?.length) && <h3 className="text-sm font-medium">{t("tasks.planChanges")}</h3>}
+                                            {updates?.length ? (
+                                                <div className="space-y-1.5">
+                                                    <p>{t("dashboard.sameTagUpdate")}{noConfigChanges && ` · ${t("tasks.keepConfiguration")}`}</p>
+                                                    {updates.map(update => (
+                                                        <p key={update.service ?? update.tag} className="flex flex-wrap items-baseline gap-x-2 text-xs [overflow-wrap:anywhere]">
+                                                            {update.service && update.service !== task.target_label && <span>{update.service}</span>}
+                                                            <code>{update.tag}</code>
+                                                            <span className="text-muted-foreground">
+                                                                {update.current_digest ? <><ImageDigest digest={update.current_digest} /> → </> : `${t("tasks.targetDigest")} `}
+                                                                <ImageDigest digest={update.target_digest} />
+                                                            </span>
+                                                        </p>
+                                                    ))}
+                                                </div>
+                                            ) : noConfigChanges && <p>{t("tasks.diffNoChanges")}</p>}
                                             {diff && diff.lines.length > 0 && (
                                                 <ol aria-label={t("tasks.diffTitle")} className="max-h-80 overflow-y-auto rounded-md border border-border font-mono motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150" data-testid="deployment-configuration-diff">
                                                     {diff.lines.map((line, index) => (
@@ -605,7 +631,6 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                                     ))}
                                                 </ol>
                                             )}
-                                            {diff && !diff.lines.length && !diff.truncated && <p>{t("tasks.diffNoChanges")}</p>}
                                             {diff?.truncated && plan.data.reason !== "configuration_diff_incomplete" && <p role="alert" className="text-destructive">{t("tasks.diffIncomplete")}</p>}
                                             {planBlocked && <p role="alert" className="text-destructive">{t("tasks.planBlockedHelp")}</p>}
                                             <p className="flex flex-wrap gap-x-1 text-muted-foreground">
