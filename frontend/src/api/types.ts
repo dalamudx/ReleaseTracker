@@ -1045,6 +1045,8 @@ export interface RollbackResponse {
 
 export interface ExecutorListItem extends ExecutorConfig {
     deployment_environment_name?: string | null
+    last_target_match_at?: number
+    runtime_check?: { checked_at: number; outcome: string }
     status?: ExecutorStatus | null
 }
 
@@ -1060,6 +1062,8 @@ export interface ExecutorDetail {
     image_reference_mode?: ImageReferenceMode | null
     deployment_environment_id: number
     deployment_environment_name?: string | null
+    last_target_match_at?: number
+    runtime_check?: ExecutorListItem["runtime_check"]
     status?: ExecutorStatus | null
     latest_run?: ExecutorRunHistory | null
 }

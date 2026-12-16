@@ -35,6 +35,42 @@ beforeEach(async () => {
 })
 
 describe("persistent task queue", () => {
+    it.each(["zh", "en"])("separates precheck retries from deployment attempts (%s)", async language => {
+        await i18n.changeLanguage(language)
+        const queued = { ...task("queued", "deploy"), attempts: 0, error_code: "admission_evidence_unavailable", result: { admission_evidence_failures: 9, admission_reason: "ssh_authentication_or_connection_failed" } }
+        vi.mocked(api.getTasks).mockResolvedValue([queued])
+        vi.mocked(api.getTask).mockResolvedValue(queued)
+        show()
+        const reason = i18n.t("tasks.errors.ssh_authentication_or_connection_failed")
+        const summary = i18n.t("tasks.precheck", { count: 9, reason })
+        expect(await screen.findByText(summary)).toBeVisible()
+        expect(screen.getByTestId("task-summary-time")).toHaveTextContent(language === "zh" ? "下次检查" : "Next check")
+        expect(screen.queryByTestId("task-summary-attempts")).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: /#17/ }))
+        expect(await screen.findByText(summary)).toBeVisible()
+        expect(screen.queryByText(i18n.t("tasks.errors.admission_evidence_unavailable"))).toBeNull()
+    })
+
+    it("does not ask to verify a remote write after a blocked precheck", async () => {
+        const blocked = { ...task("needs_attention", "deploy"), attempts: 0, error_code: "ssh_host_key_unverified", result: { admission_evidence_failures: 1, admission_reason: "ssh_host_key_unverified" } }
+        vi.mocked(api.getTasks).mockResolvedValue([blocked])
+        vi.mocked(api.getTask).mockResolvedValue(blocked)
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: "任务 #17 详情" }))
+        expect(await screen.findByText(/SSH 主机密钥/)).toBeVisible()
+        expect(screen.queryByText(i18n.t("tasks.attention"))).toBeNull()
+        fireEvent.click(screen.getByRole("button", { name: "结束任务" }))
+        expect(screen.getByText(/部署未开始/)).toBeVisible()
+    })
+
+    it("hides a cancelled task's previous precheck error even in old responses", async () => {
+        const cancelled = { ...task("cancelled", "deploy"), attempts: 0, error_code: "admission_evidence_unavailable", result: { admission_evidence_failures: 9 } }
+        vi.mocked(api.getTasks).mockResolvedValue([cancelled])
+        vi.mocked(api.getTask).mockResolvedValue(cancelled)
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: "任务 #17 详情" }))
+        expect(screen.queryByText(/预检失败|部署前无法检查目标|下次检查/)).toBeNull()
+    })
     it.each(["zh", "en"])("explains a rejected deployment redirect without a raw error code (%s)", async language => {
         await i18n.changeLanguage(language)
         vi.mocked(api.getTasks).mockResolvedValue([{ ...task("failed", "deploy"), error_code: "upstream_http_302" }])

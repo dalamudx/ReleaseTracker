@@ -13,6 +13,39 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/identity"
 )
 
+func TestExecutorChecksKeepLastFailure(t *testing.T) {
+	q, token, _ := runExecutorFixture(t)
+	job, err := q.RunExecutor(t.Context(), token, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	execQueue(t, q, `UPDATE tasks SET state='no_change',error_code='already_current' WHERE id=?`, job.ID)
+	execQueue(t, q, `UPDATE executors SET updated_at='2020-01-01T00:00:00'; UPDATE deployment_environments SET updated_at='2020-01-01T00:00:00';
+	 INSERT INTO executor_status(executor_id,last_result,updated_at) VALUES(1,'failed','2020-01-02T00:00:00');
+	 INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at) VALUES(1,1,'failed','2020-01-02T00:00:00','2020-01-02T00:00:00');
+	 INSERT INTO settings(key,value,updated_at) VALUES('runtime_health.1','{"run_id":5,"outcome":"healthy","checked_at":1700000000}','now')`)
+	p := &Preview{db: q.db}
+	check := func(match, watch bool) {
+		t.Helper()
+		result, err := p.Executors(t.Context(), 0, 10, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		item := result["items"].([]fields)[0]
+		if (item["last_target_match_at"] != nil) != match || (item["runtime_check"] != nil) != watch || item["status"].(fields)["last_result"] != "failed" {
+			t.Fatal(item)
+		}
+	}
+	check(true, false)
+	execQueue(t, q, `INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at) VALUES(5,1,'success','2020-01-03T00:00:00','2020-01-03T00:00:00')`)
+	check(true, true)
+	execQueue(t, q, `UPDATE settings SET value=json_set(value,'$.checked_at','invalid') WHERE key='runtime_health.1'`)
+	check(true, false)
+	execQueue(t, q, `UPDATE settings SET value=json_set(value,'$.checked_at',1700000000) WHERE key='runtime_health.1'`)
+	execQueue(t, q, `UPDATE executors SET updated_at='2099-01-01T00:00:00'`)
+	check(false, false)
+}
+
 func TestExecutorListOwnership(t *testing.T) {
 	q, _ := sshOwnerFixture(t)
 	p := &Preview{db: q.db}

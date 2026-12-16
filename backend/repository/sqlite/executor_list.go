@@ -201,6 +201,39 @@ func savedServiceBindings(ctx context.Context, tx *sql.Tx, id int64) ([]fields, 
 	return bindings, nil
 }
 
+// A matching deployment target is not a health check. Keep both observations separate from the last run.
+func executorChecks(ctx context.Context, tx *sql.Tx, id int64, item fields) error {
+	var edited string
+	var matched, checked sql.NullFloat64
+	var outcome sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT max(e.updated_at,d.updated_at),
+		(SELECT CASE WHEN state='no_change' AND error_code='already_current' THEN updated_at END FROM tasks
+		 WHERE kind IN ('deploy','recover') AND json_extract(payload,'$.executor_id')=?1 ORDER BY id DESC LIMIT 1),
+		json_extract(s.value,'$.checked_at'),json_extract(s.value,'$.outcome')
+		FROM executors e JOIN deployment_environments d ON d.id=e.deployment_environment_id
+		LEFT JOIN settings s ON s.key='runtime_health.'||e.id AND CASE WHEN json_valid(s.value) THEN
+		 json_type(s.value,'$.checked_at') IN ('integer','real') AND json_extract(s.value,'$.outcome') IN ('healthy','pending','unhealthy','unknown','superseded')
+		 AND json_extract(s.value,'$.run_id')=(SELECT id FROM executor_run_history WHERE executor_id=e.id AND status!='skipped' ORDER BY id DESC LIMIT 1) END
+		WHERE e.id=?1 AND d.enabled=1`, id).Scan(&edited, &matched, &checked, &outcome)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	changed, _, err := legacyTime(edited)
+	if err != nil {
+		return nil
+	}
+	if matched.Valid && matched.Float64 >= epoch(changed) {
+		item["last_target_match_at"] = matched.Float64
+	}
+	if checked.Valid && checked.Float64 >= epoch(changed) && outcome.Valid {
+		item["runtime_check"] = fields{"checked_at": checked.Float64, "outcome": outcome.String}
+	}
+	return nil
+}
+
 func (p *Preview) executorListItem(ctx context.Context, tx *sql.Tx, id int64) (fields, error) {
 	table, column, typeColumn := p.environmentNames()
 	e, err := readExecutorConfig(ctx, tx, id, column, typeColumn)
@@ -213,6 +246,11 @@ func (p *Preview) executorListItem(ctx context.Context, tx *sql.Tx, id int64) (f
 		return nil, err
 	}
 	e["deployment_environment_name"] = connection
+	if e["enabled"] == true && e["invalid_config_error"] == nil && !p.legacy && !p.archivedEnvironments && !p.archivedType {
+		if err = executorChecks(ctx, tx, id, e); err != nil {
+			return nil, err
+		}
+	}
 	e["compose_ownership"] = nil
 	if e["deployment_environment_type"] == "ssh" {
 		var locked, verified, conflict bool

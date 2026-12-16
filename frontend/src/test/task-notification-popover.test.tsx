@@ -83,6 +83,17 @@ async function openPopover() {
 }
 
 describe("notification read and clear behavior", () => {
+    it("shows only the active precheck error", async () => {
+        const result = { admission_evidence_failures: 3, admission_reason: "runtime_request_failed" }
+        vi.mocked(api.getTasks).mockResolvedValue([
+            { ...createTask(2, "queued", "active"), attempts: 0, result, error_code: "admission_evidence_unavailable" },
+            { ...createTask(1, "cancelled", "stopped"), attempts: 0, result, error_code: "admission_evidence_unavailable" },
+        ])
+        renderPopover()
+        await openPopover()
+        expect(await screen.findByText("预检失败 3 次 · 部署环境请求失败")).toBeVisible()
+        expect(screen.queryByText("部署前无法检查目标")).toBeNull()
+    })
     it("prioritizes unread failure over running and remembers viewed results", async () => {
         vi.mocked(api.getTasks).mockResolvedValue([
             createTask(2, "running", "running-service"), createTask(1, "failed", "failed-service"),

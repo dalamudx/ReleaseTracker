@@ -83,6 +83,8 @@ Key safeguards:
 
 Check the target version, image policy, and bindings before running, then inspect execution history, **Task queue** diagnostics, and application health afterwards.
 
+- **Prechecks**: Transient errors retry every 30 seconds. After 120 failures, or immediately for confirmed configuration errors, the task needs attention. Checks do not count as deployment attempts.
+- **Executor status**: Last run, target match and health checks are separate. A matching target does not imply a healthy service.
 - **Queued Run now**: On a queued or window-waiting deployment, select **Run now** to prioritize it and skip the maintenance window once without changing the target or settings, or bypassing approvals, concurrency limits, and resource locks.
 - **Concurrency & polling**: Adjust in [global settings](../reference/settings.md#global); deployments and recoveries share one limit (lowering it only affects new claims), and poll intervals apply immediately.
 - **Rollout tip**: Verify one manual run before enabling Immediate or Maintenance window mode.

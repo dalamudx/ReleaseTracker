@@ -46,6 +46,27 @@ func PreviewOwnedSource(ctx context.Context, target deployenv.Material, jump *de
 	return reviewOwnedInputs(ctx, target, jump, ref, want, key, bindings, nil, nil)
 }
 
+// AdmissionReason reports only stable codes, never command output or file contents.
+func AdmissionReason(err error) (code string, permanent bool) {
+	switch {
+	case errors.Is(err, ErrPinRequired), errors.Is(err, ErrPinMismatch):
+		return "ssh_host_key_unverified", true
+	case errors.Is(err, ErrConfig), errors.Is(err, ErrProxy):
+		return "invalid_ssh_configuration", true
+	case errors.Is(err, errDiscovery):
+		return "ssh_discovery_unverified", false
+	case errors.Is(err, errProject):
+		return "ssh_compose_project_unverified", false
+	case errors.Is(err, errImagePlan):
+		return errImagePlan.Error(), true
+	case errors.Is(err, ErrAuth):
+		return ErrAuth.Error(), false
+	case errors.Is(err, errIdentity):
+		return "ssh_inspection_failed", false
+	}
+	return "", false
+}
+
 // Admission collects private running-image evidence over the same pinned session as the file review. Do not expose it as the public preview response.
 func ReadOwnedAdmission(ctx context.Context, target deployenv.Material, jump *deployenv.Material, ref map[string]any, want deployenv.SSHProjectOwner, key []byte, bindings deployplan.BoundServices) (deployplan.Evidence, error) {
 	var ev deployplan.Evidence
