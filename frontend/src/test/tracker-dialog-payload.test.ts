@@ -139,6 +139,10 @@ describe("tracker source normalization", () => {
 
     it("distinguishes registry ports, image tags, digests and unqualified Docker Hub paths", () => {
         expect(parseContainerReference("nginx:alpine")).toMatchObject({ registry: "docker.io", image: "library/nginx", tag: "alpine" })
+        expect(parseContainerReference("registry-1.docker.io/nginx")).toMatchObject({ image: "library/nginx" })
+        expect(parseContainerReference("docker.io.example.org/nginx")).toMatchObject({ image: "nginx" })
+        expect(parseContainerReference("mirror.docker.io/nginx")).toMatchObject({ image: "nginx" })
+        expect(parseContainerReference("nginx:v1\\.2")).toBeNull()
         expect(parseContainerReference("localhost:5000/team/web@sha256:abc123")).toMatchObject({ registry: "localhost:5000", image: "team/web", digest: "sha256:abc123", tag: undefined })
         expect(parseContainerReference("web", "registry.example.org")).toMatchObject({ image: "web", registry: "registry.example.org" })
         expect(parseContainerReference("team/app:bad tag")).toBeNull()

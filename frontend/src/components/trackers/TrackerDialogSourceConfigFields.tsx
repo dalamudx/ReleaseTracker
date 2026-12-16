@@ -257,7 +257,8 @@ export function TrackerDialogSourceConfigFields({ form, index, channelType, dire
                         {pendingTag && release_channels.map((channel, channelIndex) => (
                             <Button key={channel.release_channel_key} type="button" size="sm" variant="outline" onClick={() => {
                                 const path = `${source}.release_channels.${channelIndex}` as const
-                                form.setValue(`${path}.include_pattern`, `^${pendingTag.replace(/\./g, "\\.")}$`, { shouldDirty: true })
+                                const literalTag = pendingTag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+                                form.setValue(`${path}.include_pattern`, `^${literalTag}$`, { shouldDirty: true })
                                 form.clearErrors(`${path}.include_pattern`)
                                 clearReference()
                             }}>

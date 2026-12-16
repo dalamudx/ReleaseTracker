@@ -466,7 +466,7 @@ export function parseContainerReference(raw: string, registry?: string) {
     const host = explicit ? parts.shift()! : registry?.trim().replace(/^https?:\/\//i, "").replace(/\/$/, "") || "docker.io"
     if (!/^(?:[\w.-]+|\[[\da-f:]+\])(?::\d+)?$/i.test(host)) return null
     if (parts.some(part => !/^[\w.-]+$/.test(part) || part === "." || part === "..")) return null
-    if (parts.length === 1 && ["docker.io", "registry-1.docker.io"].includes(host)) parts.unshift("library")
+    if (parts.length === 1 && (host === "docker.io" || host === "registry-1.docker.io")) parts.unshift("library")
     return { registry: host, image: parts.join("/"), tag, digest }
 }
 

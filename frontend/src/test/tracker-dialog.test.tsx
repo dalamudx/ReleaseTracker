@@ -54,7 +54,7 @@ describe("tracker source editor", () => {
         fireEvent.click(screen.getByRole("option", { name: "trackers.aggregate.detail.channelType.forgejo" }))
         expect(screen.getByLabelText("tracker.fields.instanceUrl")).toHaveValue("https://codeberg.org")
         fireEvent.keyDown(screen.getByLabelText("tracker.fields.instanceUrl"), { key: "ArrowDown" })
-        fireEvent.click(await screen.findByRole("option", { name: /code.forgejo.org/ }))
+        fireEvent.click(await screen.findByRole("option", { name: /^https:\/\/code\.forgejo\.org(?:\s|$)/ }))
         expect(screen.getByLabelText("tracker.fields.instanceUrl")).toHaveValue("https://code.forgejo.org")
         fireEvent.paste(screen.getByLabelText("tracker.fields.repo"), { clipboardData: { getData: () => "https://cnb.cool/group/team/app.git" } })
         expect(screen.queryByLabelText("tracker.fields.instanceUrl")).not.toBeInTheDocument()
