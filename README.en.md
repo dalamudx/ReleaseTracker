@@ -18,7 +18,7 @@ Track Git releases, OCI images, and Helm charts in one place. Stop at alerts, or
 
 </div>
 
-![Dashboard with seven-day release trends, channel totals and recent releases](docs/images/dashboard-overview-en.png)
+![Dashboard with pending approvals, unresolved failures, seven-day release trends, recent releases and executions](docs/images/dashboard-overview-en.png)
 
 ## Why ReleaseTracker?
 

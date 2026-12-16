@@ -18,7 +18,7 @@
 
 </div>
 
-![仪表盘：过去七天的发布趋势、各渠道版本统计和最近发布](docs/images/dashboard-overview-zh.png)
+![仪表盘：待审批事项、未解决的失败、七天发布趋势、最近发布和执行](docs/images/dashboard-overview-zh.png)
 
 ## 为什么使用 ReleaseTracker？
 
