@@ -1,11 +1,25 @@
 import { useState } from "react"
-import { CircleCheck } from "lucide-react"
+import { CircleAlert, CircleCheck, CircleHelp, CircleMinus, CircleX, Clock, TimerOff, TriangleAlert } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { readinessReason } from "@/lib/task-errors"
 
 const serviceLimit = 5
+
+function readinessIcon(outcome: string): [typeof CircleCheck, string] {
+    switch (outcome) {
+        case "healthy": return [CircleCheck, "text-success"]
+        case "unhealthy": return [CircleX, "text-destructive"]
+        case "timeout": return [TimerOff, "text-destructive"]
+        case "pending": return [Clock, "text-info"]
+        case "degraded": return [TriangleAlert, "text-warning"]
+        case "superseded": return [CircleAlert, "text-warning"]
+        case "unsupported":
+        case "not_checked": return [CircleMinus, "text-muted-foreground"]
+        default: return [CircleHelp, "text-warning"]
+    }
+}
 
 interface Checks {
     health_check?: unknown
@@ -34,6 +48,7 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
     if (!result || typeof result !== "object") return null
     const data = result as Record<string, unknown>
     if (typeof data.outcome !== "string") return null
+    const [Icon, tone] = readinessIcon(data.outcome)
     const fallback = (value: string, key: "method" | "messages") => /^[a-z][a-z0-9_]*$/.test(value) ? t(`readiness.${key}.other`) : value
     const translateReason = (value: string) => t(`readiness.messages.${value}`, { defaultValue: fallback(value, "messages") })
     const diagnostic = readinessReason(t, data.message)
@@ -44,8 +59,8 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
     const outcome = (value: unknown) => typeof value === "string" ? t(`readiness.outcome.${value}`, { defaultValue: t("readiness.outcome.unknown") }) : "—"
     return <div className={cn("min-w-0 text-xs [overflow-wrap:anywhere]", muted ? "space-y-1 border-t border-border/50 pt-1.5" : "space-y-1.5", !muted && !deployment && "py-1")} role={data.outcome === "pending" ? "status" : undefined}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5 text-muted-foreground tabular-nums">
-            <span className={cn(!muted && "font-medium text-foreground", deployment && !muted && "flex items-center gap-1.5 text-sm")}>
-                {deployment && !muted && data.outcome === "healthy" && <CircleCheck className="size-4 shrink-0 text-success" aria-hidden="true" />}
+            <span className={cn(!muted && "font-medium text-foreground", deployment && "flex items-center gap-1.5", deployment && !muted && "text-sm")}>
+                {deployment && <Icon className={cn("shrink-0", muted ? "size-3.5" : ["size-4", tone])} aria-hidden="true" />}
                 {t(`readiness.${label}`)}: {outcome(data.outcome)}
             </span>
             {deployment && services.length > 1 && <span>{t("tasks.servicesReady", { ready: services.filter(s => s.status === "healthy").length, total: services.length })}</span>}
