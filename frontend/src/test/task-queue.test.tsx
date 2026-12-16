@@ -180,6 +180,30 @@ describe("persistent task queue", () => {
         expect(api.clearFinishedTasks).not.toHaveBeenCalled()
     })
 
+    it("separates baseline drift from proposed image changes and omits unknown running digests", async () => {
+        const pending = { ...task("queued", "deploy"), approval_pending: true, attempts: 0 }
+        vi.mocked(api.getTasks).mockResolvedValue([pending])
+        vi.mocked(api.getTask).mockResolvedValue(pending)
+        vi.mocked(api.getDeploymentPlan).mockResolvedValue({
+            id: 9, task_id: 17, fingerprint: "review", state: "pending", reason: "configuration_drift", expires_at: 1789706800,
+            summary: {
+                baseline_task_id: 12,
+                configuration_diff: { scope: "workload_spec", lines: [], truncated: false },
+                same_tag_updates: [
+                    { service: "web", tag: "1.2.6", current_digest: `sha256:${"a".repeat(64)}`, target_digest: `sha256:${"b".repeat(64)}` },
+                    { service: "api", tag: "stable", target_digest: `sha256:${"c".repeat(64)}` },
+                ],
+            },
+        })
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        expect(await screen.findByText(i18n.t("tasks.reasonConfigurationDrift"))).toBeVisible()
+        expect(screen.getByText(i18n.t("tasks.baselineTask", { id: 12 }))).toBeVisible()
+        expect(screen.getByText("web").parentElement).toHaveTextContent("aaaaaaaaaaaa → bbbbbbbbbbbb")
+        expect(screen.getByText("api").parentElement).toHaveTextContent(`${i18n.t("tasks.targetDigest")} cccccccccccc`)
+        expect(screen.queryByText(i18n.t("tasks.diffNoChanges"))).not.toBeInTheDocument()
+    })
+
     it("shows changed-only update diff and refreshes live review without a popup", async () => {
         const pending = { ...task("queued", "deploy"), approval_pending: true }
         vi.mocked(api.getTasks).mockResolvedValue([pending])

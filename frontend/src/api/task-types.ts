@@ -11,7 +11,20 @@ export interface DeploymentPlan {
     state: string
     reason: string
     expires_at: number
-    summary: { version_policy_reason?: string | null; helm_identity_review?: { external_chart_version?: { approved: string; current: string } }; target_label?: string; identity_key?: string; configuration_fingerprint?: string; recovery_scope?: string; includes_application_data?: boolean; automatic_rollback?: boolean; source_count?: number; configuration_diff?: { scope: string; lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]; truncated: boolean; pins_observed_addresses?: boolean } }
+    summary: {
+        baseline_task_id?: number
+        same_tag_updates?: { service?: string; tag: string; current_digest?: string; target_digest: string }[]
+        version_policy_reason?: string | null
+        helm_identity_review?: { external_chart_version?: { approved: string; current: string } }
+        target_label?: string
+        identity_key?: string
+        configuration_fingerprint?: string
+        recovery_scope?: string
+        includes_application_data?: boolean
+        automatic_rollback?: boolean
+        source_count?: number
+        configuration_diff?: { scope: string; lines: { operation: "-" | "+"; path: string; value: string; redacted: boolean }[]; truncated: boolean; pins_observed_addresses?: boolean }
+    }
 }
 export interface SourceFailure {
     source_id: number
