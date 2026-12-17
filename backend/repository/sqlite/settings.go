@@ -13,7 +13,7 @@ import (
 func (q *Queue) SettingValue(ctx context.Context, key string) (string, error) {
 	var val sql.NullString
 	err := q.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key=?`, key).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) || !val.Valid {
+	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
 	return val.String, err

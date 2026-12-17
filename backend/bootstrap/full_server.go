@@ -17,7 +17,6 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/api/controller"
 	"github.com/dalamudx/ReleaseTracker/backend/api/middleware"
 	domainid "github.com/dalamudx/ReleaseTracker/backend/domain/identity"
-	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	rtpl "github.com/dalamudx/ReleaseTracker/backend/internal/adapter/templates"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/diagnostic"
@@ -98,7 +97,7 @@ func (h *liveRuntimeHarness) StartRuntime(ctx context.Context) error {
 	}
 	rc := newRuntimeClients(q)
 	deliverer := notifications.Deliverer{
-		Sender:   outboundhttp.Client{Setting: q.SettingValue},
+		Sender:   &q.Outbound,
 		Renderer: h.tplRenderer,
 	}
 	wh := newWorkerHost(q, bk, rc, deliverer, h.logger, h.now)
@@ -310,7 +309,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		r.POST("/api/trackers/version-preview", controller.PreviewAccess(access), controller.VersionPreview)
 		controller.RegisterSourcePreview(r, access, trackermgmtuc.SourcePreview{
 			Resolve:   q.PreviewDiscoverySource,
-			NewReader: func() fetch.Reader { return source.ReleaseReader(nil) },
+			NewReader: func() fetch.Reader { return source.ReleaseReader(&q.Outbound) },
 		})
 		manage := controller.TrackerManagement(preview)
 		r.GET("/api/trackers", admin, manage)
@@ -326,7 +325,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 		controller.RegisterLogout(r, q)
 		controller.RegisterRefresh(r, q)
 		controller.RegisterBrowserSessions(r, q, access)
-		controller.RegisterOIDC(r, q, access, &identity.OIDCClient{})
+		controller.RegisterOIDC(r, q, access, &identity.OIDCClient{HTTP: &http.Client{Transport: &q.Outbound}})
 
 		// Settings, credentials, keys, observability, backups
 		controller.RegisterSettings(r, q, access)
@@ -348,7 +347,7 @@ func ServeFull(ctx context.Context, listener net.Listener, opts FullServerOption
 
 		// Notifications & templates (subprocess renderer uses this Go binary)
 		deliverer := notifications.Deliverer{
-			Sender:   outboundhttp.Client{Setting: q.SettingValue},
+			Sender:   &q.Outbound,
 			Renderer: tplRenderer,
 		}
 		controller.RegisterNotifiers(r, q, access, deliverer)

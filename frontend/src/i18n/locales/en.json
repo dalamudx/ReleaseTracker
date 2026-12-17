@@ -2040,6 +2040,7 @@
       "github_graphql_error": "GitHub could not complete the GraphQL query.",
       "upstream_invalid_response": "Could not parse the upstream response. Check the source URL and response format.",
       "security_validation_failed": "Security validation failed",
+      "outbound_address_rejected": "Outbound address blocked. Check the destination and Trusted IP ranges.",
       "upstream_tls_failed": "TLS connection to upstream failed",
       "upstream_timeout": "Upstream request timed out",
       "upstream_connection_failed": "Could not connect to upstream",

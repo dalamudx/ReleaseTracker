@@ -96,7 +96,7 @@ func (q *Queue) MultiRuntimeReadinessProbe() readiness.Probe {
 	stackProbe := q.StackDeploymentReadiness(rt.ReadStackNativeState)
 	stackReplicaProbe := q.StackReplicaDeploymentReadiness(rt.ReadStackReplicaReplacements)
 	sshProbe := q.SSHDeploymentReadiness(sshruntime.ReadOwnedNativeState)
-	verifyManifest := source.ManifestMembership(q.DiscoverySource, nil)
+	verifyManifest := source.ManifestMembership(q.DiscoverySource, &q.Outbound)
 	return func(ctx context.Context, executor, verification readiness.Object) (readiness.Object, error) {
 		envType := strings.ToLower(strings.TrimSpace(str(executor["deployment_environment_type"])))
 		ref, _ := executor["target_ref"].(readiness.Object)

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/healthprobe"
-	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
@@ -30,11 +29,7 @@ func (q *Queue) applicationProbe(native readiness.Probe, executor, run int64) re
 		}
 		return native(ctx, cfg, v)
 	}
-	c := outboundhttp.Client{Setting: func(ctx context.Context, key string) (string, error) {
-		var raw string
-		e := q.db.QueryRowContext(ctx, `SELECT COALESCE((SELECT value FROM settings WHERE key=?),'')`, key).Scan(&raw)
-		return raw, e
-	}}
+	c := &q.Outbound
 	return healthprobe.WithApplication(p, c.Probe, func(ctx context.Context, executor, verification fields) (string, error) {
 		return q.containerApplicationProbe(ctx, executor, verification, c.Probe)
 	})

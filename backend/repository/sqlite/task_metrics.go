@@ -12,6 +12,7 @@ func (p *Preview) TaskErrorCounts(ctx context.Context, now time.Time) (map[[2]st
  WHEN 'upstream_connection_failed' THEN 'upstream_unreachable'
  WHEN 'upstream_unreachable' THEN 'upstream_unreachable'
  WHEN 'security_validation_failed' THEN 'security_validation_failed'
+ WHEN 'outbound_address_rejected' THEN 'security_validation_failed'
  WHEN 'upstream_tls_failed' THEN 'upstream_tls_failed'
  WHEN 'upstream_timeout' THEN 'upstream_timeout'
  ELSE 'other' END, count(*)

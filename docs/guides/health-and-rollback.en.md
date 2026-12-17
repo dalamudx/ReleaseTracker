@@ -19,7 +19,7 @@ After deployment, readiness observation runs durably in the background and resum
 | Manual TCP | Only port connectivity matters; the application protocol is not checked |
 | Disabled | You verify the service externally |
 
-HTTP probes require public addresses by default. Allowed ports are `80/8080` for HTTP and `443/8443/9443` for HTTPS. Only HTTPS hostnames with certificate verification enabled can use [trusted fake-IP ranges](../guides/notifications.md#security). Specify expected status codes such as `200,204`. If omitted, 200–399 is accepted, but redirects are still rejected.
+HTTP probes require public addresses by default. Allowed ports are `80/8080` for HTTP and `443/8443/9443` for HTTPS. Only HTTPS hostnames with certificate verification enabled can use [trusted IP ranges](../reference/settings.md#global). Specify expected status codes such as `200,204`. If omitted, 200–399 is accepted, but redirects are still rejected.
 
 Defaults: 600 s total deadline, 10 s per probe, 5 s interval, 10 s stability period, overridable per executor. Kubernetes observation follows the Pods of this rollout: a replaced Pod or a growing restart count resets the stability timer, and unreadable Pods never count as success. With digest references the actual image digest of every replica is verified; tag references cannot prove content is unchanged after a re-push.
 

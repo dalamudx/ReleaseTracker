@@ -50,7 +50,7 @@ See [Credentials and deployment environments](../guides/deployment-environments.
 
 ## Health-check failure {#health}
 
-Check that the target supports the selected checks and is reachable from the instance. HTTP probes reject private addresses and redirects. If an HTTPS hostname resolves to a proxy’s fake-IP pool, check [Trusted IP ranges](settings.md#global). Adjust grace periods and probe windows for slow startup. TCP success only proves the port accepts connections.
+Check that the target supports the selected checks and is reachable from the instance. HTTP probes reject redirects. If an HTTPS hostname resolves to a non-public address, check [Trusted IP ranges](settings.md#global). Adjust grace periods and probe windows for slow startup. TCP success only proves the port accepts connections.
 
 Checks never roll back automatically; use [Health checks and rollback](../guides/health-and-rollback.md) to decide next steps.
 

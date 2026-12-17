@@ -205,6 +205,7 @@ func openQueue(ctx context.Context, dir string, recoverRotation bool) (*Queue, b
 		encKeyStr:   mat.encryptionKeyStr,
 		jwtSecret:   mat.jwtSecret,
 	}
+	q.Outbound.Setting = q.SettingValue
 	recovered := false
 	if mat.pendingEncryptionKey != nil {
 		if err := q.recoverPendingEncryptionKeyRotation(ctx, mat.pendingEncryptionKey, mat.pendingKeyStr); err != nil {

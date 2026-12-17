@@ -50,7 +50,7 @@ Git 来源检查 Release 与 Tag 回退。镜像来源用 **排序规则与预�
 
 ## 健康检查失败 {#health}
 
-确认目标支持所选检查，且实例能访问目标。HTTP 探针拒绝私网地址和重定向。HTTPS 域名解析到代理的 fake-IP 池时，核对[受信任的 IP 网段](settings.md#global)。启动慢时调整等待期和探测窗口。TCP 成功仅表示端口可连接。
+确认目标支持所选检查，且实例能访问目标。HTTP 探针拒绝重定向。HTTPS 域名解析到非公网地址时，核对[受信任的 IP 网段](settings.md#global)。启动慢时调整等待期和探测窗口。TCP 成功仅表示端口可连接。
 
 检查失败不会自动回滚；按[健康检查与回滚](../guides/health-and-rollback.md)决定下一步。
 

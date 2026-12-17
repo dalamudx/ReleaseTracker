@@ -236,7 +236,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 	wantDigest := helmDigest(selected["chart_digest"])
 	if download == nil {
 		download = func(ctx context.Context, s discovery.Source, ver, dig string) ([]byte, error) {
-			return source.DownloadHelmChart(ctx, s, ver, dig, nil)
+			return source.DownloadHelmChart(ctx, s, ver, dig, &q.Outbound)
 		}
 	}
 	archive, err := download(ctx, src, chartVer, wantDigest)

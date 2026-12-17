@@ -59,7 +59,7 @@ func planEvidenceReader(q *sqlite.Queue, rc *runtimeClients) taskmgmt.PlanEviden
 			if mode == "helm_release" {
 				return q.ReviewHelmDeploymentTask(ctx, executorID, taskID, helmrelease.ReadAdmission)
 			}
-			return q.ReviewKubeDeploymentTask(ctx, executorID, taskID, runtimeprobe.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil)))
+			return q.ReviewKubeDeploymentTask(ctx, executorID, taskID, runtimeprobe.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, &q.Outbound)))
 		case "portainer":
 			return q.ReviewStackDeploymentTask(ctx, executorID, taskID, runtimeprobe.StackAdmissionReader(rc.portainers, executorID))
 		case "docker", "podman":

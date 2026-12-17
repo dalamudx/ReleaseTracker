@@ -17,6 +17,15 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
+func TestTrustedRangesSettingReadFailureIsNotAnEmptySetting(t *testing.T) {
+	q, _ := newTestQueue(t)
+	if err := q.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := q.Outbound.Setting(t.Context(), "system.webhook_fake_ip_cidrs"); err == nil {
+		t.Fatal("closed database treated as empty setting")
+	}
+}
 func TestInboundSecurityTrustedProxyCORSAndRateLimitIsolation(t *testing.T) {
 	q, _ := newTestQueue(t)
 	adminToken := fixtureApprover(t, q)

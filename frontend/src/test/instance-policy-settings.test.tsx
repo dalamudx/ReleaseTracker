@@ -12,6 +12,14 @@ const { metricsTokenState, setMetricsTokenMock, settingsState, updateSettingMock
     updateSettingMock: vi.fn(),
 }))
 
+vi.mock("react-router", async importOriginal => ({
+    ...await importOriginal<typeof import("react-router")>(),
+    useBlocker: () => ({ state: "unblocked" }),
+}))
+
+function warnsOnUnload() {
+    return !window.dispatchEvent(new Event("beforeunload", { cancelable: true }))
+}
 vi.mock("react-i18next", async (importOriginal) => ({
     ...await importOriginal<typeof import("react-i18next")>(),
     ...await import("./i18n-mock"),
@@ -133,6 +141,21 @@ describe("SystemSettingsPage instance policies", () => {
         }
     })
 
+    it("warns only about unsaved changes and removes the unload listener on unmount", () => {
+        const page = renderPage([{ key: "system.base_url", value: "https://app.example" }])
+        const url = screen.getByLabelText(label("baseUrl"))
+        expect(warnsOnUnload()).toBe(false)
+        fireEvent.change(url, { target: { value: "https://app.example/" } })
+        expect(warnsOnUnload()).toBe(false)
+        fireEvent.change(url, { target: { value: "invalid" } })
+        expect(warnsOnUnload()).toBe(true)
+        fireEvent.change(url, { target: { value: "https://app.example" } })
+        expect(warnsOnUnload()).toBe(false)
+        fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
+        expect(warnsOnUnload()).toBe(true)
+        page.unmount()
+        expect(warnsOnUnload()).toBe(false)
+    })
     it("rejects unsafe or noncanonical public URLs before saving any changes", () => {
         renderPage()
         const url = screen.getByLabelText(label("baseUrl"))
@@ -209,6 +232,7 @@ describe("SystemSettingsPage instance policies", () => {
         fireEvent.click(screen.getByRole("switch", { name: label("onlineRestore") }))
         fireEvent.click(save)
         expect(await screen.findByRole("alert")).toHaveTextContent("systemSettings.global.inbound.corsOrigins.invalid")
+        expect(warnsOnUnload()).toBe(true)
         settingsState.items = [{ key: "system.webhook_fake_ip_cidrs", value: "198.19.0.0/24" }]
         page.rerender(<SystemSettingsPage />)
         expect(screen.getByText("198.19.0.0/24")).toBeInTheDocument()
@@ -216,6 +240,7 @@ describe("SystemSettingsPage instance policies", () => {
         fireEvent.click(save)
         await waitFor(() => expect(save).toBeEnabled())
         expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+        expect(warnsOnUnload()).toBe(false)
         expect(updateSettingMock.mock.calls.map(([item]) => item.key)).toEqual([
             "system.webhook_fake_ip_cidrs", "system.cors_origins", "system.cors_origins", "system.online_restore",
         ])
@@ -303,7 +328,7 @@ describe("SystemSettingsPage instance policies", () => {
         }
     })
 
-    it("shows the saved token after reopening settings and stages revocation until saved", async () => {
+    it("masks generated and saved tokens and stages replacement or revocation until saved", async () => {
         setMetricsTokenMock.mockImplementation(async (token: string) => {
             Object.assign(metricsTokenState, { configured: Boolean(token), token })
             return { configured: Boolean(token) }
@@ -312,12 +337,17 @@ describe("SystemSettingsPage instance policies", () => {
         expect(screen.queryByRole("button", { name: `${metricsToken}.revoke` })).not.toBeInTheDocument()
 
         const save = () => screen.getByRole("button", { name: "common.save" })
-        const generate = () => screen.getByRole("button", { name: `${metricsToken}.generate` })
-        fireEvent.click(generate())
+        const action = (name: string) => screen.getByRole("button", { name: `${metricsToken}.${name}` })
+        fireEvent.click(action("generate"))
         const input = screen.getByLabelText<HTMLInputElement>(label("inbound.metricsToken"))
         expect(input).toHaveAttribute("readonly")
+        expect(input).toHaveValue("")
+        expect(screen.getByText(`${metricsToken}.pending`)).toBeVisible()
+        fireEvent.click(action("show"))
         const firstToken = input.value
-        fireEvent.click(generate())
+        fireEvent.click(action("regenerate"))
+        expect(input).toHaveValue("")
+        fireEvent.click(action("show"))
         const token = input.value
         expect(token).toMatch(/^[A-Za-z0-9_-]{16}$/)
         expect(token).not.toBe(firstToken)
@@ -325,15 +355,26 @@ describe("SystemSettingsPage instance policies", () => {
         fireEvent.click(save())
 
         await waitFor(() => expect(setMetricsTokenMock).toHaveBeenCalledWith(token))
-        expect(input).toHaveValue(token)
+        await waitFor(() => expect(input).toHaveValue(""))
         page.unmount()
         renderPage()
-        expect(screen.getByLabelText(label("inbound.metricsToken"))).toHaveValue(token)
+        const saved = screen.getByLabelText(label("inbound.metricsToken"))
+        expect(saved).toHaveValue("")
+        fireEvent.click(action("show"))
+        expect(saved).toHaveValue(token)
+        fireEvent.click(action("regenerate"))
+        expect(saved).toHaveValue("")
+        expect(screen.getByText(`${metricsToken}.replacing`)).toBeVisible()
+        fireEvent.click(screen.getByRole("button", { name: "common.cancel" }))
+        fireEvent.click(action("show"))
+        expect(saved).toHaveValue(token)
 
         const revoke = screen.getByRole("button", { name: `${metricsToken}.revoke` })
         fireEvent.click(revoke)
-        expect(generate()).toBeDisabled()
-        fireEvent.click(screen.getByRole("button", { name: `${metricsToken}.undoRevoke` }))
+        expect(screen.queryByLabelText(label("inbound.metricsToken"))).not.toBeInTheDocument()
+        expect(screen.getByText(`${metricsToken}.revoking`)).toBeVisible()
+        fireEvent.click(action("undoRevoke"))
+        expect(screen.getByLabelText(label("inbound.metricsToken"))).toHaveValue("")
         fireEvent.click(save())
         await waitFor(() => expect(save()).toBeEnabled())
         expect(setMetricsTokenMock).toHaveBeenCalledTimes(1)

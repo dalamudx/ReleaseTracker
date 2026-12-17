@@ -37,9 +37,9 @@ type Response struct {
 
 type Client struct {
 	Setting func(context.Context, string) (string, error)
-	lookup  func(context.Context, string, string) ([]netip.Addr, error)
-	dial    func(context.Context, string, string) (net.Conn, error)
-	roots   *x509.CertPool
+	Lookup  func(context.Context, string, string) ([]netip.Addr, error)
+	Dial    func(context.Context, string, string) (net.Conn, error)
+	RootCAs *x509.CertPool
 }
 
 // Probe performs a single GET or HEAD. A fresh transport cannot reuse a connection approved under an old policy.
@@ -124,7 +124,7 @@ func (c Client) do(ctx context.Context, method, rawURL string, headers map[strin
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Close = true
-	lookup := c.lookup
+	lookup := c.Lookup
 	if lookup == nil {
 		lookup = net.DefaultResolver.LookupNetIP
 	}
@@ -133,14 +133,14 @@ func (c Client) do(ctx context.Context, method, rawURL string, headers map[strin
 		return none, e
 	}
 	pinned := net.JoinHostPort(addr.String(), strconv.Itoa(port))
-	dial := c.dial
+	dial := c.Dial
 	if dial == nil {
 		dial = (&net.Dialer{Timeout: 5 * time.Second}).DialContext
 	}
 	tr := &http.Transport{
 		DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768,
 		ResponseHeaderTimeout: 5 * time.Second, TLSHandshakeTimeout: 5 * time.Second,
-		TLSClientConfig: &tls.Config{ServerName: host, RootCAs: c.roots, InsecureSkipVerify: !verify},
+		TLSClientConfig: &tls.Config{ServerName: host, RootCAs: c.RootCAs, InsecureSkipVerify: !verify},
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			conn, err := dial(ctx, network, pinned)
 			if err != nil {

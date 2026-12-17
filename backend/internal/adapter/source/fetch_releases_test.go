@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	uc "github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
 	"net/http"
 	"strings"
@@ -17,7 +18,12 @@ func TestReleaseReaderSafeTransportErrors(t *testing.T) {
 			err   error
 			code  string
 			retry bool
-		}{{&tls.CertificateVerificationError{Err: errors.New("private fixture detail")}, "security_validation_failed", false}, {context.DeadlineExceeded, "upstream_timeout", true}, {errors.New("private connection detail"), "upstream_connection_failed", true}} {
+		}{
+			{outboundhttp.ErrDestination, "outbound_address_rejected", false},
+			{&tls.CertificateVerificationError{Err: errors.New("private fixture detail")}, "security_validation_failed", false},
+			{context.DeadlineExceeded, "upstream_timeout", true},
+			{errors.New("private connection detail"), "upstream_connection_failed", true},
+		} {
 			t.Run(kind+"/"+tc.code, func(t *testing.T) {
 				read := ReleaseReader(testTransport(func(r *http.Request) (*http.Response, error) {
 					if strings.HasSuffix(r.URL.Path, "/tags") {

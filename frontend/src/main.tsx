@@ -2,7 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
 import { i18nReady } from './i18n/config'
-import App from './App.tsx'
+import { RouterProvider } from 'react-router/dom'
+import createAppRouter from './router'
 
 import { AuthProvider } from '@/providers/AuthProvider'
 import { retryQuery } from '@/lib/query-policy'
@@ -25,11 +26,12 @@ const queryClient = new QueryClient({
 
 // Render after the active dictionary arrives so the first paint is already translated.
 void i18nReady.then(() => {
+  const router = createAppRouter()
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <App />
+          <RouterProvider router={router} />
         </AuthProvider>
       </QueryClientProvider>
     </StrictMode>,

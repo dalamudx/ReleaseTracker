@@ -10,6 +10,12 @@
     "navigator": "Navigator"
   },
   "global": {
+    "leave": {
+      "title": "Leave system settings?",
+      "description": "Your unsaved changes will be lost.",
+      "stay": "Keep editing",
+      "discard": "Discard and leave"
+    },
     "backupRetention": {
       "title": "Instance Backup Retention",
       "label": "Recent backups to keep",
@@ -76,14 +82,14 @@
       "forwardedAllowIps": {
         "title": "Trusted reverse proxies",
         "label": "Proxy address",
-        "description": "Login limits and session security trust the protocol and client IP forwarded by these proxies. Use * only if every peer is a proxy.",
+        "description": "Trust forwarded client IPs and protocols. Use * only if all connections come from trusted proxies.",
         "placeholder": "e.g. 10.0.0.0/8",
         "invalid": "Enter IP addresses or CIDR ranges, or use * on its own."
       },
       "corsOrigins": {
         "title": "Allowed CORS origins",
         "label": "Origin",
-        "description": "HTTP(S) origins allowed to call the API. Leave blank to block cross-origin requests.",
+        "description": "Enter allowed HTTP(S) origins without paths. Leave blank to disable CORS.",
         "placeholder": "https://app.example.com",
         "invalid": "Enter a valid HTTP or HTTPS origin."
       },
@@ -92,10 +98,19 @@
         "label": "Token",
         "description": "Bearer token for scraping metrics.",
         "generate": "Generate token",
+        "regenerate": "Regenerate",
+        "show": "Show token",
+        "hide": "Hide token",
+        "copy": "Copy token",
+        "copyFailed": "Copy failed. Show the token and copy it manually.",
+        "loadFailed": "Could not load token",
         "undoRevoke": "Cancel revocation",
         "configured": "Configured",
         "notConfigured": "Not configured",
-        "revoke": "Revoke token",
+        "pending": "Not saved",
+        "replacing": "Replaced on save",
+        "revoking": "Revoked on save",
+        "revoke": "Revoke",
         "saveFailed": "Could not save the token. Try again."
       }
     },
@@ -136,14 +151,14 @@
     "fakeIp": {
       "title": "Trusted IP ranges",
       "label": "IP range",
-      "description": "Proxy fake-IP ranges (IPv4/IPv6 CIDRs) for outbound HTTPS notifications and health checks. Leave blank for default IP checks.",
+      "description": "Add IPv4 or IPv6 CIDR exceptions to outbound HTTPS address checks. Leave blank to use the default rules.",
       "placeholder": "e.g. 198.18.0.0/15",
       "invalid": "Invalid CIDR or range includes a protected address."
     },
     "sourceRedirects": {
       "title": "Source redirects",
       "label": "Allow source redirects",
-      "description": "Allow same-origin HTTPS redirects for Git, OCI registries and Helm, and public GitHub release downloads from GitHub’s asset host. Credentials never cross origins.",
+      "description": "Allow same-origin HTTPS redirects.",
       "disabledHint": "When off, source requests stop at redirects."
     },
     "sections": {

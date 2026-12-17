@@ -36,9 +36,9 @@ func TestTLSRequestUsesPinnedAddressAndOriginalHostname(t *testing.T) {
 	raw := "198.18.0.0/24"
 	reads := 0
 	var dials atomic.Int32
-	c := Client{roots: roots, Setting: func(context.Context, string) (string, error) { reads++; return raw, nil }, lookup: func(context.Context, string, string) ([]netip.Addr, error) {
+	c := Client{RootCAs: roots, Setting: func(context.Context, string) (string, error) { reads++; return raw, nil }, Lookup: func(context.Context, string, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("198.18.0.9")}, nil
-	}, dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
+	}, Dial: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		dials.Add(1)
 		if addr != "198.18.0.9:8443" {
 			t.Errorf("not pinned: %s", addr)

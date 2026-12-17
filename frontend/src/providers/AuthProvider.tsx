@@ -39,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const oidc = params.get('oidc') === 'success'
             // Never accept credentials from URLs; clear legacy fragments.
             const legacyHash = params.has('token') || params.has('access_token') || params.has('refresh_token')
-            if (oidc || legacyHash) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+            if (oidc || legacyHash) window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
             try {
                 await client.migrateSession()
                 if (active && getCsrfToken()) {

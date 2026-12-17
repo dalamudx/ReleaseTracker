@@ -14,7 +14,7 @@ title: 系统设置
 | 时区 | `UTC`；有效 IANA 时区，如 `Asia/Shanghai` | 日期展示、维护窗口和通知消息中的时间 |
 | 日志级别 | `INFO`（`DEBUG/INFO/WARNING/ERROR`） | 服务启动时读取 |
 | 版本拉取失败重试次数 | 3（0–10） | 任务入队时确定，0 表示首次失败后不重试 |
-| 受信任的 IP 网段 | 空，可添加 IPv4 或 IPv6 CIDR | 仅用于通知和 HTTP 健康检查的出站 HTTPS 请求，填写代理的 fake-IP 池，如 `198.18.0.0/15`。仍验证域名证书，禁止包含受保护地址。清空并保存可恢复默认校验 |
+| 受信任的 IP 网段 | 空，IPv4 / IPv6 CIDR | 为出站 HTTPS 域名添加地址例外，例如 `198.18.0.0/15`。保存后从下一次请求生效，清空恢复默认校验 |
 | 来源请求跳转 | 关闭 | Git、OCI 镜像仓库和 Helm 共用。开启后允许最多 5 次同源 HTTPS 跳转；GitHub 公开发布包还可从 `github.com` 匿名跳转到 `release-assets.githubusercontent.com`。凭证不跨域，Chart 摘要校验不变。升级沿用原 OCI 开关值。 |
 | 就绪观察默认值 | 见[健康检查](../guides/health-and-rollback.md#health-checks) | 执行器未单独覆盖时使用 |
 | 发布渠道版本历史 | 20（1–1000） | 每个来源的各渠道独立计数，当前目标及未完成部署、恢复所需的记录额外保留 |
@@ -33,7 +33,13 @@ title: 系统设置
 
 版本历史和快照在启动后首次调度时清理，此后每小时清理一次。版本拉取后也会清理相应历史。调低保留数前先备份，保存后可点 **立即清理**。
 
-版本抓取、镜像仓库和部署环境无需配置 fake-IP 网段。入站请求见[反向代理与子路径](../operations/reverse-proxy.md)，密钥轮换见[备份、升级与密钥](../operations/backup-and-upgrade.md#keys)。
+**升级前**：Git、OCI、Helm 和 OIDC 请求与通知、HTTP 健康检查共用地址校验。自建仓库或身份服务的域名若解析到非公网地址，请先添加必要的最小网段，并确认本地管理员可登录。来源预览、更新日志、镜像校验和 Chart 下载也适用。
+
+每次请求和跳转都检查全部解析结果。例外只适用于验证证书的 HTTPS 域名，不适用于明文 HTTP、IP 直连或关闭证书校验的请求。回环、链路本地和云元数据等受保护地址始终禁止。部署环境连接仍使用各自的网络与认证配置。
+
+为确保连接的是校验过的 IP，这些请求直接连接目标，不读取 `HTTP_PROXY` / `HTTPS_PROXY`。使用透明代理时，请按实际 DNS 地址池配置网段。
+
+入站请求见[反向代理与子路径](../operations/reverse-proxy.md)，密钥轮换见[备份、升级与密钥](../operations/backup-and-upgrade.md#keys)。
 
 ## 运行时超时与重试 {#operation-policy}
 
