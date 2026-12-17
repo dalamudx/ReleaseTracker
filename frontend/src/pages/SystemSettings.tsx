@@ -1,6 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react"
 import { READINESS_FIELDS } from "@/lib/readiness"
-import { Activity, AlertTriangle, Archive, Clock3, Database, Globe, KeyRound, Layers, Link2, Network, RotateCcw, RotateCw, Save, Settings2, Tag, X, Zap } from "lucide-react"
+import { Activity, AlertTriangle, Archive, Clock3, Copy, Database, Eye, EyeOff, Globe, KeyRound, Layers, Link2, Network, Regex, RotateCcw, RotateCw, Save, Settings2, Tag, X, Zap } from "lucide-react"
 import type { LucideIcon } from "lucide-react"
 import type { SettingItem } from "@/api/types"
 import { useTranslation } from "react-i18next"
@@ -8,7 +8,7 @@ import { appPath } from "@/lib/base-path"
 import { toast } from "sonner"
 
 import i18nInstance from "@/i18n/config"
-import { RuleTemplateSettings } from "@/components/trackers/RuleTemplates"
+import { RuleTemplateManagerButton } from "@/components/trackers/RuleTemplates"
 import settingsEnglish from "@/i18n/locales/system-settings.en.json"
 import settingsChinese from "@/i18n/locales/system-settings.zh.json"
 import securityEnglish from "@/i18n/locales/security-keys.en.json"
@@ -26,6 +26,11 @@ import { OIDCProvidersManagement } from "@/components/admin/OIDCProvidersManagem
 
 const MemoOIDCProvidersManagement = memo(OIDCProvidersManagement)
 import { clearAuthStorage } from "@/api/client"
+import { useBlocker } from "react-router"
+import {
+    AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+    AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -37,6 +42,7 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import {
@@ -954,7 +960,6 @@ function PolicySwitchSettingItem({
 }
 
 function MetricsTokenSettingItem({
-    configured,
     draft,
     error,
     isPending,
@@ -962,7 +967,6 @@ function MetricsTokenSettingItem({
     revoke,
     onRevokeChange,
 }: {
-    configured: boolean | undefined
     draft: string
     error: string | null
     isPending: boolean
@@ -971,41 +975,74 @@ function MetricsTokenSettingItem({
     onRevokeChange: (value: boolean) => void
 }) {
     const { t } = useTranslation()
+    const { data, dataUpdatedAt = 0, isError, refetch } = useMetricsTokenStatus()
+    const [revealed, setRevealed] = useState<number | "draft" | null>(null)
+    const token = draft || data?.token
+    const version = draft ? "draft" : dataUpdatedAt
+    const visible = revealed === version && !isPending
+    const prefix = "systemSettings.global.inbound.metricsToken"
+    const toggleLabel = t(`${prefix}.${visible ? "hide" : "show"}`)
+    const savedStatus = data?.configured ? "configured" : "notConfigured"
+    const draftStatus = data?.configured ? "replacing" : "pending"
+    const status = revoke ? "revoking" : draft ? draftStatus : savedStatus
+
+    function generate() {
+        const bytes = crypto.getRandomValues(new Uint8Array(12))
+        setRevealed(null)
+        onDraftChange(btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_"))
+    }
+
+    async function copyToken() {
+        if (!token) return
+        try {
+            await navigator.clipboard.writeText(token)
+            toast.success(t("common.copied"))
+        } catch {
+            toast.error(t(`${prefix}.copyFailed`))
+        }
+    }
 
     return (
         <PolicySettingRow
             icon={KeyRound}
-            title={t("systemSettings.global.inbound.metricsToken.title")}
-            description={t("systemSettings.global.inbound.metricsToken.description")}
+            title={t(`${prefix}.title`)}
+            description={t(`${prefix}.description`)}
         >
-            <div className="flex items-center gap-2">
-                <Button type="button" variant="outline" size="sm" disabled={isPending || revoke} onClick={() => {
-                    const bytes = crypto.getRandomValues(new Uint8Array(12))
-                    onDraftChange(btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_"))
-                }}>
-                    {t("systemSettings.global.inbound.metricsToken.generate")}
-                </Button>
-                {configured && (
-                    <Button type="button" size="sm" variant="outline" disabled={isPending} onClick={() => onRevokeChange(!revoke)}>
-                        {t(revoke ? "systemSettings.global.inbound.metricsToken.undoRevoke" : "systemSettings.global.inbound.metricsToken.revoke")}
-                    </Button>
-                )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <span role="status" className={cn("text-xs", revoke ? "text-destructive" : draft ? "text-warning" : "text-muted-foreground")}>
+                    {data ? t(`${prefix}.${status}`) : isError ? t(`${prefix}.loadFailed`) : t("common.loading")}
+                </span>
+                {!data && isError && <Button type="button" variant="outline" size="sm" onClick={() => refetch()}>{t("common.retry")}</Button>}
+                {data && <div className="ml-auto flex flex-wrap items-center gap-1">
+                    {!revoke && <Button type="button" variant="outline" size="sm" onClick={generate}>
+                        {t(`${prefix}.${token ? "regenerate" : "generate"}`)}
+                    </Button>}
+                    {draft ? <Button type="button" variant="ghost" size="sm" onClick={() => { setRevealed(null); onDraftChange("") }}>
+                        {t("common.cancel")}
+                    </Button> : data.configured && <Button type="button" variant={revoke ? "outline" : "ghost"} size="sm"
+                        className={revoke ? undefined : "text-destructive hover:text-destructive"}
+                        onClick={() => { setRevealed(null); onRevokeChange(!revoke) }}>
+                        {t(`${prefix}.${revoke ? "undoRevoke" : "revoke"}`)}
+                    </Button>}
+                </div>}
             </div>
-            {draft && (
-                <div className="space-y-1">
-                    <Label htmlFor="system-metrics-token">{t("systemSettings.global.inbound.metricsToken.label")}</Label>
-                    <Input id="system-metrics-token" readOnly value={draft} autoComplete="off" spellCheck={false}
-                        onFocus={event => event.currentTarget.select()} className="font-mono text-xs" />
-                </div>
+            {token && !revoke && (
+                <InputGroup onKeyDown={event => { if (event.key === "Escape") setRevealed(null) }}>
+                    <InputGroupInput id="system-metrics-token" aria-label={t(`${prefix}.label`)} readOnly
+                        type={visible ? "text" : "password"} value={visible ? token : ""} placeholder="••••••••••••"
+                        autoComplete="off" spellCheck={false} className="font-mono text-sm"
+                        onFocus={event => event.currentTarget.select()} />
+                    <InputGroupAddon align="inline-end" className="gap-0 pr-1 has-[>button]:mr-0">
+                        <InputGroupButton size="icon-sm" aria-label={toggleLabel} title={toggleLabel} onClick={() => setRevealed(visible ? null : version)}>
+                            {visible ? <EyeOff /> : <Eye />}
+                        </InputGroupButton>
+                        <InputGroupButton size="icon-sm" aria-label={t(`${prefix}.copy`)} title={t(`${prefix}.copy`)} onClick={copyToken}>
+                            <Copy />
+                        </InputGroupButton>
+                    </InputGroupAddon>
+                </InputGroup>
             )}
-            {error ? (
-                <p role="alert" className="text-xs text-destructive">
-                    {error}
-                </p>
-            ) : null}
-            <p className="text-xs text-muted-foreground">
-                {t(configured ? "systemSettings.global.inbound.metricsToken.configured" : "systemSettings.global.inbound.metricsToken.notConfigured")}
-            </p>
+            {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
         </PolicySettingRow>
     )
 }
@@ -1156,6 +1193,45 @@ const SettingsSectionNav = memo(function SettingsSectionNav({
         </aside>
     )
 })
+
+function SettingsLeaveGuard({ dirty, saving }: { dirty: boolean; saving: boolean }) {
+    const { t } = useTranslation()
+    const blocker = useBlocker(({ currentLocation, nextLocation }) =>
+        dirty && currentLocation.pathname !== nextLocation.pathname,
+    )
+
+    useEffect(() => {
+        if (!dirty) return
+        const warn = (event: BeforeUnloadEvent) => {
+            event.preventDefault()
+            event.returnValue = true
+        }
+        window.addEventListener("beforeunload", warn)
+        return () => window.removeEventListener("beforeunload", warn)
+    }, [dirty])
+
+    useEffect(() => {
+        if (!dirty && blocker.state === "blocked") blocker.proceed()
+    }, [dirty, blocker])
+
+    if (blocker.state !== "blocked" || saving || !dirty) return null
+    return (
+        <AlertDialog open onOpenChange={open => { if (!open) blocker.reset() }}>
+            <AlertDialogContent>
+                <AlertDialogHeader>
+                    <AlertDialogTitle>{t("systemSettings.global.leave.title")}</AlertDialogTitle>
+                    <AlertDialogDescription>{t("systemSettings.global.leave.description")}</AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                    <AlertDialogCancel>{t("systemSettings.global.leave.stay")}</AlertDialogCancel>
+                    <Button variant="destructive" onClick={blocker.proceed}>
+                        {t("systemSettings.global.leave.discard")}
+                    </Button>
+                </AlertDialogFooter>
+            </AlertDialogContent>
+        </AlertDialog>
+    )
+}
 export function SystemSettingsPage() {
     const { t } = useTranslation()
     const { data: settings, isError, refetch } = useSettings()
@@ -1180,7 +1256,6 @@ export function SystemSettingsPage() {
             return next
         })
     }
-    const { data: metricsTokenStatus } = useMetricsTokenStatus()
     const setMetricsToken = useSetMetricsToken()
     const [metricsTokenDraft, setMetricsTokenDraft] = useState("")
     const [revokeMetricsToken, setRevokeMetricsToken] = useState(false)
@@ -1203,6 +1278,8 @@ export function SystemSettingsPage() {
     const logLevel = settingValue(SYSTEM_LOG_LEVEL_SETTING_KEY)
     const baseUrl = settingValue(SYSTEM_BASE_URL_SETTING_KEY)
     const invalidBaseUrl = SYSTEM_BASE_URL_SETTING_KEY in drafts && normalizeBaseUrl(baseUrl) === null
+    const hasUnsavedChanges = revokeMetricsToken || !!metricsTokenDraft || invalidBaseUrl ||
+        Object.entries(drafts).some(([key, value]) => normalizeSetting(key, value) !== normalizeSetting(key, saved[key]))
     const sourceRedirectsEnabled = settingValue(SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY) === "true"
     const releaseHistoryCountValue = settingValue(SYSTEM_RELEASE_HISTORY_RETENTION_COUNT_SETTING_KEY)
     const snapshotHistoryCountValue = settingValue(SYSTEM_EXECUTOR_SNAPSHOT_RETENTION_COUNT_SETTING_KEY)
@@ -1407,6 +1484,7 @@ export function SystemSettingsPage() {
 
     return (
         <div className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] gap-x-2 gap-y-3 xl:grid-cols-[16rem_minmax(0,1fr)] xl:grid-rows-[minmax(0,1fr)_auto] xl:gap-x-6">
+            <SettingsLeaveGuard dirty={hasUnsavedChanges} saving={savingGlobal} />
             <SettingsSectionNav sections={timelineSections} scrollRootRef={scrollContainerRef} />
             <div className="mr-1 self-center justify-self-end rounded-xl border border-border/60 bg-card p-1 shadow-sm xl:col-start-2 xl:row-start-2 xl:p-2">
                 <Button type="button" onClick={handleSaveGlobalSettings} disabled={formDisabled}>
@@ -1502,7 +1580,9 @@ export function SystemSettingsPage() {
                                     onChange={checked => editSetting(SYSTEM_SOURCE_REDIRECTS_ENABLED_SETTING_KEY, String(checked))}
                                     hint={sourceRedirectsEnabled ? undefined : t("systemSettings.global.sourceRedirects.disabledHint")}
                                 />
-                                <RuleTemplateSettings />
+                                <PolicySettingRow icon={Regex} title={t("ruleTemplates.title")} description={t("ruleTemplates.hint")}>
+                                    <RuleTemplateManagerButton />
+                                </PolicySettingRow>
                                 <FetchRetryCountSettingItem
                                     retryCount={retryCount}
                                     validRetryCount={validRetryCount}
@@ -1570,8 +1650,7 @@ export function SystemSettingsPage() {
                                     onChange={value => editSetting(FAKE_IP_SETTING, value)}
                                 />
                                 <MetricsTokenSettingItem
-                                    configured={metricsTokenStatus?.configured}
-                                    draft={metricsTokenDraft || metricsTokenStatus?.token || ""}
+                                    draft={metricsTokenDraft}
                                     error={metricsTokenError}
                                     isPending={savingGlobal}
                                     revoke={revokeMetricsToken}

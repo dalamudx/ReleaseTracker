@@ -139,17 +139,13 @@ function TemplateLibrary({ initial, close }: { initial?: RuleTemplate, close: ()
     </Dialog>
 }
 
-export function RuleTemplateSettings() {
+export function RuleTemplateManagerButton() {
     const { t } = useTranslation()
     const [open, setOpen] = useState(false)
-    return <div className="flex flex-wrap items-center justify-between gap-3 py-4">
-        <div className="min-w-0 flex-[1_1_16rem]">
-            <h3 className="text-sm font-medium">{t('ruleTemplates.title')}</h3>
-            <p className="text-sm text-muted-foreground">{t('ruleTemplates.hint')}</p>
-        </div>
+    return <>
         <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>{t('ruleTemplates.manage')}</Button>
         {open && <TemplateLibrary close={() => setOpen(false)} />}
-    </div>
+    </>
 }
 
 export function PatternField({ value, onChange, label, placeholder, ...input }: {

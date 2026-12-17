@@ -2,6 +2,7 @@
 import { beforeEach, describe, it, expect, vi } from "vitest"
 import { fireEvent, render, screen } from "@testing-library/react"
 import i18n from "@/i18n/config"
+import { createRoutesStub } from "react-router"
 import { SystemSettingsPage } from "@/pages/SystemSettings"
 
 vi.mock("@/components/admin/OIDCProvidersManagement", () => ({
@@ -29,12 +30,13 @@ vi.mock("@/hooks/queries", () => ({
   useRotateEncryptionKey: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 
+const SettingsRoute = createRoutesStub([{ path: "/", Component: SystemSettingsPage }])
 describe("SystemSettingsPage Layout and Sections", () => {
   beforeEach(async () => {
     await i18n.changeLanguage("zh")
   })
   it("renders grouped configuration controls and the save action", () => {
-    render(<SystemSettingsPage />)
+    render(<SettingsRoute />)
 
     for (const section of ["basic", "fetchAndReadiness", "storageAndRetention"]) {
       expect(screen.getAllByText(i18n.t(`systemSettings.global.sections.${section}.title`))).toHaveLength(2)
@@ -49,7 +51,7 @@ describe("SystemSettingsPage Layout and Sections", () => {
   })
 
   it("navigates to the selected configuration card", () => {
-    render(<SystemSettingsPage />)
+    render(<SettingsRoute />)
     const target = document.getElementById("section-security")!
     const scrollIntoView = vi.fn()
     // Mock only the target element, leaving HTMLElement.prototype untouched.

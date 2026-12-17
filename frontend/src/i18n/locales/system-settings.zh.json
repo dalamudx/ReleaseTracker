@@ -10,6 +10,12 @@
     "navigator": "配置导览"
   },
   "global": {
+    "leave": {
+      "title": "离开系统设置？",
+      "description": "离开后，未保存的修改将丢失。",
+      "stay": "继续编辑",
+      "discard": "放弃并离开"
+    },
     "backupRetention": {
       "title": "系统备份保留份数",
       "label": "保留最近备份数量",
@@ -76,26 +82,35 @@
       "forwardedAllowIps": {
         "title": "可信反向代理",
         "label": "代理地址",
-        "description": "登录限流和会话安全判断会信任这些代理转发的协议和客户端 IP。仅当所有连接都来自代理时才填 *。",
+        "description": "信任代理转发的客户端 IP 和协议。仅当所有连接均来自可信代理时填 *。",
         "placeholder": "例如 10.0.0.0/8",
         "invalid": "请输入 IP 地址、CIDR 网段，或单独使用 *。"
       },
       "corsOrigins": {
         "title": "允许的 CORS 来源",
         "label": "来源地址",
-        "description": "允许跨域访问 API 的 HTTP(S) 来源。留空拒绝所有跨域请求。",
+        "description": "填写允许跨域访问的 HTTP(S) 来源，不含路径。留空关闭 CORS。",
         "placeholder": "https://app.example.com",
         "invalid": "请输入有效的 HTTP 或 HTTPS 来源地址。"
       },
       "metricsToken": {
         "title": "指标抓取令牌",
         "label": "令牌",
-        "description": "抓取指标时使用的 Bearer 令牌。",
+        "description": "抓取指标的 Bearer 令牌。",
         "generate": "生成令牌",
+        "regenerate": "重新生成",
+        "show": "显示令牌",
+        "hide": "隐藏令牌",
+        "copy": "复制令牌",
+        "copyFailed": "复制失败，请显示令牌后手动复制。",
+        "loadFailed": "令牌加载失败",
         "undoRevoke": "取消撤销",
         "configured": "已配置",
         "notConfigured": "未配置",
-        "revoke": "撤销令牌",
+        "pending": "待保存",
+        "replacing": "保存后替换",
+        "revoking": "保存后撤销",
+        "revoke": "撤销",
         "saveFailed": "令牌保存失败，请重试。"
       }
     },
@@ -136,14 +151,14 @@
     "fakeIp": {
       "title": "受信任的 IP 网段",
       "label": "IP 网段",
-      "description": "通知和健康检查通过 HTTPS 访问时信任的代理 fake-IP 网段（IPv4/IPv6 CIDR）。留空使用默认规则。",
+      "description": "为出站 HTTPS 地址校验添加例外网段（IPv4/IPv6 CIDR）。留空使用默认规则。",
       "placeholder": "例如 198.18.0.0/15",
       "invalid": "网段格式有误，或包含受保护地址。"
     },
     "sourceRedirects": {
       "title": "来源请求跳转",
       "label": "允许来源请求跳转",
-      "description": "适用于 Git、OCI 镜像仓库和 Helm。允许同源 HTTPS 跳转，以及 GitHub 公开发布包跳转至官方分发域名。不会跨域转发凭证。",
+      "description": "允许同源 HTTPS 跳转。",
       "disabledHint": "关闭后，来源请求遇到跳转会停止。"
     },
     "sections": {

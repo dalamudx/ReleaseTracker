@@ -46,11 +46,13 @@ vi.mock("@/pages/Trackers", () => ({
   },
 }))
 
-import App from "@/App"
+import { RouterProvider } from "react-router/dom"
+import createAppRouter from "@/router"
 import { apiClient } from "@/api/client"
 import "@/i18n/config"
 import { AuthProvider } from "@/providers/AuthProvider"
 
+let router: ReturnType<typeof createAppRouter>
 function renderAppAt(pathname: string, hash?: string) {
   window.history.pushState({}, "", pathname)
   if (hash) {
@@ -58,9 +60,10 @@ function renderAppAt(pathname: string, hash?: string) {
   }
 
   const cache = new QueryClient()
+  router = createAppRouter()
   render(
     <QueryClientProvider client={cache}>
-      <AuthProvider><App /></AuthProvider>
+      <AuthProvider><RouterProvider router={router} /></AuthProvider>
     </QueryClientProvider>,
   )
   return cache
@@ -83,6 +86,7 @@ describe("protected app auth continuity", () => {
 
   afterEach(() => {
     cleanup()
+    router.dispose()
     consoleErrorSpy.mockRestore()
     apiClient.defaults.adapter = originalAdapter
     localStorage.clear()
@@ -115,6 +119,7 @@ describe("protected app auth continuity", () => {
     expect(await screen.findByText("Trackers Page")).toBeInTheDocument()
     await waitFor(() => {
       expect(window.location.hash).toBe("")
+      expect(window.history.state).toMatchObject({ idx: 0 })
     })
 
     expect(localStorage.getItem("token")).toBeNull()
@@ -134,7 +139,8 @@ describe("protected app auth continuity", () => {
     localStorage.setItem("token", "legacy-access")
     localStorage.setItem("refresh_token", "legacy-refresh")
     window.history.pushState({}, "", "/trackers")
-    render(<StrictMode><QueryClientProvider client={new QueryClient()}><AuthProvider><App /></AuthProvider></QueryClientProvider></StrictMode>)
+    router = createAppRouter()
+    render(<StrictMode><QueryClientProvider client={new QueryClient()}><AuthProvider><RouterProvider router={router} /></AuthProvider></QueryClientProvider></StrictMode>)
     expect(await screen.findByText("Trackers Page")).toBeInTheDocument()
     expect(state.calls["/api/auth/browser/migrate"]).toBe(1)
     expect(localStorage.getItem("token")).toBeNull()
