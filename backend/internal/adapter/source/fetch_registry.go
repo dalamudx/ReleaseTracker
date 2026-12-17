@@ -97,7 +97,7 @@ func (state *probeHistory) readRegistry(ctx context.Context, in uc.Input, wire h
 		if e != nil {
 			failure := registryFailure(e)
 			switch failure.Code {
-			case "security_validation_failed", "registry_authentication_failed", "registry_access_denied":
+			case "security_validation_failed", "outbound_address_rejected", "registry_authentication_failed", "registry_access_denied":
 				return uc.Result{Failure: failure}, nil
 			}
 			v = RegistryObservation{Tag: tag}

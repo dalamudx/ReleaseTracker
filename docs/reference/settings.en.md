@@ -14,7 +14,7 @@ Database backups include the configuration under **System Settings**. See [Track
 | Time zone | `UTC`; valid IANA zone such as `Asia/Shanghai` | Date display, maintenance windows and times in notification messages |
 | Log level | `INFO` (`DEBUG/INFO/WARNING/ERROR`) | Read at service startup |
 | Fetch retry count | 3 (0–10) | Set when the task enters the queue. Use 0 to stop after the first failure |
-| Trusted IP ranges | Empty, IPv4 or IPv6 CIDRs | For outbound HTTPS notifications and HTTP health checks only. Enter the proxy’s fake-IP pool, e.g. `198.18.0.0/15`. Hostname verification still applies. Protected addresses are excluded. Clear and save to restore default checks |
+| Trusted IP ranges | Empty, IPv4 / IPv6 CIDRs | Allow additional addresses for outbound HTTPS hostnames, e.g. `198.18.0.0/15`. Changes apply on the next request. Clear to restore default checks |
 | Source redirects | Disabled | Git, OCI registries and Helm share this setting. Allow up to five same-origin HTTPS redirects. Anonymous public GitHub release downloads may also redirect from `github.com` to `release-assets.githubusercontent.com`. Credentials never cross origins, and Chart digest checks still apply. Upgrades retain the previous OCI setting. |
 | Readiness defaults | See [Health checks](../guides/health-and-rollback.md#health-checks) | Used when an executor does not override them |
 | Release channel history | 20 (1–1000) | Counted separately for each channel of each source. Current targets and pending deployments or restores keep their records beyond the limit |
@@ -33,7 +33,13 @@ Database backups include the configuration under **System Settings**. See [Track
 
 The scheduler prunes history and snapshots on its first run and hourly thereafter. Fetches also prune the affected tracker’s history. Back up before lowering limits. Save the settings before using **Clean now**.
 
-Release fetching, registries and deployment environments need no fake-IP exception. See [Reverse proxy and sub-paths](../operations/reverse-proxy.md) for inbound requests and [Backup, upgrade and keys](../operations/backup-and-upgrade.md#keys) for key rotation.
+**Before upgrading:** Git, OCI, Helm and OIDC requests share address checks with notifications and HTTP health checks. If a repository or identity provider resolves to non-public addresses, add only the necessary CIDRs first and verify local administrator access. Source previews, changelogs, image verification and chart downloads use the same rules.
+
+Every request and redirect checks all DNS answers. Exceptions require an HTTPS hostname and certificate verification. They do not apply to plain HTTP, IP literals or requests with certificate checks disabled. Protected destinations such as loopback, link-local and cloud metadata addresses remain blocked. Deployment environment connections retain their own network and authentication settings.
+
+To pin connections to validated IPs, these requests connect directly and do not use `HTTP_PROXY` or `HTTPS_PROXY`. For transparent proxies, configure the actual address pool returned by DNS.
+
+See [Reverse proxy and sub-paths](../operations/reverse-proxy.md) for inbound requests and [Backup, upgrade and keys](../operations/backup-and-upgrade.md#keys) for key rotation.
 
 ## Runtime timeouts and retries {#operation-policy}
 

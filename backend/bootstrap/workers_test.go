@@ -11,8 +11,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -24,6 +26,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/worker"
 	"github.com/dalamudx/ReleaseTracker/backend/repository/sqlite"
@@ -159,6 +162,7 @@ func TestDeploymentFailureCode(t *testing.T) {
 		want string
 	}{
 		{&source.HTTPFailure{Status: 302}, "upstream_http_302"},
+		{outboundhttp.ErrDestination, "outbound_address_rejected"},
 		{&source.HTTPFailure{Status: 403}, "upstream_http_403"},
 		{fmt.Errorf("helm_chart_archive_digest_mismatch"), "helm_chart_digest_mismatch"},
 		{fmt.Errorf("private signed URL"), "deploy_failed"},
@@ -236,10 +240,7 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 		_, _ = io.WriteString(w, manifest)
 	}))
 	defer registry.Close()
-	previous := http.DefaultTransport
-	http.DefaultTransport = registry.Client().Transport
-	defer func() { http.DefaultTransport = previous }()
-	host := strings.TrimPrefix(registry.URL, "https://")
+	host := "example.com:5443"
 	repo := host + "/library/nginx"
 	if policy != "" {
 		repo = "mirror.invalid/library/nginx"
@@ -430,6 +431,22 @@ func exerciseKubeWorker(t *testing.T, mode, policy string, allowNever, disableRe
 		_ = harness.StopRuntime(stopCtx)
 	}()
 	q := harness.CurrentQueue()
+	if _, err := q.SaveSetting(t.Context(), "system.webhook_fake_ip_cidrs", "198.18.0.0/16"); err != nil {
+		t.Fatal(err)
+	}
+	q.Outbound.RootCAs = registry.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs
+	q.Outbound.Lookup = func(_ context.Context, _, name string) ([]netip.Addr, error) {
+		if name != "example.com" {
+			return nil, fmt.Errorf("unexpected host %q", name)
+		}
+		return []netip.Addr{netip.MustParseAddr("198.18.0.42")}, nil
+	}
+	q.Outbound.Dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if addr != "198.18.0.42:5443" {
+			return nil, fmt.Errorf("unexpected registry address %q", addr)
+		}
+		return (&net.Dialer{}).DialContext(ctx, network, registry.Listener.Addr().String())
+	}
 	if pending := secObj["pending_encryption_key"]; pending != "" {
 		data, err := os.ReadFile(filepath.Join(dir, "system-secrets.json"))
 		if err != nil {

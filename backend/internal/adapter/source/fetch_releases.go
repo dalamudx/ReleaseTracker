@@ -8,6 +8,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/channelrule"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/discovery"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/selection"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	uc "github.com/dalamudx/ReleaseTracker/backend/usecase/fetch"
 	"net"
 	"net/http"
@@ -22,6 +23,8 @@ func transportFailure(e error) error {
 	var host x509.HostnameError
 	var timeout net.Error
 	switch {
+	case errors.Is(e, outboundhttp.ErrDestination):
+		return outboundhttp.ErrDestination
 	case errors.As(e, &cert) || errors.As(e, &unknown) || errors.As(e, &host):
 		return errTLSValidation
 	case errors.As(e, &timeout) && timeout.Timeout():
@@ -39,6 +42,8 @@ func classifiedFailure(e error) *uc.Failure {
 		return &uc.Failure{Code: "upstream_invalid_response"}
 	case errors.Is(e, context.DeadlineExceeded):
 		return &uc.Failure{Code: "upstream_timeout", Retryable: true}
+	case errors.Is(e, outboundhttp.ErrDestination):
+		return &uc.Failure{Code: "outbound_address_rejected"}
 	case errors.Is(e, errProviderURL) || errors.Is(e, errTLSValidation):
 		return &uc.Failure{Code: "security_validation_failed"}
 	case errors.Is(e, errProviderRequest):

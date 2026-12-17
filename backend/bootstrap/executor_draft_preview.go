@@ -13,7 +13,7 @@ import (
 )
 
 func executorDraftPreview(q *sqlite.Queue) func(context.Context, *int64, executormgmt.ExecutorInput) (map[string]any, error) {
-	kube := runtimeprobe.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, nil))
+	kube := runtimeprobe.ReadKubeAdmission(source.ManifestMembership(q.DiscoverySource, &q.Outbound))
 	return func(ctx context.Context, id *int64, in executormgmt.ExecutorInput) (map[string]any, error) {
 		return q.PreviewExecutorConfiguration(ctx, id, in, func(ctx context.Context, d sqlite.ExecutorDraft, key []byte) (deployplan.Evidence, error) {
 			m, ref := d.Material, d.Ref

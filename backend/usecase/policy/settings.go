@@ -121,6 +121,15 @@ var protectedFakeIPBlocks = func() []netip.Prefix {
 	return out
 }()
 
+func IsProtectedDestination(addr netip.Addr) bool {
+	for _, block := range protectedFakeIPBlocks {
+		if block.Contains(addr) {
+			return true
+		}
+	}
+	return false
+}
+
 func isASCIIDecimal(s string) bool {
 	if s == "" {
 		return false

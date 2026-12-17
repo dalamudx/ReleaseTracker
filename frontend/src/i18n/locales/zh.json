@@ -2040,6 +2040,7 @@
       "github_graphql_error": "GitHub 无法完成 GraphQL 查询。",
       "upstream_invalid_response": "无法解析上游响应，请检查来源地址和返回格式。",
       "security_validation_failed": "安全校验失败",
+      "outbound_address_rejected": "出站地址被拦截。请检查目标地址和「受信任的 IP 网段」。",
       "upstream_tls_failed": "与上游的 TLS 连接失败",
       "upstream_timeout": "上游请求超时",
       "upstream_connection_failed": "无法连接上游服务",

@@ -81,16 +81,16 @@ func TestPostJSONSharedPolicyFakeIPAndRedirects(t *testing.T) {
 			}
 			return "", nil
 		},
-		lookup: func(_ context.Context, _, host string) ([]netip.Addr, error) {
+		Lookup: func(_ context.Context, _, host string) ([]netip.Addr, error) {
 			if host == "hooks.example.test" {
 				return []netip.Addr{netip.MustParseAddr("198.18.0.42")}, nil
 			}
 			return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 		},
-		dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, srv.Listener.Addr().String())
 		},
-		roots: pool,
+		RootCAs: pool,
 	}
 
 	// Default (fake-IP empty) rejects benchmark/fake-IP destination.

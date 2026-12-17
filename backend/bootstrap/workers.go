@@ -12,6 +12,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/domain/deployplan"
 	"github.com/dalamudx/ReleaseTracker/backend/domain/task"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/helmrelease"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/runtimeprobe"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/source"
 	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/sshruntime"
@@ -249,7 +250,7 @@ func (h *workerHost) runScheduledBackupIfDue(ctx context.Context, now time.Time)
 
 func (h *workerHost) runTaskQueueLoop(ctx context.Context) {
 	handlers := map[string]worker.Handler{
-		"fetch":   h.wrapTask(worker.FetchHandler(h.queue, fetch.Execute(h.queue, source.ReleaseReader(nil)))),
+		"fetch":   h.wrapTask(worker.FetchHandler(h.queue, fetch.Execute(h.queue, source.ReleaseReader(&h.queue.Outbound)))),
 		"deploy":  h.wrapTask(h.handleDeployTask),
 		"recover": h.wrapTask(h.handleRecoverTask),
 	}
@@ -355,7 +356,7 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 		if mode == "helm_release" {
 			w, sub, err = h.queue.SubmitHelmDeployment(ctx, c, runID, nil)
 		} else {
-			w, sub, err = h.queue.SubmitKubeDeployment(ctx, c, runID, source.ManifestMembership(h.queue.DiscoverySource, nil))
+			w, sub, err = h.queue.SubmitKubeDeployment(ctx, c, runID, source.ManifestMembership(h.queue.DiscoverySource, &h.queue.Outbound))
 		}
 	default:
 		return h.queue.FinishDeploymentRun(ctx, c, runID, "failed", "unsupported_runtime", "Unsupported deployment environment type")
@@ -381,6 +382,9 @@ func (h *workerHost) handleDeployTask(ctx context.Context, c task.Claim) error {
 // Persist only known failure codes, never raw errors containing signed URLs or runtime details.
 func deploymentFailureCode(mode string, err error) string {
 	if mode == "helm_release" {
+		if errors.Is(err, outboundhttp.ErrDestination) {
+			return "outbound_address_rejected"
+		}
 		var failure *source.HTTPFailure
 		if errors.As(err, &failure) {
 			return fmt.Sprintf("upstream_http_%d", failure.Status)
@@ -449,7 +453,7 @@ func (h *workerHost) handleRecoverTask(ctx context.Context, c task.Claim) error 
 		if mode == "helm_release" {
 			return h.queue.ExecuteClaimedKubeRecovery(ctx, c, helmrelease.PrepareRecovery)
 		}
-		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareKubeRecovery(source.ManifestMembership(h.queue.DiscoverySource, nil)))
+		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareKubeRecovery(source.ManifestMembership(h.queue.DiscoverySource, &h.queue.Outbound)))
 	case "docker":
 		return h.queue.ExecuteClaimedKubeRecovery(ctx, c, runtimeprobe.PrepareDockerRecovery)
 	case "podman":

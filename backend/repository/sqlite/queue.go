@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dalamudx/ReleaseTracker/backend/domain/legacyjson"
+	"github.com/dalamudx/ReleaseTracker/backend/internal/adapter/outboundhttp"
 	"github.com/fernet/fernet-go"
 )
 
@@ -28,13 +29,17 @@ type Queue struct {
 	encKeyStr    string
 	fallbackKeys []*fernet.Key
 	jwtSecret    string
+	Outbound     outboundhttp.Transport
 }
 
 func OpenQueue(ctx context.Context, dir string) (*Queue, error) {
 	q, _, err := openQueue(ctx, dir, false)
 	return q, err
 }
-func (q *Queue) Close() error { return q.db.Close() }
+func (q *Queue) Close() error {
+	q.Outbound.CloseIdleConnections()
+	return q.db.Close()
+}
 func (q *Queue) transaction(ctx context.Context, do func(*sql.Tx) error) error {
 	tx, e := q.db.BeginTx(ctx, nil)
 	if e != nil {

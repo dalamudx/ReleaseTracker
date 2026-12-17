@@ -50,8 +50,8 @@ Saving validates every event in both languages. The system adds applicable verif
 
 ## Destination security {#security}
 
-- Use public HTTP(S) endpoints on ports `80/8080` for HTTP or `443/8443/9443` for HTTPS. Redirects are blocked.
-- Private, loopback, link-local, container-network and cloud metadata addresses are blocked. Trusted fake-IP ranges apply only to HTTPS hostnames. Certificate checks and protected-address restrictions still apply.
+- By default, only public HTTP(S) endpoints are allowed. Use ports `80/8080` for HTTP or `443/8443/9443` for HTTPS. Redirects are blocked.
+- [Trusted IP ranges](../reference/settings.md#global) apply only to verified HTTPS hostnames. Loopback, link-local and cloud metadata addresses remain blocked.
 - Endpoints are stored in plaintext in SQLite and usually contain tokens. Protect the database and backups; never paste full URLs into public logs or issues.
 - Custom HTTP headers are not supported.
 
