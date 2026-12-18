@@ -137,7 +137,7 @@ func (q *Queue) CheckRuntimeHealth(ctx context.Context, task int64, probe readin
 	}
 	p, cancel := context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 	sample, err := q.applicationProbe(probe, before.executor, before.run)(p, cfg, v)
-	if err != nil || p.Err() != nil {
+	if err != nil || p.Err() != nil && sample["message"] != "probe_timeout" {
 		sample = nil
 	}
 	cancel()
@@ -165,9 +165,19 @@ func (q *Queue) CheckRuntimeHealth(ctx context.Context, task int64, probe readin
 		if e != nil {
 			return e
 		}
-		if next.Failures >= 3 {
-			key := fmt.Sprintf("system|runtime_health:%d:%d:%s", before.executor, before.run, *next.Incident)
-			msg, e := json.Marshal(fields{"_system": true, "tracker_name": "ReleaseTracker", "entity": "runtime_health", "executor_name": cfg["name"], "error": "Runtime health could not be confirmed after deployment", "reason": "runtime_" + next.Outcome, "consecutive_failures": next.Failures})
+		recovered := next.Outcome == "healthy" && state.RunID == before.run && state.Failures >= 3 && state.Incident != nil
+		if next.Failures >= 3 || recovered {
+			incident, suffix := next.Incident, ""
+			message, reason := "Runtime health could not be confirmed after deployment", next.Reason
+			if reason == "" {
+				reason = "runtime_" + next.Outcome
+			}
+			if recovered {
+				incident, suffix = state.Incident, ":recovered"
+				message, reason = "Post-deployment runtime check passed again", "runtime_recovered"
+			}
+			key := fmt.Sprintf("system|runtime_health:%d:%d:%s%s", before.executor, before.run, *incident, suffix)
+			msg, e := json.Marshal(fields{"_system": true, "tracker_name": "ReleaseTracker", "entity": "runtime_health", "executor_name": cfg["name"], "error": message, "reason": reason, "services": next.Services, "consecutive_failures": next.Failures})
 			if e != nil {
 				return e
 			}

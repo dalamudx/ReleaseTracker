@@ -50,7 +50,7 @@ import {
     AlertDialogAction,
 } from "@/components/ui/alert-dialog"
 import { cn } from "@/lib/utils"
-import { canRecheckReadiness } from "@/lib/readiness"
+import { canRecheckReadiness, isRunningOnly } from "@/lib/readiness"
 import { buildReleaseIdentityPrefix } from "@/pages/historyHelpers"
 import {
     InputGroup,
@@ -214,8 +214,24 @@ function DeploymentOverview({ task, detail, plan, blocked, time }: {
     </div>
 }
 
+function compactVersionChange(from: string, to: string) {
+    const colon = from.lastIndexOf(":")
+    if (colon > from.lastIndexOf("/") && !from.includes("@") && !to.includes("@") && from.slice(0, colon + 1) === to.slice(0, to.lastIndexOf(":") + 1)) {
+        return `${from.slice(colon + 1)} → ${to.slice(colon + 1)}`
+    }
+    return `${from} → ${to}`.replace(/sha256:([a-f0-9]{12})[a-f0-9]{52}/gi, "$1…")
+}
+
 function ImageDigest({ digest }: { digest: string }) {
     return <code title={digest} aria-label={digest}>{buildReleaseIdentityPrefix({ digest, commit_sha: null })}</code>
+}
+
+function DigestChange({ current, target }: { current?: string; target: string }) {
+    const { t } = useTranslation()
+    return <span className="text-muted-foreground">
+        {current ? <><ImageDigest digest={current} /> → </> : `${t("tasks.targetDigest")} `}
+        <ImageDigest digest={target} />
+    </span>
 }
 
 function DeploymentError({ message }: { message: string }) {
@@ -356,20 +372,26 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         onError: () => toast.error(t("readiness.recheckFailed")),
     })
     const result = detail.data?.result ?? task.result
+    const changes = (open && detail.data ? detail.data : task).version_changes
+    const firstChange = changes?.[0]
     const resolution = task.result?.failure_resolution ?? result?.failure_resolution
     const fetchFailure = task.kind === "fetch" && (task.state === "failed" || task.state === "retry_wait")
         && Boolean(task.error_code || task.message || result?.source_failures?.length)
     const attempts = detail.data?.attempt_history ?? []
     const sourceRuns = Object.entries(detail.data?.result?.source_fetch_run_ids ?? {})
-    const baseline = result?.baseline_status
+    const canCheckBaseline = task.state === "succeeded" || task.state === "skipped"
+    const baseline = result?.baseline_status === "pending" && !canCheckBaseline ? undefined : result?.baseline_status
+    // A new check resets the attempt count but retains the previous diagnostics.
+    const baselineDetails = baseline === "pending" && !result?.baseline_attempts ? undefined : result
     const baselineReason = (reason: string) => t(`tasks.baseline.reasons.${reason}`, { defaultValue: t("tasks.baseline.reasons.unknown") })
-    const baselineStage = result?.baseline_stage
+    const baselineStage = baselineDetails?.baseline_stage
     const fulfilledBy = result?.fulfilled_by_task_id
     const baselineNeedsReview = baseline === "review_required" || baseline === "needs_attention"
     const planBlocked = (plan.data?.state ?? task.result?.deployment_plan_state) === "blocked" || (!plan.data && task.error_code === "target_identity_changed")
     const summary = plan.data?.summary
     const diff = summary?.configuration_diff
     const updates = summary?.same_tag_updates
+    const detailChanges = task.approval_pending && updates?.length ? changes?.filter(change => !change.same_tag_update) : changes
     const noConfigChanges = diff && !diff.lines.length && !diff.truncated
     const externalVersion = summary?.helm_identity_review?.external_chart_version
     const scope = summary?.recovery_scope
@@ -416,7 +438,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         if (task.state === "running" && healthCheck?.outcome === "pending") {
             const parts = [
                 task.result?.readiness_recheck ? `${t("readiness.latestRecheck")}: ${outcomeLabel("pending")}` : "",
-                healthCheck.message === "image_pull_retrying" ? t("readiness.messages.image_pull_retrying") : serviceNames(healthCheck),
+                healthCheck.message === "image_pull_retrying" ? t("readiness.messages.image_pull_retrying") : readinessReason(t, healthCheck.message) ?? (serviceNames(healthCheck, true) || serviceNames(healthCheck)),
                 typeof healthCheck.elapsed_seconds === "number" && Number.isFinite(healthCheck.elapsed_seconds)
                     ? t("readiness.elapsed", { count: Math.round(healthCheck.elapsed_seconds) })
                     : "",
@@ -443,7 +465,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
         }
         const initialCheck = initialFailure ?? healthCheck
         if (healthRecheck && typeof healthRecheck.outcome === "string" && initialCheck && typeof initialCheck.outcome === "string") {
-            return { text: t("readiness.recheckedBrief", { initial: outcomeLabel(initialCheck.outcome), latest: outcomeLabel(healthRecheck.outcome) }) }
+            return { text: t("readiness.recheckedBrief", { initial: outcomeLabel(initialCheck.outcome), latest: isRunningOnly(healthRecheck) ? t("readiness.running") : outcomeLabel(healthRecheck.outcome) }) }
         }
         if (baseline) {
             return {
@@ -475,7 +497,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                         }}
                         className="grid min-w-0 cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 @[760px]:grid-cols-[minmax(0,1fr)_14rem_13rem_2rem]"
                     >
-                        <div className="col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 @[760px]:flex-nowrap">
+                        <div className={cn("col-start-1 row-start-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1", !open && firstChange ? "@[960px]:flex-nowrap" : "@[760px]:flex-nowrap")}>
                             <Badge variant="outline" className="shrink-0 gap-1 px-2 py-0.5 text-xs font-medium">
                                 {getKindIcon(task.kind)}
                                 <span>{t(`tasks.kind.${task.kind}`)}</span>
@@ -486,6 +508,13 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                 </Link>
                             </Button>
                             <span className="shrink-0 font-mono text-xs text-muted-foreground/80">#{task.id}</span>
+                            {!open && firstChange && (
+                                <span className="order-2 min-w-0 basis-full truncate text-xs tabular-nums text-muted-foreground @[960px]:max-w-[50%] @[960px]:basis-auto" title={firstChange.same_tag_update ? firstChange.to_version : `${firstChange.from_version} → ${firstChange.to_version}`}>
+                                    {firstChange.service && firstChange.service !== task.target_label && `${firstChange.service} · `}
+                                    {firstChange.same_tag_update ? t("dashboard.sameTagUpdate") : compactVersionChange(firstChange.from_version, firstChange.to_version)}
+                                    {changes.length > 1 && ` +${changes.length - 1}`}
+                                </span>
+                            )}
                         </div>
                         <div data-testid="task-summary-state" className="col-span-2 col-start-1 row-start-2 flex flex-wrap items-center gap-1.5 @[760px]:col-span-1 @[760px]:col-start-2 @[760px]:row-start-1">
                             {retryingCheck ? (
@@ -535,6 +564,21 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                     )}
                     <CollapsibleContent>
                         <div className={cn("mt-3 border-t border-border/60", task.kind === "deploy" ? "flex flex-col gap-3 pt-3" : "space-y-3 pt-4")}>
+                            {!!detailChanges?.length && <div className="min-w-0 space-y-1 text-xs [overflow-wrap:anywhere]">
+                                {detailChanges.map(({ service, from_version: from, to_version: to, same_tag_update, current_digest, target_digest }, index) => (
+                                    <div key={service || index} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                                        {service && service !== task.target_label && <span className="font-medium">{service}</span>}
+                                        {same_tag_update ? <>
+                                            <code>{to}</code>
+                                            <span className="text-muted-foreground">{t("dashboard.sameTagUpdate")}</span>
+                                            {target_digest && <DigestChange current={current_digest} target={target_digest} />}
+                                        </> : <>
+                                            <code className="text-muted-foreground">{from}</code>
+                                            <span>→ <code className="font-medium">{to}</code></span>
+                                        </>}
+                                    </div>
+                                ))}
+                            </div>}
                             {task.kind === "deploy" ? (
                                 <DeploymentOverview task={task} detail={detail.data} plan={task.approval_pending ? plan.data : undefined} blocked={planBlocked} time={time} />
                             ) : <ReadinessChecks checks={result} />}
@@ -555,16 +599,15 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                     <p className={cn("font-medium", baselineNeedsReview ? "text-warning" : "text-foreground")}>
                                         {t(`tasks.baseline.${baseline === "needs_attention" ? "review_required" : baseline}`)}
                                     </p>
-                                    <p className="text-muted-foreground">{t(baselineNeedsReview ? "tasks.baseline.reviewHelp" : "tasks.baseline.pendingHelp")}</p>
-                                    {result?.baseline_reason && <p className="break-words text-muted-foreground">{baselineReason(result.baseline_reason)}</p>}
-                                    {result?.baseline_reason === "evidence_exhausted" && result.baseline_last_reason && (
-                                        <p className="break-words text-muted-foreground">{t("tasks.baseline.lastCause", { reason: baselineReason(result.baseline_last_reason) })}</p>
+                                    {baselineDetails?.baseline_reason && <p className="break-words text-muted-foreground">{baselineReason(baselineDetails.baseline_reason)}</p>}
+                                    {baselineDetails?.baseline_reason === "evidence_exhausted" && baselineDetails.baseline_last_reason && (
+                                        <p className="break-words text-muted-foreground">{t("tasks.baseline.lastCause", { reason: baselineReason(baselineDetails.baseline_last_reason) })}</p>
                                     )}
                                     {baselineStage && ["target", "inspection", "verification"].includes(baselineStage) && (
                                         <p className="text-muted-foreground">{t("tasks.baseline.stage", { stage: t(`tasks.baseline.stages.${baselineStage}`) })}</p>
                                     )}
-                                    {task.result?.baseline_next_attempt && <p>{t("tasks.due", { time: time(task.result.baseline_next_attempt) })}</p>}
-                                    {["succeeded", "skipped"].includes(task.state) && (
+                                    {baseline === "pending" && !!baselineDetails?.baseline_next_attempt && <p>{t("tasks.nextCheck", { time: time(baselineDetails.baseline_next_attempt) })}</p>}
+                                    {canCheckBaseline && baselineDetails && (
                                         <Button variant="outline" size="sm" disabled={baselineRecheck.isPending} onClick={() => baselineRecheck.mutate()}>
                                             {baselineRecheck.isPending ? <Spinner /> : <RefreshCw aria-hidden="true" />}
                                             {t("tasks.baseline.recheck")}
@@ -617,10 +660,7 @@ const TaskItem = memo(function TaskItem({ task, initiallyOpen = false }: { task:
                                                         <p key={update.service ?? update.tag} className="flex flex-wrap items-baseline gap-x-2 text-xs [overflow-wrap:anywhere]">
                                                             {update.service && update.service !== task.target_label && <span>{update.service}</span>}
                                                             <code>{update.tag}</code>
-                                                            <span className="text-muted-foreground">
-                                                                {update.current_digest ? <><ImageDigest digest={update.current_digest} /> → </> : `${t("tasks.targetDigest")} `}
-                                                                <ImageDigest digest={update.target_digest} />
-                                                            </span>
+                                                            <DigestChange current={update.current_digest} target={update.target_digest} />
                                                         </p>
                                                     ))}
                                                 </div>

@@ -40,12 +40,8 @@ export function ExecutorSheetHealthCheckFields({
     const isSshCompose = selectedTargetRef.mode === "ssh_compose"
     const readinessEnabled = form.watch("health_check_readiness_enabled") ?? true
     const useDefaults = form.watch("health_check_use_system_readiness_defaults") ?? true
-    const strategy = readinessEnabled
-        && !isSshCompose
-        && (configuredStrategy === "manual_http" || configuredStrategy === "manual_tcp")
-        ? configuredStrategy
-        : "none"
-    const probeActive = strategy !== "none"
+    const strategy = readinessEnabled && !isSshCompose ? configuredStrategy : "none"
+    const legacy = strategy !== "none" && strategy !== "manual_http" && strategy !== "manual_tcp"
     const isHttpProbe = strategy === "manual_http"
     const isTcpProbe = strategy === "manual_tcp"
 
@@ -78,17 +74,13 @@ export function ExecutorSheetHealthCheckFields({
                                     <FormLabel>{t("executors.healthCheck.fields.supplementalStrategy")}</FormLabel>
                                     <Select
                                         value={strategy}
-                                        onValueChange={(value) => {
-                                            field.onChange(value)
-                                            if (value === "none") {
-                                                form.setValue("health_check_failure_policy", "mark_failed")
-                                            }
-                                        }}
+                                        onValueChange={field.onChange}
                                     >
                                         <FormControl>
                                             <SelectTrigger><SelectValue /></SelectTrigger>
                                         </FormControl>
                                         <SelectContent>
+                                            {legacy && <SelectItem value={strategy}>{t(`executors.healthCheck.strategy.${strategy}`)}</SelectItem>}
                                             <SelectItem value="none">{t("executors.healthCheck.strategy.none")}</SelectItem>
                                             <SelectItem value="manual_http">{t("executors.healthCheck.strategy.manual_http")}</SelectItem>
                                             <SelectItem value="manual_tcp">{t("executors.healthCheck.strategy.manual_tcp")}</SelectItem>
@@ -123,7 +115,7 @@ export function ExecutorSheetHealthCheckFields({
                     </div>}
                 </div>
             )}
-            {probeActive ? (
+            {readinessEnabled ? (
                 <div className="space-y-4">
                     <div className="grid gap-4 md:grid-cols-2">
                         <FormField
@@ -330,87 +322,6 @@ export function ExecutorSheetHealthCheckFields({
                         </div>
                     ) : null}
 
-                    <div className="space-y-3">
-                        <div>
-                            <div className="text-sm font-medium">
-                                {t("executors.healthCheck.sections.timing")}
-                            </div>
-                            <p className="mt-1 text-xs text-muted-foreground">
-                                {t("executors.healthCheck.hints.probeWindow")}
-                            </p>
-                        </div>
-                        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                            <FormField
-                                control={form.control}
-                                name="health_check_grace_period_seconds"
-                                render={({ field }) => (
-                                    <FormItem>
-                                        <FormLabel>
-                                            {t("executors.healthCheck.fields.gracePeriod")}
-                                        </FormLabel>
-                                        <FormControl>
-                                            <Input type="number" min={0} step={1} {...field} />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-                            <FormField
-                                control={form.control}
-                                name="health_check_attempt_timeout_seconds"
-                                rules={{
-                                    validate: (value) => Number.parseInt(value, 10) > 0 || t("executors.validation.healthCheckTimingRequired"),
-                                }}
-                                render={({ field }) => (
-                                    <FormItem>
-                                        <FormLabel>
-                                            {t("executors.healthCheck.fields.attemptTimeout")}
-                                        </FormLabel>
-                                        <FormControl>
-                                            <Input type="number" min={1} step={1} {...field} />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-                            <FormField
-                                control={form.control}
-                                name="health_check_interval_seconds"
-                                rules={{
-                                    validate: (value) => Number.parseInt(value, 10) > 0 || t("executors.validation.healthCheckTimingRequired"),
-                                }}
-                                render={({ field }) => (
-                                    <FormItem>
-                                        <FormLabel>
-                                            {t("executors.healthCheck.fields.interval")}
-                                        </FormLabel>
-                                        <FormControl>
-                                            <Input type="number" min={1} step={1} {...field} />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-                            <FormField
-                                control={form.control}
-                                name="health_check_probe_window_seconds"
-                                rules={{
-                                    validate: (value) => Number.parseInt(value, 10) > 0 || t("executors.validation.healthCheckTimingRequired"),
-                                }}
-                                render={({ field }) => (
-                                    <FormItem>
-                                        <FormLabel>
-                                            {t("executors.healthCheck.fields.probeWindow")}
-                                        </FormLabel>
-                                        <FormControl>
-                                            <Input type="number" min={1} step={1} {...field} />
-                                        </FormControl>
-                                        <FormMessage />
-                                    </FormItem>
-                                )}
-                            />
-                        </div>
-                    </div>
                 </div>
             ) : null}
         </HeightTransition>

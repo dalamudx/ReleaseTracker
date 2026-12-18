@@ -54,7 +54,8 @@ describe("readiness configuration", () => {
     })
     it("uses one operable readiness switch for SSH Compose", () => {
         render(<Fields targetRef={{ mode: "ssh_compose" }} />)
-        expect(screen.queryByRole("combobox")).not.toBeInTheDocument()
+        expect(screen.queryByRole("combobox", { name: "executors.healthCheck.fields.supplementalStrategy" })).not.toBeInTheDocument()
+        expect(screen.getByRole("combobox", { name: "executors.healthCheck.fields.failurePolicy" })).toBeVisible()
         const readiness = screen.getByRole("switch", { name: "executors.healthCheck.title" })
         expect(readiness).toBeEnabled()
         expect(readiness).toBeChecked()

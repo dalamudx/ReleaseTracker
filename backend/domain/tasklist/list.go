@@ -13,6 +13,14 @@ type Filter struct {
 	Search                string
 	IncludeTotal          bool
 }
+type VersionChange struct {
+	Service       string `json:"service,omitempty"`
+	From          string `json:"from_version"`
+	To            string `json:"to_version"`
+	SameTag       bool   `json:"same_tag_update,omitempty"`
+	CurrentDigest string `json:"current_digest,omitempty"`
+	TargetDigest  string `json:"target_digest,omitempty"`
+}
 type Item struct {
 	ID              int64                      `json:"id"`
 	Kind            string                     `json:"kind"`
@@ -34,6 +42,8 @@ type Item struct {
 	RunNowRequestedAt *float64 `json:"run_now_requested_at,omitempty"`
 	RunNowRequestedBy *string  `json:"run_now_requested_by,omitempty"`
 	FailureStatus     string   `json:"failure_status,omitempty"`
+
+	VersionChanges []VersionChange `json:"version_changes,omitempty"`
 }
 type Detail struct {
 	Item

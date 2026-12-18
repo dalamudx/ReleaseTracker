@@ -9,6 +9,24 @@ import (
 	"strings"
 )
 
+func healthySubmitted(c, submitted map[string]any) bool {
+	image := strings.TrimPrefix(text(submitted["image_id"]), "sha256:")
+	cfg, state := obj(c["Config"]), obj(c["State"])
+	if !nativeContainerID.MatchString(image) || strings.TrimPrefix(text(c["Image"]), "sha256:") != image || text(submitted["image"]) == "" || cfg["Image"] != submitted["image"] || state["Running"] != true || state["Dead"] == true {
+		return false
+	}
+	health := obj(state["Health"])
+	if health == nil {
+		health = obj(state["Healthcheck"])
+	}
+	if health != nil {
+		return health["Status"] == "healthy"
+	}
+	check, _ := obj(cfg["Healthcheck"])["Test"].([]any)
+	before, ok := submitted["restart_count"].(json.Number)
+	now, valid := c["RestartCount"].(json.Number)
+	return (len(check) == 0 || check[0] == "NONE") && ok && valid && now == before
+}
 func (e *Engine) submittedContainer(ctx context.Context, ref, row map[string]any) (map[string]any, error) {
 	c, _, err := e.readSubmittedContainer(ctx, ref, row)
 	return c, err

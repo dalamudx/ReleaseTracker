@@ -37,6 +37,7 @@ export interface QueueTask {
     id: number
     kind: "fetch" | "deploy" | "recover"
     target_label: string
+    version_changes?: { service?: string; from_version: string; to_version: string; same_tag_update?: boolean; current_digest?: string; target_digest?: string }[]
     state: TaskState
     approval_pending?: boolean
     can_run_now?: boolean
@@ -50,7 +51,7 @@ export interface QueueTask {
     updated_at: number
     error_code: string | null
     message: string | null
-    result: { phase?: string; admission_evidence_failures?: number; admission_reason?: string; failure_resolution?: { actor: string; at: number; note: string }; deployment_plan_state?: "blocked" | "pending" | "approved"; baseline_status?: "pending" | "verified" | "review_required" | "needs_attention" | "superseded"; baseline_reason?: string; baseline_last_reason?: BaselineReason | null; baseline_stage?: "target" | "inspection" | "verification" | null; fulfilled_by_task_id?: number | null; baseline_next_attempt?: number | null; readiness_recheck?: boolean; initial_readiness_failure?: ReadinessResult; health_check?: ReadinessResult; health_recheck?: ReadinessResult; health_rechecks?: ReadinessResult[]; run_id?: number; source_fetch_run_ids?: Record<string, number>; source_failures?: SourceFailure[] } | null
+    result: { phase?: string; admission_evidence_failures?: number; admission_reason?: string; failure_resolution?: { actor: string; at: number; note: string }; deployment_plan_state?: "blocked" | "pending" | "approved"; baseline_status?: "pending" | "verified" | "review_required" | "needs_attention" | "superseded"; baseline_attempts?: number; baseline_reason?: string; baseline_last_reason?: BaselineReason | null; baseline_stage?: "target" | "inspection" | "verification" | null; fulfilled_by_task_id?: number | null; baseline_next_attempt?: number | null; readiness_recheck?: boolean; initial_readiness_failure?: ReadinessResult; health_check?: ReadinessResult; health_recheck?: ReadinessResult; health_rechecks?: ReadinessResult[]; run_id?: number; source_fetch_run_ids?: Record<string, number>; source_failures?: SourceFailure[] } | null
     blockers?: Array<{ task_id: number; target_label: string; reason: "readiness" | "mutation" }>
     target: { tracker_name?: string; executor_id?: number }
     attempt_history?: Array<{ id: number; attempt: number; state: string; error_code: string | null; started_at: number; finished_at: number | null; result?: QueueTask["result"] }>

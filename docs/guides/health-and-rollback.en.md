@@ -12,17 +12,17 @@ After deployment, readiness observation runs durably in the background and resum
 
 | Strategy | Use when |
 | --- | --- |
-| Auto | Prefer runtime capabilities; a good first choice |
-| Runtime native | The container has a healthcheck, or a Kubernetes workload's rollout status; without a healthcheck "running" is not application readiness |
-| Helm status | Check the target revision, chart version and `deployed` status. Verify application endpoints separately |
+| Runtime native | Containers without healthchecks show **Running**. Kubernetes waits for rollout completion and target Pod readiness |
+| Helm | Verify revision, chart version and `deployed` status, then check each workload and its Pods |
 | Manual HTTP | A public health endpoint whose status code or body must be checked |
 | Manual TCP | Only port connectivity matters; the application protocol is not checked |
 | Disabled | You verify the service externally |
 
 HTTP probes require public addresses by default. Allowed ports are `80/8080` for HTTP and `443/8443/9443` for HTTPS. Only HTTPS hostnames with certificate verification enabled can use [trusted IP ranges](../reference/settings.md#global). Specify expected status codes such as `200,204`. If omitted, 200–399 is accepted, but redirects are still rejected.
 
-Defaults: 600 s total deadline, 10 s per probe, 5 s interval, 10 s stability period, overridable per executor. Kubernetes observation follows the Pods of this rollout: a replaced Pod or a growing restart count resets the stability timer, and unreadable Pods never count as success. With digest references the actual image digest of every replica is verified; tag references cannot prove content is unchanged after a re-push.
+Application probes run only after native checks pass. Both share one timing policy: 600 s total, 10 s per attempt, 5 s between checks and 10 s of stability by default. Executor overrides must keep stability shorter than the total timeout. Kubernetes and Helm track target Pods: replacements and restarts reset stability, and unreadable Pods never count as success. Digest references are checked against each replica; tags alone cannot prove content is unchanged after a re-push.
 
+Upgrades migrate `auto` to native checks only. Published ports are no longer probed automatically. Configure an HTTP or TCP probe to check the application.
 ## Failure policy {#failure-policy}
 
 Readiness observation follows the executor's "On failure" setting:
@@ -48,6 +48,8 @@ When new Deployment Pods hit recoverable pull errors (timeouts, transient discon
 ## Post-deploy read-only health watch {#runtime-watch}
 
 Set **Post-deploy readiness watch** in [global settings](../reference/settings.md#global) (300–86400s, default `0` disabled) to periodically check the latest verified deployments (including configured HTTP/TCP probes). Three consecutive unhealthy checks, target drift, read failures, or repeated Pod restarts send a deduplicated alert to channels subscribed to task exceptions.
+
+The executor shows the last check time, consecutive failures, affected services and reason. The first passing check after an alert sends a recovery notification.
 
 Checks up to 16 due targets per cycle, skipping active, pending-readiness, or needs-attention targets. Applies immediately and never deploys, rolls back, or alters history.
 

@@ -209,7 +209,15 @@ func validateExecutorTx(ctx context.Context, tx *sql.Tx, in executormgmt.Executo
 	if err != nil {
 		return out, fmt.Errorf("%w: Invalid health_check", executormgmt.ErrInvalidInput)
 	}
-	out.HealthCheckJSON = string(hcBytes)
+	profile := string(hcBytes)
+	parsed, err := materialJSON(&profile)
+	if err != nil {
+		return out, fmt.Errorf("%w: Invalid health_check", executormgmt.ErrInvalidInput)
+	}
+	if _, err := readinessOnlySnapshot(ctx, tx, parsed, mode, false); err != nil {
+		return out, fmt.Errorf("%w: Invalid health check settings or stability period", executormgmt.ErrInvalidInput)
+	}
+	out.HealthCheckJSON = profile
 	out.HealthCheckMap = hc
 	out.Description = in.Description
 	var dupID int64

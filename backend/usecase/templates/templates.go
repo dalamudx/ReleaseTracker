@@ -598,7 +598,7 @@ func SanitizePayload(payload map[string]any) map[string]any {
 			addCheckRows(conv)
 		}
 		allowedStratPolicy := map[string]bool{
-			"auto": true, "runtime_native": true, "http": true, "tcp": true,
+			"runtime_native": true, "http": true, "tcp": true,
 			"mark_failed": true, "mark_degraded": true,
 		}
 		for _, k := range []string{"strategy", "failure_policy"} {

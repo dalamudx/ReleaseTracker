@@ -118,21 +118,19 @@ func TestExecutorListAuthorization(t *testing.T) {
 
 func TestExecutorListHealthProjection(t *testing.T) {
 	for _, c := range []struct {
-		name, mode, strategy string
-		input                fields
-		ready                bool
+		name, strategy string
+		input          fields
+		ready          bool
 	}{
-		{"defaults", "container", "none", fields{}, true},
-		{"legacy-disabled", "container", "none", fields{"grace_period_seconds": 10}, false},
-		{"legacy-probe", "container", "runtime_native", fields{"strategy": "runtime_native", "interval_seconds": 5}, true},
-		{"default-probe", "container", "auto", fields{"use_default_strategy": true}, true},
-		{"helm-default", "helm_release", "helm_status", fields{"use_default_strategy": true}, true},
-		{"ssh-default", "ssh_compose", "none", fields{"use_default_strategy": true}, true},
-		{"explicit-disabled", "container", "none", fields{"strategy": "runtime_native", "use_default_strategy": true, "readiness_enabled": false, "services": []any{"api"}}, false},
+		{"defaults", "none", fields{}, true},
+		{"legacy-disabled", "none", fields{"grace_period_seconds": 10}, false},
+		{"legacy-probe", "runtime_native", fields{"strategy": "runtime_native", "interval_seconds": 5}, true},
+		{"native-only", "none", fields{"strategy": "none", "readiness_enabled": true}, true},
+		{"explicit-disabled", "none", fields{"strategy": "runtime_native", "use_default_strategy": true, "readiness_enabled": false, "services": []any{"api"}}, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			raw, _ := json.Marshal(c.input)
-			got := executorReadHealth(c.input, c.mode)
+			got := executorReadHealth(c.input)
 			if got["strategy"] != c.strategy || got["readiness_enabled"] != c.ready {
 				t.Fatal(got)
 			}

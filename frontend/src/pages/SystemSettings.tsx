@@ -1268,7 +1268,10 @@ export function SystemSettingsPage() {
     const isValidBackupRetention = validInteger(backupRetention, MIN_BACKUP_RETENTION, MAX_BACKUP_RETENTION)
     const isValidBackupIntervalHours = validInteger(backupIntervalHours, MIN_BACKUP_INTERVAL_HOURS, MAX_BACKUP_INTERVAL_HOURS)
     const readinessValue = (field: typeof READINESS_FIELDS[number]) => settingValue(`system.${field.key}`)
-    const validReadiness = READINESS_FIELDS.every(field =>
+    const stableKey = "system.readiness_stable_seconds"
+    const timeoutKey = "system.readiness_timeout_seconds"
+    const validStability = Number(settingValue(stableKey)) < Number(settingValue(timeoutKey))
+    const validReadiness = validStability && READINESS_FIELDS.every(field =>
         !(`system.${field.key}` in drafts) || validInteger(readinessValue(field), field.min, field.max),
     )
     const retryCount = settingValue(RETRY_COUNT_SETTING)
@@ -1294,7 +1297,7 @@ export function SystemSettingsPage() {
         if (formDisabled) return
         if (!isValidBackupRetention) return void toast.error(t("systemSettings.global.backupRetention.invalid"))
         if (!isValidBackupIntervalHours) return void toast.error(t("systemSettings.global.backupInterval.invalid"))
-        if (!validReadiness) return void toast.error(t("readiness.invalid"))
+        if (!validReadiness) return void toast.error(t(validStability ? "readiness.invalid" : "readiness.invalidStability"))
         if (!validRetryCount) return void toast.error(t("tasks.retryInvalid"))
         if (!validInteger(releaseHistoryCountValue, MIN_RELEASE_HISTORY_COUNT, MAX_RELEASE_HISTORY_COUNT)) {
             return void toast.error(t("systemSettings.global.releaseHistoryCount.invalid"))
@@ -1316,6 +1319,8 @@ export function SystemSettingsPage() {
             // Check lists first and serialize backup changes under their shared operation lock.
             const keys = new Set([
                 ...LIST_SETTINGS, SYSTEM_BACKUP_RETENTION_SETTING_KEY, SYSTEM_BACKUP_INTERVAL_HOURS_SETTING_KEY,
+                // Keep the pair valid even when only the first write succeeds.
+                Number(settingValue(timeoutKey)) > Number(saved[timeoutKey] ?? 600) ? timeoutKey : stableKey,
                 ...Object.keys(drafts),
             ])
             for (const key of keys) {

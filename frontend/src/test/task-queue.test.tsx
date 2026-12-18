@@ -577,6 +577,23 @@ describe("persistent task queue", () => {
         await screen.findByText("task-50")
         expect(screen.getAllByTestId("task-summary")).toHaveLength(50)
     })
+    it("summarizes changed tags and expands the original and target images per service", async () => {
+        const changes = [
+            { service: "web", from_version: "registry.test:5000/team/web:1.2", to_version: "registry.test:5000/team/web:1.3" },
+            { service: "worker", from_version: "worker:latest", to_version: "worker:latest", same_tag_update: true, current_digest: `sha256:${"a".repeat(64)}`, target_digest: `sha256:${"b".repeat(64)}` },
+        ]
+        const saved = { ...task("succeeded", "deploy"), version_changes: changes }
+        vi.mocked(api.getTasks).mockResolvedValue([saved])
+        vi.mocked(api.getTask).mockResolvedValue(saved)
+        show()
+        expect(await screen.findByText("web · 1.2 → 1.3 +1")).toBeVisible()
+        fireEvent.click(screen.getByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        expect(await screen.findByText(changes[0].from_version)).toBeVisible()
+        expect(screen.getByText(changes[0].to_version)).toBeVisible()
+        expect(screen.getAllByText("worker:latest")).toHaveLength(1)
+        expect(screen.getByText("a".repeat(12))).toBeVisible()
+        expect(screen.getByText("b".repeat(12))).toBeVisible()
+    })
     it("keeps deployment success visible and rechecks only the baseline", async () => {
         const saved = { ...task("succeeded", "deploy"), result: { baseline_status: "review_required" as const, baseline_reason: "legacy_plan_missing_proof" } }
         vi.mocked(api.getTasks).mockResolvedValue([saved])
@@ -590,6 +607,18 @@ describe("persistent task queue", () => {
         await waitFor(() => expect(api.recheckBaseline).toHaveBeenCalledWith(17))
         expect(api.recheckTask).not.toHaveBeenCalled()
         expect(api.resolveTask).not.toHaveBeenCalled()
+    })
+    it.each(["succeeded", "failed"] as const)("only shows scheduled baseline checks for eligible %s tasks", async state => {
+        const next = 1789705060
+        const saved: QueueTask = { ...task(state, "deploy"), result: { baseline_status: "pending", baseline_attempts: 1, baseline_reason: "evidence_unavailable", baseline_next_attempt: next } }
+        vi.mocked(api.getTasks).mockResolvedValue([saved])
+        vi.mocked(api.getTask).mockResolvedValue(saved)
+        show()
+        fireEvent.click(await screen.findByRole("button", { name: i18n.t("tasks.details", { id: 17 }) }))
+        const count = state === "succeeded" ? 1 : 0
+        expect(screen.queryAllByText(i18n.t("tasks.baseline.pending"))).toHaveLength(count)
+        expect(screen.queryAllByText(i18n.t("tasks.baseline.reasons.evidence_unavailable"))).toHaveLength(count)
+        expect(screen.queryAllByText(i18n.t("tasks.nextCheck", { time: new Date(next * 1000).toLocaleString(i18n.language) }))).toHaveLength(count)
     })
     it.each(["zh", "en"])("shows exhausted evidence causes and stages safely in %s", async language => {
         await i18n.changeLanguage(language)

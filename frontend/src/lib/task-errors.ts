@@ -2,6 +2,16 @@ import type { TFunction } from "i18next"
 import type { QueueTask } from "@/api/task-types"
 
 const readinessReasons = new Map([
+    ["Waiting for controller rollout", "rollout_pending"],
+    ["target container unhealthy or stopped", "container_unhealthy"],
+    ["target container restarted after submission", "container_restarted"],
+    ["target container not ready", "container_pending"],
+    ["configured healthcheck has not reported status", "container_pending"],
+    ["Waiting for submitted Pods", "pods_pending"],
+    ["Waiting for replacement Pods", "pods_pending"],
+    ["Waiting for all owned replicas", "pods_pending"],
+    ["Container not ready", "pods_pending"],
+    ["Ready; confirming stability", "confirming_stability"],
     ["Helm deployment evidence incomplete", "helm_evidence_missing"],
     ["Submitted helm revision evidence unavailable", "helm_evidence_missing"],
     ["Helm deployment target changed", "helm_target_changed"],
@@ -14,6 +24,9 @@ const readinessReasons = new Map([
 
 export function readinessReason(t: TFunction, message: unknown) {
     const key = typeof message === "string" && readinessReasons.get(message)
+    if (typeof message === "string" && /^probe_[a-z_]+$/.test(message) && message !== "probe_passed") {
+        return t(`readiness.messages.${message}`, { defaultValue: t("readiness.messages.probe_failed") })
+    }
     return key ? t(`readiness.messages.${key}`) : undefined
 }
 

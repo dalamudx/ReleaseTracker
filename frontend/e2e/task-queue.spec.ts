@@ -179,13 +179,13 @@ for (const width of [1280, 390]) {
         await page.goto("/tasks")
         await expect(page.getByText("demo-jenkins-agent-docker")).toBeVisible()
         await expect(page.getByTestId("task-summary-attempts")).toHaveCount(0)
-        await expect(page.getByTestId("task-summary-note")).toHaveText("初次检查：等待超时 · 最近核验：已就绪")
+        await expect(page.getByTestId("task-summary-note")).toHaveText("初次检查：等待超时 · 最近核验：运行中")
         await expect(page.getByText("jenkins-agent", { exact: true })).toHaveCount(0)
         await expect(page.getByText("未配置健康检查")).toHaveCount(0)
         await expect(page.getByText("就绪等待 30 秒")).toHaveCount(0)
         await page.getByRole("button", { name: /227/ }).click()
         await expect(page.getByTestId("task-summary-note")).toHaveCount(0)
-        await expect(page.getByText("最近核验: 已就绪")).toBeVisible()
+        await expect(page.getByText("最近核验: 运行中")).toBeVisible()
         await expect(page.getByText("初次检查: 等待超时")).toBeVisible()
         await expect(page.getByText("jenkins-agent", { exact: true })).toBeVisible()
         await expect(page.getByText("未配置健康检查")).toBeVisible()
@@ -194,7 +194,7 @@ for (const width of [1280, 390]) {
         await expect(execution).toBeVisible()
         await expect(page.getByText("#40", { exact: true })).toBeVisible()
         const left = (await execution.boundingBox())!
-        const right = (await page.getByText("最近核验: 已就绪").boundingBox())!
+        const right = (await page.getByText("最近核验: 运行中").boundingBox())!
         if (width >= 1000) {
             expect(Math.abs(left.y - right.y)).toBeLessThan(8)
             expect(right.x - left.x).toBeGreaterThan(300)

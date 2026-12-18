@@ -17,6 +17,26 @@ describe("readiness diagnostic compatibility", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("distinguishes running containers from a passing application probe", () => {
+    const services = ["bao-unseal", "openbao"].map(service => ({ service, status: "healthy", method: "runtime_state" }))
+    const { rerender } = render(<ReadinessSummary deployment result={{ outcome: "healthy", services }} />)
+    expect(screen.getByText("Readiness: Running")).toBeVisible()
+    expect(screen.getByText("2 running")).toBeVisible()
+    expect(document.body.textContent).not.toContain("2/2 ready")
+    rerender(<ReadinessSummary deployment result={{ outcome: "healthy", services: [...services, { service: "Application probe", status: "healthy", method: "manual_http" }] }} />)
+    expect(screen.getByText("Readiness: Healthy")).toBeVisible()
+    expect(screen.getByText("2 running")).toBeVisible()
+    expect(document.body.textContent).not.toContain("1 ready")
+  })
+
+  it("shows pending rollout progress without declaring success", () => {
+    render(<ReadinessSummary deployment result={{ outcome: "pending", elapsed_seconds: 23, timeout_seconds: 600, services: [
+      { service: "Deployment/server", status: "pending", method: "kubernetes_rollout", replicas: 3, ready_replicas: 1, updated_replicas: 2, message: "Waiting for controller rollout" },
+    ] }} />)
+    expect(screen.getByText("Elapsed 23 / 600s")).toBeVisible()
+    expect(screen.getByText("2/3 updated, 1/3 ready")).toBeVisible()
+    expect(screen.getByText("Waiting for rollout")).toBeVisible()
+  })
   it("keeps per-service runtime evidence separate from aggregate health", () => {
     render(<ReadinessSummary result={{ outcome: "healthy", elapsed_seconds: 12.4, services: [
       { service: "service-a", status: "healthy", method: "runtime_state", message: "running_no_healthcheck" },
