@@ -3,8 +3,12 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
+	"time"
+
+	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
 // Executors reads saved configuration only; listing never borrows a runtime client.
@@ -162,13 +166,13 @@ func readExecutorConfig(ctx context.Context, tx *sql.Tx, id int64, column, typeC
 			}
 		}
 	}
-	e["health_check"] = executorReadHealth(e["health_check"].(fields), mode)
+	e["health_check"] = executorReadHealth(e["health_check"].(fields))
 	if message := modeError; message != "" {
 		e["invalid_config_error"] = message
 		e["enabled"] = false
 		e["auto_update_policy"] = "all"
 		e["maintenance_window"] = nil
-		e["health_check"] = executorReadHealth(fields{}, "")
+		e["health_check"] = executorReadHealth(fields{})
 	}
 	bindings, err := savedServiceBindings(ctx, tx, id)
 	if err != nil {
@@ -204,17 +208,18 @@ func savedServiceBindings(ctx context.Context, tx *sql.Tx, id int64) ([]fields, 
 // A matching deployment target is not a health check. Keep both observations separate from the last run.
 func executorChecks(ctx context.Context, tx *sql.Tx, id int64, item fields) error {
 	var edited string
-	var matched, checked sql.NullFloat64
-	var outcome sql.NullString
+	var matched sql.NullFloat64
+	var watch sql.NullString
+	var interval int
 	err := tx.QueryRowContext(ctx, `SELECT max(e.updated_at,d.updated_at),
 		(SELECT CASE WHEN state='no_change' AND error_code='already_current' THEN updated_at END FROM tasks
 		 WHERE kind IN ('deploy','recover') AND json_extract(payload,'$.executor_id')=?1 ORDER BY id DESC LIMIT 1),
-		json_extract(s.value,'$.checked_at'),json_extract(s.value,'$.outcome')
+		s.value,coalesce((SELECT cast(value AS integer) FROM settings WHERE key='system.runtime_health_interval_seconds'),0)
 		FROM executors e JOIN deployment_environments d ON d.id=e.deployment_environment_id
 		LEFT JOIN settings s ON s.key='runtime_health.'||e.id AND CASE WHEN json_valid(s.value) THEN
 		 json_type(s.value,'$.checked_at') IN ('integer','real') AND json_extract(s.value,'$.outcome') IN ('healthy','pending','unhealthy','unknown','superseded')
 		 AND json_extract(s.value,'$.run_id')=(SELECT id FROM executor_run_history WHERE executor_id=e.id AND status!='skipped' ORDER BY id DESC LIMIT 1) END
-		WHERE e.id=?1 AND d.enabled=1`, id).Scan(&edited, &matched, &checked, &outcome)
+		WHERE e.id=?1 AND d.enabled=1`, id).Scan(&edited, &matched, &watch, &interval)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -228,8 +233,10 @@ func executorChecks(ctx context.Context, tx *sql.Tx, id int64, item fields) erro
 	if matched.Valid && matched.Float64 >= epoch(changed) {
 		item["last_target_match_at"] = matched.Float64
 	}
-	if checked.Valid && checked.Float64 >= epoch(changed) && outcome.Valid {
-		item["runtime_check"] = fields{"checked_at": checked.Float64, "outcome": outcome.String}
+	var state readiness.WatchState
+	if watch.Valid && json.Unmarshal([]byte(watch.String), &state) == nil && state.Checked >= epoch(changed) {
+		stale := interval < 300 || interval > 86400 || epoch(time.Now()) > state.Checked+2*float64(interval)
+		item["runtime_check"] = fields{"checked_at": state.Checked, "outcome": state.Outcome, "failures": state.Failures, "reason": state.Reason, "services": state.Services, "running_only": state.RunningOnly, "stale": stale}
 	}
 	return nil
 }
@@ -290,7 +297,7 @@ func (p *Preview) executorListItem(ctx context.Context, tx *sql.Tx, id int64) (f
 }
 
 // Preserve stored probe settings; effective system defaults belong to execution, not this view.
-func executorReadHealth(m fields, mode string) fields {
+func executorReadHealth(m fields) fields {
 	out := healthDefaults(m)
 	for key, value := range m {
 		out[key] = value
@@ -305,20 +312,6 @@ func executorReadHealth(m fields, mode string) fields {
 	}
 	if out["failure_policy"] == "mark_failed_and_recover" {
 		out["failure_policy"] = "mark_failed"
-	}
-	if out["strategy"] == "none" && out["use_default_strategy"] == true && mode != "ssh_compose" {
-		out["strategy"] = "auto"
-		if mode == "helm_release" {
-			out["strategy"] = "helm_status"
-		}
-		out["grace_period_seconds"] = 15
-		out["attempt_timeout_seconds"] = 10
-		out["interval_seconds"] = 5
-		out["probe_window_seconds"] = 180
-		out["failure_policy"] = "mark_failed"
-		out["services"] = nil
-		out["http"] = nil
-		out["tcp"] = nil
 	}
 	return out
 }

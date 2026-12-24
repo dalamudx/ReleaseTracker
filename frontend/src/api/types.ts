@@ -890,7 +890,7 @@ export interface ExecutorConfig {
 // Health Check Profile
 // -----------------------------------------------------------------
 
-export type HealthCheckStrategy = 'none' | 'auto' | 'runtime_native' | 'manual_http' | 'manual_tcp' | 'http' | 'tcp' | 'helm_status'
+export type HealthCheckStrategy = 'none' | 'runtime_native' | 'manual_http' | 'manual_tcp' | 'http' | 'tcp' | 'helm_status'
 
 export type HealthCheckFailurePolicy =
     | 'mark_failed'
@@ -923,10 +923,10 @@ export interface HealthCheckProfile {
     readiness_stable_seconds?: number
     strategy: HealthCheckStrategy
     use_default_strategy?: boolean
-    grace_period_seconds: number
-    attempt_timeout_seconds: number
-    interval_seconds: number
-    probe_window_seconds: number
+    grace_period_seconds?: number
+    attempt_timeout_seconds?: number
+    interval_seconds?: number
+    probe_window_seconds?: number
     failure_policy: HealthCheckFailurePolicy
     services?: string[] | null
     http?: HealthCheckHttpConfig | null
@@ -1046,7 +1046,7 @@ export interface RollbackResponse {
 export interface ExecutorListItem extends ExecutorConfig {
     deployment_environment_name?: string | null
     last_target_match_at?: number
-    runtime_check?: { checked_at: number; outcome: string }
+    runtime_check?: { checked_at: number; outcome: string; running_only?: boolean; stale?: boolean; failures?: number; services?: string[] | null; reason?: string }
     status?: ExecutorStatus | null
 }
 

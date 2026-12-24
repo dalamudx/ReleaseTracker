@@ -142,7 +142,24 @@ func (k *Kubernetes) deploymentReadiness(ctx context.Context, cfg, v readiness.O
 			}
 		}
 	}
-	return k.rolloutReadiness(ctx, doc, expected, cfg, v, submitted, verify, restoring)
+	sample, err := k.rolloutReadiness(ctx, doc, expected, cfg, v, submitted, verify, restoring)
+	if err == nil && !restoring {
+		sample["services"] = []any{workloadProgress(doc, sample)}
+	}
+	return sample, err
+}
+
+func workloadProgress(doc workloadDocument, sample readiness.Object) readiness.Object {
+	n, _, _ := doc.rollout(doc.Metadata.Generation)
+	ready, updated := doc.Status.ReadyReplicas, doc.Status.UpdatedReplicas
+	if doc.Kind == "DaemonSet" {
+		ready, updated = doc.Status.NumberReady, doc.Status.UpdatedNumberScheduled
+	}
+	row := readiness.Object{"service": doc.Kind + "/" + doc.Metadata.Name, "method": "kubernetes_rollout", "status": sample["outcome"], "replicas": n, "ready_replicas": ready, "updated_replicas": updated}
+	if sample["outcome"] != "healthy" {
+		row["message"] = sample["message"]
+	}
+	return row
 }
 
 func (k *Kubernetes) rolloutReadiness(ctx context.Context, doc workloadDocument, expected map[string]string, cfg, v readiness.Object, submitted float64, verify func(context.Context, int64, string, string, string) string, restoring bool) (readiness.Object, error) {
@@ -204,6 +221,7 @@ func (k *Kubernetes) rolloutReadiness(ctx context.Context, doc workloadDocument,
 			}
 			Status struct {
 				Phase                 string
+				Conditions            []struct{ Type, Status string }
 				InitContainerStatuses []recoveryInitStatus
 				ContainerStatuses     []struct {
 					Name, ImageID string
@@ -279,7 +297,10 @@ func (k *Kubernetes) rolloutReadiness(ctx context.Context, doc workloadDocument,
 		if m.Namespace != ns || m.DeletionTimestamp != nil || !owned[m.owner(parent)] {
 			continue
 		}
-		if m.UID == "" || proof[m.UID] != nil || m.CreationTimestamp.IsZero() || float64(m.CreationTimestamp.Unix()) < submitted-30 || len(pod.Spec.Containers) != len(expected) || pod.Status.Phase != "Running" {
+		ready := slices.ContainsFunc(pod.Status.Conditions, func(c struct{ Type, Status string }) bool {
+			return c.Type == "Ready" && c.Status == "True"
+		})
+		if !ready || m.UID == "" || proof[m.UID] != nil || m.CreationTimestamp.IsZero() || float64(m.CreationTimestamp.Unix()) < submitted-30 || len(pod.Spec.Containers) != len(expected) || pod.Status.Phase != "Running" {
 			return result("pending", "Waiting for submitted Pods"), nil
 		}
 		for _, c := range pod.Spec.Containers {
@@ -336,15 +357,5 @@ func (k *Kubernetes) rolloutReadiness(ctx context.Context, doc workloadDocument,
 	b, _ := json.Marshal(proof)
 	h := sha256.Sum256(b)
 	sample := readiness.Object{"outcome": "healthy", "pod_stability": hex.EncodeToString(h[:]), "services": []any{map[string]any{"service": kind + "/" + name, "status": "healthy", "method": "kubernetes_rollout"}}}
-	if !restoring && obj(cfg["health_check"])["strategy"] == "auto" {
-		// Deployment native readiness may tolerate a historic deadline; the released auto probe requires the completion condition.
-		ready := kind == "DaemonSet" || doc.Spec.Replicas != nil
-		if kind == "Deployment" {
-			ready = ready && slices.ContainsFunc(doc.Status.Conditions, func(c struct{ Type, Status, Reason string }) bool {
-				return c.Type == "Progressing" && c.Reason == "NewReplicaSetAvailable"
-			})
-		}
-		sample[readiness.WorkloadAutoReady] = ready
-	}
 	return sample, nil
 }

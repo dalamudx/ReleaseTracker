@@ -54,10 +54,6 @@ export interface ExecutorFormValues {
     health_check_readiness_stable_seconds?: string
     health_check_strategy: HealthCheckStrategy
     health_check_failure_policy: HealthCheckFailurePolicy
-    health_check_grace_period_seconds: string
-    health_check_attempt_timeout_seconds: string
-    health_check_interval_seconds: string
-    health_check_probe_window_seconds: string
     health_check_http_host: string
     health_check_http_path: string
     health_check_http_port: string
@@ -991,10 +987,6 @@ export function createDefaultExecutorValues(defaultDeploymentEnvironment?: Deplo
         ...readinessInputs(),
         health_check_strategy: "none",
         health_check_failure_policy: "mark_failed",
-        health_check_grace_period_seconds: "15",
-        health_check_attempt_timeout_seconds: "10",
-        health_check_interval_seconds: "5",
-        health_check_probe_window_seconds: "180",
         health_check_http_host: "",
         health_check_http_path: "/health",
         health_check_http_port: "",
@@ -1009,9 +1001,6 @@ export function createDefaultExecutorValues(defaultDeploymentEnvironment?: Deplo
 export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormValues {
     const health = config.health_check ?? null
     const storedStrategy = health?.strategy ?? "none"
-    const supplementalStrategy = storedStrategy === "manual_http" || storedStrategy === "manual_tcp"
-        ? storedStrategy
-        : "none"
     const readinessEnabled = health?.readiness_enabled
         ?? (health ? storedStrategy !== "none" || health.use_default_strategy : true)
     return {
@@ -1036,12 +1025,8 @@ export function buildExecutorFormValues(config: ExecutorConfig): ExecutorFormVal
         health_check_readiness_enabled: readinessEnabled,
         health_check_use_system_readiness_defaults: health?.use_system_readiness_defaults ?? true,
         ...readinessInputs(health),
-        health_check_strategy: supplementalStrategy,
+        health_check_strategy: storedStrategy,
         health_check_failure_policy: normalizeHealthCheckFailurePolicy(health?.failure_policy),
-        health_check_grace_period_seconds: String(health?.grace_period_seconds ?? 0),
-        health_check_attempt_timeout_seconds: String(health?.attempt_timeout_seconds ?? 0),
-        health_check_interval_seconds: String(health?.interval_seconds ?? 0),
-        health_check_probe_window_seconds: String(health?.probe_window_seconds ?? 0),
         health_check_http_host: health?.http?.host ?? "",
         health_check_http_path: health?.http?.path ?? "/health",
         health_check_http_port: health?.http?.port == null ? "" : String(health.http.port),
@@ -1358,19 +1343,13 @@ function getHealthCheckValidationMessage(values: ExecutorFormValues, t: TFunctio
         const raw = values[`health_check_${field.key}`] ?? String(field.defaultValue)
         if (!/^\d+$/.test(raw) || Number(raw) < field.min || Number(raw) > field.max) return t("readiness.invalid")
     }
+    if (values.health_check_use_system_readiness_defaults === false && Number(values.health_check_readiness_stable_seconds ?? 10) >= Number(values.health_check_readiness_timeout_seconds ?? 600)) {
+        return t("readiness.invalidStability")
+    }
     if (values.deployment_environment_type === "ssh" || values.health_check_strategy === "none") {
         return null
     }
 
-    if (toNonNegativeInt(values.health_check_attempt_timeout_seconds) <= 0
-        || toNonNegativeInt(values.health_check_interval_seconds) <= 0
-        || toNonNegativeInt(values.health_check_probe_window_seconds) <= 0) {
-        return t("executors.validation.healthCheckTimingRequired")
-    }
-
-    if (toNonNegativeInt(values.health_check_probe_window_seconds) < toNonNegativeInt(values.health_check_attempt_timeout_seconds)) {
-        return t("executors.validation.healthCheckWindowTooSmall")
-    }
 
     if (values.health_check_strategy === "manual_http") {
         if (!values.health_check_http_host.trim()) {
@@ -1472,7 +1451,6 @@ function buildHealthCheckPayload(values: ExecutorFormValues, existingHealthCheck
     const readinessEnabled = values.health_check_readiness_enabled ?? true
     const strategy = readinessEnabled
         && values.deployment_environment_type !== "ssh"
-        && (values.health_check_strategy === "manual_http" || values.health_check_strategy === "manual_tcp")
         ? values.health_check_strategy
         : "none"
     return {
@@ -1483,15 +1461,11 @@ function buildHealthCheckPayload(values: ExecutorFormValues, existingHealthCheck
         ...Object.fromEntries(READINESS_FIELDS.map(({ key, defaultValue }) => [
             key, Number(values[`health_check_${key}`] ?? defaultValue),
         ])),
-        use_default_strategy: false,
-        failure_policy: strategy === "none" ? "mark_failed" : normalizeHealthCheckFailurePolicy(values.health_check_failure_policy),
-        grace_period_seconds: toNonNegativeInt(values.health_check_grace_period_seconds),
-        attempt_timeout_seconds: toNonNegativeInt(values.health_check_attempt_timeout_seconds),
-        interval_seconds: toNonNegativeInt(values.health_check_interval_seconds),
-        probe_window_seconds: toNonNegativeInt(values.health_check_probe_window_seconds),
+        use_default_strategy: strategy !== "none" && strategy === existingHealthCheck?.strategy && existingHealthCheck.use_default_strategy,
+        failure_policy: readinessEnabled ? normalizeHealthCheckFailurePolicy(values.health_check_failure_policy) : "mark_failed",
         services: strategy === "none" ? null : (existingHealthCheck?.services ?? null),
-        http: strategy === "manual_http" ? buildHttpHealthCheckPayload(values, existingHealthCheck?.http ?? null) : null,
-        tcp: strategy === "manual_tcp" ? { host: values.health_check_tcp_host.trim(), port: toNonNegativeInt(values.health_check_tcp_port) } : null,
+        http: strategy === "manual_http" ? buildHttpHealthCheckPayload(values, existingHealthCheck?.http ?? null) : strategy === "http" ? existingHealthCheck?.http ?? null : null,
+        tcp: strategy === "manual_tcp" ? { host: values.health_check_tcp_host.trim(), port: toNonNegativeInt(values.health_check_tcp_port) } : strategy === "tcp" ? existingHealthCheck?.tcp ?? null : null,
     }
 }
 

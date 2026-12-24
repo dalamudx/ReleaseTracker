@@ -61,7 +61,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	ref := rt.WorkloadRef{Namespace: ns, Name: "fixture", Kind: kind}
 	refJSON, _ := json.Marshal(fields{"namespace": ns, "name": "fixture", "kind": kind, "mode": "kubernetes_workload", "services": []any{fields{"service": "web", "image": src}}, "service_count": 1})
 	execQueue(t, q, `INSERT INTO aggregate_trackers(id,name,created_at,updated_at) VALUES(71,'fixture','2026-01-01','2026-01-01');INSERT INTO aggregate_tracker_sources(id,aggregate_tracker_id,source_type,source_key,source_config,created_at,updated_at) VALUES(10,71,'container','image','{"registry":"docker.io","image":"library/nginx","release_channels":[{"release_channel_key":"stable","name":"stable","type":"release"}]}','2026-01-01','2026-01-01')`)
-	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true,"strategy":"auto","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5}','2026-01-01','2026-01-01')`, string(refJSON))
+	execQueue(t, q, `INSERT INTO executors(id,name,deployment_environment_type,deployment_environment_id,tracker_name,enabled,update_mode,target_ref,health_check,created_at,updated_at) VALUES(1,'fixture','kubernetes',1,'fixture',1,'immediate',?,'{"readiness_enabled":true,"strategy":"none","interval_seconds":1,"attempt_timeout_seconds":2,"probe_window_seconds":5}','2026-01-01','2026-01-01')`, string(refJSON))
 	if kind == "Deployment" {
 		start := time.Now().UTC().Add(3 * time.Hour)
 		execQueue(t, q, `UPDATE executors SET update_mode='maintenance_window',maintenance_window=json_object('start_time',?,'end_time',?) WHERE id=1`, start.Format("15:04"), start.Add(time.Hour).Format("15:04"))
@@ -235,7 +235,7 @@ func TestIsolatedK3sWrite(t *testing.T) {
 	}
 	eqQuery(t, q, "succeeded", `SELECT state FROM tasks WHERE id=?`, cid)
 	eqQuery(t, q, "success:healthy", `SELECT final_result FROM executor_notification_intents WHERE run_id=?`, run)
-	eqQuery(t, q, "auto:probe_passed", `SELECT json_extract(result,'$.services[#-1].method')||':'||json_extract(result,'$.services[#-1].message') FROM deployment_observations WHERE task_id=? AND json_type(result,'$._workload_auto_ready') IS NULL`, cid)
+	eqQuery(t, q, "kubernetes_rollout:healthy", `SELECT json_extract(result,'$.services[#-1].method')||':'||json_extract(result,'$.services[#-1].status') FROM deployment_observations WHERE task_id=?`, cid)
 	eqQuery(t, q, "1", `SELECT count(*) FROM task_attempts WHERE task_id=?`, cid)
 	checkLiveRecoveryRefresh(t, q, token, recoveryID, earlier, sent, dbDir, dir)
 	t.Logf("%s: reviewed %s -> %s; PATCH accepted, UID=%s generation=%d->%d; stable Pod digest verified by the observer", phase, src, dst, sent.UID, before.Generation, sent.Generation)

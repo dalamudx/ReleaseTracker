@@ -95,6 +95,21 @@ func (q *Queue) ListSettings(ctx context.Context) ([]policy.SettingItem, error) 
 	return out, nil
 }
 
+func validateReadinessSetting(ctx context.Context, tx *sql.Tx, key string) error {
+	if key != "system.readiness_timeout_seconds" && key != "system.readiness_stable_seconds" {
+		return nil
+	}
+	var timeout, stable int
+	err := tx.QueryRowContext(ctx, `SELECT coalesce((SELECT value FROM settings WHERE key='system.readiness_timeout_seconds'),?),coalesce((SELECT value FROM settings WHERE key='system.readiness_stable_seconds'),?)`, readinessDefaults["readiness_timeout_seconds"], readinessDefaults["readiness_stable_seconds"]).Scan(&timeout, &stable)
+	if err != nil {
+		return err
+	}
+	if stable >= timeout {
+		return &policy.SettingError{Detail: "Stability period must be shorter than the readiness timeout"}
+	}
+	return nil
+}
+
 func (q *Queue) SaveSetting(ctx context.Context, key, value string) (policy.SettingItem, error) {
 	if policy.RemovedBackupKeys[key] {
 		return policy.SettingItem{}, policy.ErrRemovedSetting
@@ -109,7 +124,10 @@ func (q *Queue) SaveSetting(ctx context.Context, key, value string) (policy.Sett
 	now := time.Now().Local().Format("2006-01-02T15:04:05.000000")
 	err = q.transaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO settings(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at`, key, norm, now)
-		return err
+		if err != nil {
+			return err
+		}
+		return validateReadinessSetting(ctx, tx, key)
 	})
 	if err != nil {
 		return policy.SettingItem{}, err
@@ -123,6 +141,9 @@ func (q *Queue) DeleteSetting(ctx context.Context, key string) error {
 	}
 	return q.transaction(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, key)
-		return err
+		if err != nil {
+			return err
+		}
+		return validateReadinessSetting(ctx, tx, key)
 	})
 }

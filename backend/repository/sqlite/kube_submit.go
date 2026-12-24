@@ -317,7 +317,8 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 		return receipt, sub, err
 	}
 	defer k.Close()
-	if err = k.MarkHelmWorkloads(ctx, afterSnap.Target.Namespace, afterSnap.Target.Name, afterSnap.Facts.Revision, afterSnap.Facts.RecordUID, afterSnap.Manifest, owner); err != nil {
+	workloads, err := k.MarkHelmWorkloads(ctx, afterSnap.Target.Namespace, afterSnap.Target.Name, afterSnap.Facts.Revision, afterSnap.Facts.RecordUID, afterSnap.Manifest, owner)
+	if err != nil {
 		return receipt, sub, err
 	}
 	fromVer := beforeSnap.Facts.Version
@@ -332,6 +333,7 @@ func (q *Queue) SubmitHelmDeployment(ctx context.Context, c Claim, run int64, do
 			"app_version":   afterSnap.Facts.AppVersion,
 			"chart_digest":  actualDigest,
 			"revision_uid":  afterSnap.Facts.RecordUID,
+			"workloads":     workloads,
 		},
 	}
 	return receipt, sub, nil

@@ -120,7 +120,7 @@ func TestRuleTemplateBackupRestore(t *testing.T) {
 				requireDBMate(t)
 				_, downType := parseDbmateSections(t, "../../dbmate/migrations/20261025000001_deployment_environment_type.sql")
 				execQueue(t, q, downType)
-				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261025000001'`)
+				execQueue(t, q, `DELETE FROM schema_migrations WHERE version IN ('20261026000001','20261025000001')`)
 				_, revert := parseDbmateSections(t, "../../dbmate/migrations/20261024000001_deployment_environments.sql")
 				execQueue(t, q, revert)
 				execQueue(t, q, `DELETE FROM schema_migrations WHERE version='20261024000001'`)

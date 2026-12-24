@@ -26,10 +26,12 @@ describe.each([
 ])("real executor translations (%s)", (language, status, reason) => {
     it("distinguishes last execution, target match and runtime health", async () => {
         await i18n.changeLanguage(language)
-        const observed: ExecutorListItem = { ...executor, status: { executor_id: 1, last_result: "failed" }, last_target_match_at: 1700000000, runtime_check: { checked_at: 1700000100, outcome: "unhealthy" } }
+        const observed: ExecutorListItem = { ...executor, status: { executor_id: 1, last_result: "failed" }, last_target_match_at: 1700000000, runtime_check: { checked_at: 1700000100, outcome: "unhealthy", failures: 3, services: ["server"], reason: "container_unhealthy", stale: true } }
         render(<ExecutorList executors={[observed]} loading={false} onEdit={() => {}} onDelete={() => {}} onRun={() => {}} onViewExecutionHistory={() => {}} onSelect={() => {}} selectedExecutorId={null} />)
         expect(screen.getAllByText(i18n.t("executors.targetMatched"))).toHaveLength(2)
         expect(screen.getAllByText(i18n.t("executors.lastInspection", { result: i18n.t("readiness.outcome.unhealthy") }))).toHaveLength(2)
+        expect(document.body.textContent).toContain(i18n.t("executors.inspectionStale"))
+        expect(document.body.textContent).toContain([i18n.t("executors.inspectionFailures", { count: 3 }), "server", i18n.t("readiness.messages.container_unhealthy")].join(" · "))
         expect(screen.getByText(i18n.t("executors.results.failed"))).toBeInTheDocument()
     })
 

@@ -43,7 +43,7 @@ for (const width of [1280, 390]) test(`explicit read-only recheck keeps original
   const row = dialog.getByTestId("executor-history-item")
   await expect(row.getByText("Success", { exact: true })).toBeVisible()
   await expect(row.getByText("Initial check: Timed out", { exact: true })).toBeVisible()
-  await expect(row.getByText("Latest readiness recheck: Healthy", { exact: true })).toBeVisible()
+  await expect(row.getByText("Latest readiness recheck: Running", { exact: true })).toBeVisible()
   await expect(row.getByText("Does not redeploy")).toHaveCount(0)
   await expect(row.getByText("jenkins-agent")).toHaveCount(1)
   await expect(row.getByText("Running", { exact: true })).toBeVisible()

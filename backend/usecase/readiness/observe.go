@@ -8,15 +8,13 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"strings"
 	"time"
 )
 
 type Object = map[string]any
 
 const ImageUnverified = "image_digest_unverified"
-
-// WorkloadAutoReady is transient evidence from the same verified controller read; never persist it as operator diagnostics.
-const WorkloadAutoReady = "_workload_auto_ready"
 
 var ErrObservation = errors.New("invalid_readiness_observation")
 
@@ -78,7 +76,7 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 		}
 		p, cancel := context.WithTimeout(ctx, time.Duration(budget*float64(time.Second)))
 		r, e := probe(p, o.Executor, maps.Clone(v))
-		failed := e != nil || p.Err() != nil || r == nil
+		failed := e != nil || r == nil || p.Err() != nil && !(r["outcome"] == "pending" && r["message"] == "probe_timeout")
 		cancel()
 		if e := ctx.Err(); e != nil {
 			return Decision{}, e
@@ -103,7 +101,7 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 		if result["outcome"] != "unknown" {
 			result["outcome"] = "timeout"
 		}
-		if message, _ := result["message"].(string); result["outcome"] != "unknown" || message == "" {
+		if message, _ := result["message"].(string); message == "" || result["outcome"] != "unknown" && !strings.HasPrefix(message, "probe_") {
 			result["message"] = "Readiness deadline exceeded"
 		}
 	}
@@ -182,6 +180,14 @@ func Evaluate(ctx context.Context, o Observation, clock func() time.Time, probe 
 	result["outcome"] = outcome
 	if v["initial_deadline"] != nil {
 		interval = min(120, max(30, interval))
+	}
+	if state == "waiting" {
+		result["timeout_seconds"] = tenths(deadline - o.Started)
+	} else {
+		delete(result, "timeout_seconds")
+	}
+	if stable != nil && state == "waiting" {
+		interval = min(interval, *stable+stableFor-at)
 	}
 	return Decision{state, outcome, result, v, deadline, min(deadline, at+interval), stable}, nil
 }

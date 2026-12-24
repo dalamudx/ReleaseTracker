@@ -161,7 +161,7 @@ func DeploymentReadiness(ctx context.Context, m deployenv.Material, cfg, v readi
 	workloads, _ := target["workloads"].(readiness.Object)
 	version, _ := v["legacy_helm_chart_version"].(string)
 	legacy := len(workloads) > 0 && version != "" && target["chart_version"] == nil && target["revision_uid"] == nil && target["chart_digest"] == nil
-	modern := target["workloads"] == nil && wantVer != "" && wantUID != ""
+	modern := wantVer != "" && wantUID != ""
 	if target["kind"] != "helm_release" || wantRev <= 0 || (!modern && !legacy) {
 		return readiness.Object{"outcome": "unsupported", "message": "Helm deployment evidence incomplete", "services": []any{}}, nil
 	}
@@ -169,29 +169,37 @@ func DeploymentReadiness(ctx context.Context, m deployenv.Material, cfg, v readi
 	if err != nil {
 		return nil, err
 	}
-	if modern {
-		live, err := r.Snapshot(ctx)
-		if err != nil {
-			return readiness.Object{"outcome": "unknown", "message": err.Error(), "services": []any{}}, nil
-		}
-		return revisionReadiness(live.Facts, wantRev, wantVer, wantUID), ctx.Err()
+	if legacy {
+		wantVer = version
 	}
 	live, err := r.facts(ctx)
 	if err != nil {
 		return readiness.Object{"outcome": "unknown", "message": err.Error(), "services": []any{}}, nil
 	}
-	if live.Revision != wantRev || live.Version != version {
+	if legacy && (live.Revision != wantRev || live.Version != version) {
 		return readiness.Object{"outcome": "superseded", "message": "Helm deployment target changed", "services": []any{}}, nil
 	}
-	if live.Status != "deployed" {
-		return revisionReadiness(live, wantRev, version, ""), nil
+	if status := revisionReadiness(live, wantRev, wantVer, wantUID); status["outcome"] != "healthy" {
+		return status, nil
+	}
+	var marker string
+	if modern && target["workloads"] == nil {
+		marker, _ = v["helm_deployment_id"].(string)
+		manifest, err := r.command(ctx, "get", "manifest", name, "--revision", strconv.Itoa(wantRev))
+		if err != nil {
+			return nil, err
+		}
+		workloads, err = runtimeprobe.HelmWorkloadTargets(ns, string(manifest))
+		if err != nil || marker == "" {
+			return readiness.Object{"outcome": "unsupported", "message": "Helm workload evidence incomplete", "services": []any{}}, nil
+		}
 	}
 	k, err := runtimeprobe.NewKubernetes(m)
 	if err != nil {
 		return nil, err
 	}
 	defer k.Close()
-	result, err := k.HelmWorkloadReadiness(ctx, ns, name, workloads)
+	result, err := k.HelmWorkloadReadiness(ctx, ns, name, workloads, marker)
 	if err != nil || result["outcome"] != "healthy" {
 		return result, err
 	}

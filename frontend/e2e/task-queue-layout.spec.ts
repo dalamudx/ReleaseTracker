@@ -14,6 +14,7 @@ for (const width of [1280, 1920, 390]) {
                 attempts: i === 0 ? 2 : 1, max_retries: i === 0 ? 3 : 0, due_at: 1789705000, created_at: 1789704900, updated_at: 1789705000,
                 error_code: i === 0 ? "upstream_timeout" : null, message: i === 0 ? "Registry request timed out" : i === 2 ? "Deployment ready" : null,
                 target: {},
+                version_changes: i === 2 ? [{ from_version: "registry.test:5000/project:2.7.3", to_version: "registry.test:5000/project:2.7.4" }] : undefined,
                 result: i === 2 ? { phase: "completed", run_id: 479, health_check: { outcome: "healthy", update_duration_seconds: 1, elapsed_seconds: 87.5,
                     services: [{ service: "web", status: "healthy", method: "kubernetes_rollout" }] } } : {},
                 triggers: [{ trigger_mode: "automatic" }], attempt_history: [{ id: 1, attempt: 1, state, started_at: 1789704902 }],
@@ -30,6 +31,9 @@ for (const width of [1280, 1920, 390]) {
             await page.goto("/tasks")
             const rows = page.getByTestId("task-summary")
             await expect(rows).toHaveCount(4)
+            const change = rows.nth(2).getByText("2.7.3 → 2.7.4", {exact: true})
+            await expect(change).toBeVisible()
+            expect(await change.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
             const check = rows.last().getByTestId("task-summary-time")
             await expect(check).toContainText(language === "zh" ? "下次检查" : "Next check")
             expect(await check.locator("time").evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
@@ -64,6 +68,8 @@ for (const width of [1280, 1920, 390]) {
             await page.screenshot({path: testInfo.outputPath(`rt-tasks-${width}-${language}.png`)})
             await expect(page.getByTestId("task-summary-note").first()).toHaveText("Registry request timed out")
             await rows.nth(2).getByRole("button").click()
+            await expect(page.getByText("registry.test:5000/project:2.7.3", {exact: true})).toBeVisible()
+            await expect(page.getByText("registry.test:5000/project:2.7.4", {exact: true})).toBeVisible()
             await expect(page.getByText("#479", {exact: true})).toBeVisible()
             await expect(page.getByText("Deployment ready", {exact: true})).toHaveCount(0)
             const update = await page.getByText(language === "zh" ? "更新耗时 1 秒" : "Update 1s", {exact: true}).boundingBox()

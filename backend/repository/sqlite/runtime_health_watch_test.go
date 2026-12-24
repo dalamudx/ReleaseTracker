@@ -69,6 +69,7 @@ func checkRuntimeWatch(t *testing.T, parent *Queue, dir string, w DeploymentWrit
 		}
 	}
 	eqQuery(t, q, "0:null", `SELECT json_extract(value,'$.failures')||':'||json_type(value,'$.incident') FROM settings WHERE key='runtime_health.'||?`, w.executor)
+	eqQuery(t, q, "1", `SELECT count(*) FROM release_notification_outbox WHERE event='error' AND json_extract(release,'$.reason')='runtime_recovered'`)
 	eqQuery(t, q, "succeeded:1", `SELECT state||':'||attempts FROM tasks WHERE id=?`, w.task)
 	eqQuery(t, q, "success", `SELECT status FROM executor_run_history WHERE id=?`, w.run)
 	t.Run("oldest first across executors", func(t *testing.T) {

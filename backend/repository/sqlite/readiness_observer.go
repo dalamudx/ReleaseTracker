@@ -13,7 +13,7 @@ func (q *Queue) applicationProbe(native readiness.Probe, executor, run int64) re
 	p := func(ctx context.Context, cfg, v fields) (fields, error) {
 		ref, _ := cfg["target_ref"].(fields)
 		target, _ := v["target"].(fields)
-		if ref["mode"] == "helm_release" && target["workloads"] != nil {
+		if ref["mode"] == "helm_release" && target["workloads"] != nil && target["revision_uid"] == nil {
 			version, reason, err := legacyHelmVersion(ctx, q.db.QueryRowContext, executor, run, cfg, v)
 			if err != nil {
 				return nil, err
@@ -26,6 +26,13 @@ func (q *Queue) applicationProbe(native readiness.Probe, executor, run int64) re
 				return fields{"outcome": outcome, "message": reason, "services": []any{}}, nil
 			}
 			v["legacy_helm_chart_version"] = version
+		} else if ref["mode"] == "helm_release" && target["workloads"] == nil && target["revision_uid"] != nil {
+			// Older revision receipts only have a deployment marker, not controller UIDs.
+			var task string
+			if err := q.db.QueryRowContext(ctx, `SELECT CAST(o.task_id AS TEXT) FROM deployment_observations o JOIN tasks t ON t.id=o.task_id WHERE o.executor_id=? AND o.run_id=? AND t.kind='deploy'`, executor, run).Scan(&task); err != nil {
+				return nil, err
+			}
+			v["helm_deployment_id"] = task
 		}
 		return native(ctx, cfg, v)
 	}

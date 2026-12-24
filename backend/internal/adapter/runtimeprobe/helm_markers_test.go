@@ -90,7 +90,7 @@ func TestHelmMarkers(t *testing.T) {
 }
 
 func TestMarkHelmWorkloads(t *testing.T) {
-	const manifest = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\n"
+	const manifest = "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec: {template: {spec: {containers: [{name: web, image: 'nginx:1', env: [{name: TOKEN, value: private}]}]}}}\n---\napiVersion: v1\nkind: Service\nmetadata: {name: web}\n"
 	owner := map[string]string{"releasetracker.io/managed-by": "fixture", "releasetracker.io/target-id": "unit", "releasetracker.io/schema": "1", "releasetracker.io/deployment-id": "7"}
 	for _, scenario := range []string{"ok", "foreign_release", "foreign_owner", "superseded", "reinstalled", "conflict", "lost_ack"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -131,7 +131,7 @@ func TestMarkHelmWorkloads(t *testing.T) {
 							}
 						}
 					}
-					out["metadata"] = map[string]any{"namespace": "test", "name": "web", "uid": "workload", "resourceVersion": "6", "annotations": annotations}
+					out["metadata"] = map[string]any{"namespace": "test", "name": "web", "uid": "workload", "generation": 2, "resourceVersion": "6", "annotations": annotations}
 				default:
 					t.Error("unexpected resource", r.URL.Path)
 				}
@@ -145,7 +145,14 @@ func TestMarkHelmWorkloads(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer k.Close()
-			err = k.MarkHelmWorkloads(t.Context(), "test", "app", 2, "record", manifest, owner)
+			workloads, err := k.MarkHelmWorkloads(t.Context(), "test", "app", 2, "record", manifest, owner)
+			if err == nil {
+				row := obj(workloads["Deployment/web"])
+				raw, _ := json.Marshal(row)
+				if obj(row["metadata"])["uid"] != "workload" || !strings.Contains(string(raw), "nginx:1") || strings.Contains(string(raw), "private") {
+					t.Fatal(row)
+				}
+			}
 			want := 0
 			if scenario == "ok" || scenario == "conflict" || scenario == "lost_ack" {
 				want = 1

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"slices"
 	"strconv"
@@ -480,8 +481,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 	tcp := manualTCP || derived && m["strategy"] == "tcp"
 	http := manualHTTP || derived && m["strategy"] == "http"
 	native := m["strategy"] == "helm_status" && mode == "helm_release" || m["strategy"] == "runtime_native" && supported
-	auto := supported && m["strategy"] == "auto"
-	active := tcp || http || native || auto
+	active := tcp || http || native
 	out := healthDefaults(m)
 	for k, v := range m {
 		d, ok := out[k]
@@ -506,7 +506,7 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 				return nil, errSnapshotUnsupported
 			}
 		case string:
-			if v != d && !(active && (k == "strategy" || k == "failure_policy" && v == "mark_degraded")) {
+			if v != d && !(active && k == "strategy" || k == "failure_policy" && v == "mark_degraded") {
 				return nil, errSnapshotUnsupported
 			}
 		case nil:
@@ -532,12 +532,13 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 		}
 		out[k] = v
 	}
-	if out["use_default_strategy"] != false && !native && !auto {
+	if out["use_default_strategy"] != false && !native {
 		return nil, errSnapshotUnsupported
 	}
 	if active {
 		seconds := func(key string) int64 { n, _ := out[key].(json.Number); v, _ := n.Int64(); return v }
-		if out["readiness_enabled"] != true || seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds") {
+		legacy := seconds("attempt_timeout_seconds") != 0 || seconds("interval_seconds") != 0 || seconds("probe_window_seconds") != 0
+		if out["readiness_enabled"] != true || legacy && (seconds("attempt_timeout_seconds") < 1 || seconds("interval_seconds") < 1 || seconds("probe_window_seconds") < seconds("attempt_timeout_seconds")) {
 			return nil, errSnapshotUnsupported
 		}
 	}
@@ -583,6 +584,13 @@ func readinessOnlySnapshot(ctx context.Context, tx *sql.Tx, m fields, mode strin
 				v = n
 			}
 			out[k] = v
+		}
+	}
+	if out["readiness_enabled"] == true && (!storedOnly || out["use_system_readiness_defaults"] != true) {
+		timeout, _ := strconv.Atoi(fmt.Sprint(out["readiness_timeout_seconds"]))
+		stable, _ := strconv.Atoi(fmt.Sprint(out["readiness_stable_seconds"]))
+		if stable >= timeout {
+			return nil, errSnapshotUnsupported
 		}
 	}
 	return out, nil

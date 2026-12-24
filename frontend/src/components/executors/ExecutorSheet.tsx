@@ -681,10 +681,10 @@ function ExecutorSheetForm({
             const policyFields: Array<keyof ExecutorFormValues> = [
                 "health_check_strategy",
                 "health_check_failure_policy",
-                "health_check_grace_period_seconds",
-                "health_check_attempt_timeout_seconds",
-                "health_check_interval_seconds",
-                "health_check_probe_window_seconds",
+                "health_check_readiness_timeout_seconds",
+                "health_check_readiness_attempt_timeout_seconds",
+                "health_check_readiness_interval_seconds",
+                "health_check_readiness_stable_seconds",
             ]
 
             if (updateMode === "maintenance_window") {

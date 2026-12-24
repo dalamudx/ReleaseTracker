@@ -161,8 +161,15 @@ export function ExecutorList({
                                         </div>
                                     )}
                                     {check && (
-                                        <div className={check.outcome === "healthy" ? "text-xs text-success" : "text-xs text-warning"} title={new Date(check.checked_at * 1000).toLocaleString(i18n.language)}>
-                                            {t("executors.lastInspection", { result: t(`readiness.outcome.${check.outcome}`, { defaultValue: t("readiness.outcome.unknown") }) })}
+                                        <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={new Date(check.checked_at * 1000).toLocaleString(i18n.language)}>
+                                            <span className={check.stale ? undefined : check.outcome === "healthy" ? "text-success" : "text-warning"}>
+                                                {t("executors.lastInspection", { result: check.running_only && check.outcome === "healthy" ? t("readiness.running") : t(`readiness.outcome.${check.outcome}`, { defaultValue: t("readiness.outcome.unknown") }) })}
+                                            </span>
+                                            {check.stale && ` · ${t("executors.inspectionStale")}`}
+                                            {` · ${formatDistanceToNow(new Date(check.checked_at * 1000), { addSuffix: true, locale: dateLocale })}`}
+                                            {!!check.failures && <div className="max-w-64">
+                                                {[t("executors.inspectionFailures", { count: check.failures }), check.services?.join(", "), check.reason && t(`readiness.messages.${check.reason}`, { defaultValue: "" })].filter(Boolean).join(" · ")}
+                                            </div>}
                                         </div>
                                     )}
                                 </>

@@ -99,11 +99,8 @@ function createValues(overrides: Partial<ExecutorFormValues>): ExecutorFormValue
         maintenance_start_time: overrides.maintenance_start_time ?? "02:00",
         maintenance_end_time: overrides.maintenance_end_time ?? "05:00",
         health_check_strategy: overrides.health_check_strategy ?? "none",
+        health_check_readiness_enabled: overrides.health_check_readiness_enabled ?? true,
         health_check_failure_policy: overrides.health_check_failure_policy ?? "mark_failed",
-        health_check_grace_period_seconds: overrides.health_check_grace_period_seconds ?? "0",
-        health_check_attempt_timeout_seconds: overrides.health_check_attempt_timeout_seconds ?? "0",
-        health_check_interval_seconds: overrides.health_check_interval_seconds ?? "0",
-        health_check_probe_window_seconds: overrides.health_check_probe_window_seconds ?? "0",
         health_check_http_host: overrides.health_check_http_host ?? "",
         health_check_http_path: overrides.health_check_http_path ?? "/health",
         health_check_http_port: overrides.health_check_http_port ?? "",
@@ -290,9 +287,6 @@ describe("executor binding edit state helpers", () => {
             ...baseParams,
             values: createValues({
                 health_check_strategy: "manual_http",
-                health_check_attempt_timeout_seconds: "2",
-                health_check_interval_seconds: "3",
-                health_check_probe_window_seconds: "30",
                 health_check_http_host: "api.internal",
                 health_check_http_path: "health",
             }),
@@ -302,9 +296,6 @@ describe("executor binding edit state helpers", () => {
             ...baseParams,
             values: createValues({
                 health_check_strategy: "manual_tcp",
-                health_check_attempt_timeout_seconds: "2",
-                health_check_interval_seconds: "3",
-                health_check_probe_window_seconds: "30",
                 health_check_tcp_host: "127.0.0.1",
                 health_check_tcp_port: "",
             }),
@@ -884,10 +875,6 @@ describe("executor binding edit state helpers", () => {
             values: createValues({
                 health_check_strategy: "manual_http",
                 health_check_failure_policy: "mark_degraded",
-                health_check_grace_period_seconds: "5",
-                health_check_attempt_timeout_seconds: "2",
-                health_check_interval_seconds: "3",
-                health_check_probe_window_seconds: "30",
                 health_check_http_host: "api.internal",
                 health_check_http_path: "/health",
                 health_check_http_port: "8080",
@@ -912,10 +899,8 @@ describe("executor binding edit state helpers", () => {
         expect(payload.health_check).toMatchObject({
             strategy: "manual_http",
             failure_policy: "mark_degraded",
-            grace_period_seconds: 5,
-            attempt_timeout_seconds: 2,
-            interval_seconds: 3,
-            probe_window_seconds: 30,
+            readiness_attempt_timeout_seconds: 10,
+            readiness_interval_seconds: 5,
             services: ["api"],
             http: { host: "api.internal", path: "/health", port: 8080, expected_status_codes: [204] },
             tcp: null,
@@ -925,6 +910,7 @@ describe("executor binding edit state helpers", () => {
     it("clears hidden health-check probe config when disabling health checks", () => {
         const payload = buildExecutorPayload({
             values: createValues({
+                health_check_readiness_enabled: false,
                 health_check_strategy: "none",
                 health_check_failure_policy: "mark_degraded",
             }),
@@ -953,7 +939,8 @@ describe("executor binding edit state helpers", () => {
         })
     })
 
-    it("normalizes legacy recover health-check policy while hydrating and saving", () => {
+    it("preserves native checks and normalizes legacy recover policy on edit", () => {
+        const strategy = "runtime_native"
         const hydrated = buildExecutorFormValues({
             name: "executor",
             deployment_environment_type: "docker",
@@ -970,7 +957,7 @@ describe("executor binding edit state helpers", () => {
             maintenance_window: null,
             description: null,
             health_check: {
-                strategy: "runtime_native",
+                strategy,
                 use_default_strategy: false,
                 failure_policy: "mark_failed_and_recover" as unknown as "mark_failed",
                 grace_period_seconds: 5,
@@ -983,16 +970,13 @@ describe("executor binding edit state helpers", () => {
             },
         })
 
+        expect(hydrated.health_check_strategy).toBe(strategy)
         expect(hydrated.health_check_failure_policy).toBe("mark_failed")
 
         const payload = buildExecutorPayload({
             values: {
                 ...createValues({
-                    health_check_strategy: "runtime_native",
-                    health_check_grace_period_seconds: "5",
-                    health_check_attempt_timeout_seconds: "2",
-                    health_check_interval_seconds: "3",
-                    health_check_probe_window_seconds: "30",
+                    health_check_strategy: hydrated.health_check_strategy,
                 }),
                 health_check_failure_policy: "mark_failed_and_recover" as unknown as "mark_failed",
             },
@@ -1001,6 +985,7 @@ describe("executor binding edit state helpers", () => {
         })
 
         expect(payload.health_check?.failure_policy).toBe("mark_failed")
+        expect(payload.health_check?.strategy).toBe(strategy)
     })
 
     it.each([

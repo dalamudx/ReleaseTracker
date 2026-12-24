@@ -16,6 +16,17 @@ export const READINESS_FIELDS = [
     { key: "readiness_stable_seconds", defaultValue: 10, min: 0, max: 3600 },
 ] as const
 
+export function isRuntimeOnly(service: Record<string, unknown>) {
+    return service.method === "runtime_state" || service.message === "Running; no healthcheck configured" || service.message === "running_no_healthcheck"
+}
+
+export function isRunningOnly(result: Record<string, unknown>) {
+    if (result.outcome !== "healthy") return false
+    const services: Record<string, unknown>[] = Array.isArray(result.services) ? result.services.filter(item => item && typeof item === "object") : []
+    return (result.native_health_absent === true || services.some(isRuntimeOnly))
+        && !services.some(s => s.service === "Application probe" && s.status === "healthy" && (s.method === "manual_http" || s.method === "manual_tcp"))
+}
+
 export type HealthOutcome = "pending" | "healthy" | "unhealthy" | "timeout" | "unknown" | "unsupported" | "superseded" | "not_checked"
 export interface ReadinessResult {
     outcome: HealthOutcome

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { readinessReason } from "@/lib/task-errors"
+import { isRunningOnly, isRuntimeOnly } from "@/lib/readiness"
 
 const serviceLimit = 5
 
@@ -53,6 +54,10 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
     const translateReason = (value: string) => t(`readiness.messages.${value}`, { defaultValue: fallback(value, "messages") })
     const diagnostic = readinessReason(t, data.message)
     const services = Array.isArray(data.services) ? data.services.filter((item): item is Record<string, unknown> => !!item && typeof item === "object") : []
+    const targets = services.filter(s => s.service !== "Application probe")
+    const runningCount = targets.filter(s => s.status === "healthy" && isRuntimeOnly(s)).length
+    const readyCount = targets.filter(s => s.status === "healthy").length - runningCount
+    const runningOnly = isRunningOnly(data)
     if (deployment) services.sort((a, b) => Number(a.status === "healthy") - Number(b.status === "healthy"))
     const limited = deployment && services.length > serviceLimit
     const visible = limited && !expanded ? services.slice(0, serviceLimit) : services
@@ -61,25 +66,30 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1.5 text-muted-foreground tabular-nums">
             <span className={cn(!muted && "font-medium text-foreground", deployment && "flex items-center gap-1.5", deployment && !muted && "text-sm")}>
                 {deployment && <Icon className={cn("shrink-0", muted ? "size-3.5" : ["size-4", tone])} aria-hidden="true" />}
-                {t(`readiness.${label}`)}: {outcome(data.outcome)}
+                {t(`readiness.${label}`)}: {runningOnly ? t("readiness.running") : outcome(data.outcome)}
             </span>
-            {deployment && services.length > 1 && <span>{t("tasks.servicesReady", { ready: services.filter(s => s.status === "healthy").length, total: services.length })}</span>}
+            {deployment && targets.length > 1 && (runningCount ? (
+                <span>{[readyCount > 0 && t("tasks.readyCount", { count: readyCount }), t("tasks.runningCount", { count: runningCount })].filter(Boolean).join(" · ")}</span>
+            ) : <span>{t("tasks.servicesReady", { ready: readyCount, total: targets.length })}</span>)}
             <span className={deployment ? cn("flex flex-wrap gap-x-5 gap-y-1 empty:hidden", !muted && "basis-full") : "contents"}>
                 {typeof data.update_duration_seconds === "number" && Number.isFinite(data.update_duration_seconds) && <span>{t("readiness.updateElapsed", { count: Math.round(data.update_duration_seconds) })}</span>}
-                {typeof data.elapsed_seconds === "number" && Number.isFinite(data.elapsed_seconds) && <span>{t("readiness.elapsed", { count: Math.round(data.elapsed_seconds) })}</span>}
+                {typeof data.elapsed_seconds === "number" && Number.isFinite(data.elapsed_seconds) && <span>{typeof data.timeout_seconds === "number"
+                    ? t("readiness.progress", { elapsed: Math.round(data.elapsed_seconds), total: Math.round(data.timeout_seconds) })
+                    : t("readiness.elapsed", { count: Math.round(data.elapsed_seconds) })}</span>}
             </span>
         </div>
         {data.message === "image_pull_retrying" && <p>{translateReason(data.message)}</p>}
-        {diagnostic && <p>{diagnostic}</p>}
+        {diagnostic && !services.some(s => s.message === data.message) && <p>{diagnostic}</p>}
         {data.service_interruption_risk === true && <p className="font-medium text-destructive" role="alert">{t("readiness.messages.recreate_interruption")}</p>}
         {services.length > 0 && <ul className={deployment ? "@container/services space-y-1.5 text-muted-foreground" : "space-y-1 text-muted-foreground"}>
             {visible.map((service, index) => {
                 const name = service.service === "Application probe" ? t("readiness.messages.application_probe") : service.service
                 const message = service.message === "Running; no healthcheck configured" ? "running_no_healthcheck" : service.message
-                const stateOnly = message === "running_no_healthcheck"
-                const method = typeof service.method === "string" && service.method && !(stateOnly && service.method === "runtime_state")
-                    ? t(`readiness.method.${service.method}`, { defaultValue: fallback(service.method, "method") }) : ""
-                const reason = typeof message === "string" && message && !(message === "image_pull_retrying" && data.message === message) ? translateReason(message) : ""
+                const stateOnly = isRuntimeOnly(service)
+                const methodKey = typeof service.method === "string" ? service.method.replace(/^manual_/, "") : ""
+                const method = methodKey && !stateOnly ? t(`readiness.method.${methodKey}`, { defaultValue: fallback(methodKey, "method") }) : ""
+                const reason = typeof message === "string" && message && message !== "probe_passed" && !(message === "image_pull_retrying" && data.message === message)
+                    ? readinessReason(t, message) ?? translateReason(message) : ""
                 const running = stateOnly && service.status === "healthy"
                 const showStatus = running || services.length > 1 || service.status !== data.outcome
                 return <li key={index} className={deployment && showStatus ? "grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 @[360px]/services:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,2fr)]" : "flex flex-wrap items-baseline gap-x-2 gap-y-0.5"}>
@@ -91,6 +101,9 @@ export function ReadinessSummary({ result, label = "summary", muted = false, dep
                     )}
                     <span className={deployment && showStatus ? "col-span-full flex min-w-0 flex-wrap gap-x-2 empty:hidden @[360px]/services:col-span-1" : "contents"}>
                         {method && <span>{method}</span>}
+                        {data.outcome !== "healthy" && typeof service.replicas === "number" && typeof service.ready_replicas === "number" && typeof service.updated_replicas === "number" && (
+                            <span>{t("readiness.replicas", { ready: service.ready_replicas, total: service.replicas, updated: service.updated_replicas })}</span>
+                        )}
                         {reason && <span>{reason}</span>}
                         {typeof service.status_code === "number" && <span>{t("readiness.messages.status_code", { code: service.status_code })}</span>}
                     </span>

@@ -56,12 +56,12 @@ for (const width of [1280, 390]) {
     const rows = dialog.getByTestId("executor-history-item")
     await expect(rows).toHaveCount(4)
     await expect(rows.nth(0).getByText("Waiting for readiness", { exact: true })).toBeVisible()
-    for (const [index, label] of ["Waiting for readiness", "Healthy", "Timed out", "Unknown"].entries()) {
+    for (const [index, label] of ["Waiting for readiness", "Running", "Timed out", "Unknown"].entries()) {
       const row = rows.nth(index)
       await expect(row).toContainText(`Readiness: ${label}`)
       const service = row.getByRole("listitem").filter({ hasText: serviceName })
-      await expect(service.getByText(label, { exact: true })).toHaveCount(0)
-      if (index === 1) await expect(service.getByText("Running", { exact: true })).toBeVisible()
+      await expect(service.getByText(label, { exact: true })).toHaveCount(index === 1 ? 1 : 0)
+      if (index === 1) await expect(row).not.toContainText("Healthy")
       await expect(service.getByText("No health check configured")).toBeVisible()
       await expect(service).not.toContainText(/Runtime state|Running; no healthcheck configured/)
       await expect(row).not.toContainText(/business.*healthy|application.*healthy/i)

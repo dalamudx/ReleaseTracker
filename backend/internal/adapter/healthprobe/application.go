@@ -15,7 +15,7 @@ import (
 	"github.com/dalamudx/ReleaseTracker/backend/usecase/readiness"
 )
 
-func WithApplication(native readiness.Probe, request HTTPRequest, auto func(context.Context, readiness.Object, readiness.Object) (string, error)) readiness.Probe {
+func WithApplication(native readiness.Probe, request HTTPRequest, endpoint func(context.Context, readiness.Object, readiness.Object) (string, error)) readiness.Probe {
 	if native == nil {
 		return nil
 	}
@@ -35,28 +35,26 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		}
 		result := maps.Clone(sample)
 		ref, _ := executor["target_ref"].(readiness.Object)
-		derived := ref["mode"] == "container" && (strategy == "http" || strategy == "tcp")
-		containerAuto := (derived || strategy == "auto" && (ref["mode"] == "container" || ref["mode"] == "docker_compose")) && auto != nil
+		derived := ref["mode"] == "container" && (strategy == "http" || strategy == "tcp") && endpoint != nil
 		groupReason := ""
 		kind := executor["deployment_environment_type"]
 		mode := ref["mode"]
-		if strategy == "auto" || strategy == "http" || strategy == "tcp" {
+		if strategy == "http" || strategy == "tcp" {
 			switch {
-			case (kind == "docker" || kind == "podman") && mode == "docker_compose" && strategy != "auto":
+			case (kind == "docker" || kind == "podman") && mode == "docker_compose":
 				groupReason = "probe_host_unresolvable"
 			case kind == "portainer" && mode == "portainer_stack" || kind == "kubernetes" && (mode == "kubernetes_workload" || mode == "helm_release"):
 				groupReason = "probe_runtime_api_error"
-				if mode == "kubernetes_workload" && strategy == "auto" && result[readiness.WorkloadAutoReady] == true {
-					groupReason = "probe_passed"
-				}
-				delete(result, readiness.WorkloadAutoReady)
 			}
 		}
-		if strategy != "manual_tcp" && strategy != "manual_http" && !containerAuto && groupReason == "" {
+		if strategy != "manual_tcp" && strategy != "manual_http" && !derived && groupReason == "" {
 			result["outcome"], result["message"] = "unsupported", "Application probe required"
 			return result, nil
 		}
-		timeout, _ := profile["attempt_timeout_seconds"].(json.Number)
+		timeout, ok := profile["readiness_attempt_timeout_seconds"].(json.Number)
+		if !ok {
+			timeout, _ = profile["attempt_timeout_seconds"].(json.Number)
+		}
 		seconds, e := timeout.Int64()
 		if e != nil || seconds < 1 || seconds > 86400 {
 			return nil, readiness.ErrObservation
@@ -66,8 +64,8 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 		var reason string
 		if groupReason != "" {
 			reason = groupReason
-		} else if containerAuto {
-			reason, err = auto(attempt, executor, verification)
+		} else if derived {
+			reason, err = endpoint(attempt, executor, verification)
 			if err != nil {
 				return nil, err
 			}
@@ -84,7 +82,7 @@ func WithApplication(native readiness.Probe, request HTTPRequest, auto func(cont
 			}
 			reason = TCPAttempt(attempt, host, port)
 		}
-		if e := ctx.Err(); e != nil {
+		if e := ctx.Err(); e != nil && !(errors.Is(e, context.DeadlineExceeded) && reason == "probe_timeout") {
 			return nil, e
 		}
 		status := "healthy"

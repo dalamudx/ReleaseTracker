@@ -15,7 +15,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 	type obj = map[string]any
 	dig := "sha256:" + strings.Repeat("1", 64)
 	image := "nginx@" + dig
-	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"deadline", "healthy"}, {"pull-blob", "pending"}, {"pull-incomplete", "pending"}, {"pull-denied", "pending"}, {"pull-auth", "unhealthy"}, {"pull-foreign", "pending"}, {"pull-old", "pending"}, {"pull-sidecar", "pending"}, {"pull-oom", "unhealthy"}, {"stateful-owned", "healthy"}, {"stateful-foreign", "pending"}, {"daemon-owned", "healthy"}, {"daemon-foreign", "pending"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
+	for _, v := range []struct{ mode, outcome string }{{"matched", "healthy"}, {"not-ready", "pending"}, {"deadline", "healthy"}, {"pull-blob", "pending"}, {"pull-incomplete", "pending"}, {"pull-denied", "pending"}, {"pull-auth", "unhealthy"}, {"pull-foreign", "pending"}, {"pull-old", "pending"}, {"pull-sidecar", "pending"}, {"pull-oom", "unhealthy"}, {"stateful-owned", "healthy"}, {"stateful-foreign", "pending"}, {"daemon-owned", "healthy"}, {"daemon-foreign", "pending"}, {"tag-exact", "healthy"}, {"tag-only-id", "unknown"}, {"tag-member", "healthy"}, {"pinned-member", "healthy"}, {"tag-503", "unknown"}, {"pinned-503", "unknown"}, {"tag-mismatch", "unhealthy"}, {"pinned-mismatch", "superseded"}, {"lost-baseline", "unknown"}, {"other-target", "superseded"}, {"uid", "superseded"}, {"later-generation", "superseded"}, {"foreign-rs", "pending"}, {"foreign-pod", "pending"}, {"ambiguous-list", "unknown"}, {"old-pod", "pending"}, {"wrong-digest", "unknown"}, {"no-proof", "unknown"}, {"missing-restarts", "pending"}} {
 		t.Run(v.mode, func(t *testing.T) {
 			kind, path := "Deployment", "deployments"
 			if strings.HasPrefix(v.mode, "stateful-") {
@@ -49,7 +49,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					status := out.(obj)["status"].(obj)
 					meta := out.(obj)["metadata"].(obj)
 					meta["labels"] = obj{"app.kubernetes.io/managed-by": "Helm"}
-					meta["annotations"] = obj{"meta.helm.sh/release-name": "chart", "meta.helm.sh/release-namespace": "test"}
+					meta["annotations"] = obj{"meta.helm.sh/release-name": "chart", "meta.helm.sh/release-namespace": "test", "releasetracker.io/deployment-id": "5853"}
 					if v.mode == "deadline" {
 						status["conditions"] = []obj{{"type": "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded"}}
 					}
@@ -124,7 +124,11 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					if v.mode == "ambiguous-list" || v.mode == "pull-incomplete" {
 						meta["continue"] = "more"
 					}
-					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner(parent, rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "containerStatuses": []obj{status}}}}}
+					ready := "True"
+					if v.mode == "not-ready" {
+						ready = "False"
+					}
+					out = obj{"metadata": meta, "items": []obj{{"metadata": obj{"uid": "pod", "namespace": "test", "creationTimestamp": created.Format(time.RFC3339), "ownerReferences": owner(parent, rs)}, "spec": obj{"containers": []obj{container}}, "status": obj{"phase": "Running", "conditions": []obj{{"type": "Ready", "status": ready}}, "containerStatuses": []obj{status}}}}}
 				default:
 					t.Error("unexpected path")
 					w.WriteHeader(404)
@@ -143,6 +147,22 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer k.Close()
+			if v.mode == "matched" || v.mode == "pull-blob" || v.mode == "not-ready" {
+				row := obj{"kind": kind, "containers": []any{obj{"name": "web", "image": image}}}
+				for _, marker := range []string{"5853", "wrong"} {
+					got, err := k.HelmWorkloadReadiness(t.Context(), "test", "chart", obj{kind + "/fixture": row}, marker)
+					want := v.outcome
+					if marker == "wrong" {
+						want = "superseded"
+					}
+					if err != nil || got["outcome"] != want || got["services"].([]any)[0].(obj)["service"] != kind+"/fixture" {
+						t.Fatalf("receipt marker %s: %v %v", marker, got, err)
+					}
+					if want == "pending" && got["services"].([]any)[0].(obj)["replicas"] != 1 {
+						t.Fatal(got)
+					}
+				}
+			}
 			if v.mode == "matched" {
 				for _, tc := range []struct{ release, uid, image, want string }{
 					{"chart", "target", image, "healthy"},
@@ -152,7 +172,7 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					{"chart", "", image, "unsupported"},
 				} {
 					workloads := obj{"Deployment/fixture": obj{"kind": kind, "metadata": obj{"uid": tc.uid, "generation": json.Number("1")}, "containers": []any{obj{"name": "web", "image": tc.image}}}}
-					got, err := k.HelmWorkloadReadiness(t.Context(), "test", tc.release, workloads)
+					got, err := k.HelmWorkloadReadiness(t.Context(), "test", tc.release, workloads, "")
 					if err != nil || got["outcome"] != tc.want {
 						t.Fatalf("legacy Helm %+v: %v %v", tc, got, err)
 					}
@@ -191,15 +211,12 @@ func TestPinnedDeploymentReadiness(t *testing.T) {
 					return ""
 				}
 			}
-			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"health_check": obj{"strategy": "auto"}, "service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": kind, "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
+			res, e := k.DeploymentReadiness(verify)(t.Context(), obj{"health_check": obj{"strategy": "none"}, "service_bindings": []any{obj{"service": "web", "tracker_source_id": json.Number("7")}}, "target_ref": obj{"kind": kind, "namespace": "test", "name": "fixture"}}, obj{"submitted_at": json.Number(strconv.FormatInt(now.Unix(), 10)), "target": target, "target_digests": digests, "baseline": base, "services": []any{obj{"service": "web", "to_version": serviceImage}}})
 			if strings.HasPrefix(v.mode, "pull-") {
 				raw, _ := json.Marshal(res)
 				if strings.Contains(string(raw), "fixture-private") || (res["retryable_pull"] == true) != (v.mode == "pull-blob") || (res["service_interruption_risk"] == true) != (v.mode == "pull-blob") || v.mode == "pull-auth" && res["message"] != "invalid_image" || v.mode == "pull-oom" && res["message"] != "oom_killed" {
 					t.Fatal(res)
 				}
-			}
-			if v.outcome == "healthy" && res["_workload_auto_ready"] != (v.mode != "deadline") {
-				t.Fatal("wrong application readiness", res)
 			}
 			if e != nil || res["outcome"] != v.outcome {
 				t.Fatal(e, res)

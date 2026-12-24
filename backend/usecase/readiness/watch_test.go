@@ -7,6 +7,25 @@ import (
 	"testing"
 )
 
+func TestWatchLimitsDiagnosticFields(t *testing.T) {
+	for _, code := range []string{"invalid_image", "container_start_failed", "oom_killed", ImageUnverified} {
+		if watchReason(code) != code {
+			t.Fatal(code)
+		}
+	}
+	s := WatchState{}.AfterProbe(1, 10, Object{"outcome": "pending", "message": "private", "services": []any{Object{"service": "api", "status": "pending", "message": "probe_timeout"}, Object{"service": "other", "status": "healthy"}, Object{"service": "https://private"}}})
+	if !reflect.DeepEqual(s.Services, []string{"api"}) || s.Reason != "probe_timeout" || s.Failures != 1 {
+		t.Fatal(s)
+	}
+	s = s.AfterProbe(1, 20, Object{"outcome": "healthy", "services": []any{Object{"method": "runtime_state", "status": "healthy"}}})
+	if !s.RunningOnly || s.Reason != "" || len(s.Services) != 0 || s.Failures != 0 {
+		t.Fatal(s)
+	}
+	s = s.AfterProbe(1, 30, Object{"outcome": "healthy", "services": []any{Object{"service": "Application probe", "method": "manual_http", "status": "healthy"}, Object{"method": "runtime_state", "status": "healthy"}}})
+	if s.RunningOnly {
+		t.Fatal(s)
+	}
+}
 func TestWatchDue(t *testing.T) {
 	s := WatchState{RunID: 1, Checked: 2000}
 	if s.Due(1, 2299, 300) || !s.Due(1, 2300, 300) || !s.Due(2, 2100, 300) || s.Due(1, 4000, 0) || s.Due(2, 4000, 299) || s.Due(1, 100000, 86401) {

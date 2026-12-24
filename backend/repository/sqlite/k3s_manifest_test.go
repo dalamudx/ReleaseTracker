@@ -54,7 +54,7 @@ func checkMembershipOutage(t *testing.T, parent *Queue, dbDir, dir, tag, image s
 			return fields{"outcome": "unknown", "message": readiness.ImageUnverified}, nil
 		}
 		if !down && got == "confirmed" {
-			return fields{"outcome": "healthy", "pod_stability": "fixed-platform-pod", readiness.WorkloadAutoReady: true}, nil
+			return fields{"outcome": "healthy", "pod_stability": "fixed-platform-pod"}, nil
 		}
 		t.Fatalf("membership %s, unavailable=%v", got, down)
 		return nil, nil

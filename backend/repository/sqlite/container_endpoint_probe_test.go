@@ -15,7 +15,11 @@ import (
 )
 
 // This reads the dedicated engine's native inspect and uses its published port, not a fixture port.
-func TestDedicatedContainerAutoProbe(t *testing.T) {
+func TestDedicatedContainerEndpointProbe(t *testing.T) {
+	strategy := os.Getenv("RT_AUTO_MODE")
+	if strategy != "tcp" && strategy != "http" {
+		t.Skip("requires a container endpoint fixture")
+	}
 	socket := os.Getenv("RT_AUTO_SOCKET")
 	if socket == "" {
 		t.Skip("requires dedicated engine and published port")
@@ -77,28 +81,15 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 	q, _, _ := runExecutorFixture(t)
 	execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?) WHERE id=1`, kind, socket)
 	execQueue(t, q, `UPDATE executors SET deployment_environment_type=?,target_ref=json_object('mode','container','container_name',?) WHERE id=1`, kind, name)
-	executor := fields{"id": 1, "name": name, "deployment_environment_type": kind, "deployment_environment_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": fields{"strategy": "auto", "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}}
-	if strategy := os.Getenv("RT_AUTO_MODE"); strategy == "tcp" || strategy == "http" {
-		profile := executor["health_check"].(fields)
-		profile["strategy"] = strategy
-		settings := fields{"host": "unused.invalid", "port": 8080}
-		if strategy == "http" {
-			settings["path"] = "/ready"
-			settings["expected_body_regex"] = "^ready$"
-		}
-		profile[strategy] = settings
+	settings := fields{"host": "unused.invalid", "port": 8080}
+	if strategy == "http" {
+		settings["path"] = "/ready"
+		settings["expected_body_regex"] = "^ready$"
 	}
 	target := fields{"kind": "container", "containers": fields{"container": []any{fields{"id": ins["Id"], "image_id": ins["Image"], "image": image, "restart_count": ins["RestartCount"]}}}}
-	if os.Getenv("RT_AUTO_MODE") == "compose" {
-		execQueue(t, q, `UPDATE executors SET tracker_source_id=NULL,channel_name=NULL,target_ref='{"mode":"docker_compose","project":"readiness"}' WHERE id=1; INSERT INTO executor_service_bindings(executor_id,service,tracker_source_id,channel_name,created_at,updated_at) VALUES(1,'api',10,'stable','now','now')`)
-		executor["target_ref"] = fields{"mode": "docker_compose", "project": "readiness", "config_files": []any{}, "services": []any{}}
-		executor["service_bindings"] = []any{fields{"service": "api", "tracker_source_id": 10, "channel_name": "stable"}}
-		members := target["containers"].(fields)
-		members["api"] = members["container"]
-		delete(members, "container")
-		target["kind"] = "docker_compose"
-	}
-	seedAutoObservation(t, q, executor, target, image)
+	profile := fields{"strategy": strategy, strategy: settings, "attempt_timeout_seconds": 3, "readiness_attempt_timeout_seconds": 5, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}
+	executor := fields{"id": 1, "name": name, "deployment_environment_type": kind, "deployment_environment_id": 1, "target_ref": fields{"mode": "container", "container_name": name}, "health_check": profile}
+	seedEndpointObservation(t, q, executor, target, image)
 	q.now = func() time.Time { return time.Unix(1000, 0).UTC() }
 	observeHealthyNative(t, q)
 	eqQuery(t, q, "waiting:probe_connection_refused", `SELECT state||':'||json_extract(result,'$.message') FROM deployment_observations`)
@@ -117,7 +108,7 @@ func TestDedicatedContainerAutoProbe(t *testing.T) {
 }
 
 // This begins after acknowledged submission. Only inspect GETs may be sent to the engine.
-func TestContainerAutoReadinessAfterRestart(t *testing.T) {
+func TestContainerEndpointReadinessAfterRestart(t *testing.T) {
 	for _, kind := range []string{"docker", "podman"} {
 		t.Run(kind, func(t *testing.T) {
 			q, _, _ := runExecutorFixture(t)
@@ -164,10 +155,10 @@ func TestContainerAutoReadinessAfterRestart(t *testing.T) {
 			defer srv.Close()
 			execQueue(t, q, `UPDATE deployment_environments SET type=?,config=json_object('socket',?) WHERE id=1`, kind, "unix://"+socket)
 			execQueue(t, q, `UPDATE executors SET deployment_environment_type=?,target_ref=json_set(target_ref,'$.container_id',?) WHERE id=1`, kind, id)
-			profile := fields{"strategy": "auto", "attempt_timeout_seconds": 1, "readiness_attempt_timeout_seconds": 2, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}
+			profile := fields{"strategy": "tcp", "tcp": fields{"port": 80}, "attempt_timeout_seconds": 1, "readiness_attempt_timeout_seconds": 2, "readiness_interval_seconds": 1, "readiness_stable_seconds": 0}
 			cfg := fields{"id": 1, "name": "demo", "deployment_environment_type": kind, "deployment_environment_id": 1, "target_ref": fields{"mode": "container", "container_name": "nginx"}, "health_check": profile}
 			target := fields{"kind": "container", "containers": fields{"container": []any{fields{"id": id, "image_id": image, "image": "nginx:2", "restart_count": 0}}}}
-			seedAutoObservation(t, q, cfg, target, "nginx:2")
+			seedEndpointObservation(t, q, cfg, target, "nginx:2")
 			at := time.Unix(1000, 0).UTC()
 			clock := func() time.Time { return at }
 			q.now = clock
@@ -229,14 +220,10 @@ func observeHealthyNative(t *testing.T, q *Queue) {
 	}
 }
 
-func seedAutoObservation(t *testing.T, q *Queue, cfg, target fields, image string) {
+func seedEndpointObservation(t *testing.T, q *Queue, cfg, target fields, image string) {
 	t.Helper()
 	conf, _ := json.Marshal(cfg)
-	v := fields{"target": target, "to_version": image}
-	if target["kind"] == "docker_compose" {
-		v["services"] = []any{fields{"service": "api", "to_version": image}}
-	}
-	ver, _ := json.Marshal(v)
-	execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,result,due_at,created_at,updated_at,max_retries,attempts) VALUES(100,'deploy','readiness:100','auto-fixture','observer','{"executor_id":1}','running','{"run_id":100,"mutation_complete":true}',1000,1000,1000,0,1);INSERT INTO task_attempts(task_id,attempt,owner,started_at,state) VALUES(100,1,'fixture',1000,'running');INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) VALUES(100,1,'health_checking','1970-01-01T00:16:40','1970-01-01T00:16:40','{}')`)
+	ver, _ := json.Marshal(fields{"target": target, "to_version": image})
+	execQueue(t, q, `INSERT INTO tasks(id,kind,resource_key,dedupe_key,target_label,payload,state,result,due_at,created_at,updated_at,max_retries,attempts) VALUES(100,'deploy','readiness:100','endpoint-fixture','observer','{"executor_id":1}','running','{"run_id":100,"mutation_complete":true}',1000,1000,1000,0,1);INSERT INTO task_attempts(task_id,attempt,owner,started_at,state) VALUES(100,1,'fixture',1000,'running');INSERT INTO executor_run_history(id,executor_id,status,started_at,created_at,diagnostics) VALUES(100,1,'health_checking','1970-01-01T00:16:40','1970-01-01T00:16:40','{}')`)
 	execQueue(t, q, `INSERT INTO deployment_observations(task_id,run_id,executor_id,resource_scope,executor_config,verification,finalization,started_at,deadline,due_at) VALUES(100,100,1,'*',?,?,'{}',1000,1100,1000)`, string(conf), string(ver))
 }
